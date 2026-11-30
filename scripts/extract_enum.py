@@ -13,12 +13,11 @@ import json
 import pathlib
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 
 from carta import constants  # noqa: E402
 
-
-ROOT = pathlib.Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "carta-python-enum.json"
 
 REGISTRIES = (
@@ -77,8 +76,7 @@ def main():
         total = sum(counts.values())
         breakdown = ", ".join(f"{source}: {count}" for source, count in counts.items())
         print(f"Wrote {total} enum values to {output} ({breakdown}).")
-
-    if not args.write_manifest:
+    else:
         print(dump_manifest(data), end="")
 
     return 0
