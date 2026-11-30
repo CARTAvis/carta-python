@@ -52,9 +52,11 @@ def test_functional_enum_duplicate_external_name_preserves_registry(enum_registr
 
     assert enum_registry.ENUMS == {"SharedName": first}
 
-    # The rejected external name is not used by the next enum.
-    later = constants._registered_enum(enum_registry, IntEnum, "LaterEnum", {"VALUE": 3})
-    assert later.EXTERNAL_NAME == "LaterEnum"
+    # The rejected external name is not used by the next enum defined with a class statement.
+    class LaterEnum(enum_registry, IntEnum):
+        VALUE = 3
+
+    assert LaterEnum.EXTERNAL_NAME == "LaterEnum"
 
 
 @pytest.mark.parametrize("external_name", [None, "PythonName"])
