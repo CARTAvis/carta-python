@@ -471,7 +471,7 @@ class Session:
             version = getattr(self, "_cache", {}).get("carta_version")
             suggestions = action_failure_compatibility_suggestions(version, str(error))
             if suggestions:
-                # Add the suggestions to the same exception, so callers can still catch it.
+                # Add the suggestions to the original exception instead of raising a new one.
                 error._add_compatibility_suggestions(suggestions)
             raise
 
