@@ -22,6 +22,20 @@ def make_table(*rows):
     return tuple(CompatibilityRange(*row) for row in rows)
 
 
+# A table where CARTA 5.9 is too old for the current carta-python series.
+OLDER_CARTA_TABLE = make_table(("5.0", "5.9", "1.0"), ("6.1", None, "2.0"))
+OLDER_CARTA_SUGGESTIONS = [
+    "Upgrade CARTA to at least '6.1.0'.",
+    "If CARTA cannot be upgraded, use carta-python 1.0.x, the recommended series "
+    "for CARTA 5.0 - 5.9:\n"
+    "  python -m pip install --upgrade \"carta-python~=1.0.0\"\n"
+    "  or, for a uv-managed script:\n"
+    "  uv add --script your_script.py \"carta-python~=1.0.0\" "
+    "--upgrade-package carta-python\n"
+    "  uv run your_script.py",
+]
+
+
 @pytest.mark.parametrize(
     "version",
     [
@@ -68,24 +82,14 @@ def test_version_mismatch_details_reports_old_frontend_version():
 
 
 def test_version_mismatch_details_uses_table_for_downgrade_suggestion(mocker):
-    table = make_table(("5.0", "5.9", "1.0"), ("6.1", None, "2.0"))
-    mocker.patch("carta.version.COMPATIBILITY", table)
+    mocker.patch("carta.version.COMPATIBILITY", OLDER_CARTA_TABLE)
 
     assert version_mismatch_details("5.9.0") == (
         [
             "CARTA version '5.9.0' is older than the minimum '6.1.0' required "
             "for complete functionality with carta-python 2.0.x."
         ],
-        [
-            "Upgrade CARTA to at least '6.1.0'.",
-            "If CARTA cannot be upgraded, use carta-python 1.0.x, the recommended series "
-            "for CARTA 5.0 - 5.9:\n"
-            "  python -m pip install --upgrade \"carta-python~=1.0.0\"\n"
-            "  or, for a uv-managed script:\n"
-            "  uv add --script your_script.py \"carta-python~=1.0.0\" "
-            "--upgrade-package carta-python\n"
-            "  uv run your_script.py",
-        ],
+        OLDER_CARTA_SUGGESTIONS,
     )
 
 
@@ -138,22 +142,9 @@ def test_action_failure_has_no_suggestions_for_ordinary_failures(version):
 
 
 def test_action_failure_uses_table_for_older_carta(mocker):
-    table = (
-        CompatibilityRange(carta_min="5.0", carta_max="5.9", wrapper="1.0"),
-        CompatibilityRange(carta_min="6.1", carta_max=None, wrapper="2.0"),
-    )
-    mocker.patch("carta.version.COMPATIBILITY", table)
+    mocker.patch("carta.version.COMPATIBILITY", OLDER_CARTA_TABLE)
 
-    assert action_failure_compatibility_suggestions("5.9.0", "Error: File not found") == [
-        "Upgrade CARTA to at least '6.1.0'.",
-        "If CARTA cannot be upgraded, use carta-python 1.0.x, the recommended series for "
-        "CARTA 5.0 - 5.9:\n"
-        "  python -m pip install --upgrade \"carta-python~=1.0.0\"\n"
-        "  or, for a uv-managed script:\n"
-        "  uv add --script your_script.py \"carta-python~=1.0.0\" "
-        "--upgrade-package carta-python\n"
-        "  uv run your_script.py",
-    ]
+    assert action_failure_compatibility_suggestions("5.9.0", "Error: File not found") == OLDER_CARTA_SUGGESTIONS
 
 
 def test_action_failure_ignores_unknown_carta_version():

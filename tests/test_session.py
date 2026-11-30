@@ -296,13 +296,17 @@ def test_validate_session_reports_status_from_chained_request_failure(
     assert "Original error" not in message
 
 
-def test_call_action_adds_compatibility_suggestion_to_frontend_failure(
-    session, mocker
-):
-    original_error = CartaActionFailed("Error: Missing action function: newAction")
-    session._cache = {"carta_version": "7.0.0"}
+def fail_action(session, mocker, error, version="7.0.0"):
+    """Make the next action requests on ``session`` fail with ``error``."""
+    if version is not None:
+        session._cache = {"carta_version": version}
     session._protocol = mocker.Mock()
-    session._protocol.request_scripting_action.side_effect = original_error
+    session._protocol.request_scripting_action.side_effect = error
+    return error
+
+
+def test_call_action_adds_compatibility_suggestion_to_frontend_failure(session, mocker):
+    original_error = fail_action(session, mocker, CartaActionFailed("Error: Missing action function: newAction"))
 
     with pytest.raises(CartaActionFailed) as error:
         session.call_action("newAction")
@@ -315,13 +319,8 @@ def test_call_action_adds_compatibility_suggestion_to_frontend_failure(
     assert "upgrade carta-python to the latest available release" in message
 
 
-def test_call_action_does_not_duplicate_compatibility_suggestions(
-    session, mocker
-):
-    original_error = CartaActionFailed("Error: Missing action function: newAction")
-    session._cache = {"carta_version": "7.0.0"}
-    session._protocol = mocker.Mock()
-    session._protocol.request_scripting_action.side_effect = original_error
+def test_call_action_does_not_duplicate_compatibility_suggestions(session, mocker):
+    original_error = fail_action(session, mocker, CartaActionFailed("Error: Missing action function: newAction"))
 
     with pytest.raises(CartaActionFailed):
         session.call_action("newAction")
@@ -335,10 +334,7 @@ def test_call_action_does_not_duplicate_compatibility_suggestions(
 
 
 def test_call_action_does_not_add_suggestions_to_ordinary_failure(session, mocker):
-    original_error = CartaActionFailed("Error: File not found")
-    session._cache = {"carta_version": "7.0.0"}
-    session._protocol = mocker.Mock()
-    session._protocol.request_scripting_action.side_effect = original_error
+    fail_action(session, mocker, CartaActionFailed("Error: File not found"))
 
     with pytest.raises(CartaActionFailed) as error:
         session.call_action("openFile", "missing.fits")
@@ -346,31 +342,19 @@ def test_call_action_does_not_add_suggestions_to_ordinary_failure(session, mocke
     assert str(error.value) == "Error: File not found"
 
 
-def test_call_action_preserves_frontend_failure_without_cached_version(
-    session, mocker
-):
-    original_error = CartaActionFailed("Error: Missing action function: newAction")
-    session._protocol = mocker.Mock()
-    session._protocol.request_scripting_action.side_effect = original_error
+@pytest.mark.parametrize("error, version", [
+    (CartaActionFailed("Error: Missing action function: newAction"), None),
+    (CartaRequestFailed("session is unavailable"), "7.0.0"),
+])
+def test_call_action_leaves_error_unchanged_without_suggestions(session, mocker, error, version):
+    original_message = str(error)
+    fail_action(session, mocker, error, version=version)
 
-    with pytest.raises(CartaActionFailed) as error:
+    with pytest.raises(type(error)) as raised:
         session.call_action("newAction")
 
-    assert error.value is original_error
-
-
-def test_call_action_does_not_add_compatibility_suggestion_to_request_failure(
-    session, mocker
-):
-    original_error = CartaRequestFailed("session is unavailable")
-    session._cache = {"carta_version": "7.0.0"}
-    session._protocol = mocker.Mock()
-    session._protocol.request_scripting_action.side_effect = original_error
-
-    with pytest.raises(CartaRequestFailed) as error:
-        session.call_action("newAction")
-
-    assert error.value is original_error
+    assert raised.value is error
+    assert str(error) == original_message
 
 
 @pytest.fixture
