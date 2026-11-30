@@ -1,23 +1,9 @@
 # Shared fixtures
 
-import importlib.util
-import pathlib
-
 import pytest
 
 from carta.session import Session
 from carta.image import Image
-
-
-SCRIPTS = pathlib.Path(__file__).resolve().parent.parent / "scripts"
-
-
-def load_script(name):
-    """Import a script from the scripts directory as a module."""
-    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 @pytest.fixture

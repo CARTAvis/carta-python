@@ -7,7 +7,7 @@ import pytest
 from carta.color_blending import Layer
 from carta.region import TextAnnotation
 from carta.wcs_overlay import ColorbarComponent, Global
-from tests.conftest import SCRIPTS, load_script
+from tests.helpers import SCRIPTS, load_script
 
 
 extract = load_script("extract_api")

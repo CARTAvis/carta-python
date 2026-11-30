@@ -4,7 +4,7 @@ from enum import Enum, IntEnum
 import pytest
 
 from carta import constants
-from tests.conftest import load_script
+from tests.helpers import load_script
 
 
 extract = load_script("extract_enum")

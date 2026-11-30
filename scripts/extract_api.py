@@ -417,7 +417,7 @@ class Scanner(ast.NodeVisitor):
         try:
             value = ast.literal_eval(nodes[0])
         except (ValueError, TypeError, SyntaxError):
-            raise Unresolved
+            raise Unresolved from None
         if value is None:
             return ""
         if isinstance(value, (str, list, dict)):
