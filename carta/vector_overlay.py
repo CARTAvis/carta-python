@@ -256,6 +256,8 @@ class VectorOverlay(BasePathMixin):
         changes_made = False
 
         configuration = {
+            "angular_source": angular_source,
+            "intensity_source": intensity_source,
             "pixel_averaging": pixel_averaging,
             "fractional_intensity": fractional_intensity,
             "threshold_enabled": threshold_enabled,
@@ -265,8 +267,8 @@ class VectorOverlay(BasePathMixin):
             "q_error": q_error,
             "u_error": u_error,
         }
-        if angular_source is not None or intensity_source is not None or any(v is not None for v in configuration.values()):
-            self.configure(angular_source=angular_source, intensity_source=intensity_source, **configuration)
+        if any(v is not None for v in configuration.values()):
+            self.configure(**configuration)
             changes_made = True
 
         for method, args in [
