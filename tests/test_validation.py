@@ -1,6 +1,9 @@
 import pytest
 
-from carta.validation import Size, Coordinate, Point, validate, Number, Boolean
+from carta.util import CartaValidationFailed
+
+from carta.constants import FileType, Polarization
+from carta.validation import Size, Coordinate, Point, validate, Number, Boolean, OneOf, Union, Constant
 
 
 @pytest.mark.parametrize('val', [123, "123arcmin", "123arcsec", "123deg", "123degree", "123degrees", "123 arcmin", "123 arcsec", "123 deg", "123 degree", "123 degrees", "123", "123\"", "123'"])
@@ -99,3 +102,27 @@ def test_validate_omits_keyword_hint_without_keyword_only_parameters():
 
 def test_validate_accepts_keyword_only_arguments():
     assert KeywordOnlyExample().method(1, enabled=True) == (1, True)
+
+
+def test_one_of_names_enum_members():
+    assert OneOf(Polarization.I, Polarization.PLINEAR).description == "one of ``Polarization.I``, ``Polarization.PLINEAR``"
+
+
+class MarkupExample:
+    @validate(OneOf(Polarization.I, Polarization.PLINEAR))
+    def one_of(self, value):
+        pass
+
+    @validate(Union(Constant(Polarization), Constant(FileType)))
+    def union(self, value):
+        pass
+
+
+@pytest.mark.parametrize("method, message", [
+    ("one_of", "bad is not one of Polarization.I, Polarization.PLINEAR"),
+    ("union", "bad is not a member of carta.constants.Polarization or a member of carta.constants.FileType."),
+])
+def test_validate_strips_each_markup_span_from_errors(method, message):
+    with pytest.raises(CartaValidationFailed) as e:
+        getattr(MarkupExample(), method)("bad")
+    assert str(e.value) == f"Invalid function parameter passed to {method}: {message}"

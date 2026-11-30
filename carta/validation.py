@@ -4,6 +4,7 @@ import re
 import functools
 import inspect
 import itertools
+from enum import Enum
 
 from .util import CartaValidationFailed
 from .units import AngularSize, WorldCoordinate
@@ -366,7 +367,14 @@ class OneOf(Parameter):
         string
             The description.
         """
-        return f"one of {', '.join(str(o) for o in self.options)}"
+        return f"one of {', '.join(self._option_name(o) for o in self.options)}"
+
+    @staticmethod
+    def _option_name(option):
+        # From Python 3.11, str() of an IntEnum member is only its number.
+        if isinstance(option, Enum):
+            return f"``{type(option).__name__}.{option.name}``"
+        return str(option)
 
 
 class Union(Parameter):
