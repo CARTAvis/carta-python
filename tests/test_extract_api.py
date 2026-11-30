@@ -1,34 +1,39 @@
-import importlib.util
 import json
-import pathlib
 import sys
+import types
 
 import pytest
 
-from carta import constants
 from carta.color_blending import Layer
 from carta.region import TextAnnotation
 from carta.wcs_overlay import ColorbarComponent, Global
+from tests.conftest import SCRIPTS, load_script
 
 
-SCRIPT = pathlib.Path(__file__).resolve().parent.parent / "scripts" / "extract_api.py"
+extract = load_script("extract_api")
 
 
-def load_script():
-    spec = importlib.util.spec_from_file_location("extract_api", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+def scan_source(source, module="example.py"):
+    scanner = extract.Scanner(module, source)
+    scanner.visit(extract.ast.parse(source))
+    return scanner
 
 
-extract = load_script()
+def make_site(line=1, method="get", path="items", return_path=""):
+    return extract.Site(module="example.py", line=line, clazz="Example", method=method, wrapper="get_value", receiver="self", path=path, exact=True, return_path=return_path)
 
 
-def test_manifest_contains_expected_api_entries():
+@pytest.fixture(scope="module")
+def package():
+    """The call sites of the carta package, and the frontend APIs replayed from them."""
     sites, unresolved = extract.scan()
-    assert unresolved == []
+    return types.SimpleNamespace(sites=sites, unresolved=unresolved, apis=extract.replay(extract.Registry(), sites))
 
-    apis = extract.replay(extract.Registry(), sites)
+
+def test_manifest_contains_expected_api_entries(package):
+    sites, apis = package.sites, package.apis
+    assert package.unresolved == []
+
     data = extract.manifest(sorted(apis.values(), key=lambda api: (api.kind, api.path)))
     represented_sites = {id(site) for api in apis.values() for site in api.sites}
 
@@ -59,8 +64,7 @@ class Example:
         self.get_value("items", return_path=["id", "name"])
         self.get_value("active", return_path={"type": "type", "id": "store.id"})
 """
-    scanner = extract.Scanner("example.py", source)
-    scanner.visit(extract.ast.parse(source))
+    scanner = scan_source(source)
 
     assert scanner.unresolved == []
     assert [site.return_path for site in scanner.sites] == [
@@ -72,9 +76,7 @@ class Example:
 @pytest.mark.parametrize("assignment", ["", 'path = "items"\n'])
 def test_scanner_reports_unresolved_module_level_path(assignment):
     source = assignment + "session.get_value(path)\n"
-    scanner = extract.Scanner("example.py", source)
-
-    scanner.visit(extract.ast.parse(source))
+    scanner = scan_source(source)
 
     line = 2 if assignment else 1
     assert scanner.sites == []
@@ -83,9 +85,7 @@ def test_scanner_reports_unresolved_module_level_path(assignment):
 
 def test_scanner_handles_module_level_action_arguments():
     source = 'session.call_action("appendFile", directory, file_name)\n'
-    scanner = extract.Scanner("example.py", source)
-
-    scanner.visit(extract.ast.parse(source))
+    scanner = scan_source(source)
 
     assert scanner.unresolved == []
     assert len(scanner.sites) == 1
@@ -97,7 +97,7 @@ def test_check_reports_unresolved_sites_when_writing_manifest(monkeypatch, tmp_p
     output = tmp_path / "api.json"
     unresolved = [("carta/example.py:4", "Example", "get", "self.get_value(path)")]
     monkeypatch.setattr(extract, "scan", lambda: ([], unresolved))
-    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--check", "--write-manifest", "--output", str(output)])
+    monkeypatch.setattr(sys, "argv", [str(SCRIPTS / "extract_api.py"), "--check", "--write-manifest", "--output", str(output)])
 
     assert extract.main() == 1
 
@@ -115,8 +115,7 @@ class Example:
         # carta-api:legacy until=6.1
         self.call_action("oldStore.setFoo")
 """
-    scanner = extract.Scanner("example.py", source)
-    scanner.visit(extract.ast.parse(source))
+    scanner = scan_source(source)
 
     assert scanner.unresolved == []
     assert len(scanner.sites) == 1
@@ -137,20 +136,13 @@ class Example:
         # carta-api:dynamic path=*
         return self.get_value(name)
 """
-    scanner = extract.Scanner("example.py", source)
-    scanner.visit(extract.ast.parse(source))
+    scanner = scan_source(source)
 
     assert scanner.unresolved == []
     assert len(scanner.sites) == 1
     assert scanner.sites[0].path == "*"
     assert scanner.sites[0].exact is False
     assert scanner.sites[0].dynamic is True
-
-
-def scan_source(source):
-    scanner = extract.Scanner("example.py", source)
-    scanner.visit(extract.ast.parse(source))
-    return scanner
 
 
 @pytest.mark.parametrize("source", [
@@ -341,8 +333,7 @@ class Example:
 ])
 def test_scanner_reports_wrappers_used_indirectly(source, description):
     # Scan as util.py so that BasePathMixin.call_action is a plumbing method.
-    scanner = extract.Scanner("util.py", source)
-    scanner.visit(extract.ast.parse(source))
+    scanner = scan_source(source, "util.py")
 
     assert scanner.sites == []
     assert len(scanner.unresolved) == 1
@@ -382,8 +373,7 @@ class BasePathMixin:
     def call_action(self, path, *args):
         return self.session.call_action(f"{self._base_path}.{path}", *args)
 """
-    scanner = extract.Scanner("util.py", source)
-    scanner.visit(extract.ast.parse(source))
+    scanner = scan_source(source, "util.py")
 
     assert scanner.unresolved == []
     assert scanner.sites == []
@@ -471,12 +461,9 @@ def test_replay_rejects_a_macro_it_cannot_resolve(source, match):
         extract.replay(extract.Registry(), scanner.sites)
 
 
-def test_macro_on_an_image_parameter_is_resolved_on_an_image():
-    sites, _ = extract.scan()
-    apis = extract.replay(extract.Registry(), sites)
-
+def test_macro_on_an_image_parameter_is_resolved_on_an_image(package):
     def wrappers(path):
-        return {site.qualname for site in apis[("reference", path)].sites}
+        return {site.qualname for site in package.apis[("reference", path)].sites}
 
     # ColorBlending.add_layer passes image._frame, which is the frame of the image, not of the color blending.
     assert {"ColorBlending.add_layer", "ColorBlending.set_layer_image"} <= wrappers("frameMap[*]")
@@ -509,8 +496,8 @@ def test_manifest_serialisation_is_canonical():
 @pytest.mark.parametrize("projection", ["id", ["id", "name"], {"region_id": "id"}])
 def test_manifest_preserves_multiple_return_paths_for_one_api(projection):
     sites = [
-        extract.Site("example.py", 1, "Example", "get", "get_value", "self", "items", True, ""),
-        extract.Site("example.py", 2, "Example", "get_ids", "get_value", "self", "items", True, projection),
+        make_site(),
+        make_site(line=2, method="get_ids", return_path=projection),
     ]
     api = extract.Api("parameter", "items")
     for site in sites:
@@ -526,7 +513,7 @@ def test_manifest_preserves_multiple_return_paths_for_one_api(projection):
 
 
 def test_manifest_keeps_single_return_path_compatible():
-    site = extract.Site("example.py", 1, "Example", "get_ids", "get_value", "self", "items", True, "id")
+    site = make_site(method="get_ids", return_path="id")
     api = extract.Api("parameter", "items", return_path="id")
     api.add(site)
     # Repeated use of the same projection must retain the single-field format.
@@ -547,7 +534,7 @@ def test_manifest_projection_serialisation_is_independent_of_scan_order():
     for projections in projection_orders:
         api = extract.Api("parameter", "items", return_path=projections[0])
         for line, projection in enumerate(projections, start=1):
-            api.add(extract.Site("example.py", line, "Example", "get", "get_value", "self", "items", True, projection))
+            api.add(make_site(line=line, return_path=projection))
         manifests.append(extract.dump_manifest(extract.manifest([api])))
 
     assert manifests[0] == manifests[1]
@@ -562,20 +549,18 @@ def test_registry_contains_expected_python_wrapper_types():
     assert registry.by_class["Session"]
     assert registry.by_class["Image"]
     assert registry.by_class[Layer.__name__]
-    assert constants.RegionType.POINT in constants.RegionType
 
 
-def test_every_call_site_has_a_registered_receiver():
-    sites, _ = extract.scan()
+def test_every_call_site_has_a_registered_receiver(package):
     registry = extract.Registry()
 
-    missing = [site.qualname for site in sites if not registry.instances(site)]
+    missing = [site.qualname for site in package.sites if not registry.instances(site)]
 
     assert missing == []
 
 
 def test_registry_rejects_call_site_without_a_receiver():
-    site = extract.Site("example.py", 1, "Example", "get", "get_value", "self", "value", True, "")
+    site = make_site(path="value")
 
     with pytest.raises(ValueError, match="No registered Example receiver"):
         extract.Registry().instances(site)

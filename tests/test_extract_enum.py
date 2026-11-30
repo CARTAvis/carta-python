@@ -1,24 +1,13 @@
-import importlib.util
 import json
-import pathlib
 from enum import Enum, IntEnum
 
 import pytest
 
 from carta import constants
+from tests.conftest import load_script
 
 
-SCRIPT = pathlib.Path(__file__).resolve().parent.parent / "scripts" / "extract_enum.py"
-
-
-def load_script():
-    spec = importlib.util.spec_from_file_location("extract_enum", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-extract = load_script()
+extract = load_script("extract_enum")
 
 
 @pytest.fixture
