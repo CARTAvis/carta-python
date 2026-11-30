@@ -98,53 +98,66 @@ def test_version_mismatch_details_reports_invalid_frontend_version():
     )
 
 
-def assert_table_is_ordered(table):
-    for previous, current in zip(table, table[1:]):
-        current_min = parse_version_series(current.carta_min)
-        assert previous.carta_max is not None
-        assert parse_version_series(previous.carta_max) < current_min
-        assert parse_version_series(previous.wrapper) < parse_version_series(current.wrapper)
-
-
-def test_compatibility_table_is_ordered_and_does_not_overlap():
-    assert_table_is_ordered(COMPATIBILITY)
+def test_compatibility_table_is_valid():
+    _validate_compatibility_table(COMPATIBILITY)
 
 
 @pytest.mark.parametrize(
-    "table",
+    "table, match",
     [
-        (),
+        ((), "must not be empty"),
         (
-            CompatibilityRange(carta_min="6.1", carta_max=None, wrapper="2.0"),
-            CompatibilityRange(carta_min="7.0", carta_max="7.9", wrapper="3.0"),
+            (CompatibilityRange(carta_min="6.1", carta_max="7.9", wrapper="2.0"),),
+            "the final compatibility range must be open-ended",
         ),
         (
-            CompatibilityRange(carta_min="6.1", carta_max="7.0", wrapper="2.0"),
-            CompatibilityRange(carta_min="6.9", carta_max=None, wrapper="3.0"),
+            (
+                CompatibilityRange(carta_min="7.0", carta_max="7.9", wrapper="3.0"),
+                CompatibilityRange(carta_min="6.1", carta_max=None, wrapper="2.0"),
+            ),
+            "ordered from oldest to newest",
         ),
         (
-            CompatibilityRange(carta_min="7.0", carta_max="7.9", wrapper="3.0"),
-            CompatibilityRange(carta_min="6.1", carta_max="6.9", wrapper="2.0"),
+            (
+                CompatibilityRange(carta_min="6.1", carta_max=None, wrapper="2.0"),
+                CompatibilityRange(carta_min="7.0", carta_max=None, wrapper="3.0"),
+            ),
+            "only the final compatibility range may be open-ended",
         ),
         (
-            CompatibilityRange(carta_min="6.1", carta_max="6.9", wrapper="2.0"),
-            CompatibilityRange(carta_min="7.0", carta_max=None, wrapper="1.0"),
+            (
+                CompatibilityRange(carta_min="6.1", carta_max="7.0", wrapper="2.0"),
+                CompatibilityRange(carta_min="6.9", carta_max=None, wrapper="3.0"),
+            ),
+            "must not overlap",
         ),
-        (CompatibilityRange(carta_min="6.1", carta_max="7.9", wrapper="2.0"),),
+        (
+            (
+                CompatibilityRange(carta_min="6.1", carta_max="6.9", wrapper="2.0"),
+                CompatibilityRange(carta_min="7.0", carta_max=None, wrapper="1.0"),
+            ),
+            "wrapper series must be strictly increasing",
+        ),
         # A gap leaves CARTA 6.2 without a recommendation
         (
-            CompatibilityRange(carta_min="6.0", carta_max="6.1", wrapper="1.0"),
-            CompatibilityRange(carta_min="6.3", carta_max=None, wrapper="2.0"),
+            (
+                CompatibilityRange(carta_min="6.0", carta_max="6.1", wrapper="1.0"),
+                CompatibilityRange(carta_min="6.3", carta_max=None, wrapper="2.0"),
+            ),
+            "must be contiguous",
         ),
         # A gap across a major version leaves CARTA 7.0 without a recommendation
         (
-            CompatibilityRange(carta_min="6.0", carta_max="6.9", wrapper="1.0"),
-            CompatibilityRange(carta_min="7.1", carta_max=None, wrapper="2.0"),
+            (
+                CompatibilityRange(carta_min="6.0", carta_max="6.9", wrapper="1.0"),
+                CompatibilityRange(carta_min="7.1", carta_max=None, wrapper="2.0"),
+            ),
+            "must be contiguous",
         ),
     ],
 )
-def test_compatibility_table_validation_rejects_invalid_table(table):
-    with pytest.raises(ValueError):
+def test_compatibility_table_validation_rejects_invalid_table(table, match):
+    with pytest.raises(ValueError, match=match):
         _validate_compatibility_table(table)
 
 
@@ -172,16 +185,6 @@ def test_compatibility_table_validation_cannot_detect_gap_at_major_boundary():
         CompatibilityRange(carta_min="6.0", carta_max="6.1", wrapper="1.0"),
         CompatibilityRange(carta_min="7.0", carta_max=None, wrapper="2.0"),
     ))
-
-
-def test_open_ended_range_must_be_the_final_entry():
-    table = (
-        CompatibilityRange(carta_min="6.1", carta_max=None, wrapper="2.0"),
-        CompatibilityRange(carta_min="7.0", carta_max=None, wrapper="3.0"),
-    )
-
-    with pytest.raises(AssertionError):
-        assert_table_is_ordered(table)
 
 
 def test_open_ended_range_covers_later_carta_major_versions():
