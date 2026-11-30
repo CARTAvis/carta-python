@@ -539,6 +539,18 @@ def test_start_and_interact_stops_backend_when_backend_start_raises(mocker, erro
     backend.stop.assert_called_once_with()
 
 
+def test_start_and_interact_preserves_start_error_when_backend_stop_fails(mocker):
+    backend = mocker.Mock(spec=Backend)
+    backend.start.side_effect = FileNotFoundError("carta")
+    backend.stop.side_effect = RuntimeError("stop failed")
+    mocker.patch("carta.session.Backend", return_value=backend)
+
+    with pytest.raises(FileNotFoundError, match="carta"):
+        Session.start_and_interact()
+
+    backend.stop.assert_called_once_with()
+
+
 @pytest.mark.parametrize("frontend_url, last_session_id, error, match", [
     (None, None, CartaBadUrl, "Could not parse CARTA frontend URL"),
     ("http://localhost:3000", None, CartaBadID, "Could not parse default CARTA session ID"),
