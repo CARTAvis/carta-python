@@ -128,6 +128,10 @@ def test_compatibility_table_is_valid():
             make_table(("6.1", "6.9", "2.0"), ("7.0", None, "1.0")),
             "wrapper series must be strictly increasing",
         ),
+        (
+            make_table(("6.1", "6.9", "2.0"), ("7.0", None, "2.0")),
+            "wrapper series must be strictly increasing",
+        ),
         # A gap leaves CARTA 6.2 without a recommendation
         (
             make_table(("6.0", "6.1", "1.0"), ("6.3", None, "2.0")),
