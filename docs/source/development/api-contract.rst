@@ -33,8 +33,8 @@ list assigned to ``args``; values appended to it later are action arguments,
 and macros among them are recorded. A call which unpacks keyword arguments
 with ``**`` is unresolved, because they may hide a projection. A macro argument
 must be reached from ``self`` or from a parameter listed in ``MACRO_OWNERS`` in
-``scripts/extract_api.py``, such as ``image._frame``; a macro on any other
-object is unresolved.
+``scripts/extract_api.py``, such as ``image._frame``, which the function does
+not reassign; a macro on any other object is unresolved.
 
 Wrappers must be called directly as ``obj.call_action(...)`` or
 ``obj.get_value(...)``. Referencing either method without calling it, for

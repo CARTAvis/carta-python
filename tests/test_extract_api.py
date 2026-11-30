@@ -235,6 +235,19 @@ class Example:
         self.call_action("setFoo", extra)
 """,
     # A macro on an object which replay cannot find.
+    # image is only known to be an Image when it is a parameter which is not reassigned.
+    """\
+class Example:
+    def set(self):
+        image = self.session.color_blending()
+        self.call_action("setFoo", image._frame)
+""",
+    """\
+class Example:
+    def set(self, image):
+        image = self.other
+        self.call_action("setFoo", image._frame)
+""",
     """\
 class Example:
     def set(self, other):
@@ -423,6 +436,39 @@ def test_scanner_records_macros_in_unpacked_arguments(source):
 
     assert scanner.unresolved == []
     assert [(site.path, site.args) for site in scanner.sites] == [("setFoo", (("macro", "self", "", "bar"),))]
+
+
+def test_scanner_records_a_macro_on_an_image_parameter():
+    scanner = scan_source("""\
+class Example:
+    def set(self, image):
+        self.call_action("setFoo", image._frame)
+""")
+
+    assert scanner.unresolved == []
+    assert [site.args for site in scanner.sites] == [(("attr", "image._frame"),)]
+
+
+@pytest.mark.parametrize("source, match", [
+    # Image has no _region attribute.
+    ("""\
+class Image:
+    def set(self):
+        self.call_action("setFoo", self._region)
+""", "Could not resolve macro"),
+    # No object of this class is registered.
+    ("""\
+class Unregistered:
+    def set(self):
+        self.session.call_action("setFoo", self._frame)
+""", "No registered object to resolve macro"),
+])
+def test_replay_rejects_a_macro_it_cannot_resolve(source, match):
+    scanner = scan_source(source)
+    assert scanner.unresolved == []
+
+    with pytest.raises(ValueError, match=match):
+        extract.replay(extract.Registry(), scanner.sites)
 
 
 def test_macro_on_an_image_parameter_is_resolved_on_an_image():

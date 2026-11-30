@@ -191,6 +191,7 @@ class Scanner(ast.NodeVisitor):
         self.classes = []
         self.functions = []
         self.assignments = [{}]
+        self.parameters = [set()]
 
     @property
     def clazz(self):
@@ -237,7 +238,10 @@ class Scanner(ast.NodeVisitor):
         """Scan a function definition."""
         self.functions.append(node.name)
         self.assignments.append(self.local_assignments(node))
+        arguments = node.args
+        self.parameters.append({arg.arg for arg in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)})
         self.generic_visit(node)
+        self.parameters.pop()
         self.assignments.pop()
         self.functions.pop()
 
@@ -403,6 +407,17 @@ class Scanner(ast.NodeVisitor):
             return value, True
         return "", False
 
+    def known_owner(self, path):
+        """Whether replay can find the object at the start of a dotted attribute path.
+
+        That is ``self``, or a parameter listed in ``MACRO_OWNERS`` which the
+        function does not assign to.
+        """
+        root = path.split(".", 1)[0]
+        if root == "self":
+            return True
+        return root in MACRO_OWNERS and root in self.parameters[-1] and self.assignments[-1].get(root) == [UNKNOWN]
+
     def values(self, node):
         """The expressions an argument may evaluate to.
 
@@ -460,7 +475,8 @@ class Scanner(ast.NodeVisitor):
         Returns the descriptors and whether every macro was resolved. A macro
         whose target or variable is not a string constant, which is built with
         keyword arguments, or which belongs to an object not reached from
-        ``self`` or from a parameter in ``MACRO_OWNERS``, is unresolved.
+        ``self`` or from an unassigned parameter in ``MACRO_OWNERS``, is
+        unresolved.
         """
         descriptors = []
         pending = [value for node in nodes for value in self.values(node)]
@@ -476,7 +492,7 @@ class Scanner(ast.NodeVisitor):
                 pending[:0] = [element for node in value.elts for element in self.values(node)]
                 continue
             if isinstance(value, ast.Attribute) and value.attr in ("_frame", "_region"):
-                if not has_known_owner(ast.unparse(value.value)):
+                if not self.known_owner(ast.unparse(value.value)):
                     return descriptors, False
                 descriptors.append(("attr", ast.unparse(value)))
                 continue
@@ -488,7 +504,7 @@ class Scanner(ast.NodeVisitor):
             if len(value.args) != 2 or value.keywords:
                 return descriptors, False
             owner = "" if name == "Macro" else ast.unparse(value.func.value)
-            if name == "macro" and not has_known_owner(owner):
+            if name == "macro" and not self.known_owner(owner):
                 return descriptors, False
             targets, _, targets_resolved = self.strings(value.args[0])
             variables, _, variables_resolved = self.strings(value.args[1])
@@ -564,12 +580,6 @@ class Registry:
         if not instances:
             raise ValueError(f"No registered {clazz} receiver for {site.location} ({site.qualname})")
         return instances
-
-
-def has_known_owner(path):
-    """Whether replay can find the object at the start of a dotted attribute path."""
-    root = path.split(".", 1)[0]
-    return root == "self" or root in MACRO_OWNERS
 
 
 def macro_owners(registry, site, descriptor):
@@ -700,7 +710,10 @@ def replay(registry, sites):
                     add(kind, full_path, site, site.return_path, frontend_runtime_types(full_path, instance))
 
             for node in site.args:
-                for owner in macro_owners(registry, site, node):
+                owners = macro_owners(registry, site, node)
+                if not owners:
+                    raise ValueError(f"No registered object to resolve macro {node} at {site.qualname}")
+                for owner in owners:
                     macro = resolve_macro(node, owner)
                     if macro is None:
                         raise ValueError(f"Could not resolve macro {node} at {site.qualname} on {type(owner).__name__}")
