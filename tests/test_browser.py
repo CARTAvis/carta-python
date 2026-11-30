@@ -374,6 +374,37 @@ def test_new_session_with_backend_preserves_missing_url_error_when_backend_stop_
     assert browser.driver.closed is True
 
 
+@pytest.mark.parametrize("error", [FileNotFoundError("carta"), KeyboardInterrupt()])
+def test_new_session_with_backend_cleans_up_when_backend_start_raises(
+    mocker, browser_module, error
+):
+    browser = make_browser(browser_module.Browser)
+    backend = mocker.Mock(spec=Backend)
+    backend.start.side_effect = error
+    mocker.patch("carta.browser.Backend", return_value=backend)
+
+    with pytest.raises(type(error)):
+        browser.new_session_with_backend()
+
+    backend.stop.assert_called_once_with()
+    assert browser.driver.closed is True
+
+
+def test_new_session_with_backend_preserves_start_error_when_backend_stop_fails(
+    mocker, browser_module
+):
+    browser = make_browser(browser_module.Browser)
+    backend = mocker.Mock(spec=Backend)
+    backend.start.side_effect = KeyboardInterrupt()
+    backend.stop.side_effect = RuntimeError("stop failed")
+    mocker.patch("carta.browser.Backend", return_value=backend)
+
+    with pytest.raises(KeyboardInterrupt):
+        browser.new_session_with_backend()
+
+    assert browser.driver.closed is True
+
+
 @pytest.mark.parametrize("method,args", [
     ("new_session_from_url", ("http://localhost:3000?token=x",)),
     ("new_session_with_backend", ()),

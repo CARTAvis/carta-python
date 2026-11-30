@@ -12,9 +12,11 @@ from carta.color_blending import ColorBlending
 from carta.session import Session
 from carta.util import (
     CartaActionFailed,
+    CartaBadID,
     CartaBadRequest,
     CartaBadResponse,
     CartaBadSession,
+    CartaBadUrl,
     CartaMissingResponse,
     CartaRequestFailed,
     CartaUnsupportedVersion,
@@ -402,6 +404,34 @@ def test_start_and_interact_preserves_error_when_backend_stop_fails(mocker):
     mocker.patch.object(Session, "interact", side_effect=startup_error)
 
     with pytest.raises(CartaBadSession, match="startup check failed"):
+        Session.start_and_interact()
+
+    backend.stop.assert_called_once_with()
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError("carta"), KeyboardInterrupt()])
+def test_start_and_interact_stops_backend_when_backend_start_raises(mocker, error):
+    backend = mocker.Mock(spec=Backend)
+    backend.start.side_effect = error
+    mocker.patch("carta.session.Backend", return_value=backend)
+
+    with pytest.raises(type(error)):
+        Session.start_and_interact()
+
+    backend.stop.assert_called_once_with()
+
+
+@pytest.mark.parametrize("frontend_url, last_session_id, error, match", [
+    (None, None, CartaBadUrl, "Could not parse CARTA frontend URL"),
+    ("http://localhost:3000", None, CartaBadID, "Could not parse default CARTA session ID"),
+])
+def test_start_and_interact_preserves_parse_error_when_backend_stop_fails(mocker, frontend_url, last_session_id, error, match):
+    backend = mocker.Mock(spec=Backend, frontend_url=frontend_url, last_session_id=last_session_id, errors=[])
+    backend.start.return_value = True
+    backend.stop.side_effect = RuntimeError("stop failed")
+    mocker.patch("carta.session.Backend", return_value=backend)
+
+    with pytest.raises(error, match=match):
         Session.start_and_interact()
 
     backend.stop.assert_called_once_with()
