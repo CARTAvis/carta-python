@@ -11,6 +11,10 @@ from .constants import FileType, RegionType, CoordinateType, PointShape, TextPos
 from .validation import validate, Constant, IterableOf, Number, String, Point, NoneOr, Boolean, OneOf, InstanceOf, MapOf, Color, all_optional, Union, Size
 from .units import AngularSize
 
+# This member exists to match the frontend contract, but adding it through
+# the wrapper is not supported yet.
+UNSUPPORTED_REGION_TYPES = (RegionType.ANNULUS,)
+
 
 class RegionSet(BasePathMixin):
     """Utility object for collecting region-related image functions.
@@ -120,7 +124,7 @@ class RegionSet(BasePathMixin):
 
         self.session.call_action("exportRegions", directory, file_name, coordinate_type, file_type, region_ids, self.image._frame)
 
-    @validate(Constant(RegionType, exclude=(RegionType.ANNULUS,)), IterableOf(Point.NumericPoint()), Number(), String())
+    @validate(Constant(RegionType, exclude=UNSUPPORTED_REGION_TYPES), IterableOf(Point.NumericPoint()), Number(), String())
     def add_region(self, region_type, points, rotation=0, name=""):
         """Add a new region or annotation to this image.
 
@@ -614,7 +618,7 @@ class Region(BasePathMixin):
         return cls.region_class(region_type)(region_set, region_id)
 
     @classmethod
-    @validate(InstanceOf(RegionSet), Constant(RegionType, exclude=(RegionType.ANNULUS,)), IterableOf(Point.NumericPoint()), Number(), String())
+    @validate(InstanceOf(RegionSet), Constant(RegionType, exclude=UNSUPPORTED_REGION_TYPES), IterableOf(Point.NumericPoint()), Number(), String())
     def new(cls, region_set, region_type, points, rotation=0, name=""):
         """Create a new region.
 
