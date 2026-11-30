@@ -87,6 +87,13 @@ RECEIVERS = {
     "self.active_frame().regions": "RegionSet",
 }
 
+# Names of parameters which hold a wrapper object, mapped to its class. A macro
+# argument such as `image._frame` is resolved on every registered object of
+# that class.
+MACRO_OWNERS = {
+    "image": "Image",
+}
+
 ID_INDEX = re.compile(r"\[\d+\]")
 LEGACY_ANNOTATION = re.compile(r"#\s*carta-api:legacy(?:\s+until=(\S+))?\s*$")
 DYNAMIC_ANNOTATION = re.compile(r"#\s*carta-api:dynamic(?:\s+path=(\S+))?\s*$")
@@ -337,7 +344,12 @@ class Scanner(ast.NodeVisitor):
         # positional argument; call_action passes its remaining positional
         # arguments to the frontend action.
         return_path_nodes = [keyword.value for keyword in node.keywords if keyword.arg == "return_path"]
+        # **kwargs may hide a return path, so the call site cannot be resolved.
+        keywords_resolved = all(keyword.arg is not None for keyword in node.keywords)
         action_args = node.args[1:]
+        if node.args and isinstance(node.args[0], ast.Starred):
+            # call_action(*args): the elements after the path are action arguments.
+            action_args = node.args
         if node.func.attr == "get_value":
             return_path_nodes.extend(node.args[1:2])
             action_args = []
@@ -350,7 +362,7 @@ class Scanner(ast.NodeVisitor):
         if dynamic is not None:
             paths, exact = [dynamic], False
 
-        if not paths or receiver not in RECEIVERS or not return_path_resolved or not macros_resolved:
+        if not paths or receiver not in RECEIVERS or not keywords_resolved or not return_path_resolved or not macros_resolved:
             self.unresolved.append((f"carta/{self.module}:{node.lineno}", self.clazz, self.method, ast.unparse(node)))
             return
 
@@ -446,30 +458,40 @@ class Scanner(ast.NodeVisitor):
         constructed directly.
 
         Returns the descriptors and whether every macro was resolved. A macro
-        whose target or variable is not a string constant, or which is built
-        with keyword arguments, is unresolved.
+        whose target or variable is not a string constant, which is built with
+        keyword arguments, or which belongs to an object not reached from
+        ``self`` or from a parameter in ``MACRO_OWNERS``, is unresolved.
         """
         descriptors = []
-        for node in nodes:
-            for value in self.values(node):
-                if isinstance(value, ast.Attribute) and value.attr in ("_frame", "_region"):
-                    descriptors.append(("attr", ast.unparse(value)))
-                    continue
-                if not isinstance(value, ast.Call):
-                    continue
-                name = getattr(value.func, "attr", getattr(value.func, "id", ""))
-                if name not in ("macro", "Macro"):
-                    continue
-                if len(value.args) != 2 or value.keywords:
+        pending = [value for node in nodes for value in self.values(node)]
+        while pending:
+            value = pending.pop(0)
+            if isinstance(value, (ast.List, ast.Tuple)):
+                # A list unpacked into the arguments, such as call_action("setFoo", *[macro]).
+                pending[:0] = [element for node in value.elts for element in self.values(node)]
+                continue
+            if isinstance(value, ast.Attribute) and value.attr in ("_frame", "_region"):
+                if not has_known_owner(ast.unparse(value.value)):
                     return descriptors, False
-                owner = "" if name == "Macro" else ast.unparse(value.func.value)
-                targets, _, targets_resolved = self.strings(value.args[0])
-                variables, _, variables_resolved = self.strings(value.args[1])
-                if not (targets_resolved and variables_resolved and targets and variables):
-                    return descriptors, False
-                for target in targets:
-                    for variable in variables:
-                        descriptors.append(("macro", owner, target, variable))
+                descriptors.append(("attr", ast.unparse(value)))
+                continue
+            if not isinstance(value, ast.Call):
+                continue
+            name = getattr(value.func, "attr", getattr(value.func, "id", ""))
+            if name not in ("macro", "Macro"):
+                continue
+            if len(value.args) != 2 or value.keywords:
+                return descriptors, False
+            owner = "" if name == "Macro" else ast.unparse(value.func.value)
+            if name == "macro" and not has_known_owner(owner):
+                return descriptors, False
+            targets, _, targets_resolved = self.strings(value.args[0])
+            variables, _, variables_resolved = self.strings(value.args[1])
+            if not (targets_resolved and variables_resolved and targets and variables):
+                return descriptors, False
+            for target in targets:
+                for variable in variables:
+                    descriptors.append(("macro", owner, target, variable))
         return tuple(descriptors), True
 
     def paths(self, node):
@@ -539,8 +561,24 @@ class Registry:
         return instances
 
 
+def has_known_owner(path):
+    """Whether replay can find the object at the start of a dotted attribute path."""
+    root = path.split(".", 1)[0]
+    return root == "self" or root in MACRO_OWNERS
+
+
+def macro_owners(registry, site, descriptor):
+    """The registered objects on which a macro argument should be resolved."""
+    root = descriptor[1].split(".", 1)[0]
+    if root in MACRO_OWNERS:
+        return registry.by_class[MACRO_OWNERS[root]]
+    # Macros on self are resolved on the object which contains the call site,
+    # which is not necessarily the object being called.
+    return registry.by_class[site.clazz]
+
+
 def resolve_object(path, instance):
-    """Resolve a dotted attribute path rooted at ``self`` to a wrapper object."""
+    """Resolve a dotted attribute path to a wrapper object, starting at ``instance``."""
     obj = instance
     for attr in path.split(".")[1:]:
         obj = getattr(obj, attr, None)
@@ -656,14 +694,13 @@ def replay(registry, sites):
                     kind, full_path = request_path(path, args)
                     add(kind, full_path, site, site.return_path, frontend_runtime_types(full_path, instance))
 
-            # Macro arguments are resolved on the object which contains the call
-            # site, which is not necessarily the object being called.
-            for owner in registry.by_class[site.clazz]:
-                for node in site.args:
+            for node in site.args:
+                for owner in macro_owners(registry, site, node):
                     macro = resolve_macro(node, owner)
-                    if macro is not None:
-                        full_path = macro_path(macro)
-                        add("reference", full_path, site, runtime_types=frontend_runtime_types(full_path, owner))
+                    if macro is None:
+                        raise ValueError(f"Could not resolve macro {node} at {site.qualname} on {type(owner).__name__}")
+                    full_path = macro_path(macro)
+                    add("reference", full_path, site, runtime_types=frontend_runtime_types(full_path, owner))
     finally:
         Session.call_action = original
 

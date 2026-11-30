@@ -29,7 +29,12 @@ branch assigns a constant, and ``--check`` fails until the call site is
 rewritten with explicit values or annotated. ``get_value`` reads its response
 projection from either the ``return_path`` keyword or its second positional
 argument. For ``call_action(*args)``, the path is the first element of the
-list assigned to ``args``; values appended to it later are action arguments.
+list assigned to ``args``; values appended to it later are action arguments,
+and macros among them are recorded. A call which unpacks keyword arguments
+with ``**`` is unresolved, because they may hide a projection. A macro argument
+must be reached from ``self`` or from a parameter listed in ``MACRO_OWNERS`` in
+``scripts/extract_api.py``, such as ``image._frame``; a macro on any other
+object is unresolved.
 
 Wrappers must be called directly as ``obj.call_action(...)`` or
 ``obj.get_value(...)``. Referencing either method without calling it, for

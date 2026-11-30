@@ -208,6 +208,28 @@ class Example:
         args = [action]
         return self.call_action(*args)
 """,
+    # Keyword arguments unpacked with ** may hide a projection.
+    """\
+class Example:
+    def get(self, options):
+        return self.get_value("frameInfo", **options)
+""",
+    """\
+class Example:
+    def set(self, options):
+        self.call_action("setFoo", **options)
+""",
+    # A macro on an object which replay cannot find.
+    """\
+class Example:
+    def set(self, other):
+        self.call_action("setFoo", other.macro("", "bar"))
+""",
+    """\
+class Example:
+    def set(self, other):
+        self.call_action("setFoo", other._frame)
+""",
 ])
 def test_scanner_reports_partially_resolved_call_sites(source):
     scanner = scan_source(source)
@@ -362,6 +384,42 @@ class Example:
 
     assert scanner.unresolved == []
     assert [site.path for site in scanner.sites] == ["getImageDataUrl"]
+
+
+@pytest.mark.parametrize("source", [
+    # A macro appended to the list which holds the path.
+    """\
+class Example:
+    def set(self):
+        args = ["setFoo"]
+        args.append(self.macro("", "bar"))
+        self.call_action(*args)
+""",
+    # A macro in a list unpacked into the arguments.
+    """\
+class Example:
+    def set(self):
+        args = [self.macro("", "bar")]
+        self.call_action("setFoo", *args)
+""",
+])
+def test_scanner_records_macros_in_unpacked_arguments(source):
+    scanner = scan_source(source)
+
+    assert scanner.unresolved == []
+    assert [(site.path, site.args) for site in scanner.sites] == [("setFoo", (("macro", "self", "", "bar"),))]
+
+
+def test_macro_on_an_image_parameter_is_resolved_on_an_image():
+    sites, _ = extract.scan()
+    apis = extract.replay(extract.Registry(), sites)
+
+    def wrappers(path):
+        return {site.qualname for site in apis[("reference", path)].sites}
+
+    # ColorBlending.add_layer passes image._frame, which is the frame of the image, not of the color blending.
+    assert {"ColorBlending.add_layer", "ColorBlending.set_layer_image"} <= wrappers("frameMap[*]")
+    assert wrappers("imageViewConfigStore.colorBlendingImageMap[*]") == {"ColorBlending.close"}
 
 
 @pytest.mark.parametrize("annotation", ["legacy", "dynamic"])
