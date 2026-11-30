@@ -21,7 +21,7 @@ from .constants import (
     ColormapSet,
     VersionMismatchAction,
 )
-from .backend import Backend, _BackendParams, _EXECUTABLE_PATH
+from .backend import Backend, _BackendParams, _EXECUTABLE_PATH, _stop_after_error
 from .token import _ANY_TOKEN, _BACKEND_TOKEN
 from .error_messages import (
     format_frontend_version_unavailable_error,
@@ -230,15 +230,21 @@ class Session:
             ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
         backend = Backend(("--enable_scripting", *params), executable_path, remote_host, token, frontend_url_timeout, session_creation_timeout)
-        if not backend.start():
+        try:
+            started = backend.start()
+        except BaseException:
+            _stop_after_error(backend)
+            raise
+
+        if not started:
             raise CartaBadSession(f"CARTA backend exited unexpectedly:\n{''.join(backend.errors)}")
 
         if backend.frontend_url is None:
-            backend.stop()
+            _stop_after_error(backend)
             raise CartaBadUrl("Could not parse CARTA frontend URL from backend output.")
 
         if backend.last_session_id is None:
-            backend.stop()
+            _stop_after_error(backend)
             raise CartaBadID("Could not parse default CARTA session ID from backend output.")
 
         try:
@@ -252,10 +258,7 @@ class Session:
                 version_mismatch_action=version_mismatch_action,
             )
         except BaseException:
-            try:
-                backend.stop()
-            except Exception:
-                logger.exception("Failed to stop CARTA backend after session creation failed.")
+            _stop_after_error(backend)
             raise
 
     @classmethod
@@ -422,6 +425,7 @@ class Session:
             if version_mismatch_action is VersionMismatchAction.ERROR:
                 raise CartaUnsupportedVersion(message) from e
             logger.warning(message)
+            logger.debug(f"Fetching frontendVersion failed: {e.__class__.__name__}: {e}")
             return None
         except CartaScriptingException as e:
             raise CartaBadSession(

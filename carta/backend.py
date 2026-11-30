@@ -173,3 +173,11 @@ class Backend:
                 self.proc.wait()
             except ProcessLookupError:
                 logger.debug("Could not shut down backend because it was no longer running.")
+
+
+def _stop_after_error(backend):
+    """Stop a backend after a startup error without hiding that error."""
+    try:
+        backend.stop()
+    except Exception:
+        logger.exception("Failed to stop CARTA backend after session creation failed.")

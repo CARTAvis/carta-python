@@ -12,9 +12,11 @@ from carta.color_blending import ColorBlending
 from carta.session import Session
 from carta.util import (
     CartaActionFailed,
+    CartaBadID,
     CartaBadRequest,
     CartaBadResponse,
     CartaBadSession,
+    CartaBadUrl,
     CartaMissingResponse,
     CartaRequestFailed,
     CartaUnsupportedVersion,
@@ -244,6 +246,18 @@ def test_validate_session_warns_when_frontend_version_is_unavailable(
     assert not hasattr(session, "_cache")
 
 
+def test_validate_session_logs_why_frontend_version_is_unavailable(
+    session, call_action, caplog
+):
+    call_action.side_effect = CartaActionFailed("Missing action function: fetchParameter")
+
+    with caplog.at_level(logging.DEBUG, logger="carta_scripting"):
+        session._validate_session(version_mismatch_action=VersionMismatchAction.WARN)
+
+    debug = [r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG]
+    assert debug == ["Fetching frontendVersion failed: CartaActionFailed: Missing action function: fetchParameter"]
+
+
 def test_validate_session_wraps_connection_failure(session, call_action, mocker):
     session._protocol = mocker.Mock(frontend_url="http://localhost:3000")
     call_action.side_effect = CartaRequestFailed("session unavailable")
@@ -415,12 +429,41 @@ def test_interact_passes_mismatch_action(mocker):
     Session.interact(
         "http://localhost:3000?token=x",
         123,
-        version_mismatch_action=VersionMismatchAction.ERROR,
+        version_mismatch_action=VersionMismatchAction.WARN,
     )
 
     validate_session.assert_called_once_with(
         timeout=10,
-        version_mismatch_action=VersionMismatchAction.ERROR,
+        version_mismatch_action=VersionMismatchAction.WARN,
+    )
+
+
+def test_start_and_interact_passes_connection_check_options(mocker):
+    backend = mocker.Mock(
+        spec=Backend,
+        frontend_url="http://localhost:3000",
+        last_session_id=123,
+        debug_no_auth=False,
+        errors=[],
+    )
+    backend.start.return_value = True
+    mocker.patch("carta.session.Backend", return_value=backend)
+    interact = mocker.patch.object(Session, "interact")
+
+    result = Session.start_and_interact(
+        connection_check_timeout=4,
+        version_mismatch_action=VersionMismatchAction.WARN,
+    )
+
+    assert result is interact.return_value
+    interact.assert_called_once_with(
+        "http://localhost:3000",
+        123,
+        None,
+        False,
+        backend,
+        connection_check_timeout=4,
+        version_mismatch_action=VersionMismatchAction.WARN,
     )
 
 
@@ -484,6 +527,34 @@ def test_start_and_interact_preserves_error_when_backend_stop_fails(mocker):
     backend.stop.assert_called_once_with()
 
 
+@pytest.mark.parametrize("error", [FileNotFoundError("carta"), KeyboardInterrupt()])
+def test_start_and_interact_stops_backend_when_backend_start_raises(mocker, error):
+    backend = mocker.Mock(spec=Backend)
+    backend.start.side_effect = error
+    mocker.patch("carta.session.Backend", return_value=backend)
+
+    with pytest.raises(type(error)):
+        Session.start_and_interact()
+
+    backend.stop.assert_called_once_with()
+
+
+@pytest.mark.parametrize("frontend_url, last_session_id, error, match", [
+    (None, None, CartaBadUrl, "Could not parse CARTA frontend URL"),
+    ("http://localhost:3000", None, CartaBadID, "Could not parse default CARTA session ID"),
+])
+def test_start_and_interact_preserves_parse_error_when_backend_stop_fails(mocker, frontend_url, last_session_id, error, match):
+    backend = mocker.Mock(spec=Backend, frontend_url=frontend_url, last_session_id=last_session_id, errors=[])
+    backend.start.return_value = True
+    backend.stop.side_effect = RuntimeError("stop failed")
+    mocker.patch("carta.session.Backend", return_value=backend)
+
+    with pytest.raises(error, match=match):
+        Session.start_and_interact()
+
+    backend.stop.assert_called_once_with()
+
+
 def test_start_and_interact_attaches_backend_only_after_validation(mocker):
     backend = mocker.Mock(
         spec=Backend,
@@ -519,7 +590,7 @@ def test_create_passes_connection_check_options_to_browser(mocker):
         timeout=7,
         debug_no_auth=True,
         connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.ERROR,
+        version_mismatch_action=VersionMismatchAction.WARN,
     )
 
     assert result is expected_session
@@ -530,7 +601,7 @@ def test_create_passes_connection_check_options_to_browser(mocker):
         timeout=7,
         debug_no_auth=True,
         connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.ERROR,
+        version_mismatch_action=VersionMismatchAction.WARN,
     )
 
 
@@ -549,7 +620,7 @@ def test_start_and_create_passes_connection_check_options_to_browser(mocker):
         token=token,
         frontend_url_timeout=8,
         connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.ERROR,
+        version_mismatch_action=VersionMismatchAction.WARN,
     )
 
     assert result is expected_session
@@ -561,7 +632,7 @@ def test_start_and_create_passes_connection_check_options_to_browser(mocker):
         token,
         8,
         connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.ERROR,
+        version_mismatch_action=VersionMismatchAction.WARN,
     )
 # PATHS
 

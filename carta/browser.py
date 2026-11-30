@@ -18,9 +18,9 @@ except ModuleNotFoundError as error:
 else:
     _SELENIUM_IMPORT_ERROR = None
 
-from .backend import Backend, _BackendParams, _EXECUTABLE_PATH
+from .backend import Backend, _BackendParams, _EXECUTABLE_PATH, _stop_after_error
 from .constants import VersionMismatchAction
-from .util import CartaBadSession, logger
+from .util import CartaBadSession
 from .protocol import Protocol
 from .session import Session
 from .token import _ANY_TOKEN, _BACKEND_TOKEN
@@ -201,14 +201,18 @@ class Browser:
         """
 
         backend = Backend(("--no_browser", "--enable_scripting", *params), executable_path, remote_host, token, frontend_url_timeout=frontend_url_timeout, session_creation_timeout=0)
-        if not backend.start():
+        try:
+            started = backend.start()
+        except BaseException:
+            _stop_after_error(backend)
+            self._close_after_error()
+            raise
+
+        if not started:
             self.exit(f"CARTA backend exited unexpectedly:\n{''.join(backend.errors)}")
 
         if backend.frontend_url is None:
-            try:
-                backend.stop()
-            except Exception:
-                logger.exception("Failed to stop CARTA backend after session creation failed.")
+            _stop_after_error(backend)
             self.exit("Could not parse CARTA frontend URL from backend output.")
 
         try:
@@ -222,10 +226,7 @@ class Browser:
                 version_mismatch_action=version_mismatch_action,
             )
         except BaseException:
-            try:
-                backend.stop()
-            except Exception:
-                logger.exception("Failed to stop CARTA backend after session creation failed.")
+            _stop_after_error(backend)
             raise
 
     def exit(self, msg):
