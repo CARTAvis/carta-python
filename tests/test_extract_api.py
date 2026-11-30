@@ -219,6 +219,21 @@ class Example:
     def set(self, options):
         self.call_action("setFoo", **options)
 """,
+    # A list which contains itself.
+    """\
+class Example:
+    def set(self):
+        args = ["setFoo"]
+        args = [*args, self.macro("", "bar")]
+        self.call_action(*args)
+""",
+    """\
+class Example:
+    def set(self, value):
+        extra = [value]
+        extra = [extra, 1]
+        self.call_action("setFoo", extra)
+""",
     # A macro on an object which replay cannot find.
     """\
 class Example:

@@ -464,10 +464,15 @@ class Scanner(ast.NodeVisitor):
         """
         descriptors = []
         pending = [value for node in nodes for value in self.values(node)]
+        expanded = set()
         while pending:
             value = pending.pop(0)
             if isinstance(value, (ast.List, ast.Tuple)):
                 # A list unpacked into the arguments, such as call_action("setFoo", *[macro]).
+                if id(value) in expanded:
+                    # The list contains itself, for example args = [*args, macro].
+                    return descriptors, False
+                expanded.add(id(value))
                 pending[:0] = [element for node in value.elts for element in self.values(node)]
                 continue
             if isinstance(value, ast.Attribute) and value.attr in ("_frame", "_region"):
