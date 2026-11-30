@@ -296,87 +296,54 @@ def test_validate_session_reports_status_from_chained_request_failure(
     assert "Original error" not in message
 
 
-def test_interact_checks_connection_by_default(mocker):
+@pytest.fixture
+def protocol(mocker):
+    """A Protocol mock returned by ``carta.session.Protocol``."""
     protocol = mocker.Mock(frontend_url="http://localhost:3000")
     mocker.patch("carta.session.Protocol", return_value=protocol)
+    return protocol
+
+
+@pytest.fixture
+def make_backend(mocker):
+    """Return a factory for a started Backend mock returned by ``carta.session.Backend``."""
+    def make_backend(**attributes):
+        values = dict(frontend_url="http://localhost:3000", last_session_id=123, debug_no_auth=False, errors=[])
+        values.update(attributes)
+        backend = mocker.Mock(spec=Backend, **values)
+        backend.start.return_value = True
+        mocker.patch("carta.session.Backend", return_value=backend)
+        return backend
+    return make_backend
+
+
+def test_interact_checks_connection_by_default(mocker, protocol):
     validate_session = mocker.patch.object(Session, "_validate_session")
 
     session = Session.interact("http://localhost:3000?token=x", "123")
 
     assert session.session_id == 123
     assert session._protocol is protocol
-    validate_session.assert_called_once_with(
-        timeout=10,
-        version_mismatch_action=VersionMismatchAction.ERROR,
-    )
+    validate_session.assert_called_once_with(timeout=10, version_mismatch_action=VersionMismatchAction.ERROR)
 
 
-def test_interact_passes_connection_check_timeout(mocker):
-    protocol = mocker.Mock(frontend_url="http://localhost:3000")
-    mocker.patch("carta.session.Protocol", return_value=protocol)
+@pytest.mark.parametrize("options, expected", [
+    ({"connection_check_timeout": 4}, {"timeout": 4, "version_mismatch_action": VersionMismatchAction.ERROR}),
+    ({"version_mismatch_action": VersionMismatchAction.WARN}, {"timeout": 10, "version_mismatch_action": VersionMismatchAction.WARN}),
+])
+def test_interact_passes_connection_check_options(mocker, protocol, options, expected):
     validate_session = mocker.patch.object(Session, "_validate_session")
 
-    Session.interact(
-        "http://localhost:3000?token=x",
-        123,
-        connection_check_timeout=4,
-    )
+    Session.interact("http://localhost:3000?token=x", 123, **options)
 
-    validate_session.assert_called_once_with(
-        timeout=4,
-        version_mismatch_action=VersionMismatchAction.ERROR,
-    )
+    validate_session.assert_called_once_with(**expected)
 
 
-def test_interact_always_validates(mocker):
-    protocol = mocker.Mock(frontend_url="http://localhost:3000")
-    mocker.patch("carta.session.Protocol", return_value=protocol)
-    validate_session = mocker.patch.object(Session, "_validate_session")
-
-    Session.interact(
-        "http://localhost:3000?token=x",
-        123,
-    )
-
-    validate_session.assert_called_once_with(
-        timeout=10,
-        version_mismatch_action=VersionMismatchAction.ERROR,
-    )
-
-
-def test_interact_passes_mismatch_action(mocker):
-    protocol = mocker.Mock(frontend_url="http://localhost:3000")
-    mocker.patch("carta.session.Protocol", return_value=protocol)
-    validate_session = mocker.patch.object(Session, "_validate_session")
-
-    Session.interact(
-        "http://localhost:3000?token=x",
-        123,
-        version_mismatch_action=VersionMismatchAction.WARN,
-    )
-
-    validate_session.assert_called_once_with(
-        timeout=10,
-        version_mismatch_action=VersionMismatchAction.WARN,
-    )
-
-
-def test_start_and_interact_passes_connection_check_options(mocker):
-    backend = mocker.Mock(
-        spec=Backend,
-        frontend_url="http://localhost:3000",
-        last_session_id=123,
-        debug_no_auth=False,
-        errors=[],
-    )
-    backend.start.return_value = True
-    mocker.patch("carta.session.Backend", return_value=backend)
+def test_start_and_interact_passes_connection_check_options(mocker, make_backend):
+    backend = make_backend()
     interact = mocker.patch.object(Session, "interact")
 
-    result = Session.start_and_interact(
-        connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.WARN,
-    )
+    result = Session.start_and_interact(connection_check_timeout=4, version_mismatch_action=VersionMismatchAction.WARN)
 
     assert result is interact.return_value
     interact.assert_called_once_with(
@@ -390,71 +357,12 @@ def test_start_and_interact_passes_connection_check_options(mocker):
     )
 
 
-def test_start_and_interact_stops_backend_when_connection_check_fails(mocker):
-    backend = mocker.Mock(
-        spec=Backend,
-        frontend_url="http://localhost:3000",
-        last_session_id=123,
-        debug_no_auth=False,
-        errors=[],
-    )
-    backend.start.return_value = True
-    mocker.patch("carta.session.Backend", return_value=backend)
-    mocker.patch.object(
-        Session,
-        "interact",
-        side_effect=CartaBadSession("startup check failed"),
-    )
-
-    with pytest.raises(CartaBadSession):
-        Session.start_and_interact()
-
-    backend.stop.assert_called_once_with()
-
-
-def test_start_and_interact_stops_backend_on_keyboard_interrupt(mocker):
-    backend = mocker.Mock(
-        spec=Backend,
-        frontend_url="http://localhost:3000",
-        last_session_id=123,
-        debug_no_auth=False,
-        errors=[],
-    )
-    backend.start.return_value = True
-    mocker.patch("carta.session.Backend", return_value=backend)
-    mocker.patch.object(Session, "interact", side_effect=KeyboardInterrupt)
-
-    with pytest.raises(KeyboardInterrupt):
-        Session.start_and_interact()
-
-    backend.stop.assert_called_once_with()
-
-
-def test_start_and_interact_preserves_error_when_backend_stop_fails(mocker):
-    backend = mocker.Mock(
-        spec=Backend,
-        frontend_url="http://localhost:3000",
-        last_session_id=123,
-        debug_no_auth=False,
-        errors=[],
-    )
-    backend.start.return_value = True
-    backend.stop.side_effect = RuntimeError("stop failed")
-    mocker.patch("carta.session.Backend", return_value=backend)
-    startup_error = CartaBadSession("startup check failed")
-    mocker.patch.object(Session, "interact", side_effect=startup_error)
-
-    with pytest.raises(CartaBadSession, match="startup check failed"):
-        Session.start_and_interact()
-
-    backend.stop.assert_called_once_with()
-
-
-@pytest.mark.parametrize("error", [FileNotFoundError("carta"), KeyboardInterrupt()])
-def test_start_and_interact_stops_backend_when_backend_start_raises(mocker, error):
-    backend = mocker.Mock(spec=Backend)
-    backend.start.side_effect = error
-    mocker.patch("carta.session.Backend", return_value=backend)
+@pytest.mark.parametrize("error", [CartaBadSession("startup check failed"), KeyboardInterrupt()])
+@pytest.mark.parametrize("stop_error", [None, RuntimeError("stop failed")])
+def test_start_and_interact_stops_backend_when_connection_check_fails(mocker, make_backend, error, stop_error):
+    backend = make_backend()
+    backend.stop.side_effect = stop_error
+    mocker.patch.object(Session, "interact", side_effect=error)
 
     with pytest.raises(type(error)):
         Session.start_and_interact()
@@ -462,13 +370,14 @@ def test_start_and_interact_stops_backend_when_backend_start_raises(mocker, erro
     backend.stop.assert_called_once_with()
 
 
-def test_start_and_interact_preserves_start_error_when_backend_stop_fails(mocker):
-    backend = mocker.Mock(spec=Backend)
-    backend.start.side_effect = FileNotFoundError("carta")
-    backend.stop.side_effect = RuntimeError("stop failed")
-    mocker.patch("carta.session.Backend", return_value=backend)
+@pytest.mark.parametrize("error", [FileNotFoundError("carta"), KeyboardInterrupt()])
+@pytest.mark.parametrize("stop_error", [None, RuntimeError("stop failed")])
+def test_start_and_interact_stops_backend_when_backend_start_raises(make_backend, error, stop_error):
+    backend = make_backend()
+    backend.start.side_effect = error
+    backend.stop.side_effect = stop_error
 
-    with pytest.raises(FileNotFoundError, match="carta"):
+    with pytest.raises(type(error)):
         Session.start_and_interact()
 
     backend.stop.assert_called_once_with()
@@ -478,11 +387,9 @@ def test_start_and_interact_preserves_start_error_when_backend_stop_fails(mocker
     (None, None, CartaBadUrl, "Could not parse CARTA frontend URL"),
     ("http://localhost:3000", None, CartaBadID, "Could not parse default CARTA session ID"),
 ])
-def test_start_and_interact_preserves_parse_error_when_backend_stop_fails(mocker, frontend_url, last_session_id, error, match):
-    backend = mocker.Mock(spec=Backend, frontend_url=frontend_url, last_session_id=last_session_id, errors=[])
-    backend.start.return_value = True
+def test_start_and_interact_preserves_parse_error_when_backend_stop_fails(make_backend, frontend_url, last_session_id, error, match):
+    backend = make_backend(frontend_url=frontend_url, last_session_id=last_session_id)
     backend.stop.side_effect = RuntimeError("stop failed")
-    mocker.patch("carta.session.Backend", return_value=backend)
 
     with pytest.raises(error, match=match):
         Session.start_and_interact()
@@ -490,16 +397,8 @@ def test_start_and_interact_preserves_parse_error_when_backend_stop_fails(mocker
     backend.stop.assert_called_once_with()
 
 
-def test_start_and_interact_attaches_backend_only_after_validation(mocker):
-    backend = mocker.Mock(
-        spec=Backend,
-        frontend_url="http://localhost:3000",
-        last_session_id=123,
-        debug_no_auth=True,
-        errors=[],
-    )
-    backend.start.return_value = True
-    mocker.patch("carta.session.Backend", return_value=backend)
+def test_start_and_interact_attaches_backend_only_after_validation(make_backend):
+    backend = make_backend(debug_no_auth=True)
 
     class FailingSession(Session):
         def _validate_session(self, **kwargs):

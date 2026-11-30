@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from carta.constants import VersionMismatchAction
-from carta.util import CartaBadSession, CartaValidationFailed
+from carta.util import CartaBadSession, CartaBadToken, CartaUnsupportedVersion, CartaValidationFailed
 
 
 class FakeElement:
@@ -52,18 +52,39 @@ def browser_module():
     return carta.browser
 
 
-@pytest.fixture
-def util_module():
-    pytest.importorskip("selenium")
-    import carta.util
-
-    return carta.util
-
-
 def make_browser(browser_class, session_id="123", close_error=None):
     browser = browser_class.__new__(browser_class)
     browser.driver = FakeDriver(session_id=session_id, close_error=close_error)
     return browser
+
+
+@pytest.fixture
+def protocol(mocker):
+    """A backend-auth Protocol mock returned by ``carta.browser.Protocol``."""
+    protocol = mocker.Mock(controller_auth=False, frontend_url="http://localhost:3000")
+    mocker.patch("carta.browser.Protocol", return_value=protocol)
+    return protocol
+
+
+@pytest.fixture
+def session(mocker):
+    """A Session mock returned by ``carta.browser.Session``."""
+    session = mocker.Mock()
+    mocker.patch("carta.browser.Session", return_value=session)
+    return session
+
+
+@pytest.fixture
+def make_backend(mocker):
+    """Return a factory for a started Backend mock returned by ``carta.browser.Backend``."""
+    def make_backend(**attributes):
+        values = dict(frontend_url="http://localhost:3000", token=BackendToken("token"), debug_no_auth=False, errors=[])
+        values.update(attributes)
+        backend = mocker.Mock(spec=Backend, **values)
+        backend.start.return_value = True
+        mocker.patch("carta.browser.Backend", return_value=backend)
+        return backend
+    return make_backend
 
 
 def test_browser_imports_without_selenium(monkeypatch):
@@ -94,133 +115,64 @@ def test_browser_imports_without_selenium(monkeypatch):
     assert error.value.__cause__ is module._SELENIUM_IMPORT_ERROR
 
 
-def test_new_session_from_url_runs_connection_check_after_parsing_session_id(
-    mocker, browser_module
-):
+def test_new_session_from_url_runs_connection_check_after_parsing_session_id(mocker, browser_module, protocol):
     browser = make_browser(browser_module.Browser)
-    protocol = mocker.Mock(controller_auth=False, frontend_url="http://localhost:3000")
-    mocker.patch("carta.browser.Protocol", return_value=protocol)
     session = mocker.Mock()
     session_class = mocker.patch("carta.browser.Session", return_value=session)
 
-    result = browser.new_session_from_url(
-        "http://localhost:3000?token=x",
-        connection_check_timeout=5,
-    )
+    result = browser.new_session_from_url("http://localhost:3000?token=x", connection_check_timeout=5)
 
     assert result is session
     session_class.assert_called_once_with(123, protocol)
-    session._validate_session.assert_called_once_with(
-        timeout=5,
-        version_mismatch_action=VersionMismatchAction.ERROR,
-    )
+    session._validate_session.assert_called_once_with(timeout=5, version_mismatch_action=VersionMismatchAction.ERROR)
     session._attach_resources.assert_called_once_with(browser=browser, backend=None)
     assert browser.driver.closed is False
 
 
-def test_new_session_from_url_passes_mismatch_action(
-    mocker, browser_module
-):
+def test_new_session_from_url_passes_mismatch_action(browser_module, protocol, session):
     browser = make_browser(browser_module.Browser)
-    protocol = mocker.Mock(controller_auth=False, frontend_url="http://localhost:3000")
-    mocker.patch("carta.browser.Protocol", return_value=protocol)
-    session = mocker.Mock()
-    mocker.patch("carta.browser.Session", return_value=session)
 
-    browser.new_session_from_url(
-        "http://localhost:3000?token=x",
-        version_mismatch_action=VersionMismatchAction.WARN,
-    )
+    browser.new_session_from_url("http://localhost:3000?token=x", version_mismatch_action=VersionMismatchAction.WARN)
 
-    session._validate_session.assert_called_once_with(
-        timeout=10,
-        version_mismatch_action=VersionMismatchAction.WARN,
-    )
+    session._validate_session.assert_called_once_with(timeout=10, version_mismatch_action=VersionMismatchAction.WARN)
 
 
-def test_new_session_from_url_closes_browser_and_preserves_validation_error(
-    mocker, browser_module, util_module
-):
+@pytest.mark.parametrize("error", [CartaUnsupportedVersion("bad version"), KeyboardInterrupt()])
+def test_new_session_from_url_closes_browser_and_preserves_validation_error(browser_module, protocol, session, error):
     browser = make_browser(browser_module.Browser)
-    protocol = mocker.Mock(controller_auth=False, frontend_url="http://localhost:3000")
-    mocker.patch("carta.browser.Protocol", return_value=protocol)
-    session = mocker.Mock()
-    session._validate_session.side_effect = util_module.CartaUnsupportedVersion("bad version")
-    mocker.patch("carta.browser.Session", return_value=session)
+    session._validate_session.side_effect = error
 
-    with pytest.raises(util_module.CartaUnsupportedVersion):
-        browser.new_session_from_url(
-            "http://localhost:3000?token=x",
-        )
+    with pytest.raises(type(error)):
+        browser.new_session_from_url("http://localhost:3000?token=x")
 
     assert browser.driver.closed is True
 
 
-def test_new_session_from_url_closes_browser_on_keyboard_interrupt(
-    mocker, browser_module
-):
+def test_new_session_from_url_closes_browser_when_protocol_fails(mocker, browser_module):
     browser = make_browser(browser_module.Browser)
-    protocol = mocker.Mock(controller_auth=False, frontend_url="http://localhost:3000")
-    mocker.patch("carta.browser.Protocol", return_value=protocol)
-    session = mocker.Mock()
-    session._validate_session.side_effect = KeyboardInterrupt
-    mocker.patch("carta.browser.Session", return_value=session)
+    mocker.patch("carta.browser.Protocol", side_effect=CartaBadToken("bad token"))
 
-    with pytest.raises(KeyboardInterrupt):
+    with pytest.raises(CartaBadToken):
         browser.new_session_from_url("http://localhost:3000")
 
     assert browser.driver.closed is True
 
 
-def test_new_session_from_url_closes_browser_when_protocol_fails(
-    mocker, browser_module, util_module
-):
+def test_new_session_from_url_preserves_validation_error_when_close_fails(browser_module, protocol, session):
+    browser = make_browser(browser_module.Browser, close_error=RuntimeError("close failed"))
+    session._validate_session.side_effect = CartaUnsupportedVersion("bad version")
+
+    with pytest.raises(CartaUnsupportedVersion):
+        browser.new_session_from_url("http://localhost:3000?token=x")
+
+
+@pytest.mark.parametrize("error", [CartaBadSession("startup failed"), KeyboardInterrupt()])
+def test_new_session_with_backend_stops_backend_when_session_creation_fails(mocker, browser_module, make_backend, error):
     browser = make_browser(browser_module.Browser)
-    mocker.patch("carta.browser.Protocol", side_effect=util_module.CartaBadToken("bad token"))
+    backend = make_backend()
+    mocker.patch.object(browser, "new_session_from_url", side_effect=error)
 
-    with pytest.raises(util_module.CartaBadToken):
-        browser.new_session_from_url("http://localhost:3000")
-
-    assert browser.driver.closed is True
-
-
-def test_new_session_from_url_preserves_validation_error_when_close_fails(
-    mocker, browser_module, util_module
-):
-    close_error = RuntimeError("close failed")
-    browser = make_browser(browser_module.Browser, close_error=close_error)
-    protocol = mocker.Mock(controller_auth=False, frontend_url="http://localhost:3000")
-    mocker.patch("carta.browser.Protocol", return_value=protocol)
-    session = mocker.Mock()
-    session._validate_session.side_effect = util_module.CartaUnsupportedVersion("bad version")
-    mocker.patch("carta.browser.Session", return_value=session)
-
-    with pytest.raises(util_module.CartaUnsupportedVersion):
-        browser.new_session_from_url(
-            "http://localhost:3000?token=x",
-        )
-
-
-def test_new_session_with_backend_stops_backend_when_session_creation_fails(
-    mocker, browser_module, util_module
-):
-    browser = make_browser(browser_module.Browser)
-    backend = mocker.Mock(
-        spec=Backend,
-        frontend_url="http://localhost:3000",
-        token=BackendToken("token"),
-        debug_no_auth=False,
-        errors=[],
-    )
-    backend.start.return_value = True
-    mocker.patch("carta.browser.Backend", return_value=backend)
-    mocker.patch.object(
-        browser,
-        "new_session_from_url",
-        side_effect=util_module.CartaBadSession("startup failed"),
-    )
-
-    with pytest.raises(util_module.CartaBadSession):
+    with pytest.raises(type(error)):
         browser.new_session_with_backend()
 
     backend.stop.assert_called_once_with()
@@ -235,99 +187,44 @@ def test_new_session_with_backend_stops_backend_when_session_creation_fails(
     )
 
 
-def test_new_session_with_backend_stops_backend_on_keyboard_interrupt(
-    mocker, browser_module
-):
+def test_new_session_with_backend_preserves_error_when_backend_stop_fails(mocker, browser_module, make_backend):
     browser = make_browser(browser_module.Browser)
-    backend = mocker.Mock(
-        spec=Backend,
-        frontend_url="http://localhost:3000",
-        token=BackendToken("token"),
-        debug_no_auth=False,
-        errors=[],
-    )
-    backend.start.return_value = True
-    mocker.patch("carta.browser.Backend", return_value=backend)
-    mocker.patch.object(browser, "new_session_from_url", side_effect=KeyboardInterrupt)
-
-    with pytest.raises(KeyboardInterrupt):
-        browser.new_session_with_backend()
-
-    backend.stop.assert_called_once_with()
-
-
-def test_new_session_with_backend_preserves_error_when_backend_stop_fails(
-    mocker, browser_module, util_module
-):
-    browser = make_browser(browser_module.Browser)
-    backend = mocker.Mock(
-        spec=Backend,
-        frontend_url="http://localhost:3000",
-        token=BackendToken("token"),
-        debug_no_auth=False,
-        errors=[],
-    )
-    backend.start.return_value = True
+    backend = make_backend()
     backend.stop.side_effect = RuntimeError("stop failed")
-    mocker.patch("carta.browser.Backend", return_value=backend)
-    startup_error = util_module.CartaBadSession("startup failed")
-    mocker.patch.object(browser, "new_session_from_url", side_effect=startup_error)
+    mocker.patch.object(browser, "new_session_from_url", side_effect=CartaBadSession("startup failed"))
 
-    with pytest.raises(util_module.CartaBadSession, match="startup failed"):
+    with pytest.raises(CartaBadSession, match="startup failed"):
         browser.new_session_with_backend()
 
     backend.stop.assert_called_once_with()
 
 
-def test_new_session_with_backend_attaches_resources_only_after_validation(
-    mocker, browser_module, util_module
-):
+def test_new_session_with_backend_attaches_resources_only_after_validation(mocker, browser_module, make_backend):
     browser = make_browser(browser_module.Browser)
-    backend = mocker.Mock(
-        spec=Backend,
-        frontend_url="http://localhost:3000",
-        token=BackendToken("token"),
-        debug_no_auth=True,
-        errors=[],
-    )
-    backend.start.return_value = True
-    mocker.patch("carta.browser.Backend", return_value=backend)
+    backend = make_backend(debug_no_auth=True)
 
     class FailingSession(browser_module.Session):
         def _validate_session(self, **kwargs):
             assert self._browser is None
             assert self._backend is None
-            raise util_module.CartaBadSession("startup failed")
+            raise CartaBadSession("startup failed")
 
     mocker.patch("carta.browser.Session", FailingSession)
 
-    with pytest.raises(util_module.CartaBadSession, match="startup failed"):
+    with pytest.raises(CartaBadSession, match="startup failed"):
         browser.new_session_with_backend()
 
     assert browser.driver.closed is True
     backend.stop.assert_called_once_with()
 
 
-def test_new_session_with_backend_passes_version_options(
-    mocker, browser_module
-):
+def test_new_session_with_backend_passes_version_options(mocker, browser_module, make_backend):
     browser = make_browser(browser_module.Browser)
-    backend = mocker.Mock(
-        spec=Backend,
-        frontend_url="http://localhost:3000",
-        token=BackendToken("token"),
-        debug_no_auth=False,
-        errors=[],
-    )
-    backend.start.return_value = True
-    mocker.patch("carta.browser.Backend", return_value=backend)
+    backend = make_backend()
     session = mocker.Mock()
     new_session = mocker.patch.object(browser, "new_session_from_url", return_value=session)
 
-    result = browser.new_session_with_backend(
-        connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.WARN,
-    )
+    result = browser.new_session_with_backend(connection_check_timeout=4, version_mismatch_action=VersionMismatchAction.WARN)
 
     assert result is session
     new_session.assert_called_once_with(
@@ -341,33 +238,13 @@ def test_new_session_with_backend_passes_version_options(
     )
 
 
-def test_new_session_with_backend_stops_backend_when_frontend_url_missing(
-    mocker, browser_module, util_module
-):
+@pytest.mark.parametrize("stop_error", [None, RuntimeError("stop failed")])
+def test_new_session_with_backend_stops_backend_when_frontend_url_missing(browser_module, make_backend, stop_error):
     browser = make_browser(browser_module.Browser)
-    backend = mocker.Mock(frontend_url=None, errors=[])
-    backend.start.return_value = True
-    mocker.patch("carta.browser.Backend", return_value=backend)
+    backend = make_backend(frontend_url=None)
+    backend.stop.side_effect = stop_error
 
-    with pytest.raises(util_module.CartaBadSession):
-        browser.new_session_with_backend()
-
-    backend.stop.assert_called_once_with()
-
-
-def test_new_session_with_backend_preserves_missing_url_error_when_backend_stop_fails(
-    mocker, browser_module, util_module
-):
-    browser = make_browser(browser_module.Browser)
-    backend = mocker.Mock(frontend_url=None, errors=[])
-    backend.start.return_value = True
-    backend.stop.side_effect = RuntimeError("stop failed")
-    mocker.patch("carta.browser.Backend", return_value=backend)
-
-    with pytest.raises(
-        util_module.CartaBadSession,
-        match="Could not parse CARTA frontend URL from backend output",
-    ):
+    with pytest.raises(CartaBadSession, match="Could not parse CARTA frontend URL from backend output"):
         browser.new_session_with_backend()
 
     backend.stop.assert_called_once_with()
@@ -375,13 +252,12 @@ def test_new_session_with_backend_preserves_missing_url_error_when_backend_stop_
 
 
 @pytest.mark.parametrize("error", [FileNotFoundError("carta"), KeyboardInterrupt()])
-def test_new_session_with_backend_cleans_up_when_backend_start_raises(
-    mocker, browser_module, error
-):
+@pytest.mark.parametrize("stop_error", [None, RuntimeError("stop failed")])
+def test_new_session_with_backend_cleans_up_when_backend_start_raises(browser_module, make_backend, error, stop_error):
     browser = make_browser(browser_module.Browser)
-    backend = mocker.Mock(spec=Backend)
+    backend = make_backend()
     backend.start.side_effect = error
-    mocker.patch("carta.browser.Backend", return_value=backend)
+    backend.stop.side_effect = stop_error
 
     with pytest.raises(type(error)):
         browser.new_session_with_backend()
@@ -391,29 +267,12 @@ def test_new_session_with_backend_cleans_up_when_backend_start_raises(
 
 
 @pytest.mark.parametrize("start", [KeyboardInterrupt(), None])
-def test_new_session_with_backend_closes_browser_when_backend_stop_is_interrupted(mocker, browser_module, start):
+def test_new_session_with_backend_closes_browser_when_backend_stop_is_interrupted(browser_module, make_backend, start):
     browser = make_browser(browser_module.Browser)
     # start=None: the backend starts but prints no frontend URL.
-    backend = mocker.Mock(spec=Backend, frontend_url=None, errors=[])
+    backend = make_backend(frontend_url=None)
     backend.start.side_effect = start
-    backend.start.return_value = True
     backend.stop.side_effect = KeyboardInterrupt()
-    mocker.patch("carta.browser.Backend", return_value=backend)
-
-    with pytest.raises(KeyboardInterrupt):
-        browser.new_session_with_backend()
-
-    assert browser.driver.closed is True
-
-
-def test_new_session_with_backend_preserves_start_error_when_backend_stop_fails(
-    mocker, browser_module
-):
-    browser = make_browser(browser_module.Browser)
-    backend = mocker.Mock(spec=Backend)
-    backend.start.side_effect = KeyboardInterrupt()
-    backend.stop.side_effect = RuntimeError("stop failed")
-    mocker.patch("carta.browser.Backend", return_value=backend)
 
     with pytest.raises(KeyboardInterrupt):
         browser.new_session_with_backend()
