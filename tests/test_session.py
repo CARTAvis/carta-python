@@ -340,12 +340,41 @@ def test_interact_passes_mismatch_action(mocker):
     Session.interact(
         "http://localhost:3000?token=x",
         123,
-        version_mismatch_action=VersionMismatchAction.ERROR,
+        version_mismatch_action=VersionMismatchAction.WARN,
     )
 
     validate_session.assert_called_once_with(
         timeout=10,
-        version_mismatch_action=VersionMismatchAction.ERROR,
+        version_mismatch_action=VersionMismatchAction.WARN,
+    )
+
+
+def test_start_and_interact_passes_connection_check_options(mocker):
+    backend = mocker.Mock(
+        spec=Backend,
+        frontend_url="http://localhost:3000",
+        last_session_id=123,
+        debug_no_auth=False,
+        errors=[],
+    )
+    backend.start.return_value = True
+    mocker.patch("carta.session.Backend", return_value=backend)
+    interact = mocker.patch.object(Session, "interact")
+
+    result = Session.start_and_interact(
+        connection_check_timeout=4,
+        version_mismatch_action=VersionMismatchAction.WARN,
+    )
+
+    assert result is interact.return_value
+    interact.assert_called_once_with(
+        "http://localhost:3000",
+        123,
+        None,
+        False,
+        backend,
+        connection_check_timeout=4,
+        version_mismatch_action=VersionMismatchAction.WARN,
     )
 
 
@@ -472,7 +501,7 @@ def test_create_passes_connection_check_options_to_browser(mocker):
         timeout=7,
         debug_no_auth=True,
         connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.ERROR,
+        version_mismatch_action=VersionMismatchAction.WARN,
     )
 
     assert result is expected_session
@@ -483,7 +512,7 @@ def test_create_passes_connection_check_options_to_browser(mocker):
         timeout=7,
         debug_no_auth=True,
         connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.ERROR,
+        version_mismatch_action=VersionMismatchAction.WARN,
     )
 
 
@@ -502,7 +531,7 @@ def test_start_and_create_passes_connection_check_options_to_browser(mocker):
         token=token,
         frontend_url_timeout=8,
         connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.ERROR,
+        version_mismatch_action=VersionMismatchAction.WARN,
     )
 
     assert result is expected_session
@@ -514,7 +543,7 @@ def test_start_and_create_passes_connection_check_options_to_browser(mocker):
         token,
         8,
         connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.ERROR,
+        version_mismatch_action=VersionMismatchAction.WARN,
     )
 # PATHS
 

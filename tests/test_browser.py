@@ -129,12 +129,12 @@ def test_new_session_from_url_passes_mismatch_action(
 
     browser.new_session_from_url(
         "http://localhost:3000?token=x",
-        version_mismatch_action=VersionMismatchAction.ERROR,
+        version_mismatch_action=VersionMismatchAction.WARN,
     )
 
     session._validate_session.assert_called_once_with(
         timeout=10,
-        version_mismatch_action=VersionMismatchAction.ERROR,
+        version_mismatch_action=VersionMismatchAction.WARN,
     )
 
 
@@ -326,7 +326,7 @@ def test_new_session_with_backend_passes_version_options(
 
     result = browser.new_session_with_backend(
         connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.ERROR,
+        version_mismatch_action=VersionMismatchAction.WARN,
     )
 
     assert result is session
@@ -337,7 +337,7 @@ def test_new_session_with_backend_passes_version_options(
         timeout=10,
         debug_no_auth=False,
         connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.ERROR,
+        version_mismatch_action=VersionMismatchAction.WARN,
     )
 
 
