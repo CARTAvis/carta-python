@@ -470,11 +470,9 @@ class Session:
         except CartaActionFailed as error:
             version = getattr(self, "_cache", {}).get("carta_version")
             suggestions = action_failure_compatibility_suggestions(version, str(error))
-            if not suggestions:
-                raise
-
-            # Preserve the original exception instance while making enrichment idempotent.
-            error._add_compatibility_suggestions(suggestions)
+            if suggestions:
+                # Add the suggestions to the same exception, so callers can still catch it.
+                error._add_compatibility_suggestions(suggestions)
             raise
 
     def get_value(self, path, return_path=None):
