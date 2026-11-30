@@ -204,16 +204,22 @@ class Browser:
         try:
             started = backend.start()
         except BaseException:
-            _stop_after_error(backend)
-            self._close_after_error()
+            # Close the browser even if stopping the backend is interrupted.
+            try:
+                _stop_after_error(backend)
+            finally:
+                self._close_after_error()
             raise
 
         if not started:
             self.exit(f"CARTA backend exited unexpectedly:\n{''.join(backend.errors)}")
 
         if backend.frontend_url is None:
-            _stop_after_error(backend)
-            self.exit("Could not parse CARTA frontend URL from backend output.")
+            try:
+                _stop_after_error(backend)
+            finally:
+                self._close_after_error()
+            raise CartaBadSession("Could not parse CARTA frontend URL from backend output.")
 
         try:
             return self.new_session_from_url(

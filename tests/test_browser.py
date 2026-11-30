@@ -390,6 +390,22 @@ def test_new_session_with_backend_cleans_up_when_backend_start_raises(
     assert browser.driver.closed is True
 
 
+@pytest.mark.parametrize("start", [KeyboardInterrupt(), None])
+def test_new_session_with_backend_closes_browser_when_backend_stop_is_interrupted(mocker, browser_module, start):
+    browser = make_browser(browser_module.Browser)
+    # start=None: the backend starts but prints no frontend URL.
+    backend = mocker.Mock(spec=Backend, frontend_url=None, errors=[])
+    backend.start.side_effect = start
+    backend.start.return_value = True
+    backend.stop.side_effect = KeyboardInterrupt()
+    mocker.patch("carta.browser.Backend", return_value=backend)
+
+    with pytest.raises(KeyboardInterrupt):
+        browser.new_session_with_backend()
+
+    assert browser.driver.closed is True
+
+
 def test_new_session_with_backend_preserves_start_error_when_backend_stop_fails(
     mocker, browser_module
 ):
