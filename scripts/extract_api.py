@@ -43,7 +43,8 @@ import pathlib
 import re
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 
 from carta.color_blending import ColorBlending, Layer  # noqa: E402
 from carta.constants import RegionType  # noqa: E402
@@ -51,8 +52,6 @@ from carta.image import Image  # noqa: E402
 from carta.region import Region, RegionSet  # noqa: E402
 from carta.session import Session  # noqa: E402
 from carta.util import Macro  # noqa: E402
-
-ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 PACKAGE = ROOT / "carta"
 
@@ -107,6 +106,15 @@ FRONTEND_ROOT_TYPES = {
 # Marks a value which the static scan cannot reduce to a constant, such as a
 # function parameter or a loop over a computed iterable.
 UNKNOWN = object()
+
+
+class Unresolved(Exception):
+    """Raised when a call site cannot be reduced to constants."""
+
+
+def named_parameters(arguments):
+    """The parameters of a function which have their own name, without ``*args`` and ``**kwargs``."""
+    return (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -238,8 +246,7 @@ class Scanner(ast.NodeVisitor):
         """Scan a function definition."""
         self.functions.append(node.name)
         self.assignments.append(self.local_assignments(node))
-        arguments = node.args
-        self.parameters.append({arg.arg for arg in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)})
+        self.parameters.append({arg.arg for arg in named_parameters(node.args)})
         self.generic_visit(node)
         self.parameters.pop()
         self.assignments.pop()
@@ -257,8 +264,7 @@ class Scanner(ast.NodeVisitor):
 
         # A parameter can be bound to anything by the caller, even if the
         # function also assigns a default to it.
-        arguments = node.args
-        for arg in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs, arguments.vararg, arguments.kwarg):
+        for arg in (*named_parameters(node.args), node.args.vararg, node.args.kwarg):
             if arg is not None:
                 assignments[arg.arg].append(UNKNOWN)
 
@@ -267,37 +273,37 @@ class Scanner(ast.NodeVisitor):
                 if isinstance(name, ast.Name):
                     assignments[name.id].append(UNKNOWN)
 
+        def bind(target, value):
+            if isinstance(target, ast.Name):
+                assignments[target.id].append(value)
+            else:
+                bind_unknown(target)
+
+        def bind_loop(loop):
+            if not isinstance(loop.iter, (ast.List, ast.Tuple, ast.Set)):
+                bind_unknown(loop.target)
+                return
+            targets = loop.target.elts if isinstance(loop.target, ast.Tuple) else [loop.target]
+            for item in loop.iter.elts:
+                values = item.elts if isinstance(item, ast.Tuple) else [item]
+                if len(targets) != len(values):
+                    bind_unknown(loop.target)
+                    continue
+                for target, value in zip(targets, values):
+                    bind(target, value)
+
         for child in ast.walk(node):
             if isinstance(child, ast.Assign):
                 for target in child.targets:
-                    if isinstance(target, ast.Name):
-                        assignments[target.id].append(child.value)
-                    else:
-                        bind_unknown(target)
+                    bind(target, child.value)
             elif isinstance(child, (ast.AugAssign, ast.AnnAssign)):
                 bind_unknown(child.target)
             elif isinstance(child, ast.NamedExpr):
-                assignments[child.target.id].append(child.value)
+                bind(child.target, child.value)
             elif isinstance(child, ast.Call) and getattr(child.func, "attr", "") in ("append", "extend") and isinstance(child.func.value, ast.Name):
                 assignments[child.func.value.id].extend(Appended(arg) for arg in child.args)
             elif isinstance(child, (ast.For, ast.comprehension)):
-                targets = child.target.elts if isinstance(child.target, ast.Tuple) else [child.target]
-                items = child.iter.elts if isinstance(child.iter, (ast.List, ast.Tuple, ast.Set)) else None
-                if items is None:
-                    for target in targets:
-                        bind_unknown(target)
-                    continue
-                for item in items:
-                    values = item.elts if isinstance(item, ast.Tuple) else [item]
-                    if len(targets) != len(values):
-                        for target in targets:
-                            bind_unknown(target)
-                        continue
-                    for target, value in zip(targets, values):
-                        if isinstance(target, ast.Name):
-                            assignments[target.id].append(value)
-                        else:
-                            bind_unknown(target)
+                bind_loop(child)
             elif isinstance(child, (ast.With, ast.AsyncWith)):
                 for item in child.items:
                     if item.optional_vars is not None:
@@ -305,9 +311,13 @@ class Scanner(ast.NodeVisitor):
 
         return assignments
 
+    def report(self, node, text):
+        """Report a call site which cannot be resolved."""
+        self.unresolved.append((f"carta/{self.module}:{node.lineno}", self.clazz, self.method, text))
+
     def report_indirect(self, node, description):
         """Report a wrapper used indirectly, whose call sites cannot be found."""
-        self.unresolved.append((f"carta/{self.module}:{node.lineno}", self.clazz, self.method, f"{ast.unparse(node)}  # {description}"))
+        self.report(node, f"{ast.unparse(node)}  # {description}")
 
     def visit_Attribute(self, node):
         """Report a wrapper method referenced without being called directly.
@@ -317,7 +327,7 @@ class Scanner(ast.NodeVisitor):
         from the manifest without any error.
         """
         self.generic_visit(node)
-        # PLUMBING is deliberately not honoured here: plumbing may call another
+        # PLUMBING is not checked here on purpose: plumbing may call another
         # wrapper directly, but an alias would hide that call as well.
         if node.attr in WRAPPERS and isinstance(node.ctx, ast.Load) and id(node) not in self.called:
             self.report_indirect(node, "referenced without being called; call it directly")
@@ -348,64 +358,71 @@ class Scanner(ast.NodeVisitor):
         # positional argument; call_action passes its remaining positional
         # arguments to the frontend action.
         return_path_nodes = [keyword.value for keyword in node.keywords if keyword.arg == "return_path"]
-        # **kwargs may hide a return path, so the call site cannot be resolved.
-        keywords_resolved = all(keyword.arg is not None for keyword in node.keywords)
-        action_args = node.args[1:]
-        if node.args and isinstance(node.args[0], ast.Starred):
-            # call_action(*args): the elements after the path are action arguments.
-            action_args = node.args
         if node.func.attr == "get_value":
             return_path_nodes.extend(node.args[1:2])
             action_args = []
-        return_path, return_path_resolved = self.return_path(return_path_nodes)
-
-        args, macros_resolved = self.macro_args(action_args)
-        paths, exact = self.paths(node.args[0] if node.args else None)
+        elif node.args and isinstance(node.args[0], ast.Starred):
+            # call_action(*args): the elements after the path are action arguments.
+            action_args = node.args
+        else:
+            action_args = node.args[1:]
 
         dynamic = self.dynamic_annotation(node)
-        if dynamic is not None:
-            paths, exact = [dynamic], False
-
-        if not paths or receiver not in RECEIVERS or not keywords_resolved or not return_path_resolved or not macros_resolved:
-            self.unresolved.append((f"carta/{self.module}:{node.lineno}", self.clazz, self.method, ast.unparse(node)))
+        try:
+            if receiver not in RECEIVERS:
+                raise Unresolved
+            if any(keyword.arg is None for keyword in node.keywords):
+                # **kwargs may hide a return path.
+                raise Unresolved
+            return_path = self.return_path(return_path_nodes)
+            args = self.macro_args(action_args)
+            if dynamic is None:
+                paths, exact = self.paths(node.args[0] if node.args else None)
+            else:
+                paths, exact = [dynamic], False
+        except Unresolved:
+            self.report(node, ast.unparse(node))
             return
 
         legacy, legacy_until = self.legacy_annotation(node)
         for path in paths:
             self.sites.append(
                 Site(
-                    self.module,
-                    node.lineno,
-                    self.clazz,
-                    self.method,
-                    node.func.attr,
-                    receiver,
-                    path,
-                    exact,
-                    return_path,
-                    args,
-                    dynamic is not None,
-                    legacy,
-                    legacy_until,
+                    module=self.module,
+                    line=node.lineno,
+                    clazz=self.clazz,
+                    method=self.method,
+                    wrapper=node.func.attr,
+                    receiver=receiver,
+                    path=path,
+                    exact=exact,
+                    return_path=return_path,
+                    args=args,
+                    dynamic=dynamic is not None,
+                    legacy=legacy,
+                    legacy_until=legacy_until,
                 )
             )
 
     @staticmethod
     def return_path(nodes):
-        """The literal response projection of a call site, and whether it is literal."""
+        """The literal response projection of a call site.
+
+        Raises :obj:`Unresolved` if the projection is not a literal.
+        """
         if not nodes:
-            return "", True
+            return ""
         if len(nodes) > 1:
-            return "", False
+            raise Unresolved
         try:
             value = ast.literal_eval(nodes[0])
         except (ValueError, TypeError, SyntaxError):
-            return "", False
+            raise Unresolved
         if value is None:
-            return "", True
+            return ""
         if isinstance(value, (str, list, dict)):
-            return value, True
-        return "", False
+            return value
+        raise Unresolved
 
     def known_owner(self, path):
         """Whether replay can find the object at the start of a dotted attribute path.
@@ -436,18 +453,18 @@ class Scanner(ast.NodeVisitor):
     def strings(self, node, *, allow_globs=False, depth=0):
         """The string constants an argument may evaluate to.
 
-        Returns the strings, whether they are all exact, and whether every
-        candidate value was resolved. Resolution is all-or-nothing: if any
-        candidate is not a string constant (or, with ``allow_globs``, an
-        f-string), the call site is reported as unresolved instead of being
-        recorded with only the candidates which happen to be constants.
+        Returns the strings and whether they are all exact. Resolution is
+        all-or-nothing: if any candidate is not a string constant (or, with
+        ``allow_globs``, an f-string), this raises :obj:`Unresolved`, so the
+        call site is reported instead of being recorded with only the
+        candidates which happen to be constants.
         """
         strings, exact = [], True
         if depth > 10:
-            return [], True, False
+            raise Unresolved
         for value in self.values(node):
             if value is UNKNOWN:
-                return [], True, False
+                raise Unresolved
             if isinstance(value, ast.Constant) and isinstance(value.value, str):
                 strings.append(value.value)
             elif allow_globs and isinstance(value, ast.JoinedStr):
@@ -456,14 +473,12 @@ class Scanner(ast.NodeVisitor):
             elif isinstance(value, (ast.List, ast.Tuple, ast.Name, ast.IfExp)):
                 elements = value.elts if isinstance(value, (ast.List, ast.Tuple)) else [value]
                 for element in elements:
-                    nested, nested_exact, resolved = self.strings(element, allow_globs=allow_globs, depth=depth + 1)
-                    if not resolved:
-                        return [], True, False
+                    nested, nested_exact = self.strings(element, allow_globs=allow_globs, depth=depth + 1)
                     strings.extend(nested)
                     exact &= nested_exact
             else:
-                return [], True, False
-        return strings, exact, True
+                raise Unresolved
+        return strings, exact
 
     def macro_args(self, nodes):
         """Descriptors for the arguments of a call site which are frontend macros.
@@ -472,11 +487,10 @@ class Scanner(ast.NodeVisitor):
         ``macro`` method of a wrapper object, or a :obj:`carta.util.Macro`
         constructed directly.
 
-        Returns the descriptors and whether every macro was resolved. A macro
-        whose target or variable is not a string constant, which is built with
-        keyword arguments, or which belongs to an object not reached from
-        ``self`` or from an unassigned parameter in ``MACRO_OWNERS``, is
-        unresolved.
+        Raises :obj:`Unresolved` for a macro whose target or variable is not a
+        string constant, which is built with keyword arguments, or which
+        belongs to an object not reached from ``self`` or from an unassigned
+        parameter in ``MACRO_OWNERS``.
         """
         descriptors = []
         pending = [value for node in nodes for value in self.values(node)]
@@ -486,14 +500,14 @@ class Scanner(ast.NodeVisitor):
             if isinstance(value, (ast.List, ast.Tuple)):
                 # A list unpacked into the arguments, such as call_action("setFoo", *[macro]).
                 if id(value) in expanded:
-                    # The list contains itself, for example args = [*args, macro].
-                    return descriptors, False
+                    # The list was already expanded, for example args = [*args, macro].
+                    raise Unresolved
                 expanded.add(id(value))
                 pending[:0] = [element for node in value.elts for element in self.values(node)]
                 continue
             if isinstance(value, ast.Attribute) and value.attr in ("_frame", "_region"):
                 if not self.known_owner(ast.unparse(value.value)):
-                    return descriptors, False
+                    raise Unresolved
                 descriptors.append(("attr", ast.unparse(value)))
                 continue
             if not isinstance(value, ast.Call):
@@ -502,44 +516,45 @@ class Scanner(ast.NodeVisitor):
             if name not in ("macro", "Macro"):
                 continue
             if len(value.args) != 2 or value.keywords:
-                return descriptors, False
+                raise Unresolved
             owner = "" if name == "Macro" else ast.unparse(value.func.value)
             if name == "macro" and not self.known_owner(owner):
-                return descriptors, False
-            targets, _, targets_resolved = self.strings(value.args[0])
-            variables, _, variables_resolved = self.strings(value.args[1])
-            if not (targets_resolved and variables_resolved and targets and variables):
-                return descriptors, False
-            for target in targets:
-                for variable in variables:
-                    descriptors.append(("macro", owner, target, variable))
-        return tuple(descriptors), True
+                raise Unresolved
+            targets, _ = self.strings(value.args[0])
+            variables, _ = self.strings(value.args[1])
+            if not (targets and variables):
+                raise Unresolved
+            descriptors.extend(("macro", owner, target, variable) for target in targets for variable in variables)
+        return tuple(descriptors)
 
     def paths(self, node):
         """The possible paths for the first argument of a call site.
 
         Returns the paths and whether they are exact. An inexact path is a glob
-        in which each interpolated value has been replaced by ``*``.
+        in which each interpolated value has been replaced by ``*``. Raises
+        :obj:`Unresolved` if there is no path or it cannot be resolved.
         """
         if node is None:
-            return [], True
+            raise Unresolved
         if isinstance(node, ast.Starred):
             # call_action(*args): the path is the first element of the list,
             # and values appended to it later are action arguments.
             if not isinstance(node.value, ast.Name):
-                return [], True
+                raise Unresolved
             heads = []
             for value in self.assignments[-1].get(node.value.id, [UNKNOWN]):
                 if isinstance(value, Appended):
                     continue
                 if not isinstance(value, (ast.List, ast.Tuple)) or not value.elts or isinstance(value.elts[0], ast.Starred):
-                    return [], True
+                    raise Unresolved
                 heads.append(value.elts[0])
             if not heads:
-                return [], True
+                raise Unresolved
             node = ast.Tuple(elts=heads, ctx=ast.Load())
-        strings, exact, resolved = self.strings(node, allow_globs=True)
-        return (strings, exact) if resolved else ([], True)
+        strings, exact = self.strings(node, allow_globs=True)
+        if not strings:
+            raise Unresolved
+        return strings, exact
 
 
 class Registry:
@@ -693,7 +708,7 @@ def replay(registry, sites):
     """
     recorded = []
     original = Session.call_action
-    Session.call_action = lambda self, path, *args, **kwargs: recorded.append((path, args, kwargs))
+    Session.call_action = lambda self, path, *args, **kwargs: recorded.append((path, args))
 
     apis = {}
 
@@ -705,18 +720,18 @@ def replay(registry, sites):
             for instance in registry.instances(site):
                 recorded.clear()
                 getattr(instance, site.wrapper)(site.path, return_path=site.return_path or None)
-                for path, args, kwargs in recorded:
+                for path, args in recorded:
                     kind, full_path = request_path(path, args)
                     add(kind, full_path, site, site.return_path, frontend_runtime_types(full_path, instance))
 
-            for node in site.args:
-                owners = macro_owners(registry, site, node)
+            for descriptor in site.args:
+                owners = macro_owners(registry, site, descriptor)
                 if not owners:
-                    raise ValueError(f"No registered object to resolve macro {node} at {site.qualname}")
+                    raise ValueError(f"No registered object to resolve macro {descriptor} at {site.qualname}")
                 for owner in owners:
-                    macro = resolve_macro(node, owner)
+                    macro = resolve_macro(descriptor, owner)
                     if macro is None:
-                        raise ValueError(f"Could not resolve macro {node} at {site.qualname} on {type(owner).__name__}")
+                        raise ValueError(f"Could not resolve macro {descriptor} at {site.qualname} on {type(owner).__name__}")
                     full_path = macro_path(macro)
                     add("reference", full_path, site, runtime_types=frontend_runtime_types(full_path, owner))
     finally:
@@ -822,11 +837,10 @@ def main():
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(dump_manifest(data))
         print(f"Wrote {len(data['apis'])} frontend APIs to {output}.")
-
-    if not args.write_manifest:
+        if failed:
+            print_unresolved(unresolved, file=sys.stderr)
+    else:
         print_report(ordered, unresolved, sites, len(registry.objects))
-    elif failed:
-        print_unresolved(unresolved, file=sys.stderr)
 
     return 1 if failed else 0
 
