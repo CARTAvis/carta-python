@@ -63,8 +63,10 @@ class VectorOverlay(BasePathMixin):
         # Avoid doing a lot of needless work for a no-op
         args = (angular_source, intensity_source, pixel_averaging, fractional_intensity, threshold_enabled, threshold, threshold_option, debiasing, q_error, u_error)
         if any(a is not None for a in args):
-            if fractional_intensity is not None:
-                fractional_intensity = bool(fractional_intensity)
+            # Boolean() also accepts 0 and 1, so send real booleans to the frontend.
+            fractional_intensity, threshold_enabled, debiasing = (
+                None if value is None else bool(value) for value in (fractional_intensity, threshold_enabled, debiasing)
+            )
             if threshold is not None and threshold_enabled is None:
                 threshold_enabled = True
             if q_error is not None and u_error is not None and debiasing is None:

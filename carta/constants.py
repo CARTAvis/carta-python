@@ -446,7 +446,7 @@ class SpectralType(FrontendEnum, StrEnum):
         The human-readable description of this type.
     units : set of :obj:`carta.constants.SpectralUnit`
         The units supported for this type.
-    default_unit : :obj:`carta.constants.SpectralUnit`
+    default_unit : :obj:`carta.constants.SpectralUnit` or None
         The default unit for this type.
     """
 
