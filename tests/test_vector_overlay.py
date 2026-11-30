@@ -84,6 +84,17 @@ def test_fractional_intensity_accepts_boolean_or_preserves_current(name, value, 
 
 
 @pytest.mark.parametrize("name", ["configure", "plot"])
+@pytest.mark.parametrize("parameter, index", [("threshold_enabled", 5), ("debiasing", 7)])
+@pytest.mark.parametrize("value", [0, 1])
+def test_flags_are_sent_as_booleans(name, parameter, index, value, vector_overlay, call_action, image_call_action, method):
+    method("macro", lambda _, attribute: f"M({attribute})")
+
+    getattr(vector_overlay, name)(**{parameter: value})
+
+    assert call_action.call_args.args[index] is bool(value)
+
+
+@pytest.mark.parametrize("name", ["configure", "plot"])
 @pytest.mark.parametrize("value", [2, -1, 0.5, "true"])
 def test_fractional_intensity_rejects_non_boolean(name, value, vector_overlay, call_action, image_call_action):
     with pytest.raises(CartaValidationFailed, match="boolean"):
