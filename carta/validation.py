@@ -983,7 +983,8 @@ def validate(*vargs):
             if len(parts) == 1:
                 return s
             for i, p in enumerate(parts):
-                if PRESERVE.match(p):
+                # Separators such as ", " between two preserved spans cannot be italicised.
+                if PRESERVE.match(p) or not p.strip(" .,"):
                     continue
                 parts[i] = ITALICISE.sub(r"\1*\2*\3", p)
             return "".join(parts)

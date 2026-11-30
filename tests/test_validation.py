@@ -126,3 +126,19 @@ def test_validate_strips_each_markup_span_from_errors(method, message):
     with pytest.raises(CartaValidationFailed) as e:
         getattr(MarkupExample(), method)("bad")
     assert str(e.value) == f"Invalid function parameter passed to {method}: {message}"
+
+
+class DocstringExample:
+    @validate(OneOf(Polarization.I, Polarization.PLINEAR))
+    def method(self, value):
+        """Example.
+
+        Parameters
+        ----------
+        value : {0}
+            A value.
+        """
+
+
+def test_docstring_does_not_italicise_separators_between_markup():
+    assert "value : *one of* ``Polarization.I``, ``Polarization.PLINEAR``\n" in DocstringExample.method.__doc__
