@@ -142,3 +142,21 @@ class DocstringExample:
 
 def test_docstring_does_not_italicise_separators_between_markup():
     assert "value : *one of* ``Polarization.I``, ``Polarization.PLINEAR``\n" in DocstringExample.method.__doc__
+
+
+class ExcludeExample:
+    @validate(Constant(Polarization, exclude=(Polarization.I, Polarization.Q)))
+    def method(self, value):
+        """Example.
+
+        Parameters
+        ----------
+        value : {0}
+            A value.
+        """
+
+
+def test_constant_names_excluded_members():
+    description = Constant(Polarization, exclude=(Polarization.I, Polarization.Q)).description
+    assert description == "a member of :obj:`carta.constants.Polarization` excluding ``Polarization.I``, ``Polarization.Q``"
+    assert "*excluding* ``Polarization.I``, ``Polarization.Q``\n" in ExcludeExample.method.__doc__
