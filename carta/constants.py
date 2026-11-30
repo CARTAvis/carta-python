@@ -15,6 +15,8 @@ class _RegisteredEnum:
     """Mixin implementation shared by externally defined enum registries."""
 
     ENUMS = {}
+    # The functional enum API cannot pass keywords to __init_subclass__, so _registered_enum sets the external name here.
+    _functional_external_name = None
 
     def __init_subclass__(cls, *, external_name=None, **kwargs):
         """Register an enum subclass by its external name."""
@@ -22,7 +24,7 @@ class _RegisteredEnum:
         if not issubclass(cls, Enum):
             return
         registry = next(base for base in cls.__mro__ if "ENUMS" in base.__dict__)
-        external_name = external_name or cls.__name__
+        external_name = external_name or _RegisteredEnum._functional_external_name or cls.__name__
         if external_name in registry.ENUMS:
             raise ValueError(f"Duplicate enum external name {external_name!r} in {registry.__name__}")
         cls.EXTERNAL_NAME = external_name
@@ -49,13 +51,11 @@ class CartaPythonEnum(_RegisteredEnum):
 
 def _registered_enum(registry, enum_type, enum_name, names, external_name=None, **kwargs):
     """Create a functional enum and register it with the requested mixin."""
-    class NamedRegistry(registry):
-        """Forward the final external name when the functional enum is built."""
-
-        def __init_subclass__(cls, **subclass_kwargs):
-            super().__init_subclass__(external_name=external_name, **subclass_kwargs)
-
-    return enum_type(enum_name, names, type=NamedRegistry, **kwargs)
+    _RegisteredEnum._functional_external_name = external_name
+    try:
+        return enum_type(enum_name, names, type=registry, **kwargs)
+    finally:
+        _RegisteredEnum._functional_external_name = None
 
 
 class ComplexComponent(CartaPythonEnum, StrEnum):

@@ -1,7 +1,7 @@
 import importlib.util
 import json
 import pathlib
-from enum import IntEnum
+from enum import Enum, IntEnum
 
 import pytest
 
@@ -40,6 +40,8 @@ def test_functional_enum_python_name_can_match_another_external_name(enum_regist
     assert issubclass(second, enum_registry)
     assert second.VALUE.value == 2
     assert "EXTERNAL_NAME" not in second.__members__
+    # No helper class appears between the registry and the enum type, for example in the API docs.
+    assert second.__bases__ == (enum_registry, IntEnum)
 
 
 def test_functional_enum_duplicate_external_name_preserves_registry(enum_registry):
@@ -49,6 +51,10 @@ def test_functional_enum_duplicate_external_name_preserves_registry(enum_registr
         constants._registered_enum(enum_registry, IntEnum, "RejectedEnum", {"VALUE": 2}, external_name="SharedName")
 
     assert enum_registry.ENUMS == {"SharedName": first}
+
+    # The rejected external name is not used by the next enum.
+    later = constants._registered_enum(enum_registry, IntEnum, "LaterEnum", {"VALUE": 3})
+    assert later.EXTERNAL_NAME == "LaterEnum"
 
 
 @pytest.mark.parametrize("external_name", [None, "PythonName"])
@@ -147,3 +153,14 @@ def test_enum_registry_rejects_duplicate_external_names():
             ("VALUE",),
             external_name="ColorMap",
         )
+
+
+def test_every_constants_enum_is_registered_once():
+    enums = [
+        value for value in vars(constants).values()
+        if isinstance(value, type) and issubclass(value, Enum) and value.__module__ == constants.__name__ and value is not constants.StrEnum
+    ]
+    registries = (constants.FrontendEnum, constants.ProtobufEnum, constants.CartaPythonEnum)
+
+    assert enums
+    assert [e.__name__ for e in enums if sum(e in r.ENUMS.values() for r in registries) != 1] == []
