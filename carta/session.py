@@ -238,15 +238,11 @@ class Session:
         if not started:
             raise CartaBadSession(f"CARTA backend exited unexpectedly:\n{''.join(backend.errors)}")
 
-        if backend.frontend_url is None:
-            _stop_after_error(backend)
-            raise CartaBadUrl("Could not parse CARTA frontend URL from backend output.")
-
-        if backend.last_session_id is None:
-            _stop_after_error(backend)
-            raise CartaBadID("Could not parse default CARTA session ID from backend output.")
-
         try:
+            if backend.frontend_url is None:
+                raise CartaBadUrl("Could not parse CARTA frontend URL from backend output.")
+            if backend.last_session_id is None:
+                raise CartaBadID("Could not parse default CARTA session ID from backend output.")
             return cls.interact(
                 backend.frontend_url,
                 backend.last_session_id,
@@ -397,12 +393,8 @@ class Session:
         """
         return self.get_value("frontendVersion")
 
-    def _fetch_frontend_version(self, timeout=None):
-        kwargs = {"response_expected": True}
-        if timeout is not None:
-            kwargs["timeout"] = timeout
-
-        return self.call_action("fetchParameter", Macro("", "frontendVersion"), **kwargs)
+    def _fetch_frontend_version(self, timeout):
+        return self.call_action("fetchParameter", Macro("", "frontendVersion"), response_expected=True, timeout=timeout)
 
     def _cache_carta_version(self, version):
         if not hasattr(self, "_cache"):
@@ -411,17 +403,14 @@ class Session:
 
     @validate(Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
     def _validate_session(self, timeout=10, version_mismatch_action=VersionMismatchAction.ERROR):
-        version_mismatch_action = VersionMismatchAction(version_mismatch_action)
+        raise_error = VersionMismatchAction(version_mismatch_action) is VersionMismatchAction.ERROR
 
         try:
             version = self._fetch_frontend_version(timeout=timeout)
         except (CartaActionFailed, CartaMissingResponse) as e:
             current = latest_compatibility()
-            message = format_frontend_version_unavailable_error(
-                current,
-                include_warn_suggestion=version_mismatch_action is VersionMismatchAction.ERROR,
-            )
-            if version_mismatch_action is VersionMismatchAction.ERROR:
+            message = format_frontend_version_unavailable_error(current, include_warn_suggestion=raise_error)
+            if raise_error:
                 raise CartaUnsupportedVersion(message) from e
             logger.warning(message)
             logger.debug(f"Fetching frontendVersion failed: {e.__class__.__name__}: {e}")
@@ -439,12 +428,8 @@ class Session:
         self._cache_carta_version(version)
         mismatches, suggestions = version_mismatch_details(version)
         if mismatches:
-            message = format_version_mismatch_error(
-                mismatches,
-                suggestions,
-                include_warn_suggestion=version_mismatch_action is VersionMismatchAction.ERROR,
-            )
-            if version_mismatch_action is VersionMismatchAction.ERROR:
+            message = format_version_mismatch_error(mismatches, suggestions, include_warn_suggestion=raise_error)
+            if raise_error:
                 raise CartaUnsupportedVersion(message)
             logger.warning(message)
         return version
