@@ -325,6 +325,12 @@ class NoneParameter(Parameter):
         return "``None``"
 
 
+def _enum_member_name(member):
+    """The name of an enum member, such as ``Polarization.I``, formatted as code for docstrings."""
+    # Not str(member): from Python 3.11, str() of an IntEnum member is only its number.
+    return f"``{type(member).__name__}.{member.name}``"
+
+
 class OneOf(Parameter):
     """A parameter which must be one of several discrete values.
 
@@ -367,14 +373,7 @@ class OneOf(Parameter):
         string
             The description.
         """
-        return f"one of {', '.join(self._option_name(o) for o in self.options)}"
-
-    @staticmethod
-    def _option_name(option):
-        # From Python 3.11, str() of an IntEnum member is only its number.
-        if isinstance(option, Enum):
-            return f"``{type(option).__name__}.{option.name}``"
-        return str(option)
+        return f"one of {', '.join(_enum_member_name(o) if isinstance(o, Enum) else str(o) for o in self.options)}"
 
 
 class Union(Parameter):
@@ -469,7 +468,7 @@ class Constant(OneOf):
         else:
             fullname = self.clazz.__module__ + '.' + self.clazz.__name__
         if self.exclude:
-            exclude_list = ",".join(f"``{repr(e)}``" for e in self.exclude)
+            exclude_list = ", ".join(_enum_member_name(e) for e in self.exclude)
             excluding = f" excluding {exclude_list}"
         else:
             excluding = ""
