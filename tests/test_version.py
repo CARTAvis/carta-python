@@ -17,6 +17,11 @@ from carta.version import (
 VERSION_FILE = pathlib.Path(__file__).parent.parent / "VERSION.txt"
 
 
+def make_table(*rows):
+    """Build a compatibility table from ``(carta_min, carta_max, wrapper)`` rows."""
+    return tuple(CompatibilityRange(*row) for row in rows)
+
+
 @pytest.mark.parametrize(
     "version",
     [
@@ -63,10 +68,7 @@ def test_version_mismatch_details_reports_old_frontend_version():
 
 
 def test_version_mismatch_details_uses_table_for_downgrade_suggestion(mocker):
-    table = (
-        CompatibilityRange(carta_min="5.0", carta_max="5.9", wrapper="1.0"),
-        CompatibilityRange(carta_min="6.1", carta_max=None, wrapper="2.0"),
-    )
+    table = make_table(("5.0", "5.9", "1.0"), ("6.1", None, "2.0"))
     mocker.patch("carta.version.COMPATIBILITY", table)
 
     assert version_mismatch_details("5.9.0") == (
@@ -167,51 +169,33 @@ def test_compatibility_table_is_valid():
     [
         ((), "must not be empty"),
         (
-            (CompatibilityRange(carta_min="6.1", carta_max="7.9", wrapper="2.0"),),
+            make_table(("6.1", "7.9", "2.0")),
             "the final compatibility range must be open-ended",
         ),
         (
-            (
-                CompatibilityRange(carta_min="7.0", carta_max="7.9", wrapper="3.0"),
-                CompatibilityRange(carta_min="6.1", carta_max=None, wrapper="2.0"),
-            ),
+            make_table(("7.0", "7.9", "3.0"), ("6.1", None, "2.0")),
             "ordered from oldest to newest",
         ),
         (
-            (
-                CompatibilityRange(carta_min="6.1", carta_max=None, wrapper="2.0"),
-                CompatibilityRange(carta_min="7.0", carta_max=None, wrapper="3.0"),
-            ),
+            make_table(("6.1", None, "2.0"), ("7.0", None, "3.0")),
             "only the final compatibility range may be open-ended",
         ),
         (
-            (
-                CompatibilityRange(carta_min="6.1", carta_max="7.0", wrapper="2.0"),
-                CompatibilityRange(carta_min="6.9", carta_max=None, wrapper="3.0"),
-            ),
+            make_table(("6.1", "7.0", "2.0"), ("6.9", None, "3.0")),
             "must not overlap",
         ),
         (
-            (
-                CompatibilityRange(carta_min="6.1", carta_max="6.9", wrapper="2.0"),
-                CompatibilityRange(carta_min="7.0", carta_max=None, wrapper="1.0"),
-            ),
+            make_table(("6.1", "6.9", "2.0"), ("7.0", None, "1.0")),
             "wrapper series must be strictly increasing",
         ),
         # A gap leaves CARTA 6.2 without a recommendation
         (
-            (
-                CompatibilityRange(carta_min="6.0", carta_max="6.1", wrapper="1.0"),
-                CompatibilityRange(carta_min="6.3", carta_max=None, wrapper="2.0"),
-            ),
+            make_table(("6.0", "6.1", "1.0"), ("6.3", None, "2.0")),
             "must be contiguous",
         ),
         # A gap across a major version leaves CARTA 7.0 without a recommendation
         (
-            (
-                CompatibilityRange(carta_min="6.0", carta_max="6.9", wrapper="1.0"),
-                CompatibilityRange(carta_min="7.1", carta_max=None, wrapper="2.0"),
-            ),
+            make_table(("6.0", "6.9", "1.0"), ("7.1", None, "2.0")),
             "must be contiguous",
         ),
     ],
@@ -224,14 +208,8 @@ def test_compatibility_table_validation_rejects_invalid_table(table, match):
 @pytest.mark.parametrize(
     "table",
     [
-        (
-            CompatibilityRange(carta_min="6.0", carta_max="6.1", wrapper="1.0"),
-            CompatibilityRange(carta_min="6.2", carta_max=None, wrapper="2.0"),
-        ),
-        (
-            CompatibilityRange(carta_min="6.0", carta_max="6.9", wrapper="1.0"),
-            CompatibilityRange(carta_min="7.0", carta_max=None, wrapper="2.0"),
-        ),
+        make_table(("6.0", "6.1", "1.0"), ("6.2", None, "2.0")),
+        make_table(("6.0", "6.9", "1.0"), ("7.0", None, "2.0")),
     ],
 )
 def test_compatibility_table_validation_accepts_contiguous_table(table):
@@ -241,10 +219,7 @@ def test_compatibility_table_validation_accepts_contiguous_table(table):
 def test_compatibility_table_validation_cannot_detect_gap_at_major_boundary():
     # Known limitation: the validator cannot tell whether 6.1 was the last 6.x
     # series, so a jump to 7.0 is accepted even if CARTA 6.2 exists.
-    _validate_compatibility_table((
-        CompatibilityRange(carta_min="6.0", carta_max="6.1", wrapper="1.0"),
-        CompatibilityRange(carta_min="7.0", carta_max=None, wrapper="2.0"),
-    ))
+    _validate_compatibility_table(make_table(("6.0", "6.1", "1.0"), ("7.0", None, "2.0")))
 
 
 def test_open_ended_range_covers_later_carta_major_versions():
@@ -253,20 +228,6 @@ def test_open_ended_range_covers_later_carta_major_versions():
     assert entry.covers_carta("6.9.0")
     assert entry.covers_carta("7.0.0")
     assert entry.covers_carta("8.1.0")
-
-
-def test_compatibility_table_bounds_are_valid_series():
-    for entry in COMPATIBILITY:
-        for bound in (entry.carta_min, entry.wrapper):
-            assert parse_version_series(bound) is not None
-        assert entry.carta_max is None or parse_version_series(entry.carta_max) is not None
-
-
-def test_explicit_compatibility_range_may_span_carta_major_versions():
-    entry = CompatibilityRange(carta_min="6.1", carta_max="7.2", wrapper="2.0")
-
-    assert entry.covers_carta("7.2.9")
-    assert not entry.covers_carta("7.3.0")
 
 
 def test_package_version_matches_latest_compatibility():

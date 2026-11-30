@@ -121,29 +121,7 @@ class Browser:
                 self.driver.add_cookie(protocol.cookie())
 
             self.driver.get(protocol.frontend_url)
-
-            session_id = None
-
-            start = time.time()
-            last_error = ""
-
-            # Keep trying until the displayed ID is not 0
-            while not session_id:
-                if time.time() - start > timeout:
-                    break
-
-                try:
-                    # We can't use .text because Selenium is too clever to return the text of invisible elements.
-                    session_id = int(self.driver.find_element(By.ID, "info-session-id").get_attribute("textContent"))
-                except (NoSuchElementException, ValueError) as e:
-                    last_error = str(e)
-                    time.sleep(1)
-                    continue  # retry
-
-            if not session_id:
-                raise CartaBadSession(f"Could not parse session ID from frontend. Last error: {last_error}")
-
-            session = Session(session_id, protocol)
+            session = Session(self._wait_for_session_id(timeout), protocol)
             session._validate_session(timeout=connection_check_timeout, version_mismatch_action=version_mismatch_action)
         except BaseException:
             # Close the browser on any failure, including KeyboardInterrupt, so no driver process is left behind.
@@ -204,21 +182,14 @@ class Browser:
         try:
             started = backend.start()
         except BaseException:
-            # Close the browser even if stopping the backend is interrupted.
-            try:
-                _stop_after_error(backend)
-            finally:
-                self._close_after_error()
+            self._stop_backend_and_close(backend)
             raise
 
         if not started:
             self.exit(f"CARTA backend exited unexpectedly:\n{''.join(backend.errors)}")
 
         if backend.frontend_url is None:
-            try:
-                _stop_after_error(backend)
-            finally:
-                self._close_after_error()
+            self._stop_backend_and_close(backend)
             raise CartaBadSession("Could not parse CARTA frontend URL from backend output.")
 
         try:
@@ -234,6 +205,36 @@ class Browser:
         except BaseException:
             _stop_after_error(backend)
             raise
+
+    def _wait_for_session_id(self, timeout):
+        """Wait until the frontend shows a session ID which is not 0, and return it."""
+        session_id = None
+
+        start = time.time()
+        last_error = ""
+
+        while not session_id:
+            if time.time() - start > timeout:
+                break
+
+            try:
+                # We can't use .text because Selenium is too clever to return the text of invisible elements.
+                session_id = int(self.driver.find_element(By.ID, "info-session-id").get_attribute("textContent"))
+            except (NoSuchElementException, ValueError) as e:
+                last_error = str(e)
+                time.sleep(1)
+                continue  # retry
+
+        if not session_id:
+            raise CartaBadSession(f"Could not parse session ID from frontend. Last error: {last_error}")
+        return session_id
+
+    def _stop_backend_and_close(self, backend):
+        try:
+            _stop_after_error(backend)
+        finally:
+            # Close the browser even if stopping the backend is interrupted.
+            self._close_after_error()
 
     def exit(self, msg):
         """Exit the browser with an error."""

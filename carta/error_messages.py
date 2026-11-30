@@ -17,23 +17,17 @@ _STATUS_SUGGESTIONS = {
 
 def format_frontend_version_unavailable_error(current, include_warn_suggestion):
     """Format the error raised when the frontend version cannot be retrieved."""
-    suggestions = [
-        f"Upgrade CARTA to at least {current.carta_minimum_version!r}.",
-        "If CARTA is already '6.0.0' or newer, wait until the frontend is fully loaded and retry.",
-    ]
-    if include_warn_suggestion:
-        suggestions.append(
-            "If this combination is known to work, set `version_mismatch_action=VersionMismatchAction.WARN`."
-        )
-
-    return (
-        "CARTA version validation failed:\n"
-        "- Could not retrieve `frontendVersion` from the CARTA frontend.\n"
-        "- CARTA versions earlier than '6.0.0' do not expose `frontendVersion`.\n"
-        f"- carta-python {current.wrapper_label} requires CARTA "
-        f"{current.carta_minimum_version!r} or later.\n\n"
-        "Suggested actions:\n"
-        + "\n".join(f"- {suggestion}" for suggestion in suggestions)
+    return format_version_mismatch_error(
+        [
+            "Could not retrieve `frontendVersion` from the CARTA frontend.",
+            "CARTA versions earlier than '6.0.0' do not expose `frontendVersion`.",
+            f"carta-python {current.wrapper_label} requires CARTA {current.carta_minimum_version!r} or later.",
+        ],
+        [
+            f"Upgrade CARTA to at least {current.carta_minimum_version!r}.",
+            "If CARTA is already '6.0.0' or newer, wait until the frontend is fully loaded and retry.",
+        ],
+        include_warn_suggestion,
     )
 
 

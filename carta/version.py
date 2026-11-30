@@ -58,25 +58,21 @@ class CompatibilityRange:
     carta_max: str | None
     wrapper: str
     _minimum: tuple[int, int] = field(init=False, repr=False, compare=False)
-    _maximum: tuple[int, int] | None = field(
-        init=False, repr=False, compare=False
-    )
+    _maximum: tuple[int, int] | None = field(init=False, repr=False, compare=False)
+    _wrapper: tuple[int, int] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):
         """Validate and cache the numeric version series."""
         minimum = _require_series("carta_min", self.carta_min)
-        maximum = (
-            None
-            if self.carta_max is None
-            else _require_series("carta_max", self.carta_max)
-        )
-        _require_series("wrapper", self.wrapper)
+        maximum = None if self.carta_max is None else _require_series("carta_max", self.carta_max)
+        wrapper = _require_series("wrapper", self.wrapper)
 
         if maximum is not None and maximum < minimum:
             raise ValueError("carta_max must not be earlier than carta_min")
 
         object.__setattr__(self, "_minimum", minimum)
         object.__setattr__(self, "_maximum", maximum)
+        object.__setattr__(self, "_wrapper", wrapper)
 
     def covers_carta(self, version):
         """Return whether this range covers a CARTA version."""
@@ -135,9 +131,7 @@ def _validate_compatibility_table(table):
             raise ValueError(
                 f"compatibility ranges must be contiguous: {current.carta_min} does not follow {previous.carta_max}"
             )
-        if _require_series("wrapper", previous.wrapper) >= _require_series(
-            "wrapper", current.wrapper
-        ):
+        if previous._wrapper >= current._wrapper:
             raise ValueError("compatibility wrapper series must be strictly increasing")
 
 
@@ -159,9 +153,7 @@ def compatibility_for_carta(version):
     return None
 
 
-def _older_carta_suggestions(
-    version, current
-):
+def _older_carta_suggestions(version, current):
     suggestions = [f"Upgrade CARTA to at least {current.carta_minimum_version!r}."]
 
     recommended = compatibility_for_carta(version)
