@@ -424,6 +424,7 @@ class Session:
             if version_mismatch_action is VersionMismatchAction.ERROR:
                 raise CartaUnsupportedVersion(message) from e
             logger.warning(message)
+            logger.debug(f"Fetching frontendVersion failed: {e.__class__.__name__}: {e}")
             return None
         except CartaScriptingException as e:
             raise CartaBadSession(

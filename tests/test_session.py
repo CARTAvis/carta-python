@@ -246,6 +246,18 @@ def test_validate_session_warns_when_frontend_version_is_unavailable(
     assert not hasattr(session, "_cache")
 
 
+def test_validate_session_logs_why_frontend_version_is_unavailable(
+    session, call_action, caplog
+):
+    call_action.side_effect = CartaActionFailed("Missing action function: fetchParameter")
+
+    with caplog.at_level(logging.DEBUG, logger="carta_scripting"):
+        session._validate_session(version_mismatch_action=VersionMismatchAction.WARN)
+
+    debug = [r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG]
+    assert debug == ["Fetching frontendVersion failed: CartaActionFailed: Missing action function: fetchParameter"]
+
+
 def test_validate_session_wraps_connection_failure(session, call_action, mocker):
     session._protocol = mocker.Mock(frontend_url="http://localhost:3000")
     call_action.side_effect = CartaRequestFailed("session unavailable")
