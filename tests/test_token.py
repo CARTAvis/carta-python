@@ -114,7 +114,7 @@ def test_backend_token_url_error_does_not_include_url(url):
         ("http://user:token-value-123\uff0f@localhost:3000/", None),
     ],
 )
-def test_url_for_display_leaves_out_credentials(url, expected):
+def test_url_for_display_leaves_out_user_information_and_query(url, expected):
     assert _url_for_display(url) == expected
 
 
@@ -140,13 +140,25 @@ def test_controller_token_save_restricts_existing_file(tmp_path):
     assert file_mode(path) == 0o600
 
 
-def test_controller_token_save_keeps_old_file_when_permissions_cannot_be_set(tmp_path, mocker):
+def test_controller_token_save_writes_when_permissions_cannot_be_set(tmp_path, mocker, caplog):
     path = tmp_path / "token"
-    path.write_text("old.token.string")
+    path.write_text("an older and longer token string")
     mocker.patch("carta.token.os.fchmod", side_effect=PermissionError("not permitted"), create=True)
     mocker.patch("carta.token.os.chmod", side_effect=PermissionError("not permitted"))
 
-    with pytest.raises(PermissionError):
+    with caplog.at_level("WARNING", logger="carta_scripting"):
         ControllerToken("abc.def.ghi").save(str(path))
 
-    assert path.read_text() == "old.token.string"
+    assert path.read_text() == "abc.def.ghi"
+    assert "Could not change the permissions" in caplog.text
+
+
+@pytest.mark.skipif(not os.path.exists("/dev/null"), reason="needs /dev/null")
+def test_controller_token_save_to_device_file(mocker):
+    fchmod = mocker.patch("carta.token.os.fchmod", create=True)
+    chmod = mocker.patch("carta.token.os.chmod")
+
+    ControllerToken("abc.def.ghi").save("/dev/null")
+
+    fchmod.assert_not_called()
+    chmod.assert_not_called()

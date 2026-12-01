@@ -5,9 +5,10 @@ import base64
 import datetime
 import json
 import os
-import urllib
+import stat
+import urllib.parse
 
-from .util import CartaBadToken, CartaBadUrl
+from .util import CartaBadToken, CartaBadUrl, logger
 from .validation import InstanceOf, Parameter
 
 
@@ -19,8 +20,8 @@ _URL_PARSE_ERROR = (
 def _url_for_display(url):
     """Return the scheme, host, port and path of a URL.
 
-    User information, parameters, the query string and the fragment are left out, so that
-    tokens in the URL are not shown. Returns ``None`` if the URL cannot be parsed.
+    User information, parameters, the query string and the fragment are left out. Returns
+    ``None`` if the URL cannot be parsed.
     """
     try:
         parsed = urllib.parse.urlsplit(url)
@@ -150,7 +151,7 @@ class ControllerToken(Token):
         Raises
         ------
         CartaBadToken
-            If the token string is not a vaild JWT.
+            If the token string is not a valid JWT.
         """
         if not hasattr(self, "_expires"):
             self._decode_jwt()
@@ -168,7 +169,7 @@ class ControllerToken(Token):
         Raises
         ------
         CartaBadToken
-            If the token string is not a vaild JWT.
+            If the token string is not a valid JWT.
         """
         if not hasattr(self, "_username"):
             self._decode_jwt()
@@ -186,7 +187,7 @@ class ControllerToken(Token):
         Raises
         ------
         CartaBadToken
-            If the token string is not a vaild JWT.
+            If the token string is not a valid JWT.
         """
         if not hasattr(self, "_refresh"):
             self._decode_jwt()
@@ -204,7 +205,7 @@ class ControllerToken(Token):
         Raises
         ------
         CartaBadToken
-            If the token string is not a vaild JWT.
+            If the token string is not a valid JWT.
         """
         if not hasattr(self, "_scripting"):
             self._decode_jwt()
@@ -240,7 +241,7 @@ class ControllerToken(Token):
         Raises
         ------
         CartaBadToken
-            If the token string is not a vaild JWT.
+            If the token string is not a valid JWT.
         """
         if datetime.datetime.now() > self.expires:
             return False
@@ -252,17 +253,23 @@ class ControllerToken(Token):
         Parameters
         ----------
         path : string
-            The path to the file where the token should be saved. On POSIX systems the file is
-            created with owner-only (``0600``) permissions, and an existing file is changed to
-            them before it is overwritten.
+            The path to the file where the token should be saved. On POSIX systems a new file
+            is created with owner-only (``0600``) permissions, and an existing regular file is
+            changed to them before it is overwritten. If the permissions cannot be changed, for
+            example because the file belongs to another user, a warning is logged and the
+            token is still written.
         """
         fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
         with open(fd, "w") as f:
-            if hasattr(os, "fchmod"):
-                os.fchmod(fd, 0o600)
-            else:
-                os.chmod(path, 0o600)
-            f.truncate()
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                try:
+                    if hasattr(os, "fchmod"):
+                        os.fchmod(fd, 0o600)
+                    else:
+                        os.chmod(path, 0o600)
+                except OSError as e:
+                    logger.warning(f"Could not change the permissions of {path} to 0600: {e}")
+                f.truncate()
             f.write(self.string.strip())
 
     def as_cookie(self, domain):
