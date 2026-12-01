@@ -76,8 +76,8 @@ Pull requests during a development cycle
 -----------------------------------------
 
 Ordinary feature and fix pull requests target ``dev``. They should not change
-the version in ``pyproject.toml`` or the compatibility table unless they alter CARTA version
-requirements.
+the version in ``pyproject.toml`` or the compatibility table unless they alter
+CARTA version requirements.
 
 When a pull request introduces a dependency on a newer CARTA series, update the
 compatibility table, its tests, and its documentation in that same pull
@@ -120,6 +120,9 @@ The release pull request from ``dev`` to ``main`` finalizes the version in
 must verify that the final compatibility entry already matches the release
 major/minor version and minimum CARTA series. It should not be the first place
 where a compatibility change is recorded.
+
+A pre-release sets the version in the same way, for example ``2.1.0b1`` or
+``2.1.0rc1``, followed by ``uv lock``.
 
 Run the full test suite and documentation build before merging the release. If
 the compatibility table changed during the cycle, also run its focused tests:

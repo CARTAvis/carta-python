@@ -12,6 +12,13 @@
 #
 import os
 import sys
+from importlib.metadata import version as _package_version
+
+# The full version, including alpha/beta/rc tags, from the installed package.
+# The version is set in pyproject.toml. Read it before the repository root is
+# added to sys.path, so that a stale carta_python.egg-info there is not used.
+_release = _package_version("carta-python")
+
 #sys.path.insert(0, os.path.abspath('.'))
 # We need this to build the docs from the local repository files rather than an installed copy
 sys.path.insert(0, os.path.abspath('../..'))
@@ -22,12 +29,7 @@ project = 'carta-python'
 copyright = '2020, Adrianna Pińska'
 author = 'Adrianna Pińska'
 
-# The full version, including alpha/beta/rc tags, from the installed package.
-# The version is set in pyproject.toml.
-
-from importlib.metadata import version as _package_version
-
-version = _package_version("carta-python")
+version = _release
 
 release = version
 
