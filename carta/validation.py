@@ -4,6 +4,7 @@ import re
 import functools
 import inspect
 import itertools
+from enum import Enum
 
 from .util import CartaValidationFailed
 from .units import AngularSize, WorldCoordinate
@@ -324,6 +325,12 @@ class NoneParameter(Parameter):
         return "``None``"
 
 
+def _enum_member_name(member):
+    """The name of an enum member, such as ``Polarization.I``, formatted as code for docstrings."""
+    # Not str(member): from Python 3.11, str() of an IntEnum member is only its number.
+    return f"``{type(member).__name__}.{member.name}``"
+
+
 class OneOf(Parameter):
     """A parameter which must be one of several discrete values.
 
@@ -366,7 +373,7 @@ class OneOf(Parameter):
         string
             The description.
         """
-        return f"one of {', '.join(str(o) for o in self.options)}"
+        return f"one of {', '.join(_enum_member_name(o) if isinstance(o, Enum) else str(o) for o in self.options)}"
 
 
 class Union(Parameter):
@@ -461,7 +468,7 @@ class Constant(OneOf):
         else:
             fullname = self.clazz.__module__ + '.' + self.clazz.__name__
         if self.exclude:
-            exclude_list = ",".join(f"``{repr(e)}``" for e in self.exclude)
+            exclude_list = ", ".join(_enum_member_name(e) for e in self.exclude)
             excluding = f" excluding {exclude_list}"
         else:
             excluding = ""
@@ -935,13 +942,23 @@ def validate(*vargs):
         spec = inspect.getfullargspec(func)
         parameter_names = spec.args[1:] + spec.kwonlyargs
         kwvargs = {k: v for (k, v) in zip(parameter_names, vargs)}
-        STRIP_OBJ = re.compile(":obj:`(.*)`")
-        STRIP_CODE = re.compile("``(.*)``")
+        STRIP_OBJ = re.compile(":obj:`(.*?)`")
+        STRIP_CODE = re.compile("``(.*?)``")
         PRESERVE = re.compile("(:obj:`.+?`|``.+?``)")
         ITALICISE = re.compile(r"^([\s.,]*)(.+?)([\s.,]*)$")
 
+        positional_count = len(spec.args) - 1
+
         @functools.wraps(func)
         def newfunc(self, *args, **kwargs):
+            if len(args) > positional_count:
+                # Check this before validation, which would otherwise match surplus positional values against keyword-only descriptors.
+                if positional_count == 0:
+                    limit = "takes no positional arguments"
+                else:
+                    limit = f"takes at most {positional_count} positional argument{'s' if positional_count > 1 else ''}"
+                hint = "; pass the remaining parameters by keyword" if spec.kwonlyargs else ""
+                raise TypeError(f"{func.__name__}() {limit} but {len(args)} were given{hint}")
             try:
                 for param, value in zip(vargs, args):
                     param.validate(value, self)
@@ -965,7 +982,8 @@ def validate(*vargs):
             if len(parts) == 1:
                 return s
             for i, p in enumerate(parts):
-                if PRESERVE.match(p):
+                # Separators such as ", " between two preserved spans cannot be italicised.
+                if PRESERVE.match(p) or not p.strip(" .,"):
                     continue
                 parts[i] = ITALICISE.sub(r"\1*\2*\3", p)
             return "".join(parts)
