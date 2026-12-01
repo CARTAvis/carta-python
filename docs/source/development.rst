@@ -21,3 +21,4 @@ Development topics
    :maxdepth: 1
 
    development/api-contract
+   development/release-cycle
