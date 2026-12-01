@@ -380,3 +380,30 @@ def test_new_session_from_url_accepts_token_types_and_backend(token_class, mocke
     assert result is session
     protocol_class.assert_called_once_with("http://localhost:3000", token, debug_no_auth=False)
     session._attach_resources.assert_called_once_with(browser=browser, backend=backend)
+
+
+@pytest.fixture
+def chrome_driver(mocker, browser_module):
+    return mocker.patch.object(browser_module.webdriver, "Chrome")
+
+
+@pytest.fixture
+def service(mocker, browser_module):
+    return mocker.patch.object(browser_module, "Service")
+
+
+def test_chrome_passes_driver_path_as_service(browser_module, chrome_driver, service):
+    browser_module.Chrome(driver_path="/usr/bin/chromedriver")
+
+    service.assert_called_once_with(executable_path="/usr/bin/chromedriver")
+    kwargs = chrome_driver.call_args.kwargs
+    assert kwargs["service"] is service.return_value
+    assert "executable_path" not in kwargs
+
+
+def test_chrome_without_driver_path_uses_default_service(browser_module, chrome_driver, service):
+    browser_module.Chrome()
+
+    service.assert_not_called()
+    assert "service" not in chrome_driver.call_args.kwargs
+    assert "executable_path" not in chrome_driver.call_args.kwargs
