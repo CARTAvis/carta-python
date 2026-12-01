@@ -297,6 +297,67 @@ def test_validate_session_reports_status_from_chained_request_failure(
     assert "Original error" not in message
 
 
+def fail_action(session, mocker, error, version="7.0.0"):
+    """Make the next action requests on ``session`` fail with ``error``."""
+    if version is not None:
+        session._cache = {"carta_version": version}
+    session._protocol = mocker.Mock()
+    session._protocol.request_scripting_action.side_effect = error
+    return error
+
+
+def test_call_action_adds_compatibility_suggestion_to_frontend_failure(session, mocker):
+    original_error = fail_action(session, mocker, CartaActionFailed("Error: Missing action function: newAction"))
+
+    with pytest.raises(CartaActionFailed) as error:
+        session.call_action("newAction")
+
+    message = str(error.value)
+    assert error.value is original_error
+    assert "Missing action function: newAction" in message
+    assert "\n\nCompatibility suggestions:\n" in message
+    assert "verify that the frontend action, attribute, or response path exists" in message
+    assert "upgrade carta-python to the latest available release" in message
+
+
+def test_call_action_does_not_duplicate_compatibility_suggestions(session, mocker):
+    original_error = fail_action(session, mocker, CartaActionFailed("Error: Missing action function: newAction"))
+
+    with pytest.raises(CartaActionFailed):
+        session.call_action("newAction")
+    first_message = str(original_error)
+
+    with pytest.raises(CartaActionFailed):
+        session.call_action("newAction")
+
+    assert str(original_error) == first_message
+    assert str(original_error).count("\n\nCompatibility suggestions:\n") == 1
+
+
+def test_call_action_does_not_add_suggestions_to_ordinary_failure(session, mocker):
+    fail_action(session, mocker, CartaActionFailed("Error: File not found"))
+
+    with pytest.raises(CartaActionFailed) as error:
+        session.call_action("openFile", "missing.fits")
+
+    assert str(error.value) == "Error: File not found"
+
+
+@pytest.mark.parametrize("error, version", [
+    (CartaActionFailed("Error: Missing action function: newAction"), None),
+    (CartaRequestFailed("session is unavailable"), "7.0.0"),
+])
+def test_call_action_leaves_error_unchanged_without_suggestions(session, mocker, error, version):
+    original_message = str(error)
+    fail_action(session, mocker, error, version=version)
+
+    with pytest.raises(type(error)) as raised:
+        session.call_action("newAction")
+
+    assert raised.value is error
+    assert str(error) == original_message
+
+
 @pytest.fixture
 def protocol(mocker):
     """A Protocol mock returned by ``carta.session.Protocol``."""
