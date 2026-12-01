@@ -62,7 +62,13 @@ class View(ABC):
 
     @property
     def view_index(self):
-        """The current index of this view in the session's views."""
+        """The current index of this view in the session's views.
+
+        Raises
+        ------
+        CartaBadID
+            If this view is no longer open.
+        """
         return self.session._find_view_index(self.VIEW_TYPE, self._stable_id)
 
     def make_active(self):

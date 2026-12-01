@@ -86,7 +86,7 @@ class Layer(BasePathMixin):
 
         Raises
         ------
-        RuntimeError
+        CartaBadID
             If no matching image entry exists in the views.
         """
         return self.session._find_view_index(ImageType.FRAME, self.image_id)
@@ -98,7 +98,7 @@ class Layer(BasePathMixin):
 
         try:
             index = self.view_index
-        except (CartaScriptingException, RuntimeError):
+        except CartaScriptingException:
             return f"[Closed] {cls}(view_index=None, color_blending_id={cb_id}, layer_id={self.layer_id})"
 
         try:
@@ -250,7 +250,7 @@ class ColorBlending(View, BasePathMixin):
 
         try:
             index = self.view_index
-        except (CartaScriptingException, RuntimeError):
+        except CartaScriptingException:
             return f"[Closed] {cls}(view_index=None, color_blending_id={self.color_blending_id})"
 
         try:
