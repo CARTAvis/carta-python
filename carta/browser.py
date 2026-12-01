@@ -20,10 +20,10 @@ except ModuleNotFoundError as error:
 else:
     _SELENIUM_IMPORT_ERROR = None
 
-from .backend import Backend, _BackendParams, _EXECUTABLE_PATH, _stop_after_error
+from . import _launch
+from .backend import Backend, _BackendParams, _EXECUTABLE_PATH
 from .constants import VersionMismatchAction
 from .util import CartaBadSession
-from .protocol import Protocol
 from .session import Session
 from .token import _ANY_TOKEN, _BACKEND_TOKEN
 from .validation import validate, String, Number, Constant, Boolean, NoneOr, InstanceOf
@@ -88,20 +88,20 @@ class Browser:
     ):
         """Create a new session by connecting to an existing backend.
 
-        You can use :obj:`carta.session.Session.create`, which wraps this method.
+        :obj:`carta.session.Session.create` does the same, without the ``backend`` parameter.
 
         Parameters
         ----------
         frontend_url : string
             The URL of the frontend.
         token : :obj:`carta.token.Token`, optional
-            The security token used by the CARTA instance. May be omitted if the URL contains a token.
+            The security token used by the CARTA instance. You may omit this if the URL contains a token.
         backend : :obj:`carta.backend.Backend`
-            The backend object associated with this session, if any. This is set if this method is called from :obj:`carta.browser.Browser.new_session_with_backend`.
+            The backend object associated with this session, if any. It is stopped when the session is closed, but not if creating the session fails.
         timeout : number, optional
             The number of seconds to spend parsing the frontend for connection information. 10 seconds by default.
-        debug_no_auth : boolean
-            Disable authentication. This should be set if the backend has been started with the ``--debug_no_auth`` option. This is provided for debugging purposes only and should not be used under normal circumstances.
+        debug_no_auth : boolean, optional
+            Disable authentication. Set this if the backend has been started with the ``--debug_no_auth`` option. This is provided for debugging purposes only and should not be used under normal circumstances.
         connection_check_timeout : number, optional
             Maximum time in seconds to wait for the startup validation action.
             Default: 10 seconds.
@@ -129,31 +129,17 @@ class Browser:
             does not satisfy the minimum requirement, and
             ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-
-        _require_selenium()
-        protocol = None
-        try:
-            protocol = Protocol(frontend_url, token, debug_no_auth=debug_no_auth)
-
-            if protocol.controller_auth:
-                # A limitation of Selenium is that to add cookies for a domain you have to be at that domain already.
-                self.driver.get(protocol.frontend_url)
-                self.driver.add_cookie(protocol.cookie())
-
-            self.driver.get(protocol.frontend_url)
-            session = Session(self._wait_for_session_id(timeout), protocol)
-            session._validate_session(timeout=connection_check_timeout, version_mismatch_action=version_mismatch_action)
-        except BaseException:
-            # Close the browser on any failure, including KeyboardInterrupt, so no driver process is left behind.
-            self._close_after_error()
-            if protocol is not None:
-                try:
-                    protocol.close()
-                except Exception:
-                    pass
-            raise
-        session._attach_resources(browser=self, backend=backend)
-        return session
+        return _launch.create(
+            Session,
+            self,
+            frontend_url,
+            token,
+            backend,
+            timeout,
+            debug_no_auth,
+            connection_check_timeout,
+            version_mismatch_action,
+        )
 
     @validate(
         _EXECUTABLE_PATH,
@@ -178,7 +164,7 @@ class Browser:
     ):
         """Create a new session after launching a new backend process.
 
-        You can use :obj:`carta.session.Session.start_and_create`, which wraps this method. This method starts a backend process, parses the frontend URL from the output, and calls :obj:`carta.browser.Browser.new_session_from_url`.
+        :obj:`carta.session.Session.start_and_create` does the same. This method starts a backend process, parses the frontend URL from the output, and connects to it as :obj:`carta.browser.Browser.new_session_from_url` does.
 
         Parameters
         ----------
@@ -192,7 +178,7 @@ class Browser:
             The number of seconds to spend parsing the frontend for connection information. 10 seconds by default.
         token : :obj:`carta.token.BackendToken`, optional
             The security token to use. Parsed from the backend output by default.
-        frontend_url_timeout : integer
+        frontend_url_timeout : number, optional
             How long to keep checking the backend output for the frontend URL. Default: 10 seconds.
         connection_check_timeout : number, optional
             Maximum time in seconds to wait for the startup validation action.
@@ -221,41 +207,28 @@ class Browser:
             does not satisfy the minimum requirement, and
             ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-
-        backend = Backend(
-            ("--no_browser", "--enable_scripting", *params),
+        return _launch.start_and_create(
+            Session,
+            self,
             executable_path,
             remote_host,
+            params,
+            timeout,
             token,
-            frontend_url_timeout=frontend_url_timeout,
-            session_creation_timeout=0,
+            frontend_url_timeout,
+            connection_check_timeout,
+            version_mismatch_action,
         )
-        try:
-            started = backend.start()
-        except BaseException:
-            self._stop_backend_and_close(backend)
-            raise
 
-        if not started:
-            self.exit(f"CARTA backend exited unexpectedly:\n{''.join(backend.errors)}")
+    _require_selenium = staticmethod(_require_selenium)
 
-        if backend.frontend_url is None:
-            self._stop_backend_and_close(backend)
-            raise CartaBadSession("Could not parse CARTA frontend URL from backend output.")
+    def _open(self, url):
+        """Open a URL in the browser."""
+        self.driver.get(url)
 
-        try:
-            return self.new_session_from_url(
-                backend.frontend_url,
-                backend.token,
-                backend=backend,
-                timeout=timeout,
-                debug_no_auth=backend.debug_no_auth,
-                connection_check_timeout=connection_check_timeout,
-                version_mismatch_action=version_mismatch_action,
-            )
-        except BaseException:
-            _stop_after_error(backend)
-            raise
+    def _add_cookie(self, cookie):
+        """Add a cookie for the domain of the page which is open."""
+        self.driver.add_cookie(cookie)
 
     def _wait_for_session_id(self, timeout):
         """Wait until the frontend shows a session ID which is not 0, and return it."""
@@ -279,13 +252,6 @@ class Browser:
         if not session_id:
             raise CartaBadSession(f"Could not parse session ID from frontend. Last error: {last_error}")
         return session_id
-
-    def _stop_backend_and_close(self, backend):
-        try:
-            _stop_after_error(backend)
-        finally:
-            # Close the browser even if stopping the backend is interrupted.
-            self._close_after_error()
 
     def exit(self, msg):
         """Exit the browser with an error."""

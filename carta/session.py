@@ -8,6 +8,7 @@ Alternatively, the user can create a new session which runs in a headless browse
 
 import base64
 import posixpath
+import sys
 
 from .image import Image
 from .view import View
@@ -21,14 +22,14 @@ from .constants import (
     ColormapSet,
     VersionMismatchAction,
 )
-from .backend import Backend, _BackendParams, _EXECUTABLE_PATH, _stop_after_error
+from . import _launch
+from .backend import Backend, _BackendParams, _EXECUTABLE_PATH
 from .token import _ANY_TOKEN, _BACKEND_TOKEN, _url_for_display
 from .error_messages import (
     format_frontend_version_unavailable_error,
     format_session_validation_error,
     format_version_mismatch_error,
 )
-from .protocol import Protocol
 from .util import (
     Macro,
     split_action_path,
@@ -37,7 +38,6 @@ from .util import (
     CartaMissingResponse,
     CartaBadID,
     CartaBadSession,
-    CartaBadUrl,
     CartaScriptingException,
     CartaValidationFailed,
     CartaUnsupportedVersion,
@@ -72,13 +72,14 @@ from .preferences import Preferences
 
 
 class _BrowserInstance(Parameter):
-    """Validate browser instances without importing Browser during module loading."""
+    """Validate browser instances without importing :obj:`carta.browser`, which imports this module."""
 
     def validate(self, value, parent):
-        """Resolve the browser class only when validating a supplied instance."""
-        from .browser import Browser
-
-        InstanceOf(Browser).validate(value, parent)
+        """Check that the value is an instance of :obj:`carta.browser.Browser`."""
+        # A Browser instance can only exist if carta.browser has been imported.
+        browser_module = sys.modules.get(f"{__package__}.browser")
+        if browser_module is None or not isinstance(value, browser_module.Browser):
+            raise TypeError(f"{value} has type {type(value)} but {self.description} was expected.")
 
     @property
     def description(self):
@@ -195,7 +196,7 @@ class Session:
         debug_no_auth : boolean, optional
             Disable authentication. Set this if the backend has been started with the ``--debug_no_auth`` option. This is provided for debugging purposes only and should not be used under normal circumstances.
         backend : :obj:`carta.backend.Backend`
-            The backend object associated with this session, if any. This is set if this method is called from :obj:`carta.session.Session.start_and_interact`.
+            The backend object associated with this session, if any. It is stopped when the session is closed, but not if connecting to the session fails. :obj:`carta.session.Session.start_and_interact` sets this to the backend that it starts.
         connection_check_timeout : number, optional
             Maximum time in seconds to wait for the startup validation action.
             Default: 10 seconds.
@@ -224,12 +225,16 @@ class Session:
             does not satisfy the minimum requirement, and
             ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-        session_id = int(session_id)
-
-        session = cls(session_id, Protocol(frontend_url, token, debug_no_auth=debug_no_auth))
-        session._validate_session(timeout=connection_check_timeout, version_mismatch_action=version_mismatch_action)
-        session._attach_resources(backend=backend)
-        return session
+        return _launch.interact(
+            cls,
+            frontend_url,
+            int(session_id),
+            token,
+            debug_no_auth,
+            backend,
+            connection_check_timeout,
+            version_mismatch_action,
+        )
 
     @classmethod
     @validate(
@@ -263,11 +268,11 @@ class Session:
             A remote host where the backend process should be launched, which must be accessible through passwordless ssh. By default the backend process is launched on the local host.
         params : iterable, optional
             Additional parameters to be passed to the backend process. By default scripting is enabled. The parameters are appended to the end of the command, so a positional parameter for a data directory can be included. Example: ``["--verbosity", 5, "--port", 3010]``
-        token : :obj:`carta.token.Token`, optional
+        token : :obj:`carta.token.BackendToken`, optional
             The security token to use. Parsed from the backend output by default.
-        frontend_url_timeout : integer
+        frontend_url_timeout : number, optional
             How long to keep checking the backend output for the frontend URL. Default: 10 seconds.
-        session_creation_timeout : integer
+        session_creation_timeout : number, optional
             How long to keep checking the output for a default session ID. Default: 10 seconds.
         connection_check_timeout : number, optional
             Maximum time in seconds to wait for the startup validation action.
@@ -298,40 +303,17 @@ class Session:
             does not satisfy the minimum requirement, and
             ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-        backend = Backend(
-            ("--enable_scripting", *params),
+        return _launch.start_and_interact(
+            cls,
             executable_path,
             remote_host,
+            params,
             token,
             frontend_url_timeout,
             session_creation_timeout,
+            connection_check_timeout,
+            version_mismatch_action,
         )
-        try:
-            started = backend.start()
-        except BaseException:
-            _stop_after_error(backend)
-            raise
-
-        if not started:
-            raise CartaBadSession(f"CARTA backend exited unexpectedly:\n{''.join(backend.errors)}")
-
-        try:
-            if backend.frontend_url is None:
-                raise CartaBadUrl("Could not parse CARTA frontend URL from backend output.")
-            if backend.last_session_id is None:
-                raise CartaBadID("Could not parse default CARTA session ID from backend output.")
-            return cls.interact(
-                backend.frontend_url,
-                backend.last_session_id,
-                token,
-                backend.debug_no_auth,
-                backend,
-                connection_check_timeout=connection_check_timeout,
-                version_mismatch_action=version_mismatch_action,
-            )
-        except BaseException:
-            _stop_after_error(backend)
-            raise
 
     @classmethod
     @validate(
@@ -363,8 +345,8 @@ class Session:
             The frontend URL of the CARTA instance.
         token : :obj:`carta.token.Token`, optional
             The security token used by the CARTA instance. You may omit this if the URL contains a token.
-        timeout : integer, optional
-            The number of seconds to spend retrying parsing connection information from the frontend (default: 10).
+        timeout : number, optional
+            The number of seconds to spend parsing the frontend for connection information. 10 seconds by default.
         debug_no_auth : boolean, optional
             Disable authentication. Set this if the backend has been started with the ``--debug_no_auth`` option. This is provided for debugging purposes only and should not be used under normal circumstances.
         connection_check_timeout : number, optional
@@ -394,14 +376,16 @@ class Session:
             does not satisfy the minimum requirement, and
             ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-        return browser.new_session_from_url(
+        return _launch.create(
+            cls,
+            browser,
             frontend_url,
             token,
-            backend=None,
-            timeout=timeout,
-            debug_no_auth=debug_no_auth,
-            connection_check_timeout=connection_check_timeout,
-            version_mismatch_action=version_mismatch_action,
+            None,
+            timeout,
+            debug_no_auth,
+            connection_check_timeout,
+            version_mismatch_action,
         )
 
     @classmethod
@@ -440,11 +424,11 @@ class Session:
             A remote host where the backend process should be launched, which must be accessible through passwordless ssh. By default the backend process is launched on the local host.
         params : iterable, optional
             Additional parameters to be passed to the backend process. By default scripting is enabled and the automatic browser is disabled. The parameters are appended to the end of the command, so a positional parameter for a data directory can be included. Example: ``["--verbosity", 5, "--port", 3010]``
-        timeout : integer, optional
+        timeout : number, optional
             The number of seconds to spend parsing the frontend for connection information. 10 seconds by default.
-        token : :obj:`carta.token.Token`, optional
+        token : :obj:`carta.token.BackendToken`, optional
             The security token to use. Parsed from the backend output by default.
-        frontend_url_timeout : integer
+        frontend_url_timeout : number, optional
             How long to keep checking the backend output for the frontend URL. Default: 10 seconds.
         connection_check_timeout : number, optional
             Maximum time in seconds to wait for the startup validation action.
@@ -473,15 +457,17 @@ class Session:
             does not satisfy the minimum requirement, and
             ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-        return browser.new_session_with_backend(
+        return _launch.start_and_create(
+            cls,
+            browser,
             executable_path,
             remote_host,
             params,
             timeout,
             token,
             frontend_url_timeout,
-            connection_check_timeout=connection_check_timeout,
-            version_mismatch_action=version_mismatch_action,
+            connection_check_timeout,
+            version_mismatch_action,
         )
 
     def __repr__(self):

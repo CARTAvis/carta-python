@@ -1,6 +1,12 @@
+import ast
 import importlib
 import importlib.metadata
+import pathlib
+import subprocess
+import sys
 from unittest import mock
+
+import pytest
 
 import carta
 from carta.browser import Chrome
@@ -39,3 +45,20 @@ def test_version_when_package_is_not_installed():
             assert carta.__version__ == "0+unknown"
     finally:
         importlib.reload(carta)
+
+
+@pytest.mark.parametrize("module", ["carta", "carta.browser", "carta.session", "carta._launch"])
+def test_module_imports_in_fresh_interpreter(module):
+    subprocess.run([sys.executable, "-c", f"import {module}"], check=True)
+
+
+@pytest.mark.parametrize("module", ["session", "_launch"])
+def test_session_assembly_does_not_import_browser(module):
+    source = (pathlib.Path(carta.__file__).parent / f"{module}.py").read_text()
+    imported = {
+        node.module
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module is not None
+    }
+
+    assert "browser" not in imported
