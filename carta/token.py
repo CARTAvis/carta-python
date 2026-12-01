@@ -7,9 +7,30 @@ import json
 import os
 import urllib
 
-from .error_messages import _redact_url
 from .util import CartaBadToken, CartaBadUrl
 from .validation import InstanceOf, Parameter
+
+
+_URL_PARSE_ERROR = (
+    "Could not parse the frontend URL. Expected a URL with a scheme and a host, such as http://localhost:3000/."
+)
+
+
+def _url_for_display(url):
+    """Return the scheme, host, port and path of a URL.
+
+    User information, parameters, the query string and the fragment are left out, so that
+    tokens in the URL are not shown. Returns ``None`` if the URL cannot be parsed.
+    """
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError:
+        return None
+    if not (parsed.scheme and parsed.netloc):
+        return None
+    host = parsed.netloc.rpartition("@")[2]
+    path = parsed.path.split(";", 1)[0]
+    return f"{parsed.scheme}://{host}{path}"
 
 
 class Token:
@@ -63,10 +84,13 @@ class BackendToken(Token):
         CartaBadUrl
             If an invalid URL was provided.
         """
-        parsed_url = urllib.parse.urlparse(url)
+        try:
+            parsed_url = urllib.parse.urlparse(url)
+        except ValueError:
+            parsed_url = None
 
-        if not (parsed_url.scheme and parsed_url.netloc):
-            raise CartaBadUrl(f"Could not parse URL {_redact_url(url)}.")
+        if not (parsed_url and parsed_url.scheme and parsed_url.netloc):
+            raise CartaBadUrl(_URL_PARSE_ERROR) from None
 
         parsed_query = urllib.parse.parse_qs(parsed_url.query)
 

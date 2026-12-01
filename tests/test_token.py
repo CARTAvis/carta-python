@@ -6,7 +6,7 @@ import stat
 
 import pytest
 
-from carta.token import BackendToken, ControllerToken
+from carta.token import BackendToken, ControllerToken, _url_for_display
 from carta.util import CartaBadToken, CartaBadUrl
 
 
@@ -63,11 +63,43 @@ def test_controller_token_decode_error_does_not_include_token_string():
     assert error.value.__cause__ is not None
 
 
-def test_backend_token_url_error_does_not_include_token_string():
+@pytest.mark.parametrize(
+    "url",
+    [
+        "localhost:3000/?token=token-value-123",
+        "localhost:3000/#/?token=token-value-123",
+        "localhost:3000/?x=1?token=token-value-123",
+        "localhost:3000/?a=1&%74oken=token-value-123",
+        "user:token-value-123@localhost:3000/",
+        "token=token-value-123",
+        "http://user:token-value-123\uff0f@localhost:3000/",
+        "http://user:token-value-123@[::1/",
+    ],
+)
+def test_backend_token_url_error_does_not_include_url(url):
     with pytest.raises(CartaBadUrl) as error:
-        BackendToken.split_token_from_url("localhost:3000/?token=secret-token-value")
+        BackendToken.split_token_from_url(url)
 
-    assert "secret-token-value" not in str(error.value)
+    message = str(error.value)
+    assert "token-value-123" not in message
+    assert "Could not parse the frontend URL" in message
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__
+
+
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        ("http://localhost:3000", "http://localhost:3000"),
+        ("http://localhost:3000/?token=token-value-123", "http://localhost:3000/"),
+        ("https://user:token-value-123@example.org:8000/carta/;token=x#/?token=y", "https://example.org:8000/carta/"),
+        ("http://[::1]:3000/path?a=1", "http://[::1]:3000/path"),
+        ("localhost:3000/?token=token-value-123", None),
+        ("http://user:token-value-123\uff0f@localhost:3000/", None),
+    ],
+)
+def test_url_for_display_leaves_out_credentials(url, expected):
+    assert _url_for_display(url) == expected
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
