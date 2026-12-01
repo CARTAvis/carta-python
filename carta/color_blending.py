@@ -424,11 +424,12 @@ class ColorBlending(View, BasePathMixin):
 
         Raises
         ------
-        ValueError
-            If a mix of image and world coordinates is provided, if world
+        CartaValidationFailed
+            If a mix of image and world coordinates is provided, or if world
             coordinates are provided and the image has no valid WCS
-            information, or if world coordinates do not match the session-wide
-            number formats.
+            information.
+        ValueError
+            If world coordinates do not match the session-wide number formats.
         """
         self._base_frame.set_center(x, y)
 
@@ -447,7 +448,7 @@ class ColorBlending(View, BasePathMixin):
 
         Raises
         ------
-        ValueError
+        CartaValidationFailed
             If an angular size is provided and the image has no valid WCS information.
         """
         self._base_frame.zoom_to_size(size, axis)

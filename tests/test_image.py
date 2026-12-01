@@ -314,24 +314,27 @@ def test_set_center_valid_wcs(image, property_, mock_property, call_action, x, y
 
 
 @pytest.mark.parametrize(
-    "x,y,wcs,x_fmt,y_fmt,error_contains",
+    "x,y,wcs,x_fmt,y_fmt,error,error_contains",
     [
-        ("abc", "def", True, NF.DEGREES, NF.DEGREES, "Invalid function parameter"),
-        ("123", "123", False, NF.DEGREES, NF.DEGREES, "does not contain valid WCS information"),
-        ("123", "123", True, NF.HMS, NF.DMS, "does not match expected format"),
-        ("123", "123", True, NF.DEGREES, NF.DMS, "does not match expected format"),
-        (123, "123", True, NF.DEGREES, NF.DEGREES, "Cannot mix image and world coordinates"),
-        ("123", 123, True, NF.DEGREES, NF.DEGREES, "Cannot mix image and world coordinates"),
+        ("abc", "def", True, NF.DEGREES, NF.DEGREES, CartaValidationFailed, "Invalid function parameter"),
+        ("123", "123", False, NF.DEGREES, NF.DEGREES, CartaValidationFailed, "does not contain valid WCS information"),
+        ("123", "123", True, NF.HMS, NF.DMS, ValueError, "does not match expected format"),
+        ("123", "123", True, NF.DEGREES, NF.DMS, ValueError, "does not match expected format"),
+        (123, "123", True, NF.DEGREES, NF.DEGREES, CartaValidationFailed, "Cannot mix image and world coordinates"),
+        ("123", 123, True, NF.DEGREES, NF.DEGREES, CartaValidationFailed, "Cannot mix image and world coordinates"),
     ],
 )
-def test_set_center_invalid(image, property_, mock_property, call_action, x, y, wcs, x_fmt, y_fmt, error_contains):
+def test_set_center_invalid(
+    image, property_, mock_property, call_action, x, y, wcs, x_fmt, y_fmt, error, error_contains
+):
     property_("width", 200)
     property_("height", 200)
     property_("valid_wcs", wcs)
     mock_property("carta.wcs_overlay.Numbers")("format", (x_fmt, y_fmt))
 
-    with pytest.raises(Exception) as e:
+    with pytest.raises(error) as e:
         image.set_center(x, y)
+    assert type(e.value) is error
     assert error_contains in str(e.value)
 
 
@@ -365,7 +368,7 @@ def test_zoom_to_size(image, property_, call_action, axis, val, action, norm):
 )
 def test_zoom_to_size_invalid(image, property_, axis, val, wcs, error_contains):
     property_("valid_wcs", wcs)
-    with pytest.raises(Exception) as e:
+    with pytest.raises(CartaValidationFailed) as e:
         image.zoom_to_size(val, axis)
     assert error_contains in str(e.value)
 
@@ -601,7 +604,7 @@ def test_set_spectral_system(image, property_, call_action):
 
 def test_set_spectral_system_no_pv(image, property_):
     property_("is_pv", False)
-    with pytest.raises(ValueError) as e:
+    with pytest.raises(CartaValidationFailed) as e:
         image.set_spectral_system(SS.LSRK)
     assert "not a position-velocity image" in str(e.value)
 
@@ -609,7 +612,7 @@ def test_set_spectral_system_no_pv(image, property_):
 def test_set_spectral_system_bad_system(image, property_):
     property_("is_pv", True)
     property_("spectral_systems_supported", {SS.LSRK, SS.LSRD})
-    with pytest.raises(ValueError) as e:
+    with pytest.raises(CartaValidationFailed) as e:
         image.set_spectral_system(SS.BARY)
     assert "Unsupported system: BARYCENT" in str(e.value)
 
@@ -630,7 +633,7 @@ def test_set_spectral_coordinate_default_unit(image, property_, call_action):
 
 def test_set_spectral_coordinate_no_pv(image, property_):
     property_("is_pv", False)
-    with pytest.raises(ValueError) as e:
+    with pytest.raises(CartaValidationFailed) as e:
         image.set_spectral_coordinate(ST.VRAD)
     assert "not a position-velocity image" in str(e.value)
 
@@ -638,7 +641,7 @@ def test_set_spectral_coordinate_no_pv(image, property_):
 def test_set_spectral_coordinate_bad_type(image, property_):
     property_("is_pv", True)
     property_("spectral_coordinate_types_supported", {ST.VRAD, ST.VOPT})
-    with pytest.raises(ValueError) as e:
+    with pytest.raises(CartaValidationFailed) as e:
         image.set_spectral_coordinate(ST.FREQ)
     assert "Unsupported type: Frequency" in str(e.value)
 
@@ -646,7 +649,7 @@ def test_set_spectral_coordinate_bad_type(image, property_):
 def test_set_spectral_coordinate_bad_unit(image, property_):
     property_("is_pv", True)
     property_("spectral_coordinate_types_supported", {ST.VRAD, ST.VOPT})
-    with pytest.raises(ValueError) as e:
+    with pytest.raises(CartaValidationFailed) as e:
         image.set_spectral_coordinate(ST.VRAD, SU.HZ)
     assert "Unsupported unit: Hz" in str(e.value)
 
