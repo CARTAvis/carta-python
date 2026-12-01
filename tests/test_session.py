@@ -27,6 +27,7 @@ from carta.util import (
 from carta.constants import (
     ColormapSet,
     ComplexComponent as CC,
+    GridMode,
     ImageType,
     Polarization as Pol,
     VersionMismatchAction,
@@ -1469,3 +1470,20 @@ def test_start_and_interact_accepts_path_executable(mocker, tmp_path):
     Session.start_and_interact(executable_path=executable)
 
     assert backend_class.call_args.args[1] == executable
+
+
+def test_set_viewer_grid(session, call_action):
+    session.set_viewer_grid(2, 3, GridMode.DYNAMIC)
+    call_action.assert_has_calls([
+        call("widgetsStore.setImageMultiPanelEnabled", True),
+        call("preferenceStore.setPreference", "imagePanelRows", 2),
+        call("preferenceStore.setPreference", "imagePanelColumns", 3),
+        call("preferenceStore.setPreference", "imagePanelMode", GridMode.DYNAMIC),
+    ])
+
+
+def test_set_viewer_grid_rejects_contract_only_mode(session, call_action):
+    with pytest.raises(CartaValidationFailed) as e:
+        session.set_viewer_grid(2, 3, GridMode.NONE)
+    assert "NONE" in str(e.value)
+    call_action.assert_not_called()
