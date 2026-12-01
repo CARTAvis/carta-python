@@ -5,7 +5,6 @@ that :obj:`carta.image.Image` and :obj:`carta.color_blending.ColorBlending`
 can share a common protocol without one having to import the other.
 """
 
-
 from abc import ABC, abstractmethod
 
 from .constants import ImageType
@@ -58,9 +57,7 @@ class View(ABC):
         view_type = ImageType(view_type)
         view_class = cls.CUSTOM_CLASS.get(view_type)
         if view_class is None:
-            raise NotImplementedError(
-                f"No View subclass is registered for view type {view_type!r}."
-            )
+            raise NotImplementedError(f"No View subclass is registered for view type {view_type!r}.")
         return view_class
 
     @property
@@ -70,6 +67,4 @@ class View(ABC):
 
     def make_active(self):
         """Make this view the active view."""
-        self.session.call_action(
-            "setActiveImageById", self.VIEW_TYPE, self._stable_id
-        )
+        self.session.call_action("setActiveImageById", self.VIEW_TYPE, self._stable_id)

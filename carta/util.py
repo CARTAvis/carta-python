@@ -16,36 +16,43 @@ if not logger.handlers:
 
 class CartaScriptingException(Exception):
     """The top-level exception for all scripting errors."""
+
     pass
 
 
 class CartaBadSession(CartaScriptingException):
     """A session could not be constructed."""
+
     pass
 
 
 class CartaBadID(CartaScriptingException):
     """A session ID is invalid."""
+
     pass
 
 
 class CartaBadToken(CartaScriptingException):
     """A token has expired or is invalid."""
+
     pass
 
 
 class CartaBadUrl(CartaScriptingException):
     """An URL is invalid."""
+
     pass
 
 
 class CartaValidationFailed(CartaScriptingException):
     """A user-supplied parameter or requirement is invalid."""
+
     pass
 
 
 class CartaBadRequest(CartaScriptingException):
     """A request sent to the CARTA backend was rejected."""
+
     pass
 
 
@@ -86,24 +93,26 @@ class CartaActionFailed(CartaScriptingException):
         if not self._compatibility_suggestions:
             return message
 
-        return (
-            f"{message}\n\nCompatibility suggestions:\n"
-            + "\n".join(f"- {suggestion}" for suggestion in self._compatibility_suggestions)
+        return f"{message}\n\nCompatibility suggestions:\n" + "\n".join(
+            f"- {suggestion}" for suggestion in self._compatibility_suggestions
         )
 
 
 class CartaUnsupportedVersion(CartaScriptingException):
     """The connected CARTA version is not supported."""
+
     pass
 
 
 class CartaBadResponse(CartaScriptingException):
     """An action request received an unexpected response from the CARTA frontend."""
+
     pass
 
 
 class CartaMissingResponse(CartaBadResponse):
     """An action request expected a response but received none."""
+
     pass
 
 
@@ -143,14 +152,16 @@ class Macro:
 
 
 Macro.UNDEFINED = Macro("", "undefined")
-Macro.UNDEFINED.__doc__ = """A :obj:`carta.util.Macro` instance which is deserialized as ``undefined`` by the frontend."""
+Macro.UNDEFINED.__doc__ = (
+    """A :obj:`carta.util.Macro` instance which is deserialized as ``undefined`` by the frontend."""
+)
 
 
 class CartaEncoder(json.JSONEncoder):
     """A custom encoder to JSON which correctly serialises custom objects with a ``json`` method, and numpy arrays."""
 
     def default(self, obj):
-        """ This method is overridden from the parent class and performs the substitution."""
+        """This method is overridden from the parent class and performs the substitution."""
         if hasattr(obj, "json") and callable(obj.json):
             return obj.json()
         if type(obj).__module__ == "numpy" and type(obj).__name__ == "ndarray":
@@ -167,6 +178,7 @@ def deprecated(message):
     message : string
         The message to include in the :obj:`DeprecationWarning`.
     """
+
     def decorator(func):
         @functools.wraps(func)
         def newfunc(*args, **kwargs):
@@ -183,6 +195,7 @@ def cached(func):
 
     This should only be used on methods with return values which are not expected to change for the lifetime of the object.
     """
+
     @functools.wraps(func)
     def newfunc(self, *args):
         if not hasattr(self, "_cache"):
@@ -194,16 +207,17 @@ def cached(func):
         return self._cache[func.__name__]
 
     if newfunc.__doc__ is not None:
-        newfunc.__doc__ = re.sub(r"($|\n)", r" This value is transparently cached on the parent object.\1", newfunc.__doc__, count=1)
+        newfunc.__doc__ = re.sub(
+            r"($|\n)", r" This value is transparently cached on the parent object.\1", newfunc.__doc__, count=1
+        )
 
     return newfunc
 
 
 def split_action_path(path):
-    """Extracts a path to a frontend object store and an action from a combined path.
-    """
-    parts = path.split('.')
-    return '.'.join(parts[:-1]), parts[-1]
+    """Extracts a path to a frontend object store and an action from a combined path."""
+    parts = path.split(".")
+    return ".".join(parts[:-1]), parts[-1]
 
 
 class BasePathMixin:

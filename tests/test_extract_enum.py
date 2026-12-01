@@ -19,9 +19,13 @@ def enum_registry():
 
 
 def test_functional_enum_python_name_can_match_another_external_name(enum_registry):
-    first = constants._registered_enum(enum_registry, IntEnum, "FirstPythonName", {"VALUE": 1}, external_name="SharedName")
+    first = constants._registered_enum(
+        enum_registry, IntEnum, "FirstPythonName", {"VALUE": 1}, external_name="SharedName"
+    )
 
-    second = constants._registered_enum(enum_registry, IntEnum, "SharedName", {"VALUE": 2}, external_name="SecondExternalName")
+    second = constants._registered_enum(
+        enum_registry, IntEnum, "SharedName", {"VALUE": 2}, external_name="SecondExternalName"
+    )
 
     assert enum_registry.ENUMS == {"SharedName": first, "SecondExternalName": second}
     assert second.__name__ == "SharedName"
@@ -133,6 +137,7 @@ def test_enum_members_include_aliases():
 
 def test_enum_registry_rejects_duplicate_external_names():
     with pytest.raises(ValueError, match="Duplicate enum external name"):
+
         class DuplicateFrontendEnum(constants.FrontendEnum, IntEnum, external_name="ColorMap"):
             VALUE = 0
 
@@ -148,8 +153,12 @@ def test_enum_registry_rejects_duplicate_external_names():
 
 def test_every_constants_enum_is_registered_once():
     enums = [
-        value for value in vars(constants).values()
-        if isinstance(value, type) and issubclass(value, Enum) and value.__module__ == constants.__name__ and value is not constants.StrEnum
+        value
+        for value in vars(constants).values()
+        if isinstance(value, type)
+        and issubclass(value, Enum)
+        and value.__module__ == constants.__name__
+        and value is not constants.StrEnum
     ]
     registries = (constants.FrontendEnum, constants.ProtobufEnum, constants.CartaPythonEnum)
 

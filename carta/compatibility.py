@@ -1,9 +1,6 @@
 """Compatibility data for CARTA and carta-python releases."""
 
-
-COMPATIBILITY_DATA = (
-    {"carta_min": "6.1", "carta_max": None, "wrapper": "2.0"},
-)
+COMPATIBILITY_DATA = ({"carta_min": "6.1", "carta_max": None, "wrapper": "2.0"},)
 """The recommended compatibility between CARTA and carta-python versions.
 
 Each entry contains the oldest and newest CARTA series covered by the range and

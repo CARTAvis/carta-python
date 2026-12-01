@@ -34,10 +34,17 @@ def make_executable(path):
     return path
 
 
-@pytest.mark.parametrize("command", [
-    "default", "absolute_symlink", "chained_symlink", "absolute_executable",
-    "relative_symlink", "relative_executable",
-])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "default",
+        "absolute_symlink",
+        "chained_symlink",
+        "absolute_executable",
+        "relative_symlink",
+        "relative_executable",
+    ],
+)
 def test_start_resolves_macos_executable(command, launch_home, popen, monkeypatch):
     executable = make_executable(launch_home / "Applications/CARTA Test.app/Contents/MacOS/CARTA")
     bin_dir = launch_home / "bin"
@@ -204,14 +211,21 @@ def test_start_does_not_replace_custom_executable(executable, launch_home, popen
     assert "pass executable_path" not in str(error.value)
 
 
-@pytest.mark.parametrize("platform,remote_host,expected", [
-    ("linux", None, ("carta", "--enable_scripting")),
-    ("darwin", "server", ("ssh", "-tt", "server", "carta", "--enable_scripting")),
-    ("darwin", "server", ("ssh", "-tt", "server", "/remote/CARTA", "--enable_scripting")),
-])
-def test_start_preserves_other_launch_commands(platform, remote_host, expected, launch_home, popen, monkeypatch, mocker):
+@pytest.mark.parametrize(
+    "platform,remote_host,expected",
+    [
+        ("linux", None, ("carta", "--enable_scripting")),
+        ("darwin", "server", ("ssh", "-tt", "server", "carta", "--enable_scripting")),
+        ("darwin", "server", ("ssh", "-tt", "server", "/remote/CARTA", "--enable_scripting")),
+    ],
+)
+def test_start_preserves_other_launch_commands(
+    platform, remote_host, expected, launch_home, popen, monkeypatch, mocker
+):
     monkeypatch.setattr("carta.backend.sys.platform", platform)
-    resolve = mocker.patch("carta.backend._resolve_local_executable", side_effect=AssertionError("Local resolution is unexpected"))
+    resolve = mocker.patch(
+        "carta.backend._resolve_local_executable", side_effect=AssertionError("Local resolution is unexpected")
+    )
     executable = expected[-2]
     backend = Backend(("--enable_scripting",), executable_path=executable, remote_host=remote_host)
 
