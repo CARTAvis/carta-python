@@ -102,7 +102,7 @@ class Backend:
         The most recent output of the backend process, split into lines, terminated by newline characters. At most :obj:`carta.backend.Backend.MAX_OUTPUT_LINES` lines are kept. The output is read in a background thread for as long as the process runs, so that the process never blocks on a full pipe.
     errors : :obj:`collections.deque` of strings
         The most recent error output of the backend process, split into lines, terminated by newline characters. At most :obj:`carta.backend.Backend.MAX_ERROR_LINES` lines are kept.
-    last_session_id : integer
+    last_session_id : string
         The ID of the last session connected to this backend process, parsed from the process output. This is likely to be the default session automatically created in the user's browser on startup, if this functionality was not suppressed with the ``--no_browser`` flag. This value is used by the :obj:`carta.session.Session.start_and_interact` method, which connects to this default session. It is not used by the session creation methods which use a wrapper-controlled headless browser, as those parse the session ID from the browser session.
     frontend_url_timeout : integer
         How long to keep checking the output for the frontend URL.
