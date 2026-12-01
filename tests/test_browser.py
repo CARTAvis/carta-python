@@ -428,6 +428,37 @@ def test_new_session_from_url_accepts_token_types_and_backend(token_class, mocke
     session._attach_resources.assert_called_once_with(browser=browser, backend=backend)
 
 
+def test_browser_with_block_returns_browser_and_closes_it(browser_module):
+    browser = make_browser(browser_module.Browser)
+
+    with browser as result:
+        assert result is browser
+        assert browser.driver.closed is False
+
+    assert browser.driver.closed is True
+
+
+def test_browser_with_block_closes_browser_and_propagates_exception(browser_module):
+    browser = make_browser(browser_module.Browser)
+
+    with pytest.raises(RuntimeError, match="script failed"):
+        with browser:
+            raise RuntimeError("script failed")
+
+    assert browser.driver.closed is True
+
+
+def test_browser_with_block_keeps_original_exception_when_close_fails(browser_module):
+    browser = make_browser(browser_module.Browser, close_error=RuntimeError("driver is gone"))
+    error = RuntimeError("script failed")
+
+    with pytest.raises(RuntimeError, match="driver is gone") as raised:
+        with browser:
+            raise error
+
+    assert raised.value.__context__ is error
+
+
 @pytest.fixture
 def chrome_driver(mocker, browser_module):
     return mocker.patch.object(browser_module.webdriver, "Chrome")

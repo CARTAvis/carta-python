@@ -52,6 +52,11 @@ class Browser:
 
     Some common use cases are provided as subclasses, but you may instantiate this class directly to create a browser with custom configuration.
 
+    The browser can be used as a context manager. When the ``with`` block ends, also because of an exception, :obj:`carta.browser.Browser.close` is called. For example::
+
+        with Chrome() as browser:
+            session = Session.create(browser, frontend_url)
+
     Parameters
     ----------
     driver_class : a selenium web driver class
@@ -67,6 +72,17 @@ class Browser:
 
     def __init__(self, driver_class, **kwargs):
         self.driver = driver_class(**kwargs)
+
+    def __enter__(self):
+        """Return this browser, so that it can be used in a ``with`` statement."""
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        """Close this browser at the end of a ``with`` block.
+
+        An exception raised in the block is not suppressed. If :obj:`carta.browser.Browser.close` also raises, the original exception is kept as the context of the new one.
+        """
+        self.close()
 
     @validate(
         String(),
