@@ -84,6 +84,12 @@ class ImageType(FrontendEnum, IntEnum):
     PV_PREVIEW = 2
 
 
+class VersionMismatchAction(CartaPythonEnum, StrEnum):
+    """Action to take when a CARTA version check does not pass."""
+    WARN = "warn"
+    ERROR = "error"
+
+
 Scaling = _registered_enum(FrontendEnum, IntEnum, 'Scaling', ('LINEAR', 'LOG', 'SQRT', 'SQUARE', 'POWER', 'GAMMA', 'EXP', 'CUSTOM', 'SINH', 'ASINH'), external_name="FrameScaling", start=0)
 Scaling.__doc__ = """Colormap scaling types."""
 
