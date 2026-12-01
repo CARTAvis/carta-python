@@ -1349,6 +1349,8 @@ class Session:
 
         If this session started a new backend process, this method will stop that process. If this session is interacting with an externally started backend process, that process will be unaffected.
 
+        This method also closes the HTTP connections that this session uses to send requests to the backend. Requests sent after this method is called open new connections.
+
         Calling this method more than once has no further effect. It is also called when the session object is garbage collected, which may happen some time after the last reference to it is removed.
         """
 

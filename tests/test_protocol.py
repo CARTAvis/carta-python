@@ -146,7 +146,9 @@ class _CookieHandler(http.server.BaseHTTPRequestHandler):
 
 
 @pytest.fixture
-def cookie_server():
+def cookie_server(monkeypatch):
+    # Send the local requests directly, even if a proxy is configured
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _CookieHandler)
     server.client_addresses = []
     server.cookie_headers = []
