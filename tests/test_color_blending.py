@@ -563,6 +563,14 @@ def test_color_blending_set_center_invalid(
     cb_call_action.assert_not_called()
 
 
+@pytest.mark.parametrize("x,y", [(123, "123"), ("123", 123)])
+def test_color_blending_set_center_mixed_coordinates_does_not_read_base_frame(color_blending, cb_get_value, x, y):
+    with pytest.raises(CartaValidationFailed, match="Cannot mix image and world coordinates"):
+        color_blending.set_center(x, y)
+
+    cb_get_value.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "size,axis,action,norm",
     [

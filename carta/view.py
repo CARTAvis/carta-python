@@ -110,16 +110,17 @@ class View(ABC):
         CartaValidationFailed
             If a mix of image and world coordinates is provided, if world coordinates are provided and the image has no valid WCS information, or if world coordinates do not match the session-wide number formats.
         """
-        image = self._navigation_image
         x_is_pixel = isinstance(x, (int, float))
         y_is_pixel = isinstance(y, (int, float))
 
-        if x_is_pixel and y_is_pixel:
+        if x_is_pixel != y_is_pixel:
+            raise CartaValidationFailed("Cannot mix image and world coordinates.")
+
+        image = self._navigation_image
+
+        if x_is_pixel:
             # Image coordinates
             image.call_action("setCenter", x, y)
-
-        elif x_is_pixel or y_is_pixel:
-            raise CartaValidationFailed("Cannot mix image and world coordinates.")
 
         else:
             if not image.valid_wcs:
