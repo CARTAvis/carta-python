@@ -244,8 +244,8 @@ class GenerationJob:
         """
         return self._state().get("error")
 
-    SETTINGS_CLASS = None
-    """The class of the settings of this kind of job. Subclasses set it."""
+    # The class of the settings of this kind of job. Subclasses set it.
+    _SETTINGS_CLASS = None
 
     @property
     def settings(self):
@@ -267,7 +267,7 @@ class GenerationJob:
         if request is None:
             return None
         try:
-            return self.SETTINGS_CLASS._from_frontend(request)
+            return self._SETTINGS_CLASS._from_frontend(request)
         except (KeyError, TypeError, ValueError) as e:
             raise CartaBadResponse(f"The frontend returned job settings that cannot be read: {request!r}.") from e
 
@@ -351,7 +351,7 @@ class MomentJob(GenerationJob):
     This class should not be instantiated directly. :obj:`carta.generation.MomentImages.generate` returns a job. Its :obj:`carta.generation.GenerationJob.settings` are a :obj:`carta.generation.MomentSettings` object.
     """
 
-    SETTINGS_CLASS = MomentSettings
+    _SETTINGS_CLASS = MomentSettings
 
     def _images(self, images):
         if any("moment" not in image for image in images):
@@ -556,7 +556,7 @@ class PvJob(GenerationJob):
     This class should not be instantiated directly. :obj:`carta.generation.PvImages.generate` returns a job. Its :obj:`carta.generation.GenerationJob.settings` are a :obj:`carta.generation.PvSettings` object.
     """
 
-    SETTINGS_CLASS = PvSettings
+    _SETTINGS_CLASS = PvSettings
 
     def _images(self, images):
         return _image(self.session, images[0]["fileId"]) if images else None
