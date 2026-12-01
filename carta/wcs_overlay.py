@@ -3,7 +3,7 @@
 import re
 from operator import attrgetter
 
-from .util import BasePathMixin
+from .util import BasePathMixin, CartaValidationFailed
 from .constants import (
     CoordinateSystem,
     LabelType,
@@ -961,7 +961,7 @@ class ColorbarComponent:
 
         Raises
         ------
-        ValueError
+        CartaValidationFailed
             If the path contains a ``.``.
         """
         self._check_path(path)
@@ -989,7 +989,7 @@ class ColorbarComponent:
 
         Raises
         ------
-        ValueError
+        CartaValidationFailed
             If the path contains a ``.``.
         """
         self._check_path(path)
@@ -1003,7 +1003,7 @@ class ColorbarComponent:
     @staticmethod
     def _check_path(path):
         if "." in path:
-            raise ValueError(f"Colorbar component paths must be a single name, not a dotted path: {path!r}.")
+            raise CartaValidationFailed(f"Colorbar component paths must be a single name, not a dotted path: {path!r}.")
 
 
 class ColorbarBorder(HasVisibility, HasWidth, HasCustomColor, ColorbarComponent):
