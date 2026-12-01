@@ -8,29 +8,36 @@ assignees: ''
 ---
 
 **Describe the bug**
-A clear and concise description of what the bug is.
+<!-- A clear and concise description of what the bug is. -->
 
 **To Reproduce**
-A short script that shows the problem. Remove security tokens before you post: the `?token=...` part of any URL, token strings passed to `BackendToken` or `ControllerToken`, and the contents of controller token files. Check the error message and any CARTA output below as well.
+<!--
+A short script that shows the problem, for example:
+
+    from carta import Session, Chrome
+
+    session = Session.start_and_create(Chrome())
+    ...
+
+Remove security tokens before you post: the ?token=... part of any URL, token strings passed to BackendToken or ControllerToken, and the contents of controller token files. Check the error message and any CARTA output below as well.
+-->
 
 ```python
-from carta import Session, Chrome
 
-session = Session.start_and_create(Chrome())
-...
 ```
 
 **Error message**
-The full traceback, if there is one, and the output of the CARTA backend if you have it.
+<!-- The full traceback, if there is one, and the output of the CARTA backend if you have it. -->
 
 ```
+
 ```
 
 **Expected behavior**
-A clear and concise description of what you expected to happen.
+<!-- A clear and concise description of what you expected to happen. -->
 
 **Screenshots or images**
-If applicable, add screenshots or the images that the script saved.
+<!-- If applicable, add screenshots or the images that the script saved. -->
 
 **Platform info (please complete the following information):**
  - OS [e.g. macOS Sequoia, Ubuntu 24.04]:
@@ -42,4 +49,4 @@ If applicable, add screenshots or the images that the script saved.
  - Browser and driver, for sessions that carta-python opens in a browser [e.g. Chrome 140, chromedriver 140, headless or not]:
 
 **Additional context**
-Add any other context about the problem here.
+<!-- Add any other context about the problem here. -->
