@@ -214,6 +214,12 @@ def test_one_of_names_enum_members():
     )
 
 
+def test_validate_reports_unexpected_keyword_once():
+    with pytest.raises(CartaValidationFailed) as e:
+        PositionalExample().method(1, unknown=2)
+    assert str(e.value) == "Unexpected keyword parameter passed to method: unknown"
+
+
 class MarkupExample:
     @validate(OneOf(Polarization.I, Polarization.PLINEAR))
     def one_of(self, value):

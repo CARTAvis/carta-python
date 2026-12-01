@@ -1118,6 +1118,9 @@ def validate(*vargs):
                         param.validate(value, self)
                     except KeyError:
                         raise CartaValidationFailed(f"Unexpected keyword parameter passed to {func.__name__}: {key}")
+            except CartaValidationFailed:
+                # This is also a ValueError, so re-raise it before the generic handler wraps it a second time.
+                raise
             except (TypeError, ValueError, AttributeError) as e:
                 # Strip out any documentation formatting from the descriptions
                 msg = str(e)
