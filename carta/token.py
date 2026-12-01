@@ -228,12 +228,17 @@ class ControllerToken(Token):
         Parameters
         ----------
         path : string
-            The path to the file where the token should be saved. The file is created with
-            owner-only (``0600``) permissions, and an existing file is changed to them.
+            The path to the file where the token should be saved. On POSIX systems the file is
+            created with owner-only (``0600``) permissions, and an existing file is changed to
+            them before it is overwritten.
         """
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
         with open(fd, "w") as f:
-            os.chmod(path, 0o600)
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, 0o600)
+            else:
+                os.chmod(path, 0o600)
+            f.truncate()
             f.write(self.string.strip())
 
     def as_cookie(self, domain):

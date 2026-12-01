@@ -90,3 +90,15 @@ def test_controller_token_save_restricts_existing_file(tmp_path):
 
     assert path.read_text() == "abc.def.ghi"
     assert file_mode(path) == 0o600
+
+
+def test_controller_token_save_keeps_old_file_when_permissions_cannot_be_set(tmp_path, mocker):
+    path = tmp_path / "token"
+    path.write_text("old.token.string")
+    mocker.patch("carta.token.os.fchmod", side_effect=PermissionError("not permitted"), create=True)
+    mocker.patch("carta.token.os.chmod", side_effect=PermissionError("not permitted"))
+
+    with pytest.raises(PermissionError):
+        ControllerToken("abc.def.ghi").save(str(path))
+
+    assert path.read_text() == "old.token.string"
