@@ -1,7 +1,9 @@
 from carta.backend import Backend
 from carta.browser import Browser
 from carta.token import BackendToken, ControllerToken
+import gc
 import inspect
+import sys
 from unittest.mock import call
 import logging
 
@@ -1682,3 +1684,66 @@ def test_close_stops_backend_when_browser_close_fails(mocker):
         session.close()
 
     backend.stop.assert_called_once_with()
+
+
+# CONTEXT MANAGER
+
+
+def test_with_block_returns_session_and_closes_it(mocker):
+    browser = mocker.Mock()
+    backend = mocker.Mock()
+    session = Session(1, None, browser=browser, backend=backend)
+
+    with session as entered:
+        assert entered is session
+        browser.close.assert_not_called()
+        backend.stop.assert_not_called()
+
+    browser.close.assert_called_once_with()
+    backend.stop.assert_called_once_with()
+
+
+def test_with_block_closes_session_and_propagates_exception(mocker):
+    browser = mocker.Mock()
+    backend = mocker.Mock()
+    session = Session(1, None, browser=browser, backend=backend)
+
+    with pytest.raises(ValueError, match="in the block"):
+        with session:
+            raise ValueError("in the block")
+
+    browser.close.assert_called_once_with()
+    backend.stop.assert_called_once_with()
+
+
+def test_with_block_keeps_original_exception_when_close_fails(mocker):
+    browser = mocker.Mock()
+    browser.close.side_effect = RuntimeError("driver is gone")
+    backend = mocker.Mock()
+    session = Session(1, None, browser=browser, backend=backend)
+
+    with pytest.raises(RuntimeError, match="driver is gone") as e:
+        with session:
+            raise ValueError("in the block")
+
+    assert isinstance(e.value.__context__, ValueError)
+    assert str(e.value.__context__) == "in the block"
+    backend.stop.assert_called_once_with()
+
+
+def test_del_after_failed_init_does_nothing():
+    session = Session.__new__(Session)
+
+    session.__del__()
+
+
+def test_garbage_collecting_after_failed_init_reports_no_error(monkeypatch):
+    gc.collect()
+    unraisable = []
+    monkeypatch.setattr(sys, "unraisablehook", unraisable.append)
+
+    session = Session.__new__(Session)
+    del session
+    gc.collect()
+
+    assert unraisable == []
