@@ -1,6 +1,8 @@
 import pathlib
+import re
 
 import pytest
+from packaging.version import Version
 
 from carta.version import (
     COMPATIBILITY,
@@ -14,7 +16,14 @@ from carta.version import (
     version_mismatch_details,
 )
 
-VERSION_FILE = pathlib.Path(__file__).parent.parent / "VERSION.txt"
+PYPROJECT_FILE = pathlib.Path(__file__).parent.parent / "pyproject.toml"
+
+
+def project_version():
+    """Return the version set in the [project] table of pyproject.toml."""
+    match = re.search(r'^version = "([^"]+)"$', PYPROJECT_FILE.read_text(), re.MULTILINE)
+    assert match is not None, "pyproject.toml must set a static version"
+    return match.group(1)
 
 
 def make_table(*rows):
@@ -224,8 +233,14 @@ def test_open_ended_range_covers_later_carta_major_versions():
     assert entry.covers_carta("8.1.0")
 
 
+def test_package_version_is_normalized_pep440():
+    version = project_version()
+
+    assert str(Version(version)) == version
+
+
 def test_package_version_matches_latest_compatibility():
-    package_version = parse_carta_version(VERSION_FILE.read_text().strip())
+    package_version = Version(project_version()).release
     recommended_series = parse_version_series(latest_compatibility().wrapper)
 
     assert package_version[:2] == recommended_series

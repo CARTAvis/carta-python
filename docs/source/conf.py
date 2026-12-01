@@ -22,10 +22,12 @@ project = 'carta-python'
 copyright = '2020, Adrianna Pińska'
 author = 'Adrianna Pińska'
 
-# The full version, including alpha/beta/rc tags
+# The full version, including alpha/beta/rc tags, from the installed package.
+# The version is set in pyproject.toml.
 
-with open("../../VERSION.txt") as f:
-    version = f.read()
+from importlib.metadata import version as _package_version
+
+version = _package_version("carta-python")
 
 release = version
 
