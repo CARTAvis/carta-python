@@ -9,7 +9,7 @@ import requests
 
 from carta.protocol import Protocol
 from carta.token import BackendToken, ControllerToken
-from carta.util import CartaBadResponse
+from carta.util import CartaBadResponse, CartaBadToken
 
 FRONTEND_URL = "http://localhost:3000"
 
@@ -36,10 +36,15 @@ def text_response(text, status_code=200):
 
 
 @pytest.fixture
-def requests_session(mocker):
+def requests_session_class(mocker):
+    """A mock of the requests.Session class used by Protocol objects."""
+    return mocker.patch("carta.protocol.requests.Session")
+
+
+@pytest.fixture
+def requests_session(requests_session_class):
     """The mock requests.Session created by Protocol objects."""
-    session_class = mocker.patch("carta.protocol.requests.Session")
-    return session_class.return_value
+    return requests_session_class.return_value
 
 
 @pytest.fixture
@@ -48,7 +53,7 @@ def requests_post(mocker):
     return mocker.patch("carta.protocol.requests.post")
 
 
-def test_requests_go_through_one_session(mocker, requests_session, requests_post):
+def test_requests_go_through_one_session(requests_session_class, requests_session, requests_post):
     scripting_token = controller_token(scripting=True)
     requests_session.post.side_effect = [
         json_response({"access_token": scripting_token.string}),
@@ -60,8 +65,7 @@ def test_requests_go_through_one_session(mocker, requests_session, requests_post
     protocol.request_scripting_action(1, "first.action")
     protocol.request_scripting_action(1, "second.action", timeout=5)
 
-    # The patched requests.Session class was instantiated once.
-    requests.Session.assert_called_once_with()
+    requests_session_class.assert_called_once_with()
     requests_post.assert_not_called()
     urls = [c.kwargs["url"] for c in requests_session.post.call_args_list]
     assert urls == [
@@ -81,6 +85,22 @@ def test_close_closes_session(requests_session):
     protocol = Protocol(FRONTEND_URL, BackendToken("token"))
 
     protocol.close()
+
+    requests_session.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "not a token object",
+        None,
+        controller_token(refresh=True, exp=int(time.time()) - 3600),
+    ],
+    ids=["unrecognised", "missing", "expired"],
+)
+def test_init_failure_closes_session(requests_session, token):
+    with pytest.raises(CartaBadToken):
+        Protocol(FRONTEND_URL, token)
 
     requests_session.close.assert_called_once_with()
 
@@ -149,6 +169,7 @@ def test_scripting_token_response_not_json(requests_session):
         Protocol(FRONTEND_URL, controller_token(refresh=True))
 
     assert "Request for scripting token received a response which could not be decoded." in str(e.value)
+    requests_session.close.assert_called_once_with()
 
 
 def test_action_response_not_json(requests_session):

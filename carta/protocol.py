@@ -75,28 +75,35 @@ class Protocol:
         self._requests_session = requests.Session()
         self._requests_session.cookies.set_policy(http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
 
-        if debug_no_auth:
-            self.auth = AuthType.NONE
-        else:
-            if isinstance(token, ControllerToken):
-                if not token.refresh:
-                    raise CartaBadToken(
-                        "A long-lived controller refresh token was expected, but a different controller token was provided."
-                    )
-                self.auth = AuthType.CONTROLLER
-                self.refresh_token = token
-                self.check_refresh_token()
-                self.request_scripting_token()
-            elif isinstance(token, BackendToken):
-                self.auth = AuthType.BACKEND
-                self.backend_token = token
-            elif token is None:
-                if token_from_url is None:
-                    raise CartaBadToken("No token was provided, and no token could be parsed from the frontend URL.")
-                self.auth = AuthType.BACKEND
-                self.backend_token = token_from_url
+        # Close the HTTP session if this object cannot be created, so that no connections are left open.
+        try:
+            if debug_no_auth:
+                self.auth = AuthType.NONE
             else:
-                raise CartaBadToken("Unrecognised token.")
+                if isinstance(token, ControllerToken):
+                    if not token.refresh:
+                        raise CartaBadToken(
+                            "A long-lived controller refresh token was expected, but a different controller token was provided."
+                        )
+                    self.auth = AuthType.CONTROLLER
+                    self.refresh_token = token
+                    self.check_refresh_token()
+                    self.request_scripting_token()
+                elif isinstance(token, BackendToken):
+                    self.auth = AuthType.BACKEND
+                    self.backend_token = token
+                elif token is None:
+                    if token_from_url is None:
+                        raise CartaBadToken(
+                            "No token was provided, and no token could be parsed from the frontend URL."
+                        )
+                    self.auth = AuthType.BACKEND
+                    self.backend_token = token_from_url
+                else:
+                    raise CartaBadToken("Unrecognised token.")
+        except BaseException:
+            self._requests_session.close()
+            raise
 
     @classmethod
     def request_refresh_token(cls, frontend_url, username, path=None):
