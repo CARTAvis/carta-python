@@ -353,22 +353,22 @@ def test_call_action_leaves_error_unchanged_without_suggestions(session, mocker,
 
 @pytest.fixture
 def protocol(mocker):
-    """A Protocol mock returned by ``carta.session.Protocol``."""
+    """A Protocol mock returned by ``carta._launch.Protocol``."""
     protocol = mocker.Mock(frontend_url="http://localhost:3000")
-    mocker.patch("carta.session.Protocol", return_value=protocol)
+    mocker.patch("carta._launch.Protocol", return_value=protocol)
     return protocol
 
 
 @pytest.fixture
 def make_backend(mocker):
-    """Return a factory for a started Backend mock returned by ``carta.session.Backend``."""
+    """Return a factory for a started Backend mock returned by ``carta._launch.Backend``."""
 
     def make_backend(**attributes):
         values = dict(frontend_url="http://localhost:3000", last_session_id=123, debug_no_auth=False, errors=[])
         values.update(attributes)
         backend = mocker.Mock(spec=Backend, **values)
         backend.start.return_value = True
-        mocker.patch("carta.session.Backend", return_value=backend)
+        mocker.patch("carta._launch.Backend", return_value=backend)
         return backend
 
     return make_backend
@@ -402,30 +402,29 @@ def test_interact_passes_connection_check_options(mocker, protocol, options, exp
     validate_session.assert_called_once_with(**expected)
 
 
-def test_start_and_interact_passes_connection_check_options(mocker, make_backend):
+def test_start_and_interact_passes_connection_check_options(mocker, make_backend, protocol):
     backend = make_backend()
-    interact = mocker.patch.object(Session, "interact")
+    protocol_class = mocker.patch("carta._launch.Protocol", return_value=protocol)
+    validate_session = mocker.patch.object(Session, "_validate_session")
 
     result = Session.start_and_interact(connection_check_timeout=4, version_mismatch_action=VersionMismatchAction.WARN)
 
-    assert result is interact.return_value
-    interact.assert_called_once_with(
-        "http://localhost:3000",
-        123,
-        None,
-        False,
-        backend,
-        connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.WARN,
-    )
+    protocol_class.assert_called_once_with("http://localhost:3000", None, debug_no_auth=False)
+    validate_session.assert_called_once_with(timeout=4, version_mismatch_action=VersionMismatchAction.WARN)
+    assert result.session_id == 123
+    assert result._protocol is protocol
+    assert result._backend is backend
+    backend.stop.assert_not_called()
 
 
 @pytest.mark.parametrize("error", [CartaBadSession("startup check failed"), KeyboardInterrupt()])
 @pytest.mark.parametrize("stop_error", [None, RuntimeError("stop failed")])
-def test_start_and_interact_stops_backend_when_connection_check_fails(mocker, make_backend, error, stop_error):
+def test_start_and_interact_stops_backend_when_connection_check_fails(
+    mocker, make_backend, protocol, error, stop_error
+):
     backend = make_backend()
     backend.stop.side_effect = stop_error
-    mocker.patch.object(Session, "interact", side_effect=error)
+    mocker.patch.object(Session, "_validate_session", side_effect=error)
 
     with pytest.raises(type(error)):
         Session.start_and_interact()
@@ -479,11 +478,11 @@ def test_start_and_interact_attaches_backend_only_after_validation(make_backend)
     backend.stop.assert_called_once_with()
 
 
-def test_create_passes_connection_check_options_to_browser(mocker):
+def test_create_passes_connection_check_options_to_launch(mocker):
     token = BackendToken("token")
     browser = mocker.Mock(spec=Browser)
     expected_session = mocker.Mock()
-    browser.new_session_from_url.return_value = expected_session
+    create = mocker.patch("carta._launch.create", return_value=expected_session)
 
     result = Session.create(
         browser,
@@ -496,22 +495,24 @@ def test_create_passes_connection_check_options_to_browser(mocker):
     )
 
     assert result is expected_session
-    browser.new_session_from_url.assert_called_once_with(
+    create.assert_called_once_with(
+        Session,
+        browser,
         "http://localhost:3000?token=x",
         token,
-        backend=None,
-        timeout=7,
-        debug_no_auth=True,
-        connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.WARN,
+        None,
+        7,
+        True,
+        4,
+        VersionMismatchAction.WARN,
     )
 
 
-def test_start_and_create_passes_connection_check_options_to_browser(mocker):
+def test_start_and_create_passes_connection_check_options_to_launch(mocker):
     token = BackendToken("token")
     browser = mocker.Mock(spec=Browser)
     expected_session = mocker.Mock()
-    browser.new_session_with_backend.return_value = expected_session
+    start_and_create = mocker.patch("carta._launch.start_and_create", return_value=expected_session)
 
     result = Session.start_and_create(
         browser,
@@ -526,15 +527,17 @@ def test_start_and_create_passes_connection_check_options_to_browser(mocker):
     )
 
     assert result is expected_session
-    browser.new_session_with_backend.assert_called_once_with(
+    start_and_create.assert_called_once_with(
+        Session,
+        browser,
         "carta-custom",
         "remote",
         ("--verbosity", "5"),
         7,
         token,
         8,
-        connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.WARN,
+        4,
+        VersionMismatchAction.WARN,
     )
 
 
@@ -1481,8 +1484,8 @@ def test_open_hypercube_bad(mocker, session, call_action, method, paths, expecte
 )
 @pytest.mark.parametrize("positional", [False, True])
 def test_session_creation_rejects_options_before_side_effects(method, args, options, positional, mocker):
-    backend = mocker.patch("carta.session.Backend")
-    protocol = mocker.patch("carta.session.Protocol")
+    backend = mocker.patch("carta._launch.Backend")
+    protocol = mocker.patch("carta._launch.Protocol")
     browser = mocker.Mock(spec=Browser)
     args = tuple(browser if arg == "browser" else arg for arg in args)
 
@@ -1534,8 +1537,8 @@ def test_session_creation_rejects_options_before_side_effects(method, args, opti
 )
 @pytest.mark.parametrize("positional", [False, True])
 def test_session_creation_validates_all_parameters_before_side_effects(method, options, positional, mocker):
-    backend = mocker.patch("carta.session.Backend")
-    protocol = mocker.patch("carta.session.Protocol")
+    backend = mocker.patch("carta._launch.Backend")
+    protocol = mocker.patch("carta._launch.Protocol")
     browser = mocker.Mock(spec=Browser)
     values = {}
     if method in ("interact", "create"):
@@ -1560,11 +1563,25 @@ def test_session_creation_validates_all_parameters_before_side_effects(method, o
     assert browser.mock_calls == []
 
 
+@pytest.mark.parametrize("method", ["create", "start_and_create"])
+def test_session_creation_rejects_non_browser_with_instance_message(method):
+    args = ("http://localhost:3000?token=x",) if method == "create" else ()
+    value = object()
+
+    with pytest.raises(CartaValidationFailed) as error:
+        getattr(Session, method)(value, *args)
+
+    assert str(error.value) == (
+        f"Invalid function parameter passed to {method}: "
+        f"{value} has type {type(value)} but an instance of carta.browser.Browser was expected."
+    )
+
+
 @pytest.mark.parametrize("session_id", [0, "0", 123, "123"])
 @pytest.mark.parametrize("token_class", [BackendToken, ControllerToken])
 def test_interact_accepts_integer_and_digit_string_ids(session_id, token_class, mocker):
     protocol = mocker.Mock()
-    mocker.patch("carta.session.Protocol", return_value=protocol)
+    mocker.patch("carta._launch.Protocol", return_value=protocol)
     mocker.patch.object(Session, "_validate_session")
 
     token = token_class("token")
@@ -1584,10 +1601,11 @@ def test_session_startup_accepts_numeric_params_and_zero_waits(method, params_ki
         spec=Backend, frontend_url="http://localhost:3000", last_session_id="123", debug_no_auth=False
     )
     backend.start.return_value = True
-    backend_class = mocker.patch("carta.session.Backend", return_value=backend)
-    mocker.patch.object(Session, "interact", return_value="session")
+    backend_class = mocker.patch("carta._launch.Backend", return_value=backend)
+    mocker.patch("carta._launch.Protocol")
+    mocker.patch.object(Session, "_validate_session")
     browser = mocker.Mock(spec=Browser)
-    browser.new_session_with_backend.return_value = "session"
+    start_and_create = mocker.patch("carta._launch.start_and_create", return_value="session")
     params = {"tuple": ("--verbosity", 5), "list": ["--verbosity", 5], "generator": iter(("--verbosity", 5))}[
         params_kind
     ]
@@ -1595,17 +1613,25 @@ def test_session_startup_accepts_numeric_params_and_zero_waits(method, params_ki
         result = Session.start_and_interact(
             params=params, token=token, frontend_url_timeout=0, session_creation_timeout=0
         )
-        backend_class.assert_called_once_with(("--enable_scripting", "--verbosity", 5), "carta", None, token, 0, 0)
+        backend_class.assert_called_once_with(
+            ("--enable_scripting", "--verbosity", 5),
+            "carta",
+            None,
+            token,
+            frontend_url_timeout=0,
+            session_creation_timeout=0,
+        )
+        assert result._backend is backend
     else:
         result = Session.start_and_create(browser, params=params, token=token, timeout=0, frontend_url_timeout=0)
-        browser.new_session_with_backend.assert_called_once()
-        assert tuple(browser.new_session_with_backend.call_args.args[2]) == ("--verbosity", 5)
-        assert browser.new_session_with_backend.call_args.args[3:6] == (0, token, 0)
-    assert result == "session"
+        start_and_create.assert_called_once()
+        assert tuple(start_and_create.call_args.args[4]) == ("--verbosity", 5)
+        assert start_and_create.call_args.args[5:8] == (0, token, 0)
+        assert result == "session"
 
 
 def test_session_creation_rejects_string_token_without_echoing_it(mocker):
-    protocol = mocker.patch("carta.session.Protocol")
+    protocol = mocker.patch("carta._launch.Protocol")
 
     with pytest.raises(CartaValidationFailed) as error:
         Session.interact("http://localhost:3000", 123, token="token-value-123")
@@ -1619,7 +1645,7 @@ def test_session_creation_rejects_string_token_without_echoing_it(mocker):
 
 
 def test_start_and_interact_rejects_single_string_params(mocker):
-    backend_class = mocker.patch("carta.session.Backend")
+    backend_class = mocker.patch("carta._launch.Backend")
 
     with pytest.raises(CartaValidationFailed, match="not a single string"):
         Session.start_and_interact(params="--verbosity 5")
@@ -1633,8 +1659,9 @@ def test_start_and_interact_accepts_path_executable(mocker, tmp_path):
         spec=Backend, frontend_url="http://localhost:3000", last_session_id=123, debug_no_auth=False, errors=[]
     )
     backend.start.return_value = True
-    backend_class = mocker.patch("carta.session.Backend", return_value=backend)
-    mocker.patch.object(Session, "interact")
+    backend_class = mocker.patch("carta._launch.Backend", return_value=backend)
+    mocker.patch("carta._launch.Protocol")
+    mocker.patch.object(Session, "_validate_session")
 
     Session.start_and_interact(executable_path=executable)
 

@@ -20,10 +20,11 @@ except ModuleNotFoundError as error:
 else:
     _SELENIUM_IMPORT_ERROR = None
 
-from .backend import Backend, _BackendParams, _EXECUTABLE_PATH, _stop_after_error
+from . import _launch
+from ._launch import _document_parameters
+from .backend import Backend, _BackendParams, _EXECUTABLE_PATH
 from .constants import VersionMismatchAction
 from .util import CartaBadSession
-from .protocol import Protocol
 from .session import Session
 from .token import _ANY_TOKEN, _BACKEND_TOKEN
 from .validation import validate, String, Number, Constant, Boolean, NoneOr, InstanceOf
@@ -51,6 +52,16 @@ class Browser:
 
     Some common use cases are provided as subclasses, but you may instantiate this class directly to create a browser with custom configuration.
 
+    The browser can be used as a context manager. When the ``with`` block ends, also because of an exception, :obj:`carta.browser.Browser.close` is called. For example::
+
+        with Chrome() as browser:
+            session = Session.create(browser, frontend_url)
+
+    This closes only the browser. A session created with the browser also closes it, together with any backend process that the session started, so it is usually simpler to use the session as the context manager instead::
+
+        with Session.start_and_create(Chrome()) as session:
+            ...
+
     Parameters
     ----------
     driver_class : a selenium web driver class
@@ -67,6 +78,17 @@ class Browser:
     def __init__(self, driver_class, **kwargs):
         self.driver = driver_class(**kwargs)
 
+    def __enter__(self):
+        """Return this browser, so that it can be used in a ``with`` statement."""
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        """Close this browser at the end of a ``with`` block.
+
+        An exception raised in the block is not suppressed. If :obj:`carta.browser.Browser.close` also raises, the original exception is kept as the context of the new one.
+        """
+        self.close()
+
     @validate(
         String(),
         _ANY_TOKEN,
@@ -76,6 +98,7 @@ class Browser:
         Number(min=0, interval=Number.EXCLUDE),
         Constant(VersionMismatchAction),
     )
+    @_document_parameters
     def new_session_from_url(
         self,
         frontend_url,
@@ -88,26 +111,19 @@ class Browser:
     ):
         """Create a new session by connecting to an existing backend.
 
-        You can use :obj:`carta.session.Session.create`, which wraps this method.
+        :obj:`carta.session.Session.create` does the same, without the ``backend`` parameter.
 
         Parameters
         ----------
         frontend_url : string
             The URL of the frontend.
-        token : :obj:`carta.token.Token`, optional
-            The security token used by the CARTA instance. May be omitted if the URL contains a token.
+        <<token>>
         backend : :obj:`carta.backend.Backend`
-            The backend object associated with this session, if any. This is set if this method is called from :obj:`carta.browser.Browser.new_session_with_backend`.
-        timeout : number, optional
-            The number of seconds to spend parsing the frontend for connection information. 10 seconds by default.
-        debug_no_auth : boolean
-            Disable authentication. This should be set if the backend has been started with the ``--debug_no_auth`` option. This is provided for debugging purposes only and should not be used under normal circumstances.
-        connection_check_timeout : number, optional
-            Maximum time in seconds to wait for the startup validation action.
-            Default: 10 seconds.
-        version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
-            Whether a version mismatch should produce a warning or raise an
-            exception. ``VersionMismatchAction.ERROR`` is the default.
+            The backend object associated with this session, if any. It is stopped when the session is closed, but not if creating the session fails.
+        <<timeout>>
+        <<debug_no_auth>>
+        <<connection_check_timeout>>
+        <<version_mismatch_action>>
 
         Returns
         -------
@@ -129,31 +145,17 @@ class Browser:
             does not satisfy the minimum requirement, and
             ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-
-        _require_selenium()
-        protocol = None
-        try:
-            protocol = Protocol(frontend_url, token, debug_no_auth=debug_no_auth)
-
-            if protocol.controller_auth:
-                # A limitation of Selenium is that to add cookies for a domain you have to be at that domain already.
-                self.driver.get(protocol.frontend_url)
-                self.driver.add_cookie(protocol.cookie())
-
-            self.driver.get(protocol.frontend_url)
-            session = Session(self._wait_for_session_id(timeout), protocol)
-            session._validate_session(timeout=connection_check_timeout, version_mismatch_action=version_mismatch_action)
-        except BaseException:
-            # Close the browser on any failure, including KeyboardInterrupt, so no driver process is left behind.
-            self._close_after_error()
-            if protocol is not None:
-                try:
-                    protocol.close()
-                except Exception:
-                    pass
-            raise
-        session._attach_resources(browser=self, backend=backend)
-        return session
+        return _launch.create(
+            Session,
+            self,
+            frontend_url,
+            token,
+            backend,
+            timeout,
+            debug_no_auth,
+            connection_check_timeout,
+            version_mismatch_action,
+        )
 
     @validate(
         _EXECUTABLE_PATH,
@@ -165,6 +167,7 @@ class Browser:
         Number(min=0, interval=Number.EXCLUDE),
         Constant(VersionMismatchAction),
     )
+    @_document_parameters
     def new_session_with_backend(
         self,
         executable_path="carta",
@@ -178,28 +181,18 @@ class Browser:
     ):
         """Create a new session after launching a new backend process.
 
-        You can use :obj:`carta.session.Session.start_and_create`, which wraps this method. This method starts a backend process, parses the frontend URL from the output, and calls :obj:`carta.browser.Browser.new_session_from_url`.
+        :obj:`carta.session.Session.start_and_create` does the same. This method starts a backend process, parses the frontend URL from the output, and connects to it as :obj:`carta.browser.Browser.new_session_from_url` does.
 
         Parameters
         ----------
-        executable_path : string, optional
-            A custom path to the CARTA backend executable. The default is ``"carta"``. On macOS, the default uses the CARTA desktop app in /Applications if it is installed; see :obj:`carta.backend.Backend`.
-        remote_host : string, optional
-            A remote host where the backend process should be launched, which must be accessible through passwordless ssh. By default the backend process is launched on the local host.
-        params : iterable, optional
-            Additional parameters to be passed to the backend process. By default scripting is enabled and the automatic browser is disabled. The parameters are appended to the end of the command, so a positional parameter for a data directory can be included. Example: ``["--verbosity", 5, "--port", 3010]``
-        timeout : number, optional
-            The number of seconds to spend parsing the frontend for connection information. 10 seconds by default.
-        token : :obj:`carta.token.BackendToken`, optional
-            The security token to use. Parsed from the backend output by default.
-        frontend_url_timeout : integer
-            How long to keep checking the backend output for the frontend URL. Default: 10 seconds.
-        connection_check_timeout : number, optional
-            Maximum time in seconds to wait for the startup validation action.
-            Default: 10 seconds.
-        version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
-            Whether a version mismatch should produce a warning or raise an
-            exception. ``VersionMismatchAction.ERROR`` is the default.
+        <<executable_path>>
+        <<remote_host>>
+        <<headless_params>>
+        <<timeout>>
+        <<backend_token>>
+        <<frontend_url_timeout>>
+        <<connection_check_timeout>>
+        <<version_mismatch_action>>
 
         Returns
         -------
@@ -221,41 +214,28 @@ class Browser:
             does not satisfy the minimum requirement, and
             ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-
-        backend = Backend(
-            ("--no_browser", "--enable_scripting", *params),
+        return _launch.start_and_create(
+            Session,
+            self,
             executable_path,
             remote_host,
+            params,
+            timeout,
             token,
-            frontend_url_timeout=frontend_url_timeout,
-            session_creation_timeout=0,
+            frontend_url_timeout,
+            connection_check_timeout,
+            version_mismatch_action,
         )
-        try:
-            started = backend.start()
-        except BaseException:
-            self._stop_backend_and_close(backend)
-            raise
 
-        if not started:
-            self.exit(f"CARTA backend exited unexpectedly:\n{''.join(backend.errors)}")
+    _require_selenium = staticmethod(_require_selenium)
 
-        if backend.frontend_url is None:
-            self._stop_backend_and_close(backend)
-            raise CartaBadSession("Could not parse CARTA frontend URL from backend output.")
+    def _open(self, url):
+        """Open a URL in the browser."""
+        self.driver.get(url)
 
-        try:
-            return self.new_session_from_url(
-                backend.frontend_url,
-                backend.token,
-                backend=backend,
-                timeout=timeout,
-                debug_no_auth=backend.debug_no_auth,
-                connection_check_timeout=connection_check_timeout,
-                version_mismatch_action=version_mismatch_action,
-            )
-        except BaseException:
-            _stop_after_error(backend)
-            raise
+    def _add_cookie(self, cookie):
+        """Add a cookie for the domain of the page which is open."""
+        self.driver.add_cookie(cookie)
 
     def _wait_for_session_id(self, timeout):
         """Wait until the frontend shows a session ID which is not 0, and return it."""
@@ -280,20 +260,19 @@ class Browser:
             raise CartaBadSession(f"Could not parse session ID from frontend. Last error: {last_error}")
         return session_id
 
-    def _stop_backend_and_close(self, backend):
-        try:
-            _stop_after_error(backend)
-        finally:
-            # Close the browser even if stopping the backend is interrupted.
-            self._close_after_error()
-
     def exit(self, msg):
         """Exit the browser with an error."""
         self._close_after_error()
         raise CartaBadSession(msg)
 
     def close(self):
-        """Shut down the browser driver."""
+        """Shut down the browser driver.
+
+        Calling this method more than once has no further effect.
+        """
+        if getattr(self, "_closed", False):
+            return
+        self._closed = True
         self.driver.quit()
 
     def _close_after_error(self):

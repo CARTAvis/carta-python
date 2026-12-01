@@ -64,7 +64,7 @@ def _resolve_local_executable(executable_path, cwd):
 class Backend:
     """Helper class for managing a CARTA backend process.
 
-    You should not need to instantiate this directly; it is created on demand by a :obj:`carta.browser.Browser` object.
+    You should not need to instantiate this directly; it is created by :obj:`carta.session.Session.start_and_interact`, :obj:`carta.session.Session.start_and_create` and :obj:`carta.browser.Browser.new_session_with_backend`.
 
     Parameters
     ----------

@@ -1,6 +1,12 @@
+import ast
 import importlib
 import importlib.metadata
+import pathlib
+import subprocess
+import sys
 from unittest import mock
+
+import pytest
 
 import carta
 from carta.browser import Chrome
@@ -39,3 +45,33 @@ def test_version_when_package_is_not_installed():
             assert carta.__version__ == "0+unknown"
     finally:
         importlib.reload(carta)
+
+
+@pytest.mark.parametrize("module", ["carta", "carta.browser", "carta.session", "carta._launch"])
+def test_module_imports_in_fresh_interpreter(module):
+    subprocess.run([sys.executable, "-c", f"import {module}"], check=True)
+
+
+@pytest.mark.parametrize("module", ["session", "_launch"])
+def test_session_assembly_does_not_import_browser(module):
+    source = (pathlib.Path(carta.__file__).parent / f"{module}.py").read_text()
+    imported = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            package = "carta." * node.level if node.level else ""
+            base = f"{package}{node.module}" if node.module else package.rstrip(".")
+            imported.add(base)
+            imported.update(f"{base}.{alias.name}" for alias in node.names)
+
+    # Covers "from .browser import ...", "from . import browser" and "import carta.browser".
+    assert not {name for name in imported if name == "carta.browser" or name.startswith("carta.browser.")}
+
+
+def test_package_imports_without_docstrings():
+    # python -OO removes docstrings, which some decorators edit at import time.
+    result = subprocess.run(
+        [sys.executable, "-OO", "-c", "import carta, carta.browser, carta.session"], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
