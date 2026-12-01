@@ -5,10 +5,11 @@ The classes in this module should not be instantiated directly. When an image ob
 
 import time
 
-from .constants import JobStatus, Moment, MomentMask, RegionType, SpectralSystem, SpectralType, SpectralUnit
+from .constants import ImageType, JobStatus, Moment, MomentMask, RegionType, SpectralSystem, SpectralType, SpectralUnit
 from .region import Region
 from .util import CartaBadResponse, CartaJobFailed, CartaValidationFailed
 from .validation import validate, Number, Constant, Boolean, IterableOf, NoneOr, InstanceOf
+from .view import View
 
 CLOSED_REGION_TYPES = (RegionType.RECTANGLE, RegionType.ELLIPSE, RegionType.POLYGON)
 """The region types that moments can be made over."""
@@ -23,6 +24,14 @@ UNSUPPORTED_SPECTRAL_UNITS = (
     SpectralUnit.NM_SQUARE,
     SpectralUnit.ANGSTROM_SQUARE,
 )
+
+
+def _image(session, file_id):
+    """Return an image object for an open image.
+
+    The class is looked up in the registry of view classes, because :obj:`carta.image` imports this module.
+    """
+    return View.view_class(ImageType.FRAME)(session, file_id)
 
 
 def channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels):
@@ -196,9 +205,7 @@ class GenerationJob:
         return self._images(state["images"])
 
     def _images(self, images):
-        from .image import Image
-
-        return [Image(self.session, image["fileId"]) for image in images]
+        return [_image(self.session, image["fileId"]) for image in images]
 
 
 class MomentJob(GenerationJob):
@@ -208,11 +215,9 @@ class MomentJob(GenerationJob):
     """
 
     def _images(self, images):
-        from .image import Image
-
         if any("moment" not in image for image in images):
             raise CartaBadResponse("The frontend could not tell which moment each new image shows.")
-        return {Moment(image["moment"]): Image(self.session, image["fileId"]) for image in images}
+        return {Moment(image["moment"]): _image(self.session, image["fileId"]) for image in images}
 
     @validate(Number.POSITIVE, NoneOr(Number.POSITIVE))
     def wait(self, poll_interval=1, timeout=None):
@@ -358,10 +363,8 @@ class MomentImages:
 
     def _open_images(self, file_ids):
         # The frontend keeps a closed image in the list of the image that it was made from.
-        from .image import Image
-
         open_ids = set(self.session.get_value("frames", return_path="frameInfo.fileId"))
-        return [Image(self.session, file_id) for file_id in file_ids if file_id in open_ids]
+        return [_image(self.session, file_id) for file_id in file_ids if file_id in open_ids]
 
     @property
     def images(self):
