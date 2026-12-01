@@ -3,7 +3,7 @@ This is the main module of the CARTA Python wrapper. It contains a session class
 
 The user can interact with an existing CARTA session open in their browser by creating a session object using the :obj:`carta.session.Session.interact` classmethod.
 
-Alternatively, the user can create a new session which runs in a headless browser controlled by the wrapper. The user can connect to an existing CARTA backend instance (using the :obj:`carta.session.Session.connect` classmethod), or first start a new CARTA backend instance which is also controlled by the wrapper (using the :obj:`carta.session.Session.new` classmethod). The backend can be started either on the local host or on a remote host which the user can access with passwordless SSH.
+Alternatively, the user can create a new session which runs in a headless browser controlled by the wrapper. The user can connect to an existing CARTA backend instance (using the :obj:`carta.session.Session.create` classmethod), or first start a new CARTA backend instance which is also controlled by the wrapper (using the :obj:`carta.session.Session.start_and_create` classmethod). The backend can be started either on the local host or on a remote host which the user can access with passwordless SSH.
 """
 
 import base64
@@ -940,13 +940,18 @@ class Session:
         -------
         list of :obj:`carta.image.Image`
             The requested images.
+
+        Raises
+        ------
+        CartaBadID
+            If any requested image ID is not open.
         """
         remote_ids = self.get_value("frameNames", return_path="value")
 
         if image_ids is None:
             image_ids = remote_ids
         elif missing_ids := [i for i in image_ids if i not in remote_ids]:
-            raise RuntimeError(f"No images with image_ids {missing_ids} are open.")
+            raise CartaBadID(f"No images with image_ids {missing_ids} are open.")
         return [Image(self, i) for i in image_ids]
 
     @deprecated(
@@ -985,6 +990,11 @@ class Session:
         -------
         list of :obj:`carta.color_blending.ColorBlending`
             The requested color blending images.
+
+        Raises
+        ------
+        CartaBadID
+            If any requested color blending ID is not open.
         """
         remote_ids = self.call_action(
             "imageViewConfigStore.getImageIdsByType", ImageType.COLOR_BLENDING, response_expected=True
@@ -993,7 +1003,7 @@ class Session:
         if color_blending_ids is None:
             color_blending_ids = remote_ids
         elif missing_ids := [i for i in color_blending_ids if i not in remote_ids]:
-            raise RuntimeError(f"No color blendings with color_blending_ids {missing_ids} are open.")
+            raise CartaBadID(f"No color blendings with color_blending_ids {missing_ids} are open.")
         return [ColorBlending(self, i) for i in color_blending_ids]
 
     def _find_view_index(self, view_type, stable_id):
@@ -1014,7 +1024,7 @@ class Session:
 
         Raises
         ------
-        RuntimeError
+        CartaBadID
             If no matching entry exists in the views.
         """
         view_index = self.call_action(
@@ -1024,7 +1034,7 @@ class Session:
             response_expected=True,
         )
         if view_index == -1:
-            raise RuntimeError(f"Could not find a view of type {view_type!r} with id {stable_id} in the views.")
+            raise CartaBadID(f"Could not find a view of type {view_type!r} with id {stable_id} in the views.")
         return view_index
 
     @validate(NoneOr(Number.ID), NoneOr(Number.ID), NoneOr(Number.ID))
@@ -1058,7 +1068,7 @@ class Session:
             the API is discoverable from the exception alone.
         IndexError
             If ``view_index`` is out of range.
-        RuntimeError
+        CartaBadID
             If no matching entry exists for the given ``image_id`` or
             ``color_blending_id``. There is no cross-type fallback.
         """
@@ -1083,7 +1093,7 @@ class Session:
             try:
                 resolved_image_id = self.get_value(f"frameMap[{image_id}]", return_path="frameInfo.fileId")
             except (CartaActionFailed, CartaBadResponse) as e:
-                raise RuntimeError(f"No image with image_id={image_id} is open.") from e
+                raise CartaBadID(f"No image with image_id={image_id} is open.") from e
             return Image(self, resolved_image_id)
 
         # color_blending_id is not None
@@ -1092,7 +1102,7 @@ class Session:
                 f"imageViewConfigStore.colorBlendingImageMap[{color_blending_id}]", return_path="id"
             )
         except (CartaActionFailed, CartaBadResponse) as e:
-            raise RuntimeError(f"No color blending with color_blending_id={color_blending_id} is open.") from e
+            raise CartaBadID(f"No color blending with color_blending_id={color_blending_id} is open.") from e
         return ColorBlending(self, resolved_color_blending_id)
 
     @deprecated("Session.image_by_id() is deprecated; use Session.view_by_id(image_id=image_id) instead.")
@@ -1115,6 +1125,11 @@ class Session:
         -------
         :obj:`carta.image.Image`
             The image with the specified ID.
+
+        Raises
+        ------
+        CartaBadID
+            If no image with the specified ID is open.
         """
         return self.view_by_id(image_id=image_id)
 
