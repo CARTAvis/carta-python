@@ -1,9 +1,11 @@
 import base64
 import datetime
 import json
+
 import pytest
 
-from carta.token import ControllerToken
+from carta.token import BackendToken, ControllerToken
+from carta.util import CartaBadToken, CartaBadUrl
 
 
 def make_jwt(payload):
@@ -26,3 +28,22 @@ def test_controller_token_decodes_base64url_payload(username, character):
 
     assert token.username == username
     assert token.expires == datetime.datetime.fromtimestamp(4102444800)
+
+
+def test_controller_token_decode_error_does_not_include_token_string():
+    string = "header.not-a-valid-payload.signature"
+
+    with pytest.raises(CartaBadToken) as error:
+        ControllerToken(string).username
+
+    assert string not in str(error.value)
+    assert "not-a-valid-payload" not in str(error.value)
+    assert "cannot be converted to a controller token" in str(error.value)
+    assert error.value.__cause__ is not None
+
+
+def test_backend_token_url_error_does_not_include_token_string():
+    with pytest.raises(CartaBadUrl) as error:
+        BackendToken.split_token_from_url("localhost:3000/?token=secret-token-value")
+
+    assert "secret-token-value" not in str(error.value)

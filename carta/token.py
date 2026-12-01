@@ -6,6 +6,7 @@ import datetime
 import json
 import urllib
 
+from .error_messages import _redact_url
 from .util import CartaBadToken, CartaBadUrl
 from .validation import InstanceOf, Parameter
 
@@ -64,7 +65,7 @@ class BackendToken(Token):
         parsed_url = urllib.parse.urlparse(url)
 
         if not (parsed_url.scheme and parsed_url.netloc):
-            raise CartaBadUrl(f"Could not parse URL {url}.")
+            raise CartaBadUrl(f"Could not parse URL {_redact_url(url)}.")
 
         parsed_query = urllib.parse.parse_qs(parsed_url.query)
 
@@ -108,7 +109,7 @@ class ControllerToken(Token):
                 self._scripting = True
 
         except Exception as e:
-            raise CartaBadToken(f"String {self.string} cannot be converted to a controller token: {e}")
+            raise CartaBadToken(f"The token string cannot be converted to a controller token: {e}") from e
 
     @property
     def expires(self):
