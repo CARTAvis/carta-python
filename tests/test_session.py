@@ -83,6 +83,13 @@ def test_session_repr_includes_carta_version(session, get_value, mocker):
     assert repr(session) == "Session(session_id=0, uri='http://localhost:3000', carta_version='6.0.0')"
 
 
+def test_session_repr_leaves_out_user_information_and_query(session, mocker):
+    session._protocol = mocker.Mock(frontend_url="http://user:token-value-123@localhost:3000/?token=token-value-123")
+    session._cache = {"carta_version": "6.0.0"}
+
+    assert repr(session) == "Session(session_id=0, uri='http://localhost:3000/', carta_version='6.0.0')"
+
+
 def test_session_repr_uses_cached_carta_version_without_lookup(session, mocker):
     session._protocol = mocker.Mock(frontend_url="http://localhost:3000")
     session._cache = {"carta_version": "6.0.0"}
@@ -1599,9 +1606,9 @@ def test_session_creation_rejects_string_token_without_echoing_it(mocker):
     protocol = mocker.patch("carta.session.Protocol")
 
     with pytest.raises(CartaValidationFailed) as error:
-        Session.interact("http://localhost:3000", 123, token="secret-token-value")
+        Session.interact("http://localhost:3000", 123, token="token-value-123")
 
-    assert "secret-token-value" not in str(error.value)
+    assert "token-value-123" not in str(error.value)
     assert (
         "a value of type str was provided, but an instance of carta.token.BackendToken or carta.token.ControllerToken or None was expected."
         in str(error.value)

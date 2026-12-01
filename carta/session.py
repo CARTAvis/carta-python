@@ -22,7 +22,7 @@ from .constants import (
     VersionMismatchAction,
 )
 from .backend import Backend, _BackendParams, _EXECUTABLE_PATH, _stop_after_error
-from .token import _ANY_TOKEN, _BACKEND_TOKEN
+from .token import _ANY_TOKEN, _BACKEND_TOKEN, _url_for_display
 from .error_messages import (
     format_frontend_version_unavailable_error,
     format_session_validation_error,
@@ -466,7 +466,7 @@ class Session:
 
     def __repr__(self):
         """A human-readable representation of this session object."""
-        uri = self._protocol.frontend_url if self._protocol else None
+        uri = _url_for_display(self._protocol.frontend_url) if self._protocol else None
         try:
             version = self.carta_version
         except (AttributeError, CartaScriptingException):
