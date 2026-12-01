@@ -24,6 +24,8 @@ carta.color_blending module
    :members:
    :undoc-members:
    :show-inheritance:
+   :inherited-members: BasePathMixin, ABC, object
+   :exclude-members: CUSTOM_CLASS, view_class
 
 carta.constants module
 ----------------------
@@ -48,6 +50,8 @@ carta.image module
    :members:
    :undoc-members:
    :show-inheritance:
+   :inherited-members: BasePathMixin, ABC, object
+   :exclude-members: CUSTOM_CLASS, view_class
 
 carta.view module
 -----------------
