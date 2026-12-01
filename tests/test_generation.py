@@ -116,6 +116,10 @@ def test_generate_sends_keep_as_boolean(moments, session_call_action):
     {"moments": [M.MAX], "channels": (-1, 2)},
     {"moments": [M.MAX], "channels": (1, 2, 3)},
     {"moments": [M.MAX], "spectral_range": (1, 2), "channels": (1, 2)},
+    {"moments": [M.MAX], "spectral_range": (1, 2), "spectral_type": ST.CHANNEL},
+    {"moments": [M.MAX], "spectral_range": (1, 2), "spectral_type": ST.NATIVE},
+    {"moments": [M.MAX], "spectral_range": (1, 2), "spectral_unit": SU.M_SQUARE},
+    {"moments": [M.MAX], "spectral_range": (1, 2), "spectral_unit": SU.ANGSTROM_SQUARE},
 ])
 def test_generate_invalid(moments, session_call_action, kwargs):
     with pytest.raises(CartaValidationFailed):

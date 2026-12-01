@@ -471,7 +471,7 @@ class SpectralType(FrontendEnum, StrEnum):
     AWAV = "AWAV",
 
 
-class FrequencyUnit(StrEnum):
+class FrequencyUnit(FrontendEnum, StrEnum):
     """Frequency units, such as the unit of a rest frequency.
 
     These are the frequency units of :obj:`carta.constants.SpectralUnit`, without the other spectral units.
@@ -499,8 +499,8 @@ MOMENT_DESCRIPTION = {
 }
 
 
-class Moment(IntEnum):
-    """Moments of a spectral cube, corresponding to the protobuf enum.
+class Moment(CartaPythonEnum, IntEnum):
+    """Moments of a spectral cube, with values corresponding to the protobuf enum.
 
     Members of this enum class have additional attributes.
 
@@ -530,14 +530,14 @@ class Moment(IntEnum):
     MIN_COORD = 12
 
 
-class MomentMask(IntEnum):
+class MomentMask(ProtobufEnum, IntEnum):
     """How the pixel range masks the cube when moments are made, corresponding to the protobuf enum."""
     NONE = 0
     INCLUDE = 1
     EXCLUDE = 2
 
 
-class JobStatus(StrEnum):
+class JobStatus(CartaPythonEnum, StrEnum):
     """The status of a job that makes images in the background."""
     RUNNING = "running"
     DONE = "done"

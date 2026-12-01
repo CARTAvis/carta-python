@@ -10,11 +10,13 @@ from .region import Region
 from .util import CartaBadResponse, CartaJobFailed, CartaValidationFailed
 from .validation import validate, Number, Constant, Boolean, IterableOf, NoneOr, InstanceOf
 
-JOBS_PATH = "imageGenerationJobs"
-"""The path of the frontend store that runs the jobs."""
-
 CLOSED_REGION_TYPES = (RegionType.RECTANGLE, RegionType.ELLIPSE, RegionType.POLYGON)
 """The region types that moments can be made over."""
+
+# These members exist to match the frontend contract, but using them for a
+# spectral range through the wrapper is not supported yet.
+UNSUPPORTED_SPECTRAL_TYPES = (SpectralType.CHANNEL, SpectralType.NATIVE)
+UNSUPPORTED_SPECTRAL_UNITS = (SpectralUnit.M_SQUARE, SpectralUnit.MM_SQUARE, SpectralUnit.UM_SQUARE, SpectralUnit.NM_SQUARE, SpectralUnit.ANGSTROM_SQUARE)
 
 
 def channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels):
@@ -68,29 +70,6 @@ def channel_settings(spectral_range, spectral_type, spectral_unit, spectral_syst
     return {"spectralRange": spectral}
 
 
-def open_images(image, path):
-    """Return the images in a list of an image that are still open.
-
-    This is an internal helper function which should not be used directly. The frontend keeps a closed image in the list of the image that it was made from. So this function leaves out the images that are not open any more.
-
-    Parameters
-    ----------
-    image : :obj:`carta.image.Image` object
-        The image that the images were made from.
-    path : string
-        The path of the list on the image, such as ``"momentImages"``.
-
-    Returns
-    -------
-    list of :obj:`carta.image.Image` objects
-        The open images, in the order of the list.
-    """
-    from .image import Image
-    file_ids = image.get_value(path, return_path="frameInfo.fileId")
-    open_ids = set(image.session.get_value("frames", return_path="frameInfo.fileId"))
-    return [Image(image.session, file_id) for file_id in file_ids if file_id in open_ids]
-
-
 class GenerationJob:
     """A job that makes images from an image in the background.
 
@@ -122,7 +101,7 @@ class GenerationJob:
         return f"{type(self).__name__}(job_id={self.job_id})"
 
     def _state(self):
-        return self.session.call_action(f"{JOBS_PATH}.getJob", self.job_id, response_expected=True)
+        return self.session.call_action("imageGenerationJobs.getJob", self.job_id, response_expected=True)
 
     @property
     def status(self):
@@ -164,7 +143,7 @@ class GenerationJob:
 
         Images that the backend still makes for the job are closed without being shown. Nothing happens when the job has already ended.
         """
-        self.session.call_action(f"{JOBS_PATH}.cancelJob", self.job_id)
+        self.session.call_action("imageGenerationJobs.cancelJob", self.job_id)
 
     @validate(Number.POSITIVE, NoneOr(Number.POSITIVE))
     def wait(self, poll_interval=1, timeout=None):
@@ -279,8 +258,8 @@ class MomentImages:
         IterableOf(Constant(Moment), min_size=1),
         NoneOr(InstanceOf(Region)),
         NoneOr(IterableOf(Number(), min_size=2, max_size=2)),
-        NoneOr(Constant(SpectralType)),
-        NoneOr(Constant(SpectralUnit)),
+        NoneOr(Constant(SpectralType, exclude=UNSUPPORTED_SPECTRAL_TYPES)),
+        NoneOr(Constant(SpectralUnit, exclude=UNSUPPORTED_SPECTRAL_UNITS)),
         NoneOr(Constant(SpectralSystem)),
         NoneOr(IterableOf(Number.ID, min_size=2, max_size=2)),
         Constant(MomentMask),
@@ -348,8 +327,14 @@ class MomentImages:
             first, last = pixel_range
             settings["pixelRange"] = {"min": first, "max": last}
         settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
-        job_id = self.session.call_action(f"{JOBS_PATH}.startMoments", self.image.image_id, settings, response_expected=True)
+        job_id = self.session.call_action("imageGenerationJobs.startMoments", self.image.image_id, settings, response_expected=True)
         return MomentJob(self.session, job_id)
+
+    def _open_images(self, file_ids):
+        # The frontend keeps a closed image in the list of the image that it was made from.
+        from .image import Image
+        open_ids = set(self.session.get_value("frames", return_path="frameInfo.fileId"))
+        return [Image(self.session, file_id) for file_id in file_ids if file_id in open_ids]
 
     @property
     def images(self):
@@ -360,7 +345,8 @@ class MomentImages:
         list of :obj:`carta.image.Image` objects
             The images.
         """
-        return open_images(self.image, "momentImages")
+        file_ids = self.image.get_value("momentImages", return_path="frameInfo.fileId")
+        return self._open_images(file_ids)
 
     def close_all(self):
         """Close the moment images made from this image."""
