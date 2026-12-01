@@ -149,6 +149,7 @@ class _CookieHandler(http.server.BaseHTTPRequestHandler):
 def cookie_server(monkeypatch):
     # Send the local requests directly, even if a proxy is configured
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _CookieHandler)
     server.client_addresses = []
     server.cookie_headers = []
