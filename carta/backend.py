@@ -35,8 +35,8 @@ _EXECUTABLE_PATH = Union(String(), InstanceOf(os.PathLike))
 
 _MACOS_APP_EXECUTABLE = pathlib.Path("/Applications/CARTA.app/Contents/MacOS/CARTA")
 _ALIAS_SHELL_SYNTAX = "$`;|&<>()*?"
-# A leading $HOME or ${HOME} at the start of a word, before a slash.
-_ALIAS_HOME_VARIABLE = re.compile(r"""(?<![^\s'"])\$(?:HOME|\{HOME\})(?=/)""")
+# $HOME or ${HOME} before a slash at the start of a word, optionally inside an opening double quote.
+_ALIAS_HOME_VARIABLE = re.compile(r"""(?<!\S)("?)\$(?:HOME|\{HOME\})(?=/)""")
 
 
 def _shell_config_files(home):
@@ -107,24 +107,24 @@ def _read_carta_alias(config_file, home):
         elif name == "unalias" and ("carta" in arguments or "-a" in arguments):
             alias = None
 
-    if not alias:
+    if alias is None:
         return None
 
     def skip(reason):
         logger.debug(f"Ignoring the carta alias in {config_file} ({alias!r}): {reason}.")
         return None
 
-    alias = _ALIAS_HOME_VARIABLE.sub("~", alias)
+    expanded = _ALIAS_HOME_VARIABLE.sub(r"\1~", alias)
 
     # Check the whole alias first to support executable paths containing spaces.
-    executable = _alias_path(alias, home)
+    executable = _alias_path(expanded, home)
     if _is_executable_file(executable):
         return executable, ()
 
-    if any(character in alias for character in _ALIAS_SHELL_SYNTAX):
+    if any(character in expanded for character in _ALIAS_SHELL_SYNTAX):
         return skip("it uses shell syntax, which is not evaluated")
     try:
-        words = shlex.split(alias)
+        words = shlex.split(expanded)
     except ValueError:
         return skip("it cannot be parsed")
     if not words:
@@ -269,7 +269,7 @@ class Backend:
         try:
             self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, cwd=cwd, preexec_fn=os.setpgrp)
         except FileNotFoundError as error:
-            if sys.platform == "darwin" and self._remote_host is None and self.cmd[0] == "carta":
+            if sys.platform == "darwin" and self._remote_host is None and cmd[0] == "carta":
                 raise FileNotFoundError(
                     error.errno,
                     f"{error.strerror}. CARTA was not found in a carta shell alias, in {_MACOS_APP_EXECUTABLE.parents[2]}, "

@@ -180,6 +180,15 @@ def test_start_expands_home_variable_in_alias(prefix, quote, launch_home, popen)
     assert popen.call_args.args[0] == (str(executable),)
 
 
+def test_start_expands_double_quoted_home_variable_in_alias(launch_home, popen):
+    executable = make_executable(launch_home / "CARTA 2.app/Contents/MacOS/CARTA")
+    (launch_home / ".zshrc").write_text("alias carta='\"$HOME/CARTA 2.app/Contents/MacOS/CARTA\" --no_browser'\n")
+
+    Backend(()).start()
+
+    assert popen.call_args.args[0] == (str(executable), "--no_browser")
+
+
 def test_start_expands_home_variable_in_alias_arguments(launch_home, popen):
     app = launch_home / "CARTA.app/Contents/Resources/app"
     backend_executable = make_executable(app / "carta-backend/bin/carta_backend")
@@ -197,6 +206,9 @@ def test_start_expands_home_variable_in_alias_arguments(launch_home, popen):
     "alias carta='$HOMEDIR/CARTA'",
     "alias carta='/opt/$HOME/CARTA'",
     "alias carta='$CARTA_HOME/CARTA'",
+    "alias carta='/opt/\"$HOME/CARTA\"'",
+    "alias carta='/opt/CARTA --frontend_folder=\"$HOME/app\"'",
+    "alias carta=\\''$HOME/CARTA'\\'",
 ])
 def test_start_skips_other_shell_variables_in_alias(definition, launch_home, popen, caplog):
     app = make_executable(backend_module._MACOS_APP_EXECUTABLE)
@@ -241,6 +253,26 @@ def test_start_logs_why_an_alias_is_skipped(launch_home, popen, caplog):
 
     assert f"{missing} is not an executable file" in caplog.text
     assert "its command is not an absolute or home-relative path" in caplog.text
+
+
+def test_start_logs_skipped_alias_as_written(launch_home, popen, caplog):
+    (launch_home / ".zshrc").write_text("alias carta='$HOME/missing/CARTA --debug'\n")
+
+    with caplog.at_level("DEBUG", logger="carta_scripting"):
+        Backend(()).start()
+
+    assert "('$HOME/missing/CARTA --debug')" in caplog.text
+
+
+def test_start_logs_empty_alias(launch_home, popen, caplog):
+    app = make_executable(backend_module._MACOS_APP_EXECUTABLE)
+    (launch_home / ".zshrc").write_text("alias carta=''\n")
+
+    with caplog.at_level("DEBUG", logger="carta_scripting"):
+        Backend(()).start()
+
+    assert popen.call_args.args[0] == (str(app),)
+    assert "it is empty" in caplog.text
 
 
 def test_start_passes_browser_mode_alias_arguments(launch_home, popen):
@@ -483,6 +515,18 @@ def test_start_preserves_missing_default_error(launch_home, popen, monkeypatch):
     assert error.value.filename == "carta"
     assert "pass executable_path" in str(error.value)
     assert popen.call_args.args[0] == ("carta",)
+
+
+def test_start_does_not_add_missing_hint_when_executable_was_found(launch_home, popen):
+    executable = make_executable(launch_home / "CARTA.app/Contents/MacOS/CARTA")
+    (launch_home / ".zshrc").write_text(f"alias carta='{executable}'\n")
+    popen.side_effect = FileNotFoundError(2, "No such file or directory", str(executable))
+
+    with pytest.raises(FileNotFoundError) as error:
+        Backend(()).start()
+
+    assert error.value.filename == str(executable)
+    assert "pass executable_path" not in str(error.value)
 
 
 @pytest.mark.parametrize("executable", ["custom-carta", "./missing-carta"])
