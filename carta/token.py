@@ -235,7 +235,10 @@ class ControllerToken(Token):
             f.write(self.string.strip())
 
     def as_cookie(self, domain):
-        """Create a cookie from this refresh token.
+        """Create a refresh token cookie from this token.
+
+        The token string is used as the cookie value as it is. It is not decoded, and its
+        type and expiration date are not checked.
 
         Parameters
         ----------
@@ -246,13 +249,7 @@ class ControllerToken(Token):
         -------
         dict
             The cookie as a dictionary of string keys and values.
-
-        Raises
-        ------
-        CartaBadToken
-            If the token string is not a valid JWT or if this is not a refresh token.
         """
-
         return {
             "name": "Refresh-Token",
             "value": self.string,
