@@ -123,7 +123,17 @@ with the minimum version supported by the installed ``carta-python`` wrapper.
 The wrapper's minimum is maintained by the package and is not set by the
 script. Version mismatches raise an exception by default. Use
 ``version_mismatch_action=VersionMismatchAction.WARN`` to continue with a
-warning and suggested actions instead.
+warning and suggested actions instead:
+
+.. code-block:: python
+
+    from carta import Session, VersionMismatchAction
+
+    session = Session.interact(
+        "http://HOSTNAME:PORT?token=SECURITY_TOKEN",
+        123456,
+        version_mismatch_action=VersionMismatchAction.WARN,
+    )
 
 When a script needs a specific ``carta-python`` version, pin that dependency
 in the script's ``uv`` metadata rather than passing a CARTA version to the
@@ -156,8 +166,7 @@ Use the ``interact`` method if you want to use scripting to control a CARTA sess
 
         .. code-block:: python
 
-            from carta.session import Session
-            from carta.token import BackendToken
+            from carta import Session, BackendToken
 
             session = Session.interact("FRONTEND URL", 123456, BackendToken("SECURITY TOKEN"))
 
@@ -188,8 +197,7 @@ Use the ``interact`` method if you want to use scripting to control a CARTA sess
 
         .. code-block:: python
 
-            from carta.session import Session
-            from carta.token import ControllerToken
+            from carta import Session, ControllerToken
 
             session = Session.interact("FRONTEND URL", 123456, ControllerToken.from_file("path/to/token"))
 
@@ -210,7 +218,7 @@ Creating a new interactive session
 
         .. code-block:: python
 
-            from carta.session import Session
+            from carta import Session
 
             # New session, start local backend
             session = Session.start_and_interact()
@@ -241,7 +249,7 @@ Creating a new interactive session
 
         .. code-block:: python
 
-            from carta.session import Session
+            from carta import Session
 
             session = Session.start_and_interact()
             # Open an image here with session.open_image(...), if needed.
@@ -277,9 +285,7 @@ Use the ``create`` method if you want to write a non-interactive script which st
 
         .. code-block:: python
 
-            from carta.session import Session
-            from carta.token import BackendToken
-            from carta.browser import Chrome
+            from carta import Session, Chrome, BackendToken
 
             # New session, connect to an existing backend
             session = Session.create(Chrome(), "FRONTEND URL", BackendToken("SECURITY TOKEN"))
@@ -309,9 +315,7 @@ Use the ``create`` method if you want to write a non-interactive script which st
 
         .. code-block:: python
 
-            from carta.session import Session
-            from carta.browser import Chrome
-            from carta.token import ControllerToken
+            from carta import Session, Chrome, ControllerToken
 
             # New session, connect to an existing controller
             session = Session.create(Chrome(), "FRONTEND URL", ControllerToken.from_file("path/to/token"))
