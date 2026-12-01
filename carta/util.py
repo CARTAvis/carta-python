@@ -40,7 +40,7 @@ class CartaBadUrl(CartaScriptingException):
 
 
 class CartaValidationFailed(CartaScriptingException):
-    """Invalid parameters were passed to a function with a :obj:`carta.validation.validate` decorator."""
+    """A user-supplied parameter or requirement is invalid."""
     pass
 
 
@@ -50,17 +50,60 @@ class CartaBadRequest(CartaScriptingException):
 
 
 class CartaRequestFailed(CartaScriptingException):
-    """A request received a failure response from the CARTA backend."""
-    pass
+    """A request received a failure response from the CARTA backend.
+
+    Parameters
+    ----------
+    *args
+        Positional arguments passed to :class:`Exception`.
+    status_code : int, optional
+        The HTTP status code returned by the CARTA backend.
+    backend_message : str, optional
+        A human-readable description of the backend failure.
+    """
+
+    def __init__(self, *args, status_code=None, backend_message=None):
+        super().__init__(*args)
+        self.status_code = status_code
+        self.backend_message = backend_message
 
 
 class CartaActionFailed(CartaScriptingException):
     """An action request received a failure response from the CARTA frontend."""
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self._compatibility_suggestions = None
+
+    def _add_compatibility_suggestions(self, suggestions):
+        """Attach compatibility suggestions to this error once."""
+        if self._compatibility_suggestions is None:
+            self._compatibility_suggestions = tuple(suggestions)
+
+    def __str__(self):
+        """Return the error message with any compatibility suggestions."""
+        message = super().__str__()
+        if not self._compatibility_suggestions:
+            return message
+
+        return (
+            f"{message}\n\nCompatibility suggestions:\n"
+            + "\n".join(f"- {suggestion}" for suggestion in self._compatibility_suggestions)
+        )
+
+
+class CartaUnsupportedVersion(CartaScriptingException):
+    """The connected CARTA version is not supported."""
     pass
 
 
 class CartaBadResponse(CartaScriptingException):
     """An action request received an unexpected response from the CARTA frontend."""
+    pass
+
+
+class CartaMissingResponse(CartaBadResponse):
+    """An action request expected a response but received none."""
     pass
 
 

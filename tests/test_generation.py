@@ -116,6 +116,10 @@ def test_generate_sends_keep_as_boolean(moments, session_call_action):
     {"moments": [M.MAX], "channels": (-1, 2)},
     {"moments": [M.MAX], "channels": (1, 2, 3)},
     {"moments": [M.MAX], "spectral_range": (1, 2), "channels": (1, 2)},
+    {"moments": [M.MAX], "spectral_range": (1, 2), "spectral_type": ST.CHANNEL},
+    {"moments": [M.MAX], "spectral_range": (1, 2), "spectral_type": ST.NATIVE},
+    {"moments": [M.MAX], "spectral_range": (1, 2), "spectral_unit": SU.M_SQUARE},
+    {"moments": [M.MAX], "spectral_range": (1, 2), "spectral_unit": SU.ANGSTROM_SQUARE},
 ])
 def test_generate_invalid(moments, session_call_action, kwargs):
     with pytest.raises(CartaValidationFailed):
@@ -340,3 +344,15 @@ def test_pv_generate_sends_booleans(pv, session_call_action, region):
     settings = session_call_action.call_args.args[2]
     assert settings["reverse"] is True
     assert settings["keep"] is False
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"spectral_range": (1, 2), "spectral_type": ST.CHANNEL},
+    {"spectral_range": (1, 2), "spectral_type": ST.NATIVE},
+    {"spectral_range": (1, 2), "spectral_unit": SU.M_SQUARE},
+    {"spectral_range": (1, 2), "spectral_unit": SU.ANGSTROM_SQUARE},
+])
+def test_pv_generate_rejects_contract_only_spectral_settings(pv, session_call_action, region, kwargs):
+    with pytest.raises(CartaValidationFailed):
+        pv.generate(region(RT.LINE), **kwargs)
+    session_call_action.assert_not_called()
