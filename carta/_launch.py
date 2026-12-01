@@ -60,7 +60,9 @@ def _document_parameters(function):
         indent, name = match.groups()
         return textwrap.indent(_PARAMETER_DOCS[name], indent)
 
-    function.__doc__ = _PLACEHOLDER.sub(describe, function.__doc__)
+    # Docstrings are removed when Python runs with -OO.
+    if function.__doc__ is not None:
+        function.__doc__ = _PLACEHOLDER.sub(describe, function.__doc__)
     return function
 
 

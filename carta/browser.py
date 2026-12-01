@@ -261,7 +261,13 @@ class Browser:
         raise CartaBadSession(msg)
 
     def close(self):
-        """Shut down the browser driver."""
+        """Shut down the browser driver.
+
+        Calling this method more than once has no further effect.
+        """
+        if getattr(self, "_closed", False):
+            return
+        self._closed = True
         self.driver.quit()
 
     def _close_after_error(self):

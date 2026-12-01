@@ -62,3 +62,11 @@ def test_session_assembly_does_not_import_browser(module):
     }
 
     assert "browser" not in imported
+
+
+def test_package_imports_without_docstrings():
+    # python -OO removes docstrings, which some decorators edit at import time.
+    result = subprocess.run(
+        [sys.executable, "-OO", "-c", "import carta, carta.browser, carta.session"], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr

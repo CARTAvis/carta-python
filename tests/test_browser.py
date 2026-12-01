@@ -484,3 +484,13 @@ def test_chrome_without_driver_path_uses_default_service(browser_module, chrome_
     service.assert_not_called()
     assert "service" not in chrome_driver.call_args.kwargs
     assert "executable_path" not in chrome_driver.call_args.kwargs
+
+
+def test_browser_close_twice_quits_the_driver_once(browser_module, mocker):
+    browser = make_browser(browser_module.Browser)
+    quit = mocker.spy(browser.driver, "quit")
+
+    browser.close()
+    browser.close()
+
+    quit.assert_called_once_with()
