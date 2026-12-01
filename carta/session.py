@@ -12,15 +12,65 @@ import posixpath
 from .image import Image
 from .view import View
 from .color_blending import ColorBlending
-from .constants import PanelMode, GridMode, ComplexComponent, ImageType, Polarization, ColormapSet
-from .backend import Backend
+from .constants import (
+    PanelMode,
+    GridMode,
+    ComplexComponent,
+    ImageType,
+    Polarization,
+    ColormapSet,
+    VersionMismatchAction,
+)
+from .backend import Backend, _BackendParams, _EXECUTABLE_PATH, _stop_after_error
+from .token import _ANY_TOKEN, _BACKEND_TOKEN
+from .error_messages import (
+    format_frontend_version_unavailable_error,
+    format_session_validation_error,
+    format_version_mismatch_error,
+)
 from .protocol import Protocol
-from .util import Macro, split_action_path, CartaActionFailed, CartaBadResponse, CartaBadID, CartaBadSession, CartaBadUrl, CartaScriptingException, CartaValidationFailed, cached, deprecated, logger, Point as Pt
-from .validation import validate, String, Number, Color, Constant, Boolean, NoneOr, IterableOf, InstanceOf, MapOf, Union
+from .util import (
+    Macro,
+    split_action_path,
+    CartaActionFailed,
+    CartaBadResponse,
+    CartaMissingResponse,
+    CartaBadID,
+    CartaBadSession,
+    CartaBadUrl,
+    CartaScriptingException,
+    CartaValidationFailed,
+    CartaUnsupportedVersion,
+    cached,
+    deprecated,
+    logger,
+    Point as Pt,
+)
+from .validation import validate, String, Number, Color, Constant, Boolean, NoneOr, IterableOf, InstanceOf, MapOf, Union, Parameter
+from .version import (
+    action_failure_compatibility_suggestions,
+    latest_compatibility,
+    version_mismatch_details,
+)
 
 from .wcs_overlay import SessionWCSOverlay
 from .raster import SessionRaster
 from .preferences import Preferences
+
+
+class _BrowserInstance(Parameter):
+    """Validate browser instances without importing Browser during module loading."""
+
+    def validate(self, value, parent):
+        """Resolve the browser class only when validating a supplied instance."""
+        from .browser import Browser
+
+        InstanceOf(Browser).validate(value, parent)
+
+    @property
+    def description(self):
+        """Describe the browser instance required by session creation."""
+        return "an instance of :obj:`carta.browser.Browser`"
 
 
 class Session:
@@ -71,12 +121,17 @@ class Session:
         self.wcs = SessionWCSOverlay(self)
         self.raster = SessionRaster(self)
 
+    def _attach_resources(self, browser=None, backend=None):
+        self._browser = browser
+        self._backend = backend
+
     def __del__(self):
         """Delete this session object."""
         self.close()
 
     @classmethod
-    def interact(cls, frontend_url, session_id, token=None, debug_no_auth=False, backend=None):
+    @validate(String(), Union(Number.ID, String(regex=r"^[0-9]+$")), _ANY_TOKEN, Boolean(), NoneOr(InstanceOf(Backend)), Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
+    def interact(cls, frontend_url, session_id, token=None, debug_no_auth=False, backend=None, connection_check_timeout=10, version_mismatch_action=VersionMismatchAction.ERROR):
         """Interact with an existing CARTA frontend session.
 
         Parameters
@@ -91,6 +146,12 @@ class Session:
             Disable authentication. Set this if the backend has been started with the ``--debug_no_auth`` option. This is provided for debugging purposes only and should not be used under normal circumstances.
         backend : :obj:`carta.backend.Backend`
             The backend object associated with this session, if any. This is set if this method is called from :obj:`carta.session.Session.start_and_interact`.
+        connection_check_timeout : number, optional
+            Maximum time in seconds to wait for the startup validation action.
+            Default: 10 seconds.
+        version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
+            Whether a version mismatch should produce a warning or raise an
+            exception. ``VersionMismatchAction.ERROR`` is the default.
 
         Returns
         -------
@@ -99,30 +160,36 @@ class Session:
 
         Raises
         ------
-        CartaBadID
-            If the ID provided cannot be converted to an integer
+        CartaValidationFailed
+            If a supplied parameter is invalid, including a session ID which
+            is not a non-negative integer or a string of digits.
         CartaBadToken
             If an invalid token was provided.
         CartaBadUrl
             If an invalid URL was provided.
         CartaBadSession
             If the session object could not be created.
+        CartaUnsupportedVersion
+            If the wrapper cannot verify the connected CARTA version or it
+            does not satisfy the minimum requirement, and
+            ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-        try:
-            session_id = int(session_id)
-        except ValueError:
-            raise CartaBadID(f"Session ID '{session_id}' is not a number.")
+        session_id = int(session_id)
 
-        return cls(session_id, Protocol(frontend_url, token, debug_no_auth=debug_no_auth), backend=backend)
+        session = cls(session_id, Protocol(frontend_url, token, debug_no_auth=debug_no_auth))
+        session._validate_session(timeout=connection_check_timeout, version_mismatch_action=version_mismatch_action)
+        session._attach_resources(backend=backend)
+        return session
 
     @classmethod
-    def start_and_interact(cls, executable_path="carta", remote_host=None, params=tuple(), token=None, frontend_url_timeout=10, session_creation_timeout=10):
+    @validate(_EXECUTABLE_PATH, NoneOr(String()), _BackendParams(), _BACKEND_TOKEN, Number(min=0), Number(min=0), Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
+    def start_and_interact(cls, executable_path="carta", remote_host=None, params=tuple(), token=None, frontend_url_timeout=10, session_creation_timeout=10, connection_check_timeout=10, version_mismatch_action=VersionMismatchAction.ERROR):
         """Start a new CARTA backend instance and interact with the default CARTA frontend session which is created automatically in the user's browser. This method cannot be used with a CARTA controller instance.
 
         Parameters
         ----------
         executable_path : string, optional
-            A custom path to the CARTA backend executable. The default is ``"carta"``.
+            A custom path to the CARTA backend executable. The default is ``"carta"``. On macOS, the default uses the CARTA desktop app in /Applications if it is installed; see :obj:`carta.backend.Backend`.
         remote_host : string, optional
             A remote host where the backend process should be launched, which must be accessible through passwordless ssh. By default the backend process is launched on the local host.
         params : iterable, optional
@@ -133,6 +200,12 @@ class Session:
             How long to keep checking the backend output for the frontend URL. Default: 10 seconds.
         session_creation_timeout : integer
             How long to keep checking the output for a default session ID. Default: 10 seconds.
+        connection_check_timeout : number, optional
+            Maximum time in seconds to wait for the startup validation action.
+            Default: 10 seconds.
+        version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
+            Whether a version mismatch should produce a warning or raise an
+            exception. ``VersionMismatchAction.ERROR`` is the default.
 
         Returns
         -------
@@ -141,6 +214,8 @@ class Session:
 
         Raises
         ------
+        CartaValidationFailed
+            If a supplied parameter does not satisfy its type or range constraints.
         CartaBadID
             If a valid ID cannot be obtained from the backend process output.
         CartaBadToken
@@ -149,23 +224,42 @@ class Session:
             If a valid URL cannot be obtained from the backend process output.
         CartaBadSession
             If the session object could not be created.
+        CartaUnsupportedVersion
+            If the wrapper cannot verify the connected CARTA version or it
+            does not satisfy the minimum requirement, and
+            ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
         backend = Backend(("--enable_scripting", *params), executable_path, remote_host, token, frontend_url_timeout, session_creation_timeout)
-        if not backend.start():
+        try:
+            started = backend.start()
+        except BaseException:
+            _stop_after_error(backend)
+            raise
+
+        if not started:
             raise CartaBadSession(f"CARTA backend exited unexpectedly:\n{''.join(backend.errors)}")
 
-        if backend.frontend_url is None:
-            backend.stop()
-            raise CartaBadUrl("Could not parse CARTA frontend URL from backend output.")
-
-        if backend.last_session_id is None:
-            backend.stop()
-            raise CartaBadID("Could not parse default CARTA session ID from backend output.")
-
-        return cls.interact(backend.frontend_url, backend.last_session_id, token, backend.debug_no_auth, backend)
+        try:
+            if backend.frontend_url is None:
+                raise CartaBadUrl("Could not parse CARTA frontend URL from backend output.")
+            if backend.last_session_id is None:
+                raise CartaBadID("Could not parse default CARTA session ID from backend output.")
+            return cls.interact(
+                backend.frontend_url,
+                backend.last_session_id,
+                token,
+                backend.debug_no_auth,
+                backend,
+                connection_check_timeout=connection_check_timeout,
+                version_mismatch_action=version_mismatch_action,
+            )
+        except BaseException:
+            _stop_after_error(backend)
+            raise
 
     @classmethod
-    def create(cls, browser, frontend_url, token=None, timeout=10, debug_no_auth=False):
+    @validate(_BrowserInstance(), String(), _ANY_TOKEN, Number(min=0), Boolean(), Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
+    def create(cls, browser, frontend_url, token=None, timeout=10, debug_no_auth=False, connection_check_timeout=10, version_mismatch_action=VersionMismatchAction.ERROR):
         """Connect to an existing CARTA backend or CARTA controller instance and create a new session.
 
         Parameters
@@ -180,6 +274,12 @@ class Session:
             The number of seconds to spend retrying parsing connection information from the frontend (default: 10).
         debug_no_auth : boolean, optional
             Disable authentication. Set this if the backend has been started with the ``--debug_no_auth`` option. This is provided for debugging purposes only and should not be used under normal circumstances.
+        connection_check_timeout : number, optional
+            Maximum time in seconds to wait for the startup validation action.
+            Default: 10 seconds.
+        version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
+            Whether a version mismatch should produce a warning or raise an
+            exception. ``VersionMismatchAction.ERROR`` is the default.
 
         Returns
         -------
@@ -188,17 +288,32 @@ class Session:
 
         Raises
         ------
+        CartaValidationFailed
+            If a supplied parameter does not satisfy its type or range constraints.
         CartaBadToken
             If an invalid token was provided.
         CartaBadUrl
             If an invalid URL was provided.
         CartaBadSession
             If the session object could not be created.
+        CartaUnsupportedVersion
+            If the wrapper cannot verify the connected CARTA version or it
+            does not satisfy the minimum requirement, and
+            ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-        return browser.new_session_from_url(frontend_url, token, backend=None, timeout=timeout, debug_no_auth=debug_no_auth)
+        return browser.new_session_from_url(
+            frontend_url,
+            token,
+            backend=None,
+            timeout=timeout,
+            debug_no_auth=debug_no_auth,
+            connection_check_timeout=connection_check_timeout,
+            version_mismatch_action=version_mismatch_action,
+        )
 
     @classmethod
-    def start_and_create(cls, browser, executable_path="carta", remote_host=None, params=tuple(), timeout=10, token=None, frontend_url_timeout=10):
+    @validate(_BrowserInstance(), _EXECUTABLE_PATH, NoneOr(String()), _BackendParams(), Number(min=0), _BACKEND_TOKEN, Number(min=0), Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
+    def start_and_create(cls, browser, executable_path="carta", remote_host=None, params=tuple(), timeout=10, token=None, frontend_url_timeout=10, connection_check_timeout=10, version_mismatch_action=VersionMismatchAction.ERROR):
         """Start a new CARTA backend instance and create a new session. This method cannot be used with a CARTA controller instance (which already starts and stops backend instances for the user on demand).
 
         Parameters
@@ -206,7 +321,7 @@ class Session:
         browser : :obj:`carta.browser.Browser`
             The browser to use to open the frontend.
         executable_path : string, optional
-            A custom path to the CARTA backend executable. The default is ``"carta"``.
+            A custom path to the CARTA backend executable. The default is ``"carta"``. On macOS, the default uses the CARTA desktop app in /Applications if it is installed; see :obj:`carta.backend.Backend`.
         remote_host : string, optional
             A remote host where the backend process should be launched, which must be accessible through passwordless ssh. By default the backend process is launched on the local host.
         params : iterable, optional
@@ -217,6 +332,12 @@ class Session:
             The security token to use. Parsed from the backend output by default.
         frontend_url_timeout : integer
             How long to keep checking the backend output for the frontend URL. Default: 10 seconds.
+        connection_check_timeout : number, optional
+            Maximum time in seconds to wait for the startup validation action.
+            Default: 10 seconds.
+        version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
+            Whether a version mismatch should produce a warning or raise an
+            exception. ``VersionMismatchAction.ERROR`` is the default.
 
         Returns
         -------
@@ -225,14 +346,29 @@ class Session:
 
         Raises
         ------
+        CartaValidationFailed
+            If a supplied parameter does not satisfy its type or range constraints.
         CartaBadToken
             If an invalid token was provided.
         CartaBadUrl
             If an invalid URL was provided.
         CartaBadSession
             If the session object could not be created.
+        CartaUnsupportedVersion
+            If the wrapper cannot verify the connected CARTA version or it
+            does not satisfy the minimum requirement, and
+            ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-        return browser.new_session_with_backend(executable_path, remote_host, params, timeout, token, frontend_url_timeout)
+        return browser.new_session_with_backend(
+            executable_path,
+            remote_host,
+            params,
+            timeout,
+            token,
+            frontend_url_timeout,
+            connection_check_timeout=connection_check_timeout,
+            version_mismatch_action=version_mismatch_action,
+        )
 
     def __repr__(self):
         """A human-readable representation of this session object."""
@@ -257,6 +393,47 @@ class Session:
             The version string reported by the frontend.
         """
         return self.get_value("frontendVersion")
+
+    def _fetch_frontend_version(self, timeout):
+        return self.call_action("fetchParameter", Macro("", "frontendVersion"), response_expected=True, timeout=timeout)
+
+    def _cache_carta_version(self, version):
+        if not hasattr(self, "_cache"):
+            self._cache = {}
+        self._cache["carta_version"] = version
+
+    @validate(Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
+    def _validate_session(self, timeout=10, version_mismatch_action=VersionMismatchAction.ERROR):
+        raise_error = VersionMismatchAction(version_mismatch_action) is VersionMismatchAction.ERROR
+
+        try:
+            version = self._fetch_frontend_version(timeout=timeout)
+        except (CartaActionFailed, CartaMissingResponse) as e:
+            current = latest_compatibility()
+            message = format_frontend_version_unavailable_error(current, include_warn_suggestion=raise_error)
+            if raise_error:
+                raise CartaUnsupportedVersion(message) from e
+            logger.warning(message)
+            logger.debug(f"Fetching frontendVersion failed: {e.__class__.__name__}: {e}")
+            return None
+        except CartaScriptingException as e:
+            raise CartaBadSession(
+                format_session_validation_error(
+                    session_id=self.session_id,
+                    uri=self._protocol.frontend_url if self._protocol else None,
+                    timeout=timeout,
+                    error=e,
+                )
+            ) from e
+
+        self._cache_carta_version(version)
+        mismatches, suggestions = version_mismatch_details(version)
+        if mismatches:
+            message = format_version_mismatch_error(mismatches, suggestions, include_warn_suggestion=raise_error)
+            if raise_error:
+                raise CartaUnsupportedVersion(message)
+            logger.warning(message)
+        return version
 
     def call_action(self, path, *args, **kwargs):
         """Call an action on the frontend through the backend's scripting interface.
@@ -284,11 +461,19 @@ class Session:
         CartaRequestFailed
             If the backend could not send the request to the frontend.
         CartaActionFailed
-            If the action failed.
+            If the action failed. If the session was created with a CARTA version older than the supported minimum, the error message includes suggestions for upgrading. If the version is supported and the frontend reports a missing action, target or response path, it includes suggestions for resolving an API mismatch.
         CartaBadResponse
             If a request which was expected to have a JSON response did not have one, or if a JSON response could not be decoded.
         """
-        return self._protocol.request_scripting_action(self.session_id, path, *args, **kwargs)
+        try:
+            return self._protocol.request_scripting_action(self.session_id, path, *args, **kwargs)
+        except CartaActionFailed as error:
+            version = getattr(self, "_cache", {}).get("carta_version")
+            suggestions = action_failure_compatibility_suggestions(version, str(error))
+            if suggestions:
+                # Add the suggestions to the original exception instead of raising a new one.
+                error._add_compatibility_suggestions(suggestions)
+            raise
 
     def get_value(self, path, return_path=None):
         """Get the value of an attribute from a frontend store.
@@ -956,7 +1141,7 @@ class Session:
         """Go to next page in viewer."""
         self.call_action("widgetsStore.onNextPageClick")
 
-    @validate(Number(1, 10, step=1), Number(1, 10, step=1), Constant(GridMode))
+    @validate(Number(1, 10, step=1), Number(1, 10, step=1), Constant(GridMode, exclude=(GridMode.NONE,)))
     def set_viewer_grid(self, rows, columns, grid_mode=GridMode.FIXED):
         """
         Set number of columns and rows in viewer grid.
@@ -1053,10 +1238,22 @@ class Session:
         If this session opened a CARTA frontend session in a headless browser, this method will close the browser together with that session. If this session is interacting with a session running in an external browser, that browser session will be unaffected. This includes the new CARTA frontend session which is started automatically when :obj:`carta.session.Session.start_and_interact` is used: that frontend session is opened in the user's browser, which is not controlled by this object.
 
         If this session started a new backend process, this method will stop that process. If this session is interacting with an externally started backend process, that process will be unaffected.
+
+        Calling this method more than once has no further effect. It is also called when the session object is garbage collected, which may happen some time after the last reference to it is removed.
         """
 
-        if self._browser is not None:
-            self._browser.close()
+        # Clear the references first, so that a second call (for example from
+        # __del__ at interpreter exit) does not close the browser or stop the
+        # backend again.
+        browser, self._browser = self._browser, None
+        backend, self._backend = self._backend, None
 
-        if self._backend is not None:
-            self._backend.stop()
+        # Stop the backend even if closing the browser fails, so that the
+        # backend process is not left running. The browser reference is
+        # already cleared, so a failed browser close is not retried.
+        try:
+            if browser is not None:
+                browser.close()
+        finally:
+            if backend is not None:
+                backend.stop()

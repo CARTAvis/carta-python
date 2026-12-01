@@ -1,8 +1,8 @@
 import pytest
 
 from carta.vector_overlay import VectorOverlay
-from carta.util import Macro
-from carta.constants import VectorOverlaySource as VOS, Auto, Colormap as CM
+from carta.util import Macro, CartaValidationFailed
+from carta.constants import VectorOverlaySource as VOS, Polarization as Pol, Auto, Colormap as CM
 
 # FIXTURES
 
@@ -27,46 +27,129 @@ def image_call_action(image, mock_call_action):
     return mock_call_action(image)
 
 
+@pytest.fixture(params=["configure", "plot"])
+def configure_or_plot(request, vector_overlay):
+    """Run each configuration test through both configure and plot."""
+    return getattr(vector_overlay, request.param)
+
+
+# The frontend attributes in the order of the setVectorOverlayConfiguration parameters.
+CONFIGURATION_ATTRIBUTES = ("angularSource", "intensitySource", "pixelAveraging", "isFractionalIntensity", "isThresholdEnabled", "threshold", "isDebiasing", "qError", "uError", "thresholdOption")
+
+
+def expected_configuration(**values):
+    """The expected configuration arguments. Attributes that are not given keep their current value."""
+    return tuple(values.get(attribute, f"M({attribute})") for attribute in CONFIGURATION_ATTRIBUTES)
+
+
 # TESTS
 
 
-@pytest.mark.parametrize("args,kwargs,expected_args", [
+@pytest.mark.parametrize("kwargs,expected", [
     # Nothing
-    ((), {}, None),
+    ({}, None),
     # Everything
-    ((VOS.CURRENT, VOS.CURRENT, True, 1, 2, True, 3, True, 4, 5), {}, (VOS.CURRENT, VOS.CURRENT, True, 1, 2, True, 3, True, 4, 5)),
-    # Deduce pixel averaging flag
-    ((), {"pixel_averaging": 1},
-     ("M(angularSource)", "M(intensitySource)", True, 1, "M(fractionalIntensity)", "M(thresholdEnabled)", "M(threshold)", "M(debiasing)", "M(qError)", "M(uError)")),
-    # Don't deduce pixel averaging flag
-    ((), {"pixel_averaging": 1, "pixel_averaging_enabled": False},
-     ("M(angularSource)", "M(intensitySource)", False, 1, "M(fractionalIntensity)", "M(thresholdEnabled)", "M(threshold)", "M(debiasing)", "M(qError)", "M(uError)")),
+    ({"angular_source": VOS.CURRENT, "intensity_source": VOS.CURRENT, "pixel_averaging": 1, "fractional_intensity": True, "threshold_enabled": True, "threshold": 3, "threshold_option": Pol.I, "debiasing": True, "q_error": 4, "u_error": 5},
+     {"angularSource": VOS.CURRENT, "intensitySource": VOS.CURRENT, "pixelAveraging": 1, "isFractionalIntensity": True, "isThresholdEnabled": True, "threshold": 3, "isDebiasing": True, "qError": 4, "uError": 5, "thresholdOption": Pol.I}),
+    # Pixel averaging is passed directly to the frontend
+    ({"pixel_averaging": 1}, {"pixelAveraging": 1}),
     # Deduce threshold flag
-    ((), {"threshold": 2},
-     ("M(angularSource)", "M(intensitySource)", "M(pixelAveragingEnabled)", "M(pixelAveraging)", "M(fractionalIntensity)", True, 2, "M(debiasing)", "M(qError)", "M(uError)")),
+    ({"threshold": 2}, {"isThresholdEnabled": True, "threshold": 2}),
     # Don't deduce threshold flag
-    ((), {"threshold": 2, "threshold_enabled": False},
-     ("M(angularSource)", "M(intensitySource)", "M(pixelAveragingEnabled)", "M(pixelAveraging)", "M(fractionalIntensity)", False, 2, "M(debiasing)", "M(qError)", "M(uError)")),
+    ({"threshold": 2, "threshold_enabled": False}, {"isThresholdEnabled": False, "threshold": 2}),
     # Deduce debiasing flag
-    ((), {"q_error": 3, "u_error": 4},
-     ("M(angularSource)", "M(intensitySource)", "M(pixelAveragingEnabled)", "M(pixelAveraging)", "M(fractionalIntensity)", "M(thresholdEnabled)", "M(threshold)", True, 3, 4)),
+    ({"q_error": 3, "u_error": 4}, {"isDebiasing": True, "qError": 3, "uError": 4}),
     # Don't deduce debiasing flag
-    ((), {"q_error": 3, "u_error": 4, "debiasing": False},
-     ("M(angularSource)", "M(intensitySource)", "M(pixelAveragingEnabled)", "M(pixelAveraging)", "M(fractionalIntensity)", "M(thresholdEnabled)", "M(threshold)", False, 3, 4)),
+    ({"q_error": 3, "u_error": 4, "debiasing": False}, {"isDebiasing": False, "qError": 3, "uError": 4}),
     # Disable debiasing (no q_error)
-    ((), {"u_error": 4, "debiasing": True},
-     ("M(angularSource)", "M(intensitySource)", "M(pixelAveragingEnabled)", "M(pixelAveraging)", "M(fractionalIntensity)", "M(thresholdEnabled)", "M(threshold)", False, "M(qError)", 4)),
+    ({"u_error": 4, "debiasing": True}, {"isDebiasing": False, "uError": 4}),
     # Disable debiasing (no u_error)
-    ((), {"q_error": 3, "debiasing": True},
-     ("M(angularSource)", "M(intensitySource)", "M(pixelAveragingEnabled)", "M(pixelAveraging)", "M(fractionalIntensity)", "M(thresholdEnabled)", "M(threshold)", False, 3, "M(uError)")),
+    ({"q_error": 3, "debiasing": True}, {"isDebiasing": False, "qError": 3}),
 ])
-def test_configure(vector_overlay, call_action, method, args, kwargs, expected_args):
+def test_configure(vector_overlay, call_action, method, kwargs, expected):
     method("macro", lambda _, v: f"M({v})")
-    vector_overlay.configure(*args, **kwargs)
-    if expected_args is None:
+    vector_overlay.configure(**kwargs)
+    if expected is None:
         call_action.assert_not_called()
     else:
-        call_action.assert_called_with("setVectorOverlayConfiguration", *expected_args)
+        call_action.assert_called_with("setVectorOverlayConfiguration", *expected_configuration(**expected))
+
+
+@pytest.mark.parametrize("value", [True, False, 0, 1, None])
+def test_fractional_intensity_accepts_boolean_or_preserves_current(value, configure_or_plot, call_action, image_call_action, method):
+    method("macro", lambda _, attribute: f"M({attribute})")
+
+    configure_or_plot(pixel_averaging=4, fractional_intensity=value)
+
+    expected = {"pixelAveraging": 4}
+    if value is not None:
+        expected["isFractionalIntensity"] = bool(value)
+    call_action.assert_called_once_with("setVectorOverlayConfiguration", *expected_configuration(**expected))
+    if value is not None:
+        assert call_action.call_args.args[4] is bool(value)
+
+
+@pytest.mark.parametrize("parameter, index", [("threshold_enabled", 5), ("debiasing", 7)])
+@pytest.mark.parametrize("value", [0, 1])
+def test_flags_are_sent_as_booleans(parameter, index, value, configure_or_plot, call_action, image_call_action, method):
+    method("macro", lambda _, attribute: f"M({attribute})")
+
+    configure_or_plot(**{parameter: value})
+
+    assert call_action.call_args.args[index] is bool(value)
+
+
+@pytest.mark.parametrize("value", [2, -1, 0.5, "true"])
+def test_fractional_intensity_rejects_non_boolean(value, configure_or_plot, call_action, image_call_action):
+    with pytest.raises(CartaValidationFailed, match="boolean"):
+        configure_or_plot(fractional_intensity=value)
+
+    call_action.assert_not_called()
+    image_call_action.assert_not_called()
+
+
+@pytest.mark.parametrize("args", [
+    (VOS.CURRENT,),
+    (VOS.CURRENT, VOS.CURRENT),
+    # The removed pixel_averaging_enabled flag followed by a width, as in 1.x
+    (None, None, True, 4),
+])
+def test_all_parameters_are_keyword_only(args, configure_or_plot, call_action, image_call_action):
+    with pytest.raises(TypeError, match="takes no positional arguments"):
+        configure_or_plot(*args)
+
+    call_action.assert_not_called()
+    image_call_action.assert_not_called()
+
+
+@pytest.mark.parametrize("value", [0, -3, 2.5])
+def test_pixel_averaging_must_be_positive_integer(configure_or_plot, call_action, image_call_action, value):
+    with pytest.raises(CartaValidationFailed):
+        configure_or_plot(pixel_averaging=value)
+    call_action.assert_not_called()
+    image_call_action.assert_not_called()
+
+
+def test_pixel_averaging_enabled_is_removed(configure_or_plot, call_action, image_call_action):
+    with pytest.raises(CartaValidationFailed, match="pixel_averaging_enabled"):
+        configure_or_plot(pixel_averaging_enabled=False)
+
+    call_action.assert_not_called()
+    image_call_action.assert_not_called()
+
+
+def test_threshold_option_is_forwarded_by_keyword(configure_or_plot, call_action, image_call_action, method):
+    method("macro", lambda _, value: f"M({value})")
+
+    configure_or_plot(threshold_option=Pol.PLINEAR)
+
+    call_action.assert_called_once_with("setVectorOverlayConfiguration", *expected_configuration(thresholdOption=Pol.PLINEAR))
+
+
+def test_threshold_option_rejects_unsupported_polarization(configure_or_plot, call_action):
+    with pytest.raises(CartaValidationFailed):
+        configure_or_plot(threshold_option=Pol.Q)
+    call_action.assert_not_called()
 
 
 def test_set_thickness(vector_overlay, call_action):
@@ -140,10 +223,19 @@ def test_clear(vector_overlay, image_call_action):
     image_call_action.assert_called_with("clearVectorOverlay", True)
 
 
+CONFIGURATION_NONE = {
+    "angular_source": None, "intensity_source": None, "pixel_averaging": None, "fractional_intensity": None, "threshold_enabled": None, "threshold": None,
+    "threshold_option": None, "debiasing": None, "q_error": None, "u_error": None,
+}
+
+
 @pytest.mark.parametrize("args,kwargs,expected_calls", [
     ([], {}, []),
-    ([VOS.CURRENT, VOS.CURRENT, True, 1, 2, True, 3, True, 4, 5, 1, 2, 3, 4, 5, 6, "blue", CM.VIRIDIS, 0.5, 1.5], {}, [("configure", VOS.CURRENT, VOS.CURRENT, True, 1, 2, True, 3, True, 4, 5), ("set_thickness", 1), ("set_intensity_range", 2, 3), ("set_length_range", 4, 5), ("set_rotation_offset", 6), ("set_color", "blue"), ("set_colormap", CM.VIRIDIS), ("set_bias_and_contrast", 0.5, 1.5), ("apply",)]),
-    ([], {"pixel_averaging": 1, "thickness": 2, "color": "blue", "bias": 0.5}, [("configure", None, None, None, 1, None, None, None, None, None, None), ("set_thickness", 2), ("set_color", "blue"), ("set_bias_and_contrast", 0.5, None), ("apply",)]),
+    ([], {"angular_source": VOS.CURRENT, "intensity_source": VOS.CURRENT, "pixel_averaging": 1, "fractional_intensity": True, "threshold_enabled": True, "threshold": 3, "threshold_option": Pol.I, "debiasing": True, "q_error": 4, "u_error": 5, "thickness": 1, "intensity_min": 2, "intensity_max": 3, "length_min": 4, "length_max": 5, "rotation_offset": 6, "color": "blue", "colormap": CM.VIRIDIS, "bias": 0.5, "contrast": 1.5},
+     [("configure", {"angular_source": VOS.CURRENT, "intensity_source": VOS.CURRENT, "pixel_averaging": 1, "fractional_intensity": True, "threshold_enabled": True, "threshold": 3, "threshold_option": Pol.I, "debiasing": True, "q_error": 4, "u_error": 5}), ("set_thickness", 1), ("set_intensity_range", 2, 3), ("set_length_range", 4, 5), ("set_rotation_offset", 6), ("set_color", "blue"), ("set_colormap", CM.VIRIDIS), ("set_bias_and_contrast", 0.5, 1.5), ("apply",)]),
+    ([], {"pixel_averaging": 1, "thickness": 2, "color": "blue", "bias": 0.5},
+     [("configure", {**CONFIGURATION_NONE, "pixel_averaging": 1}), ("set_thickness", 2), ("set_color", "blue"), ("set_bias_and_contrast", 0.5, None), ("apply",)]),
+    ([], {"angular_source": VOS.COMPUTED}, [("configure", {**CONFIGURATION_NONE, "angular_source": VOS.COMPUTED}), ("apply",)]),
     ([], {"thickness": 2}, [("set_thickness", 2), ("apply",)]),
 ])
 def test_plot(vector_overlay, method, args, kwargs, expected_calls):
@@ -154,7 +246,13 @@ def test_plot(vector_overlay, method, args, kwargs, expected_calls):
     vector_overlay.plot(*args, **kwargs)
 
     for method_name, *expected_args in expected_calls:
-        mocks[method_name].assert_called_with(*expected_args)
+        if method_name == "configure":
+            expected_keywords, = expected_args
+            mocks[method_name].assert_called_with(**expected_keywords)
+        else:
+            mocks[method_name].assert_called_with(*expected_args)
+    if not any(name == "configure" for name, *_ in expected_calls):
+        mocks["configure"].assert_not_called()
 
 
 @pytest.mark.parametrize("state", [True, False])
