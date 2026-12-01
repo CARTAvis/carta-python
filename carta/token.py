@@ -4,10 +4,36 @@ import math
 import base64
 import datetime
 import json
-import urllib
+import os
+import stat
+import urllib.parse
 
-from .util import CartaBadToken, CartaBadUrl
+from .util import CartaBadToken, CartaBadUrl, logger
 from .validation import InstanceOf, Parameter
+
+
+_URL_PARSE_ERROR = (
+    "Could not parse the frontend URL. Expected a URL with a scheme and a host, such as http://localhost:3000/."
+)
+
+
+def _url_for_display(url):
+    """Return the scheme, host, port and path of a URL.
+
+    User information, parameters, the query string and the fragment are left out. Returns
+    ``None`` if the URL cannot be parsed.
+    """
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError:
+        return None
+    if not (parsed.scheme and parsed.netloc):
+        return None
+    host = parsed.netloc.rpartition("@")[2]
+    if not host:
+        return None
+    path = parsed.path.split(";", 1)[0]
+    return f"{parsed.scheme}://{host}{path}"
 
 
 class Token:
@@ -61,10 +87,13 @@ class BackendToken(Token):
         CartaBadUrl
             If an invalid URL was provided.
         """
-        parsed_url = urllib.parse.urlparse(url)
+        try:
+            parsed_url = urllib.parse.urlparse(url)
+        except ValueError:
+            parsed_url = None
 
-        if not (parsed_url.scheme and parsed_url.netloc):
-            raise CartaBadUrl(f"Could not parse URL {url}.")
+        if not (parsed_url and parsed_url.scheme and parsed_url.netloc):
+            raise CartaBadUrl(_URL_PARSE_ERROR) from None
 
         parsed_query = urllib.parse.parse_qs(parsed_url.query)
 
@@ -96,19 +125,22 @@ class ControllerToken(Token):
 
             payload = payload.ljust(4 * math.ceil(len(payload) / 4), "=")
 
-            decoded_payload = base64.b64decode(payload)
+            decoded_payload = base64.urlsafe_b64decode(payload)
             decoded_dict = json.loads(decoded_payload.decode("utf-8"))
 
-            exp = int(decoded_dict["exp"])
-            self._expires = datetime.datetime.fromtimestamp(exp)
-            self._username = decoded_dict["username"]
-            if "refresh" in decoded_dict:
-                self._refresh = True
-            if "scripting" in decoded_dict:
-                self._scripting = True
+            expires = datetime.datetime.fromtimestamp(int(decoded_dict["exp"]))
+            username = decoded_dict["username"]
+            refresh = bool(decoded_dict.get("refresh", False))
+            scripting = bool(decoded_dict.get("scripting", False))
 
         except Exception as e:
-            raise CartaBadToken(f"String {self.string} cannot be converted to a controller token: {e}")
+            raise CartaBadToken(f"The token string cannot be converted to a controller token: {e}") from e
+
+        # Set the attributes only after the whole payload was read, so that a failed decode sets none of them.
+        self._expires = expires
+        self._username = username
+        self._refresh = refresh
+        self._scripting = scripting
 
     @property
     def expires(self):
@@ -122,7 +154,7 @@ class ControllerToken(Token):
         Raises
         ------
         CartaBadToken
-            If the token string is not a vaild JWT.
+            If the token string is not a valid JWT.
         """
         if not hasattr(self, "_expires"):
             self._decode_jwt()
@@ -140,7 +172,7 @@ class ControllerToken(Token):
         Raises
         ------
         CartaBadToken
-            If the token string is not a vaild JWT.
+            If the token string is not a valid JWT.
         """
         if not hasattr(self, "_username"):
             self._decode_jwt()
@@ -158,7 +190,7 @@ class ControllerToken(Token):
         Raises
         ------
         CartaBadToken
-            If the token string is not a vaild JWT.
+            If the token string is not a valid JWT.
         """
         if not hasattr(self, "_refresh"):
             self._decode_jwt()
@@ -176,7 +208,7 @@ class ControllerToken(Token):
         Raises
         ------
         CartaBadToken
-            If the token string is not a vaild JWT.
+            If the token string is not a valid JWT.
         """
         if not hasattr(self, "_scripting"):
             self._decode_jwt()
@@ -212,7 +244,7 @@ class ControllerToken(Token):
         Raises
         ------
         CartaBadToken
-            If the token string is not a vaild JWT.
+            If the token string is not a valid JWT.
         """
         if datetime.datetime.now() > self.expires:
             return False
@@ -224,13 +256,30 @@ class ControllerToken(Token):
         Parameters
         ----------
         path : string
-            The path to the file where the token should be saved.
+            The path to the file where the token should be saved. On POSIX systems a new file
+            is created with owner-only (``0600``) permissions, and an existing regular file is
+            changed to them before it is overwritten. If the permissions cannot be changed, for
+            example because the file belongs to another user, a warning is logged and the
+            token is still written.
         """
-        with open(path, "w") as f:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
+        with open(fd, "w") as f:
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                try:
+                    if hasattr(os, "fchmod"):
+                        os.fchmod(fd, 0o600)
+                    else:
+                        os.chmod(path, 0o600)
+                except OSError as e:
+                    logger.warning(f"Could not change the permissions of {path} to 0600: {e}")
+                f.truncate()
             f.write(self.string.strip())
 
     def as_cookie(self, domain):
-        """Create a cookie from this refresh token.
+        """Create a refresh token cookie from this token.
+
+        The token string is used as the cookie value as it is. It is not decoded, and its
+        type and expiration date are not checked.
 
         Parameters
         ----------
@@ -241,13 +290,7 @@ class ControllerToken(Token):
         -------
         dict
             The cookie as a dictionary of string keys and values.
-
-        Raises
-        ------
-        CartaBadToken
-            If the token string is not a valid JWT or if this is not a refresh token.
         """
-
         return {
             "name": "Refresh-Token",
             "value": self.string,

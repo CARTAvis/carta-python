@@ -22,7 +22,7 @@ from .constants import (
     VersionMismatchAction,
 )
 from .backend import Backend, _BackendParams, _EXECUTABLE_PATH, _stop_after_error
-from .token import _ANY_TOKEN, _BACKEND_TOKEN
+from .token import _ANY_TOKEN, _BACKEND_TOKEN, _url_for_display
 from .error_messages import (
     format_frontend_version_unavailable_error,
     format_session_validation_error,
@@ -486,7 +486,7 @@ class Session:
 
     def __repr__(self):
         """A human-readable representation of this session object."""
-        uri = self._protocol.frontend_url if self._protocol else None
+        uri = _url_for_display(self._protocol.frontend_url) if self._protocol else None
         try:
             version = self.carta_version
         except (AttributeError, CartaScriptingException):
@@ -1369,6 +1369,8 @@ class Session:
 
         If this session started a new backend process, this method will stop that process. If this session is interacting with an externally started backend process, that process will be unaffected.
 
+        This method also closes the HTTP connections that this session uses to send requests to the backend. Requests sent after this method is called open new connections.
+
         Calling this method more than once has no further effect. It is also called when the session object is garbage collected, which may happen some time after the last reference to it is removed.
         """
 
@@ -1385,5 +1387,10 @@ class Session:
             if browser is not None:
                 browser.close()
         finally:
-            if backend is not None:
-                backend.stop()
+            try:
+                if backend is not None:
+                    backend.stop()
+            finally:
+                # Close the HTTP connections even if the steps above fail.
+                if self._protocol is not None:
+                    self._protocol.close()

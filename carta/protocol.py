@@ -1,12 +1,13 @@
 """This module provides classes and functions used to send HTTP requests to a backend or a controller."""
 
 import getpass
+import http.cookiejar
 
 import requests
-import simplejson
 import urllib.parse
 import json
 
+from .error_messages import _redact_url
 from .token import BackendToken, ControllerToken
 from .util import (
     logger,
@@ -70,29 +71,40 @@ class Protocol:
     def __init__(self, frontend_url, token=None, debug_no_auth=False):
         self.frontend_url = frontend_url
         self.base_url, token_from_url = BackendToken.split_token_from_url(frontend_url)
+        # All requests made by this object share one HTTP session, so that connections to the server are reused.
+        # The session does not store cookies, so each request sends only the headers that it sets itself.
+        self._requests_session = requests.Session()
+        self._requests_session.cookies.set_policy(http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
 
-        if debug_no_auth:
-            self.auth = AuthType.NONE
-        else:
-            if isinstance(token, ControllerToken):
-                if not token.refresh:
-                    raise CartaBadToken(
-                        "A long-lived controller refresh token was expected, but a different controller token was provided."
-                    )
-                self.auth = AuthType.CONTROLLER
-                self.refresh_token = token
-                self.check_refresh_token()
-                self.request_scripting_token()
-            elif isinstance(token, BackendToken):
-                self.auth = AuthType.BACKEND
-                self.backend_token = token
-            elif token is None:
-                if token_from_url is None:
-                    raise CartaBadToken("No token was provided, and no token could be parsed from the frontend URL.")
-                self.auth = AuthType.BACKEND
-                self.backend_token = token_from_url
+        # Close the HTTP session if this object cannot be created, so that no connections are left open.
+        try:
+            if debug_no_auth:
+                self.auth = AuthType.NONE
             else:
-                raise CartaBadToken("Unrecognised token.")
+                if isinstance(token, ControllerToken):
+                    if not token.refresh:
+                        raise CartaBadToken(
+                            "A long-lived controller refresh token was expected, but a different controller token was provided."
+                        )
+                    self.auth = AuthType.CONTROLLER
+                    self.refresh_token = token
+                    self.check_refresh_token()
+                    self.request_scripting_token()
+                elif isinstance(token, BackendToken):
+                    self.auth = AuthType.BACKEND
+                    self.backend_token = token
+                elif token is None:
+                    if token_from_url is None:
+                        raise CartaBadToken(
+                            "No token was provided, and no token could be parsed from the frontend URL."
+                        )
+                    self.auth = AuthType.BACKEND
+                    self.backend_token = token_from_url
+                else:
+                    raise CartaBadToken("Unrecognised token.")
+        except BaseException:
+            self._requests_session.close()
+            raise
 
     @classmethod
     def request_refresh_token(cls, frontend_url, username, path=None):
@@ -139,7 +151,7 @@ class Protocol:
 
         try:
             response_data = response.json()
-        except simplejson.errors.JSONDecodeError as e:
+        except requests.exceptions.JSONDecodeError as e:
             raise CartaBadResponse(
                 f"Request for refresh token received a response which could not be decoded.\nError: {e}"
             ) from e
@@ -179,7 +191,7 @@ class Protocol:
             parsed_url = urllib.parse.urlparse(self.frontend_url)
             self._domain = parsed_url.netloc
             if not self._domain:
-                raise CartaBadUrl(f"Could not parse domain from URL string '{self.frontend_url}'")
+                raise CartaBadUrl(f"Could not parse domain from URL string '{_redact_url(self.frontend_url)}'")
         return self._domain
 
     @property
@@ -214,6 +226,13 @@ class Protocol:
             Whether authentication is disabled.
         """
         return self.auth == AuthType.NONE
+
+    def close(self):
+        """Close the HTTP connections used by this object.
+
+        Calling this method more than once has no further effect.
+        """
+        self._requests_session.close()
 
     def cookie(self):
         """The refresh token in the form of a cookie."""
@@ -254,13 +273,15 @@ class Protocol:
         }
 
         try:
-            response = requests.post(url=self.base_url + self.SCRIPTING_TOKEN_PATH, headers=headers, data=payload)
+            response = self._requests_session.post(
+                url=self.base_url + self.SCRIPTING_TOKEN_PATH, headers=headers, data=payload
+            )
         except requests.exceptions.RequestException as e:
             raise CartaBadRequest(f"Request for scripting token was invalid: {e}") from e
 
         try:
             response_data = response.json()
-        except simplejson.errors.JSONDecodeError as e:
+        except requests.exceptions.JSONDecodeError as e:
             raise CartaBadResponse(
                 f"Request for scripting token received a response which could not be decoded.\nError: {e}"
             ) from e
@@ -338,7 +359,7 @@ class Protocol:
             headers["Authorization"] = f"Bearer {self.backend_token.string}"
 
         try:
-            response = requests.post(
+            response = self._requests_session.post(
                 url=self.base_url + self.ACTION_PATH, data=request_data, headers=headers, timeout=timeout
             )
         except requests.exceptions.RequestException as e:
@@ -362,7 +383,7 @@ class Protocol:
 
         try:
             response_data = response.json()
-        except simplejson.errors.JSONDecodeError as e:
+        except requests.exceptions.JSONDecodeError as e:
             raise CartaBadResponse(
                 f"{carta_action_description} received a response which could not be decoded.\nError: {e}"
             ) from e

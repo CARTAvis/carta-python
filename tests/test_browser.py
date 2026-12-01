@@ -150,6 +150,32 @@ def test_new_session_from_url_closes_browser_and_preserves_validation_error(brow
     assert browser.driver.closed is True
 
 
+@pytest.mark.parametrize("step", ["driver", "session_id", "validation"])
+def test_new_session_from_url_closes_protocol_when_later_step_fails(mocker, browser_module, protocol, session, step):
+    browser = make_browser(browser_module.Browser)
+    error = RuntimeError(f"{step} failed")
+    if step == "driver":
+        browser.driver.get = mocker.Mock(side_effect=error)
+    elif step == "session_id":
+        mocker.patch.object(browser, "_wait_for_session_id", side_effect=error)
+    else:
+        session._validate_session.side_effect = error
+
+    with pytest.raises(RuntimeError, match=f"{step} failed"):
+        browser.new_session_from_url("http://localhost:3000?token=x")
+
+    protocol.close.assert_called_once_with()
+
+
+def test_new_session_from_url_keeps_error_when_protocol_close_fails(browser_module, protocol, session):
+    browser = make_browser(browser_module.Browser)
+    session._validate_session.side_effect = CartaUnsupportedVersion("bad version")
+    protocol.close.side_effect = RuntimeError("close failed")
+
+    with pytest.raises(CartaUnsupportedVersion):
+        browser.new_session_from_url("http://localhost:3000?token=x")
+
+
 def test_new_session_from_url_closes_browser_when_protocol_fails(mocker, browser_module):
     browser = make_browser(browser_module.Browser)
     mocker.patch("carta.browser.Protocol", side_effect=CartaBadToken("bad token"))
