@@ -4,6 +4,7 @@ import math
 import base64
 import datetime
 import json
+import os
 import urllib
 
 from .error_messages import _redact_url
@@ -225,9 +226,12 @@ class ControllerToken(Token):
         Parameters
         ----------
         path : string
-            The path to the file where the token should be saved.
+            The path to the file where the token should be saved. The file is created with
+            owner-only (``0600``) permissions, and an existing file is changed to them.
         """
-        with open(path, "w") as f:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with open(fd, "w") as f:
+            os.chmod(path, 0o600)
             f.write(self.string.strip())
 
     def as_cookie(self, domain):
