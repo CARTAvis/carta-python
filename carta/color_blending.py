@@ -1,6 +1,6 @@
 """This module contains functionality for interacting with color blending images and their layers."""
 
-from .constants import Colormap, ColormapSet, ImageType, SpatialAxis
+from .constants import Colormap, ColormapSet, ImageType
 from .image import Image
 from .view import View
 from .util import (
@@ -12,12 +12,10 @@ from .util import (
 from .validation import (
     Boolean,
     Constant,
-    Coordinate,
     InstanceOf,
     IterableOf,
     Number,
     NoneOr,
-    Size,
     Attr,
     Evaluate,
     validate,
@@ -267,6 +265,10 @@ class ColorBlending(View, BasePathMixin):
         return Image(self.session, self.get_value("frames[0].id"))
 
     @property
+    def _navigation_image(self):
+        return self._base_frame
+
+    @property
     def file_name(self):
         """The name of the image.
 
@@ -398,75 +400,6 @@ class ColorBlending(View, BasePathMixin):
             image.make_spatial_reference()
             return
         self.call_action("setSelectedFrame", layer_index - 1, image._frame)
-
-    # NAVIGATION
-
-    @validate(Coordinate(), Coordinate())
-    def set_center(self, x, y):
-        """Set the center position, in image or world coordinates.
-
-        World coordinates are interpreted according to the session's globally
-        set coordinate system and any custom number formats. These can be
-        changed using
-        :obj:`carta.session.wcs.global_.set_coordinate_system` and
-        :obj:`carta.session.wcs.numbers.set_format`.
-
-        Coordinates must either both be image coordinates or match the current
-        number formats. Numbers are interpreted as image coordinates, and
-        numeric strings with no units are interpreted as degrees.
-
-        Parameters
-        ----------
-        x : {0}
-            The X position.
-        y : {1}
-            The Y position.
-
-        Raises
-        ------
-        CartaValidationFailed
-            If a mix of image and world coordinates is provided, if world
-            coordinates are provided and the image has no valid WCS
-            information, or if world coordinates do not match the session-wide
-            number formats.
-        """
-        self._base_frame.set_center(x, y)
-
-    @validate(Size(), Constant(SpatialAxis))
-    def zoom_to_size(self, size, axis):
-        """Zoom to the given size along the specified axis.
-
-        Numbers are interpreted as pixel sizes. Numeric strings with no units are interpreted as arcseconds.
-
-        Parameters
-        ----------
-        size : {0}
-            The size to zoom to.
-        axis : {1}
-            The spatial axis to use.
-
-        Raises
-        ------
-        CartaValidationFailed
-            If an angular size is provided and the image has no valid WCS information.
-        """
-        self._base_frame.zoom_to_size(size, axis)
-
-    @validate(Number(), Boolean())
-    def set_zoom_level(self, zoom, absolute=True):
-        """Set the zoom level.
-
-        TODO: explain this more rigorously.
-
-        Parameters
-        ----------
-        zoom : {0}
-            The zoom level.
-        absolute : {1}
-            Whether the zoom level should be treated as absolute. By default
-            it is adjusted by a scaling factor.
-        """
-        self._base_frame.set_zoom_level(zoom, absolute)
 
     # RENDERING
 

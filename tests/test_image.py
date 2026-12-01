@@ -373,6 +373,23 @@ def test_zoom_to_size_invalid(image, property_, axis, val, wcs, error_contains):
     assert error_contains in str(e.value)
 
 
+def test_navigation_image_is_self(image):
+    assert image._navigation_image is image
+
+
+@pytest.mark.parametrize("args,expected", [((2,), (2, True)), ((3.5, False), (3.5, False))])
+def test_set_zoom_level(image, call_action, args, expected):
+    image.set_zoom_level(*args)
+    call_action.assert_called_once_with("setZoom", *expected)
+
+
+@pytest.mark.parametrize("zoom,absolute", [("2", True), (2, "yes")])
+def test_set_zoom_level_invalid(image, call_action, zoom, absolute):
+    with pytest.raises(CartaValidationFailed, match="Invalid function parameter"):
+        image.set_zoom_level(zoom, absolute)
+    call_action.assert_not_called()
+
+
 def test_from_world_coordinate_points(image, call_action):
     call_action.return_value = [{"x": 1, "y": 2}, {"x": 3, "y": 4}, {"x": 5, "y": 6}]
     points = image.from_world_coordinate_points([("1", "2"), ("3", "4"), ("5", "6")])

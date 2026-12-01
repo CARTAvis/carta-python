@@ -6,7 +6,7 @@ Image objects should not be instantiated directly, and should only be created th
 from .constants import ImageType, Polarization, SpatialAxis, SpectralSystem, SpectralType, SpectralUnit
 from .view import View
 from .util import Macro, cached, BasePathMixin, CartaScriptingException, CartaValidationFailed, Point as Pt
-from .units import AngularSize, WorldCoordinate
+from .units import AngularSize
 from .validation import (
     validate,
     Number,
@@ -17,7 +17,6 @@ from .validation import (
     Attrs,
     OneOf,
     Size,
-    Coordinate,
     NoneOr,
     IterableOf,
     Point,
@@ -91,6 +90,10 @@ class Image(View, BasePathMixin):
     @property
     def _stable_id(self):
         return self.image_id
+
+    @property
+    def _navigation_image(self):
+        return self
 
     @classmethod
     def new(
@@ -380,92 +383,6 @@ class Image(View, BasePathMixin):
             Whether the image has WCS information.
         """
         return self.get_value("isValidWcs")
-
-    @validate(Coordinate(), Coordinate())
-    def set_center(self, x, y):
-        """Set the center position, in image or world coordinates.
-
-        World coordinates are interpreted according to the session's globally set coordinate system and any custom number formats. These can be changed using :obj:`carta.session.wcs.global_.set_coordinate_system` and :obj:`carta.session.wcs.numbers.set_format`.
-
-        Coordinates must either both be image coordinates or match the current number formats. Numbers are interpreted as image coordinates, and numeric strings with no units are interpreted as degrees.
-
-        Parameters
-        ----------
-        x : {0}
-            The X position.
-        y : {1}
-            The Y position.
-
-        Raises
-        ------
-        CartaValidationFailed
-            If a mix of image and world coordinates is provided, if world coordinates are provided and the image has no valid WCS information, or if world coordinates do not match the session-wide number formats.
-        """
-        x_is_pixel = isinstance(x, (int, float))
-        y_is_pixel = isinstance(y, (int, float))
-
-        if x_is_pixel and y_is_pixel:
-            # Image coordinates
-            self.call_action("setCenter", x, y)
-
-        elif x_is_pixel or y_is_pixel:
-            raise CartaValidationFailed("Cannot mix image and world coordinates.")
-
-        else:
-            if not self.valid_wcs:
-                raise CartaValidationFailed(
-                    "Cannot parse world coordinates. This image does not contain valid WCS information. Please use image coordinates (in pixels) instead."
-                )
-
-            number_format_x, number_format_y = self.session.wcs.numbers.format
-            try:
-                x_value = WorldCoordinate.with_format(number_format_x).from_string(x, SpatialAxis.X)
-                y_value = WorldCoordinate.with_format(number_format_y).from_string(y, SpatialAxis.Y)
-            except ValueError as e:
-                raise CartaValidationFailed(str(e)) from e
-            self.call_action("setCenterWcs", str(x_value), str(y_value))
-
-    @validate(Size(), Constant(SpatialAxis))
-    def zoom_to_size(self, size, axis):
-        """Zoom to the given size along the specified axis.
-
-        Numbers are interpreted as pixel sizes. Numeric strings with no units are interpreted as arcseconds.
-
-        Parameters
-        ----------
-        size : {0}
-            The size to zoom to.
-        axis : {1}
-            The spatial axis to use.
-
-        Raises
-        ------
-        CartaValidationFailed
-            If an angular size is provided and the image has no valid WCS information.
-        """
-        if isinstance(size, (int, float)):
-            self.call_action(f"zoomToSize{axis.upper()}", size)
-        else:
-            if not self.valid_wcs:
-                raise CartaValidationFailed(
-                    "Cannot parse angular size. This image does not contain valid WCS information. Please use a pixel size instead."
-                )
-            self.call_action(f"zoomToSize{axis.upper()}Wcs", str(AngularSize.from_string(size)))
-
-    @validate(Number(), Boolean())
-    def set_zoom_level(self, zoom, absolute=True):
-        """Set the zoom level.
-
-        TODO: explain this more rigorously.
-
-        Parameters
-        ----------
-        zoom : {0}
-            The zoom level.
-        absolute : {1}
-            Whether the zoom level should be treated as absolute. By default it is adjusted by a scaling factor.
-        """
-        self.call_action("setZoom", zoom, absolute)
 
     # SPECTRAL CONVERSION
 

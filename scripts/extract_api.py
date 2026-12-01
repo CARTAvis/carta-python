@@ -78,6 +78,8 @@ RECEIVERS = {
     "self": "self",
     "session": "Session",
     "self.session": "Session",
+    # A local variable for the image that a view acts on (see View.set_center).
+    "image": "Image",
     "self.image": "Image",
     "self.color_blending": "ColorBlending",
     "self.colorbar": "Colorbar",
