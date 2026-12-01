@@ -96,7 +96,7 @@ class ControllerToken(Token):
 
             payload = payload.ljust(4 * math.ceil(len(payload) / 4), "=")
 
-            decoded_payload = base64.b64decode(payload)
+            decoded_payload = base64.urlsafe_b64decode(payload)
             decoded_dict = json.loads(decoded_payload.decode("utf-8"))
 
             exp = int(decoded_dict["exp"])
