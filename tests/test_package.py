@@ -55,13 +55,18 @@ def test_module_imports_in_fresh_interpreter(module):
 @pytest.mark.parametrize("module", ["session", "_launch"])
 def test_session_assembly_does_not_import_browser(module):
     source = (pathlib.Path(carta.__file__).parent / f"{module}.py").read_text()
-    imported = {
-        node.module
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module is not None
-    }
+    imported = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            package = "carta." * node.level if node.level else ""
+            base = f"{package}{node.module}" if node.module else package.rstrip(".")
+            imported.add(base)
+            imported.update(f"{base}.{alias.name}" for alias in node.names)
 
-    assert "browser" not in imported
+    # Covers "from .browser import ...", "from . import browser" and "import carta.browser".
+    assert not {name for name in imported if name == "carta.browser" or name.startswith("carta.browser.")}
 
 
 def test_package_imports_without_docstrings():

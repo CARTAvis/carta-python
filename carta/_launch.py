@@ -12,6 +12,7 @@ from .backend import Backend, _stop_after_error
 from .protocol import Protocol
 from .util import CartaBadID, CartaBadSession, CartaBadUrl
 
+# These descriptions are inserted before validate formats the docstring, so write any literal { or } as {{ or }}.
 _PARAMETER_DOCS = {
     "executable_path": """\
 executable_path : string, optional

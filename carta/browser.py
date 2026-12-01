@@ -57,6 +57,11 @@ class Browser:
         with Chrome() as browser:
             session = Session.create(browser, frontend_url)
 
+    This closes only the browser. A session created with the browser also closes it, together with any backend process that the session started, so it is usually simpler to use the session as the context manager instead::
+
+        with Session.start_and_create(Chrome()) as session:
+            ...
+
     Parameters
     ----------
     driver_class : a selenium web driver class
