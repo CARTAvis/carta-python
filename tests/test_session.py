@@ -83,6 +83,13 @@ def test_session_repr_includes_carta_version(session, get_value, mocker):
     assert repr(session) == "Session(session_id=0, uri='http://localhost:3000', carta_version='6.0.0')"
 
 
+def test_session_repr_leaves_out_url_credentials(session, mocker):
+    session._protocol = mocker.Mock(frontend_url="http://user:token-value-123@localhost:3000/?token=token-value-123")
+    session._cache = {"carta_version": "6.0.0"}
+
+    assert repr(session) == "Session(session_id=0, uri='http://localhost:3000/', carta_version='6.0.0')"
+
+
 def test_session_repr_uses_cached_carta_version_without_lookup(session, mocker):
     session._protocol = mocker.Mock(frontend_url="http://localhost:3000")
     session._cache = {"carta_version": "6.0.0"}

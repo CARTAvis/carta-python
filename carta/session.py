@@ -466,7 +466,9 @@ class Session:
 
     def __repr__(self):
         """A human-readable representation of this session object."""
-        uri = self._protocol.frontend_url if self._protocol else None
+        from .token import _url_for_display
+
+        uri = _url_for_display(self._protocol.frontend_url) if self._protocol else None
         try:
             version = self.carta_version
         except (AttributeError, CartaScriptingException):
