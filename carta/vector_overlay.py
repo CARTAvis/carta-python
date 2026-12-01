@@ -221,7 +221,8 @@ class VectorOverlay(BasePathMixin):
         self.call_action("setColormap", colormap)
         self.call_action("setColormapEnabled", True)
 
-    @validate(*all_optional(Number(-1, 1), Number(0, 2)))
+    # The same ranges as the GUI.
+    @validate(*all_optional(Number(-1, 1), Number(0, 3)))
     def set_bias_and_contrast(self, bias=None, contrast=None):
         """Set the vector overlay bias and contrast.
 
