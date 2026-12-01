@@ -77,8 +77,6 @@ uv run ruff check --fix
 uv run ruff format
 ```
 
-Commits that only reformat the code are listed in `.git-blame-ignore-revs`. GitHub skips them in its blame view; to skip them in `git blame` as well, run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once in your clone.
-
 Documentation
 -------------
 
