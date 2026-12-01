@@ -7,6 +7,7 @@ import requests
 import urllib.parse
 import json
 
+from .error_messages import _redact_url
 from .token import BackendToken, ControllerToken
 from .util import (
     logger,
@@ -190,7 +191,7 @@ class Protocol:
             parsed_url = urllib.parse.urlparse(self.frontend_url)
             self._domain = parsed_url.netloc
             if not self._domain:
-                raise CartaBadUrl(f"Could not parse domain from URL string '{self.frontend_url}'")
+                raise CartaBadUrl(f"Could not parse domain from URL string '{_redact_url(self.frontend_url)}'")
         return self._domain
 
     @property

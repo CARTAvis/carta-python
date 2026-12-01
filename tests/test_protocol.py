@@ -9,7 +9,7 @@ import requests
 
 from carta.protocol import Protocol
 from carta.token import BackendToken, ControllerToken
-from carta.util import CartaBadResponse, CartaBadToken
+from carta.util import CartaBadResponse, CartaBadToken, CartaBadUrl
 
 FRONTEND_URL = "http://localhost:3000"
 
@@ -103,6 +103,17 @@ def test_init_failure_closes_session(requests_session, token):
         Protocol(FRONTEND_URL, token)
 
     requests_session.close.assert_called_once_with()
+
+
+def test_domain_error_hides_token():
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+    protocol.frontend_url = "/carta?token=secret"
+
+    with pytest.raises(CartaBadUrl) as e:
+        protocol.domain
+
+    assert "secret" not in str(e.value)
+    assert "/carta?token=<redacted>" in str(e.value)
 
 
 def test_close_twice():
