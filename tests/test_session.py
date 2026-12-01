@@ -1731,12 +1731,6 @@ def test_with_block_keeps_original_exception_when_close_fails(mocker):
     backend.stop.assert_called_once_with()
 
 
-def test_del_after_failed_init_does_nothing():
-    session = Session.__new__(Session)
-
-    session.__del__()
-
-
 def test_garbage_collecting_after_failed_init_reports_no_error(monkeypatch):
     gc.collect()
     unraisable = []

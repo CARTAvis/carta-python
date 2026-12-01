@@ -100,7 +100,7 @@ class Session:
 
     The session object can be used to create image objects, which provide analogous convenience methods for functionality associated with individual images.
 
-    The session object can be used as a context manager. The session is closed with :obj:`carta.session.Session.close` when the ``with`` block ends, also if an exception is raised in the block::
+    The session object can be used as a context manager. When the ``with`` block ends, also because of an exception, :obj:`carta.session.Session.close` is called. This shuts down only the headless browser and the backend process that this object started; a session from :obj:`carta.session.Session.interact` is left running, and with :obj:`carta.session.Session.start_and_interact` the frontend in the user's browser is left without a backend::
 
         with Session.start_and_create(Chrome()) as session:
             session.open_image("image.fits")
@@ -156,7 +156,8 @@ class Session:
 
     def __del__(self):
         """Delete this session object."""
-        # If __init__ failed, close() would fail on the missing attributes.
+        # If __init__ failed, close() would fail on the missing attributes. _protocol is
+        # checked too because close() may also use the protocol.
         if not all(hasattr(self, name) for name in ("_protocol", "_browser", "_backend")):
             return
         self.close()
