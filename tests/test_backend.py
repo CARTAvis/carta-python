@@ -1,5 +1,7 @@
 import os
+import signal
 import subprocess
+import sys
 
 import pytest
 
@@ -23,7 +25,6 @@ def popen(mocker):
     process = mocker.Mock()
     process.stdout.readline.return_value = b""
     process.poll.return_value = 0
-    mocker.patch("carta.backend.os.set_blocking")
     return mocker.patch("carta.backend.subprocess.Popen", return_value=process)
 
 
@@ -260,3 +261,119 @@ def test_start_logs_remote_executable(launch_home, popen, caplog):
         Backend((), executable_path="/remote/carta", remote_host="server").start()
 
     assert "Starting CARTA backend on server with executable: /remote/carta" in caplog.text
+
+
+FAKE_BACKEND = """
+import os
+import sys
+import time
+
+out = sys.stdout.buffer
+mode = sys.argv[1]
+if mode == "invalid_utf8":
+    out.write(b"[error] \\xff\\xfe bad bytes\\n")
+if mode in ("flood", "session", "invalid_utf8"):
+    out.write(b"[info] CARTA is accessible at http://localhost:3002/?token=abc\\n")
+    out.flush()
+if mode == "flood":
+    # Wait until the test says that start() has returned
+    while not os.path.exists(sys.argv[3]):
+        time.sleep(0.01)
+    for i in range(int(sys.argv[2])):
+        out.write(b"[info] " + b"x" * 100 + b"\\n")
+    out.write(b"done\\n")
+    sys.exit(0)
+if mode == "error_exit":
+    out.write(b"[error] bad thing\\n")
+    sys.exit(1)
+if mode == "session":
+    time.sleep(0.2)
+    out.write(b"Session 7 [1.2.3.4] Connected.\\n")
+    out.flush()
+try:
+    time.sleep(60)
+except KeyboardInterrupt:
+    pass
+"""
+
+
+@pytest.fixture
+def fake_backend(tmp_path):
+    script = tmp_path / "fake_backend.py"
+    script.write_text(FAKE_BACKEND)
+    backends = []
+
+    def make(*args, **kwargs):
+        backend = Backend((script, *args), executable_path=sys.executable, **kwargs)
+        backends.append(backend)
+        return backend
+
+    yield make
+    for backend in backends:
+        if backend.proc is not None and backend.proc.poll() is None:
+            # SIGKILL, because a process blocked on a full pipe may not exit on SIGINT
+            os.killpg(backend.proc.pid, signal.SIGKILL)
+            backend.proc.wait()
+
+
+def test_start_keeps_reading_output(fake_backend, tmp_path):
+    # About 300 KB, much more than a pipe buffer, written after start() returns
+    started = tmp_path / "started"
+    backend = fake_backend("flood", 3000, started)
+
+    assert backend.start() is True
+    assert backend.frontend_url == "http://localhost:3002/?token=abc"
+    started.touch()
+
+    # Without a reader, the process would block on the full pipe and never exit
+    assert backend.proc.wait(timeout=10) == 0
+    backend._reader.join(timeout=5)
+    assert backend.output[-1] == "done\n"
+
+
+def test_output_keeps_only_recent_lines(fake_backend, monkeypatch, tmp_path):
+    monkeypatch.setattr(Backend, "MAX_OUTPUT_LINES", 100)
+    started = tmp_path / "started"
+    backend = fake_backend("flood", 3000, started)
+
+    assert backend.start() is True
+    started.touch()
+    backend.proc.wait(timeout=10)
+    backend._reader.join(timeout=5)
+
+    assert len(backend.output) == 100
+    assert backend.output[-1] == "done\n"
+
+
+def test_start_reports_errors_when_backend_exits(fake_backend):
+    backend = fake_backend("error_exit")
+
+    assert backend.start() is False
+    assert list(backend.errors) == ["[error] bad thing\n"]
+
+
+def test_start_parses_session_id(fake_backend):
+    backend = fake_backend("session", session_creation_timeout=5)
+
+    assert backend.start() is True
+    assert backend.last_session_id == "7"
+
+    backend.stop()
+    assert backend.proc.poll() is not None
+    assert not backend._reader.is_alive()
+
+
+def test_start_survives_invalid_utf8(fake_backend):
+    backend = fake_backend("invalid_utf8")
+
+    assert backend.start() is True
+    assert backend.frontend_url == "http://localhost:3002/?token=abc"
+    assert backend.errors[0].startswith("[error] �")
+
+
+def test_start_returns_without_frontend_url_after_timeout(fake_backend):
+    backend = fake_backend("silent", frontend_url_timeout=0.3)
+
+    assert backend.start() is True
+    assert backend.frontend_url is None
+    assert backend.proc.poll() is None
