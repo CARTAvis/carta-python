@@ -40,13 +40,13 @@ Remove security tokens before you post: the ?token=... part of any URL, token st
 <!-- If applicable, add screenshots or the images that the script saved. -->
 
 **Platform info (please complete the following information):**
- - OS [e.g. macOS Sequoia, Ubuntu 24.04]:
- - Python version [e.g. 3.12]:
- - carta-python version [`python -c "import carta; print(carta.__version__)"`; if that fails, `pip show carta-python` or `pip show carta`; for a source checkout, the branch or commit]:
- - CARTA version [`session.carta_version`, or the version in the CARTA GUI]:
- - CARTA installation [e.g. desktop app, backend and frontend build, CARTA controller; local or on a remote host]:
- - How the session is created [e.g. `Session.interact`, `Session.start_and_interact`, `Session.create`, `Session.start_and_create`]:
- - Browser and driver, for sessions that carta-python opens in a browser [e.g. Chrome 140, chromedriver 140, headless or not]:
+ - OS: <!-- e.g. macOS Sequoia, Ubuntu 24.04 -->
+ - Python version: <!-- e.g. 3.12 -->
+ - carta-python version: <!-- python -c "import carta; print(carta.__version__)". If that fails, pip show carta-python or pip show carta. For a source checkout, the branch or commit. -->
+ - CARTA version: <!-- session.carta_version, or the version in the CARTA GUI -->
+ - CARTA installation: <!-- e.g. desktop app, backend and frontend build, CARTA controller; local or on a remote host -->
+ - How the session is created: <!-- e.g. Session.interact, Session.start_and_interact, Session.create, Session.start_and_create -->
+ - Browser and driver: <!-- for sessions that carta-python opens in a browser, e.g. Chrome 140, chromedriver 140, headless or not -->
 
 **Additional context**
 <!-- Add any other context about the problem here. -->
