@@ -314,27 +314,25 @@ def test_set_center_valid_wcs(image, property_, mock_property, call_action, x, y
 
 
 @pytest.mark.parametrize(
-    "x,y,wcs,x_fmt,y_fmt,error,error_contains",
+    "x,y,wcs,x_fmt,y_fmt,error_contains",
     [
-        ("abc", "def", True, NF.DEGREES, NF.DEGREES, CartaValidationFailed, "Invalid function parameter"),
-        ("123", "123", False, NF.DEGREES, NF.DEGREES, CartaValidationFailed, "does not contain valid WCS information"),
-        ("123", "123", True, NF.HMS, NF.DMS, CartaValidationFailed, "does not match expected format"),
-        ("123", "123", True, NF.DEGREES, NF.DMS, CartaValidationFailed, "does not match expected format"),
-        (123, "123", True, NF.DEGREES, NF.DEGREES, CartaValidationFailed, "Cannot mix image and world coordinates"),
-        ("123", 123, True, NF.DEGREES, NF.DEGREES, CartaValidationFailed, "Cannot mix image and world coordinates"),
+        ("abc", "def", True, NF.DEGREES, NF.DEGREES, "Invalid function parameter"),
+        ("123", "123", False, NF.DEGREES, NF.DEGREES, "does not contain valid WCS information"),
+        ("123", "123", True, NF.HMS, NF.DMS, "does not match expected format"),
+        ("123", "123", True, NF.DEGREES, NF.DMS, "does not match expected format"),
+        (123, "123", True, NF.DEGREES, NF.DEGREES, "Cannot mix image and world coordinates"),
+        ("123", 123, True, NF.DEGREES, NF.DEGREES, "Cannot mix image and world coordinates"),
     ],
 )
-def test_set_center_invalid(
-    image, property_, mock_property, call_action, x, y, wcs, x_fmt, y_fmt, error, error_contains
-):
+def test_set_center_invalid(image, property_, mock_property, call_action, x, y, wcs, x_fmt, y_fmt, error_contains):
     property_("width", 200)
     property_("height", 200)
     property_("valid_wcs", wcs)
     mock_property("carta.wcs_overlay.Numbers")("format", (x_fmt, y_fmt))
 
-    with pytest.raises(error) as e:
+    with pytest.raises(CartaValidationFailed) as e:
         image.set_center(x, y)
-    assert type(e.value) is error
+    assert type(e.value) is CartaValidationFailed
     assert error_contains in str(e.value)
 
 
