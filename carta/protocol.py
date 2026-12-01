@@ -1,6 +1,7 @@
 """This module provides classes and functions used to send HTTP requests to a backend or a controller."""
 
 import getpass
+import http.cookiejar
 
 import requests
 import simplejson
@@ -70,6 +71,10 @@ class Protocol:
     def __init__(self, frontend_url, token=None, debug_no_auth=False):
         self.frontend_url = frontend_url
         self.base_url, token_from_url = BackendToken.split_token_from_url(frontend_url)
+        # All requests made by this object share one HTTP session, so that connections to the server are reused.
+        # The session does not store cookies, so each request sends only the headers that it sets itself.
+        self._requests_session = requests.Session()
+        self._requests_session.cookies.set_policy(http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
 
         if debug_no_auth:
             self.auth = AuthType.NONE
@@ -215,6 +220,13 @@ class Protocol:
         """
         return self.auth == AuthType.NONE
 
+    def close(self):
+        """Close the HTTP connections used by this object.
+
+        Calling this method more than once has no further effect.
+        """
+        self._requests_session.close()
+
     def cookie(self):
         """The refresh token in the form of a cookie."""
         return self.refresh_token.as_cookie(self.domain)
@@ -254,7 +266,9 @@ class Protocol:
         }
 
         try:
-            response = requests.post(url=self.base_url + self.SCRIPTING_TOKEN_PATH, headers=headers, data=payload)
+            response = self._requests_session.post(
+                url=self.base_url + self.SCRIPTING_TOKEN_PATH, headers=headers, data=payload
+            )
         except requests.exceptions.RequestException as e:
             raise CartaBadRequest(f"Request for scripting token was invalid: {e}") from e
 
@@ -338,7 +352,7 @@ class Protocol:
             headers["Authorization"] = f"Bearer {self.backend_token.string}"
 
         try:
-            response = requests.post(
+            response = self._requests_session.post(
                 url=self.base_url + self.ACTION_PATH, data=request_data, headers=headers, timeout=timeout
             )
         except requests.exceptions.RequestException as e:

@@ -1682,3 +1682,27 @@ def test_close_stops_backend_when_browser_close_fails(mocker):
         session.close()
 
     backend.stop.assert_called_once_with()
+
+
+def test_close_closes_protocol_when_backend_stop_fails(mocker):
+    protocol = mocker.Mock()
+    backend = mocker.Mock()
+    backend.stop.side_effect = RuntimeError("backend is gone")
+    session = Session(1, protocol, backend=backend)
+
+    with pytest.raises(RuntimeError, match="backend is gone"):
+        session.close()
+
+    protocol.close.assert_called_once_with()
+
+
+def test_close_closes_protocol_when_browser_close_fails(mocker):
+    protocol = mocker.Mock()
+    browser = mocker.Mock()
+    browser.close.side_effect = RuntimeError("driver is gone")
+    session = Session(1, protocol, browser=browser)
+
+    with pytest.raises(RuntimeError, match="driver is gone"):
+        session.close()
+
+    protocol.close.assert_called_once_with()

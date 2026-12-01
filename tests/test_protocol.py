@@ -1,0 +1,161 @@
+import base64
+import http.server
+import json
+import threading
+import time
+
+import pytest
+import requests
+
+from carta.protocol import Protocol
+from carta.token import BackendToken, ControllerToken
+from carta.util import CartaBadResponse
+
+FRONTEND_URL = "http://localhost:3000"
+
+
+def controller_token(**claims):
+    """Make an unsigned JWT that ControllerToken can decode."""
+    claims = {"exp": int(time.time()) + 3600, "username": "user", **claims}
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    return ControllerToken(f"header.{payload}.signature")
+
+
+def json_response(data, status_code=200):
+    response = requests.Response()
+    response.status_code = status_code
+    response._content = json.dumps(data).encode()
+    return response
+
+
+def text_response(text, status_code=200):
+    response = requests.Response()
+    response.status_code = status_code
+    response._content = text.encode()
+    return response
+
+
+@pytest.fixture
+def requests_session(mocker):
+    """The mock requests.Session created by Protocol objects."""
+    session_class = mocker.patch("carta.protocol.requests.Session")
+    return session_class.return_value
+
+
+@pytest.fixture
+def requests_post(mocker):
+    """The module-level requests.post, which Protocol instances should not use."""
+    return mocker.patch("carta.protocol.requests.post")
+
+
+def test_requests_go_through_one_session(mocker, requests_session, requests_post):
+    scripting_token = controller_token(scripting=True)
+    requests_session.post.side_effect = [
+        json_response({"access_token": scripting_token.string}),
+        json_response({"success": True}),
+        json_response({"success": True}),
+    ]
+
+    protocol = Protocol(FRONTEND_URL, controller_token(refresh=True))
+    protocol.request_scripting_action(1, "first.action")
+    protocol.request_scripting_action(1, "second.action", timeout=5)
+
+    # The patched requests.Session class was instantiated once.
+    requests.Session.assert_called_once_with()
+    requests_post.assert_not_called()
+    urls = [c.kwargs["url"] for c in requests_session.post.call_args_list]
+    assert urls == [
+        FRONTEND_URL + Protocol.SCRIPTING_TOKEN_PATH,
+        FRONTEND_URL + Protocol.ACTION_PATH,
+        FRONTEND_URL + Protocol.ACTION_PATH,
+    ]
+    assert [c.kwargs.get("timeout") for c in requests_session.post.call_args_list] == [None, 10, 5]
+    action_headers = requests_session.post.call_args_list[1].kwargs["headers"]
+    assert action_headers == {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {scripting_token.string}",
+    }
+
+
+def test_close_closes_session(requests_session):
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    protocol.close()
+
+    requests_session.close.assert_called_once_with()
+
+
+def test_close_twice():
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    protocol.close()
+    protocol.close()
+
+
+class _CookieHandler(http.server.BaseHTTPRequestHandler):
+    """Answer every request with a cookie, and record the Cookie header of each request."""
+
+    def do_POST(self):
+        self.server.cookie_headers.append(self.headers.get("Cookie"))
+        self.rfile.read(int(self.headers["Content-Length"]))
+        body = json.dumps({"success": True}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Set-Cookie", "server-cookie=1; Path=/")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def cookie_server():
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _CookieHandler)
+    server.cookie_headers = []
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def test_requests_do_not_send_cookies_from_earlier_responses(cookie_server):
+    host, port = cookie_server.server_address
+    protocol = Protocol(f"http://{host}:{port}", BackendToken("token"))
+
+    protocol.request_scripting_action(1, "first.action")
+    protocol.request_scripting_action(1, "second.action")
+    protocol.close()
+
+    assert cookie_server.cookie_headers == [None, None]
+
+
+def test_refresh_token_response_not_json(mocker, requests_post):
+    mocker.patch("carta.protocol.getpass.getpass", return_value="password")
+    requests_post.return_value = text_response("not json")
+
+    with pytest.raises(CartaBadResponse) as e:
+        Protocol.request_refresh_token(FRONTEND_URL, "user")
+
+    assert "Request for refresh token received a response which could not be decoded." in str(e.value)
+
+
+def test_scripting_token_response_not_json(requests_session):
+    requests_session.post.return_value = text_response("not json")
+
+    with pytest.raises(CartaBadResponse) as e:
+        Protocol(FRONTEND_URL, controller_token(refresh=True))
+
+    assert "Request for scripting token received a response which could not be decoded." in str(e.value)
+
+
+def test_action_response_not_json(requests_session):
+    requests_session.post.return_value = text_response("not json")
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    with pytest.raises(CartaBadResponse) as e:
+        protocol.request_scripting_action(1, "some.action")
+
+    assert "CARTA scripting action some.action called with parameters () received a response" in str(e.value)

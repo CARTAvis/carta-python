@@ -1365,5 +1365,10 @@ class Session:
             if browser is not None:
                 browser.close()
         finally:
-            if backend is not None:
-                backend.stop()
+            try:
+                if backend is not None:
+                    backend.stop()
+            finally:
+                # Close the HTTP connections even if the steps above fail.
+                if self._protocol is not None:
+                    self._protocol.close()
