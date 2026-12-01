@@ -100,7 +100,7 @@ class Session:
 
     The session object can be used to create image objects, which provide analogous convenience methods for functionality associated with individual images.
 
-    The session object can be used as a context manager. When the ``with`` block ends, also because of an exception, :obj:`carta.session.Session.close` is called. This shuts down only the headless browser and the backend process that this object started; a session from :obj:`carta.session.Session.interact` is left running, and with :obj:`carta.session.Session.start_and_interact` the frontend in the user's browser is left without a backend::
+    The session object can be used as a context manager. When the ``with`` block ends, also because of an exception, :obj:`carta.session.Session.close` is called. This shuts down only the browser and the backend process that this object started; a session from :obj:`carta.session.Session.interact` is left running, and with :obj:`carta.session.Session.start_and_interact` the frontend in the user's browser is left without a backend. For example::
 
         with Session.start_and_create(Chrome()) as session:
             session.open_image("image.fits")
