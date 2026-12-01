@@ -19,7 +19,13 @@ LINE_REGION_TYPES = (RegionType.LINE, RegionType.POLYLINE)
 # These members exist to match the frontend contract, but using them for a
 # spectral range through the wrapper is not supported yet.
 UNSUPPORTED_SPECTRAL_TYPES = (SpectralType.CHANNEL, SpectralType.NATIVE)
-UNSUPPORTED_SPECTRAL_UNITS = (SpectralUnit.M_SQUARE, SpectralUnit.MM_SQUARE, SpectralUnit.UM_SQUARE, SpectralUnit.NM_SQUARE, SpectralUnit.ANGSTROM_SQUARE)
+UNSUPPORTED_SPECTRAL_UNITS = (
+    SpectralUnit.M_SQUARE,
+    SpectralUnit.MM_SQUARE,
+    SpectralUnit.UM_SQUARE,
+    SpectralUnit.NM_SQUARE,
+    SpectralUnit.ANGSTROM_SQUARE,
+)
 
 
 def channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels):
@@ -52,7 +58,9 @@ def channel_settings(spectral_range, spectral_type, spectral_unit, spectral_syst
     """
     if spectral_range is not None and channels is not None:
         raise CartaValidationFailed("Give either a spectral range or channels, not both.")
-    if spectral_range is None and (spectral_type is not None or spectral_unit is not None or spectral_system is not None):
+    if spectral_range is None and (
+        spectral_type is not None or spectral_unit is not None or spectral_system is not None
+    ):
         raise CartaValidationFailed("A spectral type, unit or system needs a spectral range.")
     if channels is not None:
         first, last = channels
@@ -185,7 +193,9 @@ class GenerationJob:
         # Older frontends do not say whether the image is busy.
         while self._state().get("isImageBusy", False):
             if time.monotonic() > end:
-                raise TimeoutError(f"The job was cancelled, but its image is still busy after {timeout} seconds. Wait before starting another job on it.")
+                raise TimeoutError(
+                    f"The job was cancelled, but its image is still busy after {timeout} seconds. Wait before starting another job on it."
+                )
             time.sleep(0.2)
 
     @validate(Number.POSITIVE, NoneOr(Number.POSITIVE))
@@ -232,6 +242,7 @@ class GenerationJob:
 
     def _images(self, images):
         from .image import Image
+
         return [Image(self.session, image["fileId"]) for image in images]
 
 
@@ -243,6 +254,7 @@ class MomentJob(GenerationJob):
 
     def _images(self, images):
         from .image import Image
+
         if any("moment" not in image for image in images):
             raise CartaBadResponse("The frontend could not tell which moment each new image shows.")
         return {Moment(image["moment"]): Image(self.session, image["fileId"]) for image in images}
@@ -312,6 +324,7 @@ class DerivedImages:
     def _open_images(self, file_ids):
         # The frontend keeps a closed image in the list of the image that it was made from.
         from .image import Image
+
         open_ids = set(self.session.get_value("frames", return_path="frameInfo.fileId"))
         return [Image(self.session, file_id) for file_id in file_ids if file_id in open_ids]
 
@@ -363,7 +376,19 @@ class MomentImages(DerivedImages):
         NoneOr(IterableOf(Number(), min_size=2, max_size=2)),
         Boolean(),
     )
-    def generate(self, moments, region=None, spectral_range=None, spectral_type=None, spectral_unit=None, spectral_system=None, channels=None, mask=MomentMask.NONE, pixel_range=None, keep=True):
+    def generate(
+        self,
+        moments,
+        region=None,
+        spectral_range=None,
+        spectral_type=None,
+        spectral_unit=None,
+        spectral_system=None,
+        channels=None,
+        mask=MomentMask.NONE,
+        pixel_range=None,
+        keep=True,
+    ):
         """Start a job that makes moment images of this image.
 
         The job runs in the background. Call :obj:`carta.generation.MomentJob.wait` on the returned job to get the new images.
@@ -410,7 +435,9 @@ class MomentImages(DerivedImages):
         # Ask for each moment once. The images are returned by moment, so a second image of the same moment would be lost.
         settings = {"moments": list(dict.fromkeys(Moment(m) for m in moments)), "mask": mask, "keep": bool(keep)}
         if region is not None:
-            self._check_region(region, CLOSED_REGION_TYPES, "Moments are made over a rectangle, ellipse or polygon region")
+            self._check_region(
+                region, CLOSED_REGION_TYPES, "Moments are made over a rectangle, ellipse or polygon region"
+            )
             settings["regionId"] = region.region_id
         if mask != MomentMask.NONE and pixel_range is None:
             raise CartaValidationFailed("A mask needs a pixel range.")
@@ -420,8 +447,11 @@ class MomentImages(DerivedImages):
             first, last = pixel_range
             settings["pixelRange"] = {"min": first, "max": last}
         settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
-        job_id = self.session.call_action("imageGenerationJobs.startMoments", self.image.image_id, settings, response_expected=True)
+        job_id = self.session.call_action(
+            "imageGenerationJobs.startMoments", self.image.image_id, settings, response_expected=True
+        )
         return MomentJob(self.session, job_id)
+
 
 class PvJob(GenerationJob):
     """A job that makes a PV image.
@@ -431,6 +461,7 @@ class PvJob(GenerationJob):
 
     def _images(self, images):
         from .image import Image
+
         return Image(self.session, images[0]["fileId"]) if images else None
 
     @validate(Number.POSITIVE, NoneOr(Number.POSITIVE))
@@ -493,7 +524,18 @@ class PvImages(DerivedImages):
         NoneOr(Boolean()),
         Boolean(),
     )
-    def generate(self, line_region, width=None, spectral_range=None, spectral_type=None, spectral_unit=None, spectral_system=None, channels=None, reverse=None, keep=True):
+    def generate(
+        self,
+        line_region,
+        width=None,
+        spectral_range=None,
+        spectral_type=None,
+        spectral_unit=None,
+        spectral_system=None,
+        channels=None,
+        reverse=None,
+        keep=True,
+    ):
         """Start a job that makes a PV image of this image along a line or polyline region.
 
         The job runs in the background. Call :obj:`carta.generation.PvJob.wait` on the returned job to get the new image.
@@ -541,5 +583,7 @@ class PvImages(DerivedImages):
         if reverse is not None:
             settings["reverse"] = bool(reverse)
         settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
-        job_id = self.session.call_action("imageGenerationJobs.startPv", self.image.image_id, settings, response_expected=True)
+        job_id = self.session.call_action(
+            "imageGenerationJobs.startPv", self.image.image_id, settings, response_expected=True
+        )
         return PvJob(self.session, job_id)

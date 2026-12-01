@@ -593,3 +593,10 @@ This will shut down the browser and backend if they were started by the wrapper.
 .. code-block:: python
 
     session.close()
+
+You can also use the session in a ``with`` statement. When the block ends, also because of an exception, ``session.close()`` is called. As above, this shuts down only the browser and backend that the wrapper started: a session from ``Session.interact`` is left running, and with ``Session.start_and_interact`` the CARTA tab in your browser is left without a backend.
+
+.. code-block:: python
+
+    with Session.start_and_create(Chrome()) as session:
+        session.open_image("image.fits")

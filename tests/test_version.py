@@ -28,9 +28,9 @@ OLDER_CARTA_SUGGESTIONS = [
     "Upgrade CARTA to at least '6.1.0'.",
     "If CARTA cannot be upgraded, use carta-python 1.0.x, the recommended series "
     "for CARTA 5.0 - 5.9:\n"
-    "  python -m pip install --upgrade \"carta-python~=1.0.0\"\n"
+    '  python -m pip install --upgrade "carta-python~=1.0.0"\n'
     "  or, for a uv-managed script:\n"
-    "  uv add --script your_script.py \"carta-python~=1.0.0\" "
+    '  uv add --script your_script.py "carta-python~=1.0.0" '
     "--upgrade-package carta-python\n"
     "  uv run your_script.py",
 ]
@@ -106,8 +106,7 @@ def test_version_mismatch_details_reports_invalid_frontend_version():
 
 
 SUPPORTED_CARTA_SUGGESTIONS = [
-    "For direct scripting calls, verify that the frontend action, attribute, "
-    "or response path exists.",
+    "For direct scripting calls, verify that the frontend action, attribute, or response path exists.",
     "If this failure started after a CARTA upgrade, upgrade carta-python to "
     "the latest available release and retry:\n"
     "  python -m pip install --upgrade carta-python\n"
@@ -232,9 +231,7 @@ def test_package_version_matches_latest_compatibility():
     assert package_version[:2] == recommended_series
 
 
-@pytest.mark.parametrize(
-    "version", ["6.1.0", "6.1.0-dev", "6.9.9", "7.0.0", "8.1.0"]
-)
+@pytest.mark.parametrize("version", ["6.1.0", "6.1.0-dev", "6.9.9", "7.0.0", "8.1.0"])
 def test_compatibility_for_carta_finds_supported_versions(version):
     assert compatibility_for_carta(version) is latest_compatibility()
 

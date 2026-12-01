@@ -29,20 +29,14 @@ REGISTRIES = (
 
 def enum_members(enum):
     """Return a canonical, JSON-serialisable representation of an enum."""
-    return [
-        {"name": name, "value": member.value}
-        for name, member in sorted(enum.__members__.items())
-    ]
+    return [{"name": name, "value": member.value} for name, member in sorted(enum.__members__.items())]
 
 
 def manifest():
     """Return the canonical enum contract."""
     return {
         "enums": {
-            source: {
-                name: enum_members(enum)
-                for name, enum in sorted(registry.ENUMS.items())
-            }
+            source: {name: enum_members(enum) for name, enum in sorted(registry.ENUMS.items())}
             for source, registry in REGISTRIES
         },
     }
@@ -69,10 +63,7 @@ def main():
         output = pathlib.Path(args.output) if args.output else MANIFEST
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(dump_manifest(data))
-        counts = {
-            source: sum(len(members) for members in enums.values())
-            for source, enums in data["enums"].items()
-        }
+        counts = {source: sum(len(members) for members in enums.values()) for source, enums in data["enums"].items()}
         total = sum(counts.values())
         breakdown = ", ".join(f"{source}: {count}" for source, count in counts.items())
         print(f"Wrote {total} enum values to {output} ({breakdown}).")

@@ -1,6 +1,14 @@
 import pytest
 
-from carta.constants import JobStatus, Moment as M, MomentMask as MM, RegionType as RT, SpectralSystem as SS, SpectralType as ST, SpectralUnit as SU
+from carta.constants import (
+    JobStatus,
+    Moment as M,
+    MomentMask as MM,
+    RegionType as RT,
+    SpectralSystem as SS,
+    SpectralType as ST,
+    SpectralUnit as SU,
+)
 from carta.generation import GenerationJob, MomentImages, MomentJob, PvImages, PvJob, channel_settings
 from carta.image import Image
 from carta.region import Region
@@ -26,6 +34,7 @@ def region(image, mocker):
         region = Region(image.regions if owner is None else owner.regions, region_id)
         mocker.patch.object(Region, "region_type", new_callable=mocker.PropertyMock, return_value=region_type)
         return region
+
     return func
 
 
@@ -37,23 +46,32 @@ def job_states(*states):
 # TESTS
 
 
-@pytest.mark.parametrize("args,expected", [
-    ([None, None, None, None, None], {}),
-    ([None, None, None, None, (2, 7)], {"channels": {"min": 2, "max": 7}}),
-    ([(1.5, 2.5), None, None, None, None], {"spectralRange": {"min": 1.5, "max": 2.5}}),
-    ([(-10, 20), ST.VRAD, None, None, None], {"spectralRange": {"min": -10, "max": 20, "type": ST.VRAD}}),
-    ([(-10, 20), ST.VRAD, SU.MS, SS.BARY, None], {"spectralRange": {"min": -10, "max": 20, "type": ST.VRAD, "unit": SU.MS, "system": SS.BARY}}),
-    ([(230.5, 230.6), None, SU.GHZ, None, None], {"spectralRange": {"min": 230.5, "max": 230.6, "unit": SU.GHZ}}),
-])
+@pytest.mark.parametrize(
+    "args,expected",
+    [
+        ([None, None, None, None, None], {}),
+        ([None, None, None, None, (2, 7)], {"channels": {"min": 2, "max": 7}}),
+        ([(1.5, 2.5), None, None, None, None], {"spectralRange": {"min": 1.5, "max": 2.5}}),
+        ([(-10, 20), ST.VRAD, None, None, None], {"spectralRange": {"min": -10, "max": 20, "type": ST.VRAD}}),
+        (
+            [(-10, 20), ST.VRAD, SU.MS, SS.BARY, None],
+            {"spectralRange": {"min": -10, "max": 20, "type": ST.VRAD, "unit": SU.MS, "system": SS.BARY}},
+        ),
+        ([(230.5, 230.6), None, SU.GHZ, None, None], {"spectralRange": {"min": 230.5, "max": 230.6, "unit": SU.GHZ}}),
+    ],
+)
 def test_channel_settings(args, expected):
     assert channel_settings(*args) == expected
 
 
-@pytest.mark.parametrize("args,message", [
-    ([(1, 2), None, None, None, (1, 2)], "not both"),
-    ([None, ST.VRAD, None, None, None], "needs a spectral range"),
-    ([(1, 2), ST.VRAD, SU.GHZ, None, None], "GHz is not a unit of the spectral type VRAD"),
-])
+@pytest.mark.parametrize(
+    "args,message",
+    [
+        ([(1, 2), None, None, None, (1, 2)], "not both"),
+        ([None, ST.VRAD, None, None, None], "needs a spectral range"),
+        ([(1, 2), ST.VRAD, SU.GHZ, None, None], "GHz is not a unit of the spectral type VRAD"),
+    ],
+)
 def test_channel_settings_invalid(args, message):
     with pytest.raises(CartaValidationFailed) as e:
         channel_settings(*args)
@@ -63,22 +81,40 @@ def test_channel_settings_invalid(args, message):
 def test_generate_over_whole_image(moments, session_call_action):
     session_call_action.return_value = 4
     job = moments.generate([M.INTEGRATED, M.MAX])
-    session_call_action.assert_called_with("imageGenerationJobs.startMoments", 0, {"moments": [M.INTEGRATED, M.MAX], "mask": MM.NONE, "keep": True}, response_expected=True)
+    session_call_action.assert_called_with(
+        "imageGenerationJobs.startMoments",
+        0,
+        {"moments": [M.INTEGRATED, M.MAX], "mask": MM.NONE, "keep": True},
+        response_expected=True,
+    )
     assert isinstance(job, MomentJob)
     assert job.job_id == 4
 
 
 def test_generate_with_all_settings(moments, session_call_action, region):
     session_call_action.return_value = 5
-    moments.generate([M.WEIGHTED_COORD], region=region(RT.ELLIPSE, 7), spectral_range=(-10, 20), spectral_type=ST.VRAD, mask=MM.INCLUDE, pixel_range=(0.01, 1), keep=False)
-    session_call_action.assert_called_with("imageGenerationJobs.startMoments", 0, {
-        "moments": [M.WEIGHTED_COORD],
-        "mask": MM.INCLUDE,
-        "keep": False,
-        "regionId": 7,
-        "pixelRange": {"min": 0.01, "max": 1},
-        "spectralRange": {"min": -10, "max": 20, "type": ST.VRAD},
-    }, response_expected=True)
+    moments.generate(
+        [M.WEIGHTED_COORD],
+        region=region(RT.ELLIPSE, 7),
+        spectral_range=(-10, 20),
+        spectral_type=ST.VRAD,
+        mask=MM.INCLUDE,
+        pixel_range=(0.01, 1),
+        keep=False,
+    )
+    session_call_action.assert_called_with(
+        "imageGenerationJobs.startMoments",
+        0,
+        {
+            "moments": [M.WEIGHTED_COORD],
+            "mask": MM.INCLUDE,
+            "keep": False,
+            "regionId": 7,
+            "pixelRange": {"min": 0.01, "max": 1},
+            "spectralRange": {"min": -10, "max": 20, "type": ST.VRAD},
+        },
+        response_expected=True,
+    )
 
 
 @pytest.mark.parametrize("region_type", [RT.LINE, RT.POINT, RT.ANNRECTANGLE])
@@ -108,19 +144,22 @@ def test_generate_sends_keep_as_boolean(moments, session_call_action):
     assert session_call_action.call_args.args[2]["keep"] is False
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"moments": []},
-    {"moments": [13]},
-    {"moments": [M.MAX], "mask": MM.INCLUDE},
-    {"moments": [M.MAX], "pixel_range": (0, 1)},
-    {"moments": [M.MAX], "channels": (-1, 2)},
-    {"moments": [M.MAX], "channels": (1, 2, 3)},
-    {"moments": [M.MAX], "spectral_range": (1, 2), "channels": (1, 2)},
-    {"moments": [M.MAX], "spectral_range": (1, 2), "spectral_type": ST.CHANNEL},
-    {"moments": [M.MAX], "spectral_range": (1, 2), "spectral_type": ST.NATIVE},
-    {"moments": [M.MAX], "spectral_range": (1, 2), "spectral_unit": SU.M_SQUARE},
-    {"moments": [M.MAX], "spectral_range": (1, 2), "spectral_unit": SU.ANGSTROM_SQUARE},
-])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"moments": []},
+        {"moments": [13]},
+        {"moments": [M.MAX], "mask": MM.INCLUDE},
+        {"moments": [M.MAX], "pixel_range": (0, 1)},
+        {"moments": [M.MAX], "channels": (-1, 2)},
+        {"moments": [M.MAX], "channels": (1, 2, 3)},
+        {"moments": [M.MAX], "spectral_range": (1, 2), "channels": (1, 2)},
+        {"moments": [M.MAX], "spectral_range": (1, 2), "spectral_type": ST.CHANNEL},
+        {"moments": [M.MAX], "spectral_range": (1, 2), "spectral_type": ST.NATIVE},
+        {"moments": [M.MAX], "spectral_range": (1, 2), "spectral_unit": SU.M_SQUARE},
+        {"moments": [M.MAX], "spectral_range": (1, 2), "spectral_unit": SU.ANGSTROM_SQUARE},
+    ],
+)
 def test_generate_invalid(moments, session_call_action, kwargs):
     with pytest.raises(CartaValidationFailed):
         moments.generate(**kwargs)
@@ -146,7 +185,12 @@ def test_close_all(moments, image, session, mocker):
 
 def test_job_state(session, session_call_action):
     job = GenerationJob(session, 2)
-    session_call_action.return_value = {"status": "failed", "progress": 0, "images": [], "error": "the image was closed"}
+    session_call_action.return_value = {
+        "status": "failed",
+        "progress": 0,
+        "images": [],
+        "error": "the image was closed",
+    }
     assert job.status == JobStatus.FAILED
     assert job.progress == 0
     assert job.error == "the image was closed"
@@ -156,7 +200,12 @@ def test_job_state(session, session_call_action):
 def test_job_cancel_waits_until_image_is_free(session, session_call_action, mocker):
     sleep = mocker.patch("carta.generation.time.sleep")
     cancelled = {"status": "cancelled", "progress": 0, "images": []}
-    session_call_action.side_effect = [None, {**cancelled, "isImageBusy": True}, {**cancelled, "isImageBusy": True}, {**cancelled, "isImageBusy": False}]
+    session_call_action.side_effect = [
+        None,
+        {**cancelled, "isImageBusy": True},
+        {**cancelled, "isImageBusy": True},
+        {**cancelled, "isImageBusy": False},
+    ]
     GenerationJob(session, 2).cancel()
     assert session_call_action.call_args_list == [
         mocker.call("imageGenerationJobs.cancelJob", 2),
@@ -190,17 +239,25 @@ def test_job_cancel_invalid_timeout(session, session_call_action, timeout):
 
 def test_moment_job_wait(session, session_call_action, mocker):
     sleep = mocker.patch("carta.generation.time.sleep")
-    session_call_action.side_effect = job_states({"status": "done", "progress": 1, "images": [{"fileId": 3, "moment": 1}, {"fileId": 4, "moment": 9}]})
+    session_call_action.side_effect = job_states(
+        {"status": "done", "progress": 1, "images": [{"fileId": 3, "moment": 1}, {"fileId": 4, "moment": 9}]}
+    )
     images = MomentJob(session, 2).wait(poll_interval=0.5)
     sleep.assert_called_once_with(0.5)
     assert list(images) == [M.INTEGRATED, M.MAX]
     assert [i.image_id for i in images.values()] == [3, 4]
 
 
-@pytest.mark.parametrize("state,message", [
-    ({"status": "failed", "progress": 0, "images": [], "error": "the region was deleted"}, "The job failed: the region was deleted."),
-    ({"status": "cancelled", "progress": 0, "images": []}, "The job was cancelled."),
-])
+@pytest.mark.parametrize(
+    "state,message",
+    [
+        (
+            {"status": "failed", "progress": 0, "images": [], "error": "the region was deleted"},
+            "The job failed: the region was deleted.",
+        ),
+        ({"status": "cancelled", "progress": 0, "images": []}, "The job was cancelled."),
+    ],
+)
 def test_job_wait_raises(session, session_call_action, mocker, state, message):
     mocker.patch("carta.generation.time.sleep")
     session_call_action.side_effect = job_states(state)
@@ -237,6 +294,7 @@ def test_job_wait_ends_before_timeout(session, session_call_action, mocker):
 
 def test_job_failed_is_also_in_generation():
     import carta.generation
+
     assert carta.generation.CartaJobFailed is CartaJobFailed
 
 
@@ -245,10 +303,13 @@ def test_generate_asks_for_each_moment_once(moments, session_call_action):
     assert session_call_action.call_args.args[2]["moments"] == [M.MAX, M.INTEGRATED]
 
 
-@pytest.mark.parametrize("state,message", [
-    ({"status": "done", "progress": 1, "images": [{"fileId": 3}]}, "could not tell which moment"),
-    ({"status": "paused", "progress": 0, "images": []}, "unknown status: paused"),
-])
+@pytest.mark.parametrize(
+    "state,message",
+    [
+        ({"status": "done", "progress": 1, "images": [{"fileId": 3}]}, "could not tell which moment"),
+        ({"status": "paused", "progress": 0, "images": []}, "unknown status: paused"),
+    ],
+)
 def test_moment_job_wait_bad_response(session, session_call_action, mocker, state, message):
     mocker.patch("carta.generation.time.sleep")
     session_call_action.side_effect = job_states(state)
@@ -268,14 +329,24 @@ def pv(image):
 def test_pv_generate(pv, session_call_action, region):
     session_call_action.return_value = 6
     job = pv.generate(region(RT.POLYLINE, 8), width=3, channels=(2, 20), reverse=True, keep=False)
-    session_call_action.assert_called_with("imageGenerationJobs.startPv", 0, {"regionId": 8, "keep": False, "width": 3, "reverse": True, "channels": {"min": 2, "max": 20}}, response_expected=True)
+    session_call_action.assert_called_with(
+        "imageGenerationJobs.startPv",
+        0,
+        {"regionId": 8, "keep": False, "width": 3, "reverse": True, "channels": {"min": 2, "max": 20}},
+        response_expected=True,
+    )
     assert isinstance(job, PvJob)
     assert job.job_id == 6
 
 
 def test_pv_generate_defaults_and_spectral_range(pv, session_call_action, region):
     pv.generate(region(RT.LINE), spectral_range=(230.51, 230.57), spectral_unit=SU.GHZ)
-    session_call_action.assert_called_with("imageGenerationJobs.startPv", 0, {"regionId": 3, "keep": True, "spectralRange": {"min": 230.51, "max": 230.57, "unit": SU.GHZ}}, response_expected=True)
+    session_call_action.assert_called_with(
+        "imageGenerationJobs.startPv",
+        0,
+        {"regionId": 3, "keep": True, "spectralRange": {"min": 230.51, "max": 230.57, "unit": SU.GHZ}},
+        response_expected=True,
+    )
 
 
 @pytest.mark.parametrize("region_type", [RT.RECTANGLE, RT.ANNLINE, RT.POINT])
@@ -300,10 +371,13 @@ def test_pv_images(pv, image, session, mocker):
     get_value.assert_called_with("pvImages", return_path="frameInfo.fileId")
 
 
-@pytest.mark.parametrize("images,expected", [
-    ([{"fileId": 9}], 9),
-    ([], None),
-])
+@pytest.mark.parametrize(
+    "images,expected",
+    [
+        ([{"fileId": 9}], 9),
+        ([], None),
+    ],
+)
 def test_pv_job_wait(session, session_call_action, mocker, images, expected):
     mocker.patch("carta.generation.time.sleep")
     session_call_action.side_effect = job_states({"status": "done", "progress": 1, "images": images})
@@ -325,14 +399,26 @@ def test_pv_generate_needs_region_of_same_session(pv, session_call_action, regio
 
 def test_pv_generate_leaves_defaults_to_the_frontend(pv, session_call_action, region):
     pv.generate(region(RT.LINE, 4))
-    session_call_action.assert_called_with("imageGenerationJobs.startPv", 0, {"regionId": 4, "keep": True}, response_expected=True)
+    session_call_action.assert_called_with(
+        "imageGenerationJobs.startPv", 0, {"regionId": 4, "keep": True}, response_expected=True
+    )
 
 
-@pytest.mark.parametrize("state,expected", [
-    ({"status": "running", "progress": 0, "images": [], "request": {"regionId": 4, "width": 3, "channelRange": None, "reverse": False, "keep": True}},
-     {"regionId": 4, "width": 3, "channelRange": None, "reverse": False, "keep": True}),
-    ({"status": "running", "progress": 0, "images": []}, None),
-])
+@pytest.mark.parametrize(
+    "state,expected",
+    [
+        (
+            {
+                "status": "running",
+                "progress": 0,
+                "images": [],
+                "request": {"regionId": 4, "width": 3, "channelRange": None, "reverse": False, "keep": True},
+            },
+            {"regionId": 4, "width": 3, "channelRange": None, "reverse": False, "keep": True},
+        ),
+        ({"status": "running", "progress": 0, "images": []}, None),
+    ],
+)
 def test_job_settings(session, session_call_action, state, expected):
     session_call_action.return_value = state
     assert PvJob(session, 2).settings == expected
@@ -346,12 +432,15 @@ def test_pv_generate_sends_booleans(pv, session_call_action, region):
     assert settings["keep"] is False
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"spectral_range": (1, 2), "spectral_type": ST.CHANNEL},
-    {"spectral_range": (1, 2), "spectral_type": ST.NATIVE},
-    {"spectral_range": (1, 2), "spectral_unit": SU.M_SQUARE},
-    {"spectral_range": (1, 2), "spectral_unit": SU.ANGSTROM_SQUARE},
-])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"spectral_range": (1, 2), "spectral_type": ST.CHANNEL},
+        {"spectral_range": (1, 2), "spectral_type": ST.NATIVE},
+        {"spectral_range": (1, 2), "spectral_unit": SU.M_SQUARE},
+        {"spectral_range": (1, 2), "spectral_unit": SU.ANGSTROM_SQUARE},
+    ],
+)
 def test_pv_generate_rejects_contract_only_spectral_settings(pv, session_call_action, region, kwargs):
     with pytest.raises(CartaValidationFailed):
         pv.generate(region(RT.LINE), **kwargs)

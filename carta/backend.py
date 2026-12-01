@@ -8,6 +8,8 @@ import pathlib
 import signal
 import shutil
 import sys
+import threading
+from collections import deque
 from collections.abc import Iterable
 
 from .token import BackendToken
@@ -96,11 +98,11 @@ class Backend:
         The security token of the running backend, either parsed from the output of the backend process and set by the :obj:`carta.backend.Backend.start` method, or overridden with a parameter.
     debug_no_auth : boolean
         If this is set, the backend will accept HTTP connections with no authentication token. This is provided for debugging purposes only and should not be used under normal circumstances. This value is automatically detected from the provided backend parameters.
-    output : list of strings
-        All output of the backend process, split into lines, terminated by newline characters.
-    errors : list of strings
-        Error output of the backend process, split into lines, terminated by newline characters.
-    last_session_id : integer
+    output : :obj:`collections.deque` of strings
+        The most recent output of the backend process, split into lines, terminated by newline characters. At most :obj:`carta.backend.Backend.MAX_OUTPUT_LINES` lines are kept. The output is read in a background thread for as long as the process runs, so that the process never blocks on a full pipe. While the process is running, take a copy with ``list(backend.output)`` before looping over the lines, because a ``for`` loop over the deque fails if a line is added during the loop.
+    errors : :obj:`collections.deque` of strings
+        The most recent error output of the backend process, split into lines, terminated by newline characters. At most :obj:`carta.backend.Backend.MAX_ERROR_LINES` lines are kept. As with ``output``, take a copy before looping over the lines while the process is running.
+    last_session_id : string
         The ID of the last session connected to this backend process, parsed from the process output. This is likely to be the default session automatically created in the user's browser on startup, if this functionality was not suppressed with the ``--no_browser`` flag. This value is used by the :obj:`carta.session.Session.start_and_interact` method, which connects to this default session. It is not used by the session creation methods which use a wrapper-controlled headless browser, as those parse the session ID from the browser session.
     frontend_url_timeout : integer
         How long to keep checking the output for the frontend URL.
@@ -113,17 +115,35 @@ class Backend:
         A backend object with a process which has not been started.
 
     """
-    FRONTEND_URL = re.compile(r"CARTA is accessible at (http://.*)")
-    SESSION_ID = re.compile(r"Session (\d+) \[[\d.]+\] Connected.")
 
-    def __init__(self, params, executable_path="carta", remote_host=None, token=None, frontend_url_timeout=10, session_creation_timeout=0):
+    FRONTEND_URL = re.compile(r"CARTA is accessible at (http://\S+)")
+    SESSION_ID = re.compile(r"Session (\d+) \[[\d.]+\] Connected.")
+    MAX_OUTPUT_LINES = 10000
+    """The number of recent output lines kept in :obj:`carta.backend.Backend.output`."""
+    MAX_ERROR_LINES = 1000
+    """The number of recent error lines kept in :obj:`carta.backend.Backend.errors`."""
+
+    def __init__(
+        self,
+        params,
+        executable_path="carta",
+        remote_host=None,
+        token=None,
+        frontend_url_timeout=10,
+        session_creation_timeout=0,
+    ):
         self.proc = None
         self.frontend_url = None
         self.token = token
-        self.debug_no_auth = ("--debug_no_auth" in params)
-        self.output = []
-        self.errors = []
+        self.debug_no_auth = "--debug_no_auth" in params
+        self.output = deque(maxlen=self.MAX_OUTPUT_LINES)
+        self.errors = deque(maxlen=self.MAX_ERROR_LINES)
         self.last_session_id = None
+        self._reader = None
+        self._found_frontend_url = None
+        self._found_session_id = None
+        self._frontend_url_event = threading.Event()
+        self._session_id_event = threading.Event()
         self.frontend_url_timeout = frontend_url_timeout
         self.session_creation_timeout = session_creation_timeout
         self._remote_host = remote_host
@@ -132,16 +152,53 @@ class Backend:
         self._executable_index = len(ssh_cmd)
         self.cmd = tuple(str(p) for p in (*ssh_cmd, executable_path, *params))
 
-    def _update_output(self):
-        while True:
-            line = self.proc.stdout.readline()
-            if not line:
-                break
-            line = line.decode()
+    def _read_output(self, stream):
+        """Read the process output until the process closes it.
 
-            self.output.append(line)
-            if "[error]" in line or "[critical]" in line:
-                self.errors.append(line)
+        This runs in a background thread. Reading must not stop while the process is running, because the process blocks when the pipe is full.
+        """
+        try:
+            for raw_line in iter(stream.readline, b""):
+                line = raw_line.decode(errors="replace")
+
+                self.output.append(line)
+                if "[error]" in line or "[critical]" in line:
+                    self.errors.append(line)
+
+                if not self._frontend_url_event.is_set():
+                    m = self.FRONTEND_URL.search(line)
+                    if m:
+                        self._found_frontend_url = m.group(1)
+                        self._frontend_url_event.set()
+
+                if not self._session_id_event.is_set():
+                    m = self.SESSION_ID.search(line)
+                    if m:
+                        self._found_session_id = m.group(1)
+                        self._session_id_event.set()
+        finally:
+            stream.close()
+
+    def _wait_for(self, event, timeout):
+        """Wait until an event is set, the timeout passes or the process exits.
+
+        Returns
+        -------
+        boolean
+            False if the process exited, otherwise True.
+        """
+        deadline = time.monotonic() + timeout
+        done = False
+        while True:
+            # Check after the event too, in case the process printed the line and then exited.
+            if self.proc.poll() is not None:
+                # Let the reader collect the last output, so that errors are complete.
+                self._reader.join(timeout=1)
+                return False
+            if done:
+                return True
+            remaining = deadline - time.monotonic()
+            done = event.wait(timeout=max(0, min(0.1, remaining))) or remaining <= 0
 
     def start(self):
         """Start the backend process.
@@ -172,52 +229,23 @@ class Backend:
                     error.filename,
                 ) from error
             raise
-        os.set_blocking(self.proc.stdout.fileno(), False)
+        self._reader = threading.Thread(
+            target=self._read_output, args=(self.proc.stdout,), name="carta-backend-output", daemon=True
+        )
+        self._reader.start()
 
-        start = time.time()
-
-        while self.frontend_url is None:
-            if time.time() - start > self.frontend_url_timeout:
-                break
-
-            # Check for new output
-            self._update_output()
-
-            if self.proc.poll() is not None:
-                return False
-
-            for line in self.output:
-                m = self.FRONTEND_URL.search(line)
-                if m:
-                    self.frontend_url = m.group(1)
-                    break
-
-            time.sleep(1)
+        if not self._wait_for(self._frontend_url_event, self.frontend_url_timeout):
+            return False
+        self.frontend_url = self._found_frontend_url
 
         if self.frontend_url is not None and self.token is None and not self.debug_no_auth:
             _, self.token = BackendToken.split_token_from_url(self.frontend_url)
 
         # Only try to parse the session ID if it has been requested
         if self.session_creation_timeout > 0:
-            start = time.time()
-
-            while self.last_session_id is None:
-                if time.time() - start > self.session_creation_timeout:
-                    break
-
-                # Check for new output
-                self._update_output()
-
-                if self.proc.poll() is not None:
-                    return False
-
-                for line in self.output:
-                    m = self.SESSION_ID.search(line)
-                    if m:
-                        self.last_session_id = m.group(1)
-                        break
-
-                time.sleep(1)
+            if not self._wait_for(self._session_id_event, self.session_creation_timeout):
+                return False
+            self.last_session_id = self._found_session_id
 
         return True
 
@@ -233,6 +261,8 @@ class Backend:
                 self.proc.wait()
             except ProcessLookupError:
                 logger.debug("Could not shut down backend because it was no longer running.")
+            if self._reader is not None:
+                self._reader.join(timeout=1)
 
 
 def _stop_after_error(backend):

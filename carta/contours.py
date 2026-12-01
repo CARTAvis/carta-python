@@ -118,8 +118,21 @@ class Contours(BasePathMixin):
         """Apply the contour configuration."""
         self.image.call_action("applyContours")
 
-    @validate(*all_optional(*vargs(configure, set_dash_mode, set_thickness, set_color, set_colormap, set_bias_and_contrast)))
-    def plot(self, levels=None, smoothing_mode=None, smoothing_factor=None, dash_mode=None, thickness=None, color=None, colormap=None, bias=None, contrast=None):
+    @validate(
+        *all_optional(*vargs(configure, set_dash_mode, set_thickness, set_color, set_colormap, set_bias_and_contrast))
+    )
+    def plot(
+        self,
+        levels=None,
+        smoothing_mode=None,
+        smoothing_factor=None,
+        dash_mode=None,
+        thickness=None,
+        color=None,
+        colormap=None,
+        bias=None,
+        contrast=None,
+    ):
         """Configure contour levels, scaling, dash, and colour or colourmap; and apply contours; in a single step.
 
         If both a colour and a colourmap are provided, the colourmap will be visible.

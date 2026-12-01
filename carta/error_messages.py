@@ -39,13 +39,9 @@ def format_version_mismatch_error(mismatches, suggestions, include_warn_suggesti
             "If this combination is known to work, set `version_mismatch_action=VersionMismatchAction.WARN`."
         )
 
-    message = "CARTA version validation failed:\n" + "\n".join(
-        f"- {mismatch}" for mismatch in mismatches
-    )
+    message = "CARTA version validation failed:\n" + "\n".join(f"- {mismatch}" for mismatch in mismatches)
     if suggestions:
-        message += "\n\nSuggested actions:\n" + "\n".join(
-            f"- {suggestion}" for suggestion in suggestions
-        )
+        message += "\n\nSuggested actions:\n" + "\n".join(f"- {suggestion}" for suggestion in suggestions)
     return message
 
 

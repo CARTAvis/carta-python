@@ -1,4 +1,4 @@
-"""This module provides a collection of enums corresponding to various enumerated types and other literal lists of options defined in the frontend. The members of these enums should be used in place of literal strings and numbers to represent these values; for example: ``Colormap.VIRIDIS`` rather than ``"viridis"``. """
+"""This module provides a collection of enums corresponding to various enumerated types and other literal lists of options defined in the frontend. The members of these enums should be used in place of literal strings and numbers to represent these values; for example: ``Colormap.VIRIDIS`` rather than ``"viridis"``."""
 
 from enum import Enum, IntEnum
 
@@ -6,8 +6,10 @@ from enum import Enum, IntEnum
 try:
     from enum import StrEnum
 except ImportError:
+
     class StrEnum(str, Enum):
         """Backwards-compatible base class for string enums."""
+
         pass
 
 
@@ -60,18 +62,117 @@ def _registered_enum(registry, enum_type, enum_name, names, external_name=None, 
 
 class ComplexComponent(CartaPythonEnum, StrEnum):
     """Complex component."""
+
     AMPLITUDE = "AMPLITUDE"
     PHASE = "PHASE"
     REAL = "REAL"
     IMAG = "IMAG"
 
 
-Colormap = _registered_enum(FrontendEnum, StrEnum, 'Colormap', {c.upper(): c for c in ('copper', 'paired', 'gist_heat', 'brg', 'cool', 'summer', 'OrRd', 'tab20c', 'purples', 'gray', 'terrain', 'RdPu', 'set2', 'spring', 'gist_yarg', 'RdYlBu', 'reds', 'winter', 'Wistia', 'rainbow', 'dark2', 'oranges', 'BuPu', 'gist_earth', 'PuBu', 'pink', 'PuOr', 'pastel2', 'PiYG', 'gist_ncar', 'PuRd', 'plasma', 'gist_stern', 'hot', 'PuBuGn', 'YlOrRd', 'accent', 'magma', 'set1', 'GnBu', 'greens', 'CMRmap', 'gist_rainbow', 'prism', 'hsv', 'Blues', 'viridis', 'YlGn', 'spectral', 'RdBu', 'tab20', 'greys', 'flag', 'jet', 'seismic', 'PRGn', 'coolwarm', 'YlOrBr', 'RdYlGn', 'bone', 'autumn', 'BrBG', 'gnuplot2', 'RdGy', 'binary', 'gnuplot', 'BuGn', 'gist_gray', 'nipy_spectral', 'set3', 'tab20b', 'pastel1', 'afmhot', 'cubehelix', 'YlGnBu', 'ocean', 'tab10', 'bwr', 'inferno', 'Blue', 'Cyan', 'Green', 'Magenta', 'Orange', 'Red', 'Violet', 'Yellow')}, external_name="ColorMap")
+Colormap = _registered_enum(
+    FrontendEnum,
+    StrEnum,
+    "Colormap",
+    {
+        c.upper(): c
+        for c in (
+            "copper",
+            "paired",
+            "gist_heat",
+            "brg",
+            "cool",
+            "summer",
+            "OrRd",
+            "tab20c",
+            "purples",
+            "gray",
+            "terrain",
+            "RdPu",
+            "set2",
+            "spring",
+            "gist_yarg",
+            "RdYlBu",
+            "reds",
+            "winter",
+            "Wistia",
+            "rainbow",
+            "dark2",
+            "oranges",
+            "BuPu",
+            "gist_earth",
+            "PuBu",
+            "pink",
+            "PuOr",
+            "pastel2",
+            "PiYG",
+            "gist_ncar",
+            "PuRd",
+            "plasma",
+            "gist_stern",
+            "hot",
+            "PuBuGn",
+            "YlOrRd",
+            "accent",
+            "magma",
+            "set1",
+            "GnBu",
+            "greens",
+            "CMRmap",
+            "gist_rainbow",
+            "prism",
+            "hsv",
+            "Blues",
+            "viridis",
+            "YlGn",
+            "spectral",
+            "RdBu",
+            "tab20",
+            "greys",
+            "flag",
+            "jet",
+            "seismic",
+            "PRGn",
+            "coolwarm",
+            "YlOrBr",
+            "RdYlGn",
+            "bone",
+            "autumn",
+            "BrBG",
+            "gnuplot2",
+            "RdGy",
+            "binary",
+            "gnuplot",
+            "BuGn",
+            "gist_gray",
+            "nipy_spectral",
+            "set3",
+            "tab20b",
+            "pastel1",
+            "afmhot",
+            "cubehelix",
+            "YlGnBu",
+            "ocean",
+            "tab10",
+            "bwr",
+            "inferno",
+            "Blue",
+            "Cyan",
+            "Green",
+            "Magenta",
+            "Orange",
+            "Red",
+            "Violet",
+            "Yellow",
+        )
+    },
+    external_name="ColorMap",
+)
 Colormap.__doc__ = """All available colormaps."""
 
 
 class ColormapSet(FrontendEnum, StrEnum):
     """Colormap sets for color blending."""
+
     RGB = "RGB"
     CMY = "CMY"
     RAINBOW = "Rainbow"
@@ -79,6 +180,7 @@ class ColormapSet(FrontendEnum, StrEnum):
 
 class ImageType(FrontendEnum, IntEnum):
     """View item types, corresponding to the frontend ImageType enum."""
+
     FRAME = 0
     COLOR_BLENDING = 1
     PV_PREVIEW = 2
@@ -86,20 +188,35 @@ class ImageType(FrontendEnum, IntEnum):
 
 class VersionMismatchAction(CartaPythonEnum, StrEnum):
     """Action to take when a CARTA version check does not pass."""
+
     WARN = "warn"
     ERROR = "error"
 
 
-Scaling = _registered_enum(FrontendEnum, IntEnum, 'Scaling', ('LINEAR', 'LOG', 'SQRT', 'SQUARE', 'POWER', 'GAMMA', 'EXP', 'CUSTOM', 'SINH', 'ASINH'), external_name="FrameScaling", start=0)
+Scaling = _registered_enum(
+    FrontendEnum,
+    IntEnum,
+    "Scaling",
+    ("LINEAR", "LOG", "SQRT", "SQUARE", "POWER", "GAMMA", "EXP", "CUSTOM", "SINH", "ASINH"),
+    external_name="FrameScaling",
+    start=0,
+)
 Scaling.__doc__ = """Colormap scaling types."""
 
 
-CoordinateSystem = _registered_enum(FrontendEnum, StrEnum, 'CoordinateSystem', {c: c for c in ("AUTO", "ECLIPTIC", "FK4", "FK5", "GALACTIC", "ICRS")} | {"IMAGE": "CARTESIAN"}, external_name="SystemType")
+CoordinateSystem = _registered_enum(
+    FrontendEnum,
+    StrEnum,
+    "CoordinateSystem",
+    {c: c for c in ("AUTO", "ECLIPTIC", "FK4", "FK5", "GALACTIC", "ICRS")} | {"IMAGE": "CARTESIAN"},
+    external_name="SystemType",
+)
 CoordinateSystem.__doc__ = """Coordinate systems."""
 
 
 class NumberFormat(FrontendEnum, StrEnum, external_name="NumberFormatType"):
     """Number formats."""
+
     DEGREES = "d"
     HMS = "hms"
     DMS = "dms"
@@ -107,18 +224,21 @@ class NumberFormat(FrontendEnum, StrEnum, external_name="NumberFormatType"):
 
 class SpatialAxis(CartaPythonEnum, StrEnum):
     """Spatial axes."""
+
     X = "x"
     Y = "y"
 
 
 class LabelType(FrontendEnum, StrEnum):
     """Label types."""
+
     INTERIOR = "Interior"
     EXTERIOR = "Exterior"
 
 
 class BeamType(FrontendEnum, StrEnum):
     """Beam types."""
+
     OPEN = "open"
     SOLID = "solid"
 
@@ -191,11 +311,37 @@ class PaletteColor(CartaPythonEnum, StrEnum):
 
     PaletteColor = vars()
 
-    for c in ('BLUE', 'ORANGE', 'GREEN', 'RED', 'VERMILION', 'ROSE', 'VIOLET', 'SEPIA', 'INDIGO', 'GRAY', 'LIME', 'TURQUOISE', 'FOREST', 'GOLD', 'COBALT', 'LIGHT_GRAY', 'DARK_GRAY', 'WHITE', 'BLACK'):
+    for c in (
+        "BLUE",
+        "ORANGE",
+        "GREEN",
+        "RED",
+        "VERMILION",
+        "ROSE",
+        "VIOLET",
+        "SEPIA",
+        "INDIGO",
+        "GRAY",
+        "LIME",
+        "TURQUOISE",
+        "FOREST",
+        "GOLD",
+        "COBALT",
+        "LIGHT_GRAY",
+        "DARK_GRAY",
+        "WHITE",
+        "BLACK",
+    ):
         PaletteColor[c] = f"auto-{c.lower()}"
 
 
-Overlay = _registered_enum(CartaPythonEnum, StrEnum, 'Overlay', [(c.upper(), c) for c in ("global", "title", "grid", "border", "ticks", "axes", "numbers", "labels", "colorbar")] + [('BEAM', 'beam.settingsForDisplay')])
+Overlay = _registered_enum(
+    CartaPythonEnum,
+    StrEnum,
+    "Overlay",
+    [(c.upper(), c) for c in ("global", "title", "grid", "border", "ticks", "axes", "numbers", "labels", "colorbar")]
+    + [("BEAM", "beam.settingsForDisplay")],
+)
 Overlay.__doc__ = """WCS overlay elements.
 
     Member values are paths to stores corresponding to these elements, relative to the WCS overlay store.
@@ -204,22 +350,27 @@ Overlay.__doc__ = """WCS overlay elements.
 
 class SmoothingMode(ProtobufEnum, IntEnum):
     """Contour smoothing modes."""
+
     NO_SMOOTHING = 0
     BLOCK_AVERAGE = 1
     GAUSSIAN_BLUR = 2
 
 
-VectorOverlaySource = _registered_enum(FrontendEnum, IntEnum, 'VectorOverlaySource', ('NONE', 'CURRENT', 'COMPUTED'), start=-1)
+VectorOverlaySource = _registered_enum(
+    FrontendEnum, IntEnum, "VectorOverlaySource", ("NONE", "CURRENT", "COMPUTED"), start=-1
+)
 VectorOverlaySource.__doc__ = """Vector overlay source."""
 
 
 class Auto(CartaPythonEnum, StrEnum):
     """Special value for parameters to be calculated automatically."""
+
     AUTO = "Auto"
 
 
 class ContourDashMode(FrontendEnum, StrEnum):
     """Contour dash modes."""
+
     NONE = "None"
     DASHED = "Dashed"
     NEGATIVE_ONLY = "Negative only"
@@ -273,12 +424,14 @@ class Polarization(FrontendEnum, IntEnum, external_name="Polarizations"):
 
 class PanelMode(CartaPythonEnum, IntEnum):
     """Panel modes."""
+
     SINGLE = 0
     MULTIPLE = 1
 
 
 class GridMode(FrontendEnum, StrEnum, external_name="ImagePanelMode"):
     """Grid modes."""
+
     DYNAMIC = "dynamic"
     FIXED = "fixed"
     NONE = "none"
@@ -286,6 +439,7 @@ class GridMode(FrontendEnum, StrEnum, external_name="ImagePanelMode"):
 
 class FileType(ProtobufEnum, IntEnum):
     """File types corresponding to the protobuf enum."""
+
     CASA = 0
     CRTF = 1
     DS9_REG = 2
@@ -323,12 +477,14 @@ class RegionType(ProtobufEnum, IntEnum):
 
 class CoordinateType(ProtobufEnum, IntEnum):
     """Coordinate types corresponding to the protobuf enum."""
+
     PIXEL = 0
     WORLD = 1
 
 
 class PointShape(ProtobufEnum, IntEnum, external_name="PointAnnotationShape"):
     """Point annotation shapes corresponding to the protobuf enum."""
+
     SQUARE = 0
     BOX = 1
     CIRCLE = 2
@@ -341,6 +497,7 @@ class PointShape(ProtobufEnum, IntEnum, external_name="PointAnnotationShape"):
 
 class TextPosition(ProtobufEnum, IntEnum, external_name="TextAnnotationPosition"):
     """Text annotation positions corresponding to the protobuf enum."""
+
     CENTER = 0
     UPPER_LEFT = 1
     UPPER_RIGHT = 2
@@ -354,6 +511,7 @@ class TextPosition(ProtobufEnum, IntEnum, external_name="TextAnnotationPosition"
 
 class AnnotationFontStyle(FrontendEnum, StrEnum, external_name="FontStyle"):
     """Font styles which may be used in annotations."""
+
     NORMAL = "Normal"
     BOLD = "Bold"
     ITALIC = "Italic"
@@ -362,6 +520,7 @@ class AnnotationFontStyle(FrontendEnum, StrEnum, external_name="FontStyle"):
 
 class AnnotationFont(FrontendEnum, StrEnum, external_name="Font"):
     """Fonts which may be used in annotations."""
+
     HELVETICA = "Helvetica"
     TIMES = "Times"
     COURIER = "Courier"
@@ -369,6 +528,7 @@ class AnnotationFont(FrontendEnum, StrEnum, external_name="Font"):
 
 class FontFamily(CartaPythonEnum, IntEnum):
     """Font family used in WCS overlay components."""
+
     SANS_SERIF = 0
     TIMES = 1
     ARIAL = 2
@@ -378,6 +538,7 @@ class FontFamily(CartaPythonEnum, IntEnum):
 
 class FontStyle(CartaPythonEnum, IntEnum):
     """Font style used in WCS overlay components."""
+
     NORMAL = 0
     ITALIC = 1
     BOLD = 2
@@ -386,6 +547,7 @@ class FontStyle(CartaPythonEnum, IntEnum):
 
 class ColorbarPosition(CartaPythonEnum, StrEnum):
     """Colorbar positions."""
+
     RIGHT = "right"
     TOP = "top"
     BOTTOM = "bottom"
@@ -393,6 +555,7 @@ class ColorbarPosition(CartaPythonEnum, StrEnum):
 
 class SpectralSystem(FrontendEnum, StrEnum):
     """Spectral systems."""
+
     LSRK = "LSRK"
     LSRD = "LSRD"
     BARY = "BARYCENT"
@@ -401,6 +564,7 @@ class SpectralSystem(FrontendEnum, StrEnum):
 
 class SpectralUnit(FrontendEnum, StrEnum):
     """Spectral units. :obj:`carta.constants.FrequencyUnit` has only the frequency units."""
+
     KMS = "km/s"
     MS = "m/s"
     GHZ = "GHz"
@@ -462,13 +626,13 @@ class SpectralType(FrontendEnum, StrEnum):
         self.units = set(units)
         self.default_unit = units[0] if units else None
 
-    CHANNEL = "CHANNEL",
-    NATIVE = "NATIVE",
-    VRAD = "VRAD",
-    VOPT = "VOPT",
-    FREQ = "FREQ",
-    WAVE = "WAVE",
-    AWAV = "AWAV",
+    CHANNEL = ("CHANNEL",)
+    NATIVE = ("NATIVE",)
+    VRAD = ("VRAD",)
+    VOPT = ("VOPT",)
+    FREQ = ("FREQ",)
+    WAVE = ("WAVE",)
+    AWAV = ("AWAV",)
 
 
 class FrequencyUnit(FrontendEnum, StrEnum):
@@ -476,6 +640,7 @@ class FrequencyUnit(FrontendEnum, StrEnum):
 
     These are the frequency units of :obj:`carta.constants.SpectralUnit`, without the other spectral units.
     """
+
     GHZ = "GHz"
     MHZ = "MHz"
     KHZ = "kHz"
@@ -532,6 +697,7 @@ class Moment(CartaPythonEnum, IntEnum):
 
 class MomentMask(ProtobufEnum, IntEnum):
     """How the pixel range masks the cube when moments are made, corresponding to the protobuf enum."""
+
     NONE = 0
     INCLUDE = 1
     EXCLUDE = 2
@@ -539,6 +705,7 @@ class MomentMask(ProtobufEnum, IntEnum):
 
 class JobStatus(CartaPythonEnum, StrEnum):
     """The status of a job that makes images in the background."""
+
     RUNNING = "running"
     DONE = "done"
     FAILED = "failed"

@@ -13,6 +13,7 @@ class AngularSize:
 
     Child class instances have a string representation in a normalized format which can be parsed by the frontend.
     """
+
     FORMATS = {}
     """A mapping of units to angular size subclasses."""
     NAME = "angular size"
@@ -62,7 +63,9 @@ class AngularSize:
         boolean
             Whether the input string is an angular size.
         """
-        return any((re.match(cls.WORD_UNIT_REGEX, value, re.IGNORECASE), re.match(cls.SYMBOL_UNIT_REGEX, value, re.IGNORECASE)))
+        return any(
+            (re.match(cls.WORD_UNIT_REGEX, value, re.IGNORECASE), re.match(cls.SYMBOL_UNIT_REGEX, value, re.IGNORECASE))
+        )
 
     @classmethod
     def from_string(cls, value):
@@ -151,6 +154,7 @@ class AngularSize:
 
 class DegreesSize(AngularSize):
     """An angular size in degrees."""
+
     NAME = "degree"
     """A descriptive name."""
     INPUT_UNITS = {"deg", "degree", "degrees"}
@@ -165,6 +169,7 @@ class DegreesSize(AngularSize):
 
 class ArcminSize(AngularSize):
     """An angular size in arcminutes."""
+
     NAME = "arcminute"
     """A descriptive name."""
     INPUT_UNITS = {"'", "arcminutes", "arcminute", "arcmin", "amin", "′"}
@@ -179,11 +184,12 @@ class ArcminSize(AngularSize):
 
 class ArcsecSize(AngularSize):
     """An angular size in arcseconds."""
+
     NAME = "arcsecond"
     """A descriptive name."""
-    INPUT_UNITS = {"\"", "", "arcseconds", "arcsecond", "arcsec", "asec", "″"}
+    INPUT_UNITS = {'"', "", "arcseconds", "arcsecond", "arcsec", "asec", "″"}
     """All recognised input unit strings."""
-    OUTPUT_UNIT = "\""
+    OUTPUT_UNIT = '"'
     """The canonical output unit string."""
     FACTOR = 1
     """The scaling factor to use when representing the value using the output unit."""
@@ -193,11 +199,12 @@ class ArcsecSize(AngularSize):
 
 class MilliarcsecSize(AngularSize):
     """An angular size in milliarcseconds."""
+
     NAME = "milliarcsecond"
     """A descriptive name."""
     INPUT_UNITS = {"milliarcseconds", "milliarcsecond", "milliarcsec", "mas"}
     """All recognised input unit strings."""
-    OUTPUT_UNIT = "\""
+    OUTPUT_UNIT = '"'
     """The canonical output unit string."""
     FACTOR = 1e-3
     """The scaling factor to use when representing the value using the output unit."""
@@ -207,11 +214,12 @@ class MilliarcsecSize(AngularSize):
 
 class MicroarcsecSize(AngularSize):
     """An angular size in microarcseconds."""
+
     NAME = "microarcsecond"
     """A descriptive name."""
     INPUT_UNITS = {"microarcseconds", "microarcsecond", "microarcsec", "µas", "uas"}
     """All recognised input unit strings."""
-    OUTPUT_UNIT = "\""
+    OUTPUT_UNIT = '"'
     """The canonical output unit string."""
     FACTOR = 1e-6
     """The scaling factor to use when representing the value using the output unit."""
@@ -283,6 +291,7 @@ class WorldCoordinate:
 
 class DegreesCoordinate(WorldCoordinate):
     """A world coordinate in decimal degree format."""
+
     FMT = NumberFormat.DEGREES
     """The number format."""
     DEGREE_UNITS = DegreesSize.INPUT_UNITS
@@ -360,6 +369,7 @@ class SexagesimalCoordinate(WorldCoordinate):
         :obj:`carta.util.SexagesimalCoordinate`
             The coordinate object.
         """
+
         def to_float(strs):
             return tuple(0 if s is None else float(s) for s in strs)
 
@@ -391,6 +401,7 @@ class SexagesimalCoordinate(WorldCoordinate):
 
 class HMSCoordinate(SexagesimalCoordinate):
     """A world coordinate in HMS format."""
+
     FMT = NumberFormat.HMS
     """The number format."""
     # Temporarily allow negative H values to account for frontend custom format oddity
@@ -421,17 +432,22 @@ class HMSCoordinate(SexagesimalCoordinate):
         H, M, S = super().from_string(value, axis).as_tuple()
 
         if axis == SpatialAxis.X and not 0 <= H < 24:
-            raise ValueError(f"HMS coordinate string {value} is outside the permitted longitude range [0:00:00, 24:00:00).")
+            raise ValueError(
+                f"HMS coordinate string {value} is outside the permitted longitude range [0:00:00, 24:00:00)."
+            )
 
         if axis == SpatialAxis.Y:  # Temporary; we can make this whole option invalid
             if H < -6 or H > 6 or ((H in (-6, 6)) and (M or S)):
-                raise ValueError(f"HMS coordinate string {value} is outside the permitted latitude range [-6:00:00, 6:00:00].")
+                raise ValueError(
+                    f"HMS coordinate string {value} is outside the permitted latitude range [-6:00:00, 6:00:00]."
+                )
 
         return cls(H, M, S)
 
 
 class DMSCoordinate(SexagesimalCoordinate):
     """A world coordinate in DMS format."""
+
     FMT = NumberFormat.DMS
     """The number format."""
     REGEX = {
@@ -461,10 +477,14 @@ class DMSCoordinate(SexagesimalCoordinate):
         D, M, S = super().from_string(value, axis).as_tuple()
 
         if axis == SpatialAxis.X and not 0 <= D < 360:
-            raise ValueError(f"DMS coordinate string {value} is outside the permitted longitude range [0:00:00, 360:00:00).")
+            raise ValueError(
+                f"DMS coordinate string {value} is outside the permitted longitude range [0:00:00, 360:00:00)."
+            )
 
         if axis == SpatialAxis.Y:
             if D < -90 or D > 90 or ((D in (-90, 90)) and (M or S)):
-                raise ValueError(f"DMS coordinate string {value} is outside the permitted latitude range [-90:00:00, 90:00:00].")
+                raise ValueError(
+                    f"DMS coordinate string {value} is outside the permitted latitude range [-90:00:00, 90:00:00]."
+                )
 
         return cls(D, M, S)

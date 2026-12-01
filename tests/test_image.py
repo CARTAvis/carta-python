@@ -3,7 +3,17 @@ import pytest
 from carta.image import Image
 from carta.view import View
 from carta.util import CartaActionFailed, CartaValidationFailed, Point as Pt
-from carta.constants import ImageType, NumberFormat as NF, SpatialAxis as SA, PaletteColor as PC, BeamType as BT, SpectralSystem as SS, SpectralType as ST, SpectralUnit as SU, FrequencyUnit as FU
+from carta.constants import (
+    ImageType,
+    NumberFormat as NF,
+    SpatialAxis as SA,
+    PaletteColor as PC,
+    BeamType as BT,
+    SpectralSystem as SS,
+    SpectralType as ST,
+    SpectralUnit as SU,
+    FrequencyUnit as FU,
+)
 
 
 # FIXTURES
@@ -48,33 +58,55 @@ def session_method(session, mock_method):
 
 # CREATING AN IMAGE
 
-@pytest.mark.parametrize("args,kwargs,expected_params", [
-    # Open a plain image
-    (["subdir", "image.fits", "", False, False], {},
-     ["openFile", "/my_data/subdir", "image.fits", "", False, False]),
-    # Open an expression
-    (["subdir", '2*image.fits', "", False, True], {},
-     ["openFile", "/my_data/subdir", '2*image.fits', "", True, False]),
-    # Append a plain image
-    (["subdir", "image.fits", "", True, False], {},
-     ["appendFile", "/my_data/subdir", "image.fits", "", False, True, False]),
-    # Append an expression
-    (["subdir", "2*image.fits", "", True, True], {},
-     ["appendFile", "/my_data/subdir", "2*image.fits", "", True, True, False]),
-    # Open a plain image; update the file browser directory
-    (["subdir", "image.fits", "", False, False], {"update_directory": True},
-     ["openFile", "/my_data/subdir", "image.fits", "", False, True]),
-    # Append a plain image; don't set it to active
-    (["subdir", "image.fits", "", True, False], {"make_active": False},
-     ["appendFile", "/my_data/subdir", "image.fits", "", False, False, False]),
-])
+
+@pytest.mark.parametrize(
+    "args,kwargs,expected_params",
+    [
+        # Open a plain image
+        (
+            ["subdir", "image.fits", "", False, False],
+            {},
+            ["openFile", "/my_data/subdir", "image.fits", "", False, False],
+        ),
+        # Open an expression
+        (
+            ["subdir", "2*image.fits", "", False, True],
+            {},
+            ["openFile", "/my_data/subdir", "2*image.fits", "", True, False],
+        ),
+        # Append a plain image
+        (
+            ["subdir", "image.fits", "", True, False],
+            {},
+            ["appendFile", "/my_data/subdir", "image.fits", "", False, True, False],
+        ),
+        # Append an expression
+        (
+            ["subdir", "2*image.fits", "", True, True],
+            {},
+            ["appendFile", "/my_data/subdir", "2*image.fits", "", True, True, False],
+        ),
+        # Open a plain image; update the file browser directory
+        (
+            ["subdir", "image.fits", "", False, False],
+            {"update_directory": True},
+            ["openFile", "/my_data/subdir", "image.fits", "", False, True],
+        ),
+        # Append a plain image; don't set it to active
+        (
+            ["subdir", "image.fits", "", True, False],
+            {"make_active": False},
+            ["appendFile", "/my_data/subdir", "image.fits", "", False, False, False],
+        ),
+    ],
+)
 def test_new(session, session_call_action, session_method, args, kwargs, expected_params):
     session_method("pwd", ["/my_data"])
     session_call_action.side_effect = [123]
 
     image_object = Image.new(session, *args, **kwargs)
 
-    session_call_action.assert_called_with(*expected_params, return_path='frameInfo.fileId')
+    session_call_action.assert_called_with(*expected_params, return_path="frameInfo.fileId")
 
     assert type(image_object) is Image
     assert image_object.session == session
@@ -84,45 +116,47 @@ def test_new(session, session_call_action, session_method, args, kwargs, expecte
 # SUBOBJECTS
 
 
-@pytest.mark.parametrize("name,classname", [
-    ("raster", "Raster"),
-    ("contours", "Contours"),
-    ("vectors", "VectorOverlay"),
-    ("wcs", "ImageWCSOverlay"),
-    ("regions", "RegionSet"),
-])
+@pytest.mark.parametrize(
+    "name,classname",
+    [
+        ("raster", "Raster"),
+        ("contours", "Contours"),
+        ("vectors", "VectorOverlay"),
+        ("wcs", "ImageWCSOverlay"),
+        ("regions", "RegionSet"),
+    ],
+)
 def test_subobjects(image, name, classname):
     assert getattr(image, name).__class__.__name__ == classname
 
 
 # SIMPLE PROPERTIES TODO to be completed.
 
-@pytest.mark.parametrize("property_name,expected_path", [
-    ("file_name", "frameInfo.fileInfo.name"),
-    ("directory", "frameInfo.directory"),
-    ("width", "frameInfo.fileInfoExtended.width"),
-])
+
+@pytest.mark.parametrize(
+    "property_name,expected_path",
+    [
+        ("file_name", "frameInfo.fileInfo.name"),
+        ("directory", "frameInfo.directory"),
+        ("width", "frameInfo.fileInfoExtended.width"),
+    ],
+)
 def test_simple_properties(image, property_name, expected_path, get_value):
     getattr(image, property_name)
     get_value.assert_called_with(expected_path)
+
 
 # TODO tests for all existing functions to be filled in
 
 
 def test_make_active(image, session_call_action):
     image.make_active()
-    session_call_action.assert_called_with(
-        "setActiveImageById", ImageType.FRAME, 0
-    )
+    session_call_action.assert_called_with("setActiveImageById", ImageType.FRAME, 0)
 
 
-def test_make_spatial_reference_disables_color_blending_alert(
-    image, session_call_action
-):
+def test_make_spatial_reference_disables_color_blending_alert(image, session_call_action):
     image.make_spatial_reference()
-    session_call_action.assert_called_once_with(
-        "setSpatialReference", image._frame, False
-    )
+    session_call_action.assert_called_once_with("setSpatialReference", image._frame, False)
 
 
 def test_view_is_abstract(session):
@@ -134,9 +168,7 @@ def test_view_make_active_uses_subclass_ids(session, session_call_action):
     # Verify the shared View.make_active dispatches setActiveImageById
     # with Image.VIEW_TYPE and its stable ID exactly once.
     Image(session, 42).make_active()
-    session_call_action.assert_called_once_with(
-        "setActiveImageById", ImageType.FRAME, 42
-    )
+    session_call_action.assert_called_once_with("setActiveImageById", ImageType.FRAME, 42)
 
 
 def test_view_class_resolves_registered_subclasses():
@@ -155,26 +187,21 @@ def test_view_index_uses_subclass_ids(session, mocker):
 
 
 def test_view_subclass_requires_view_type():
-    with pytest.raises(
-        AttributeError, match="has no attribute 'VIEW_TYPE'"
-    ):
+    with pytest.raises(AttributeError, match="has no attribute 'VIEW_TYPE'"):
+
         class Dummy(View):
             pass
 
 
 def test_view_index_uses_find_view_index(session, mocker, image):
-    find = mocker.patch.object(
-        session, "_find_view_index", return_value=3
-    )
+    find = mocker.patch.object(session, "_find_view_index", return_value=3)
     # Image with image_id=0 at view index 3.
     assert image.view_index == 3
     find.assert_called_once_with(ImageType.FRAME, 0)
 
 
 def test_view_index_raises_when_missing(session, mocker):
-    mocker.patch.object(
-        session, "_find_view_index", side_effect=RuntimeError
-    )
+    mocker.patch.object(session, "_find_view_index", side_effect=RuntimeError)
     img = Image(session, 3)
     with pytest.raises(RuntimeError):
         img.view_index
@@ -241,11 +268,14 @@ def test_set_channel_valid(image, channel, call_action, property_):
     call_action.assert_called_with("setChannels", channel, image.macro("", "requiredStokes"), True)
 
 
-@pytest.mark.parametrize("channel,error_contains", [
-    (20, "must be smaller"),
-    (1.5, "not an increment of 1"),
-    (-3, "must be greater or equal"),
-])
+@pytest.mark.parametrize(
+    "channel,error_contains",
+    [
+        (20, "must be smaller"),
+        (1.5, "not an increment of 1"),
+        (-3, "must be greater or equal"),
+    ],
+)
 def test_set_channel_invalid(image, channel, error_contains, property_):
     property_("depth", 20)
 
@@ -265,14 +295,17 @@ def test_set_center_valid_pixels(image, property_, call_action, x, y):
     call_action.assert_called_with("setCenter", x, y)
 
 
-@pytest.mark.parametrize("x,y,x_fmt,y_fmt,x_norm,y_norm", [
-    ("123", "12", NF.DEGREES, NF.DEGREES, "123", "12"),
-    ("123deg", "12 deg", NF.DEGREES, NF.DEGREES, "123", "12"),
-    ("12:34:56.789", "12:34:56.789", NF.HMS, NF.DMS, "12:34:56.789", "12:34:56.789"),
-    ("12h34m56.789s", "12d34m56.789s", NF.HMS, NF.DMS, "12:34:56.789", "12:34:56.789"),
-    ("12h34m56.789s", "5h34m56.789s", NF.HMS, NF.HMS, "12:34:56.789", "5:34:56.789"),
-    ("12d34m56.789s", "12d34m56.789s", NF.DMS, NF.DMS, "12:34:56.789", "12:34:56.789"),
-])
+@pytest.mark.parametrize(
+    "x,y,x_fmt,y_fmt,x_norm,y_norm",
+    [
+        ("123", "12", NF.DEGREES, NF.DEGREES, "123", "12"),
+        ("123deg", "12 deg", NF.DEGREES, NF.DEGREES, "123", "12"),
+        ("12:34:56.789", "12:34:56.789", NF.HMS, NF.DMS, "12:34:56.789", "12:34:56.789"),
+        ("12h34m56.789s", "12d34m56.789s", NF.HMS, NF.DMS, "12:34:56.789", "12:34:56.789"),
+        ("12h34m56.789s", "5h34m56.789s", NF.HMS, NF.HMS, "12:34:56.789", "5:34:56.789"),
+        ("12d34m56.789s", "12d34m56.789s", NF.DMS, NF.DMS, "12:34:56.789", "12:34:56.789"),
+    ],
+)
 def test_set_center_valid_wcs(image, property_, mock_property, call_action, x, y, x_fmt, y_fmt, x_norm, y_norm):
     property_("valid_wcs", True)
     mock_property("carta.wcs_overlay.Numbers")("format", (x_fmt, y_fmt))
@@ -281,14 +314,17 @@ def test_set_center_valid_wcs(image, property_, mock_property, call_action, x, y
     call_action.assert_called_with("setCenterWcs", x_norm, y_norm)
 
 
-@pytest.mark.parametrize("x,y,wcs,x_fmt,y_fmt,error_contains", [
-    ("abc", "def", True, NF.DEGREES, NF.DEGREES, "Invalid function parameter"),
-    ("123", "123", False, NF.DEGREES, NF.DEGREES, "does not contain valid WCS information"),
-    ("123", "123", True, NF.HMS, NF.DMS, "does not match expected format"),
-    ("123", "123", True, NF.DEGREES, NF.DMS, "does not match expected format"),
-    (123, "123", True, NF.DEGREES, NF.DEGREES, "Cannot mix image and world coordinates"),
-    ("123", 123, True, NF.DEGREES, NF.DEGREES, "Cannot mix image and world coordinates"),
-])
+@pytest.mark.parametrize(
+    "x,y,wcs,x_fmt,y_fmt,error_contains",
+    [
+        ("abc", "def", True, NF.DEGREES, NF.DEGREES, "Invalid function parameter"),
+        ("123", "123", False, NF.DEGREES, NF.DEGREES, "does not contain valid WCS information"),
+        ("123", "123", True, NF.HMS, NF.DMS, "does not match expected format"),
+        ("123", "123", True, NF.DEGREES, NF.DMS, "does not match expected format"),
+        (123, "123", True, NF.DEGREES, NF.DEGREES, "Cannot mix image and world coordinates"),
+        ("123", 123, True, NF.DEGREES, NF.DEGREES, "Cannot mix image and world coordinates"),
+    ],
+)
 def test_set_center_invalid(image, property_, mock_property, call_action, x, y, wcs, x_fmt, y_fmt, error_contains):
     property_("width", 200)
     property_("height", 200)
@@ -301,15 +337,18 @@ def test_set_center_invalid(image, property_, mock_property, call_action, x, y, 
 
 
 @pytest.mark.parametrize("axis", [SA.X, SA.Y])
-@pytest.mark.parametrize("val,action,norm", [
-    (123, "zoomToSize{0}", 123.0),
-    ("123arcsec", "zoomToSize{0}Wcs", "123\""),
-    ("123\"", "zoomToSize{0}Wcs", "123\""),
-    ("123", "zoomToSize{0}Wcs", "123\""),
-    ("123arcmin", "zoomToSize{0}Wcs", "123'"),
-    ("123deg", "zoomToSize{0}Wcs", "123deg"),
-    ("123 deg", "zoomToSize{0}Wcs", "123deg"),
-])
+@pytest.mark.parametrize(
+    "val,action,norm",
+    [
+        (123, "zoomToSize{0}", 123.0),
+        ("123arcsec", "zoomToSize{0}Wcs", '123"'),
+        ('123"', "zoomToSize{0}Wcs", '123"'),
+        ("123", "zoomToSize{0}Wcs", '123"'),
+        ("123arcmin", "zoomToSize{0}Wcs", "123'"),
+        ("123deg", "zoomToSize{0}Wcs", "123deg"),
+        ("123 deg", "zoomToSize{0}Wcs", "123deg"),
+    ],
+)
 def test_zoom_to_size(image, property_, call_action, axis, val, action, norm):
     property_("valid_wcs", True)
     image.zoom_to_size(val, axis)
@@ -317,11 +356,14 @@ def test_zoom_to_size(image, property_, call_action, axis, val, action, norm):
 
 
 @pytest.mark.parametrize("axis", [SA.X, SA.Y])
-@pytest.mark.parametrize("val,wcs,error_contains", [
-    ("123px", True, "Invalid function parameter"),
-    ("abc", True, "Invalid function parameter"),
-    ("123arcsec", False, "does not contain valid WCS information"),
-])
+@pytest.mark.parametrize(
+    "val,wcs,error_contains",
+    [
+        ("123px", True, "Invalid function parameter"),
+        ("abc", True, "Invalid function parameter"),
+        ("123arcsec", False, "does not contain valid WCS information"),
+    ],
+)
 def test_zoom_to_size_invalid(image, property_, axis, val, wcs, error_contains):
     property_("valid_wcs", wcs)
     with pytest.raises(Exception) as e:
@@ -355,19 +397,25 @@ def test_to_world_coordinate_points_invalid(image):
     assert "not a pair of numbers" in str(e.value)
 
 
-@pytest.mark.parametrize("size,axis,expected_call", [
-    ("100\"", SA.X, ("getImageXValueFromArcsec", 100)),
-    ("100\"", SA.Y, ("getImageYValueFromArcsec", 100)),
-])
+@pytest.mark.parametrize(
+    "size,axis,expected_call",
+    [
+        ('100"', SA.X, ("getImageXValueFromArcsec", 100)),
+        ('100"', SA.Y, ("getImageYValueFromArcsec", 100)),
+    ],
+)
 def test_from_angular_size(image, call_action, size, axis, expected_call):
     image.from_angular_size(size, axis)
     call_action.assert_called_with(*expected_call)
 
 
-@pytest.mark.parametrize("size,error_contains", [
-    (100, "a string was expected"),
-    ("100abc", "not an angular size"),
-])
+@pytest.mark.parametrize(
+    "size,error_contains",
+    [
+        (100, "a string was expected"),
+        ("100abc", "not an angular size"),
+    ],
+)
 def test_from_angular_size_invalid(image, size, error_contains):
     with pytest.raises(CartaValidationFailed) as e:
         image.from_angular_size(size, SA.X)
@@ -377,26 +425,31 @@ def test_from_angular_size_invalid(image, size, error_contains):
 def test_from_angular_size_points(mocker, image, method):
     mock_from_angular_size = method("from_angular_size", [1, 2, 3, 4])
     points = image.from_angular_size_points([("1", "2"), ("3", "4")])
-    mock_from_angular_size.assert_has_calls([
-        mocker.call("1", SA.X),
-        mocker.call("2", SA.Y),
-        mocker.call("3", SA.X),
-        mocker.call("4", SA.Y),
-    ])
+    mock_from_angular_size.assert_has_calls(
+        [
+            mocker.call("1", SA.X),
+            mocker.call("2", SA.Y),
+            mocker.call("3", SA.X),
+            mocker.call("4", SA.Y),
+        ]
+    )
     assert points == [(1, 2), (3, 4)]
 
 
 def test_to_angular_size_points(mocker, image, call_action):
     call_action.side_effect = [{"x": "1", "y": "2"}, {"x": "3", "y": "4"}]
     points = image.to_angular_size_points([(1, 2), (3, 4)])
-    call_action.assert_has_calls([
-        mocker.call("getWcsSizeInArcsec", Pt(1, 2)),
-        mocker.call("getWcsSizeInArcsec", Pt(3, 4)),
-    ])
+    call_action.assert_has_calls(
+        [
+            mocker.call("getWcsSizeInArcsec", Pt(1, 2)),
+            mocker.call("getWcsSizeInArcsec", Pt(3, 4)),
+        ]
+    )
     assert points == [("1", "2"), ("3", "4")]
 
 
 # PER-IMAGE WCS
+
 
 def test_set_custom_colorbar_label(session, image, call_action, mock_method):
     label_set_custom_text = mock_method(session.wcs.colorbar.label)("set_custom_text", None)
@@ -428,19 +481,23 @@ def test_title(image, get_value):
 
 def test_beam_set_position(mocker, image, session_call_action):
     image.wcs.beam.set_position(2, 3)
-    session_call_action.assert_has_calls([
-        mocker.call("frameMap[0].overlayBeamSettings.setShiftX", 2),
-        mocker.call("frameMap[0].overlayBeamSettings.setShiftY", 3),
-    ])
+    session_call_action.assert_has_calls(
+        [
+            mocker.call("frameMap[0].overlayBeamSettings.setShiftX", 2),
+            mocker.call("frameMap[0].overlayBeamSettings.setShiftY", 3),
+        ]
+    )
 
 
 def test_beam_position(mocker, image, session_get_value):
     session_get_value.side_effect = [2, 3]
     pos_x, pos_y = image.wcs.beam.position
-    session_get_value.assert_has_calls([
-        mocker.call("frameMap[0].overlayBeamSettings.shiftX", return_path=None),
-        mocker.call("frameMap[0].overlayBeamSettings.shiftY", return_path=None),
-    ])
+    session_get_value.assert_has_calls(
+        [
+            mocker.call("frameMap[0].overlayBeamSettings.shiftX", return_path=None),
+            mocker.call("frameMap[0].overlayBeamSettings.shiftY", return_path=None),
+        ]
+    )
     assert pos_x == 2
     assert pos_y == 3
 
@@ -477,10 +534,12 @@ def test_beam_set_visible(image, session_call_action):
 def test_beam_show_hide(mocker, image, session_call_action):
     image.wcs.beam.show()
     image.wcs.beam.hide()
-    session_call_action.assert_has_calls([
-        mocker.call("frameMap[0].overlayBeamSettings.setVisible", True),
-        mocker.call("frameMap[0].overlayBeamSettings.setVisible", False),
-    ])
+    session_call_action.assert_has_calls(
+        [
+            mocker.call("frameMap[0].overlayBeamSettings.setVisible", True),
+            mocker.call("frameMap[0].overlayBeamSettings.setVisible", False),
+        ]
+    )
 
 
 def test_beam_visible(image, session_get_value):
@@ -510,14 +569,27 @@ def test_spectral_systems_supported(image, get_value):
 
 
 def test_spectral_coordinate_types_supported(image, get_value):
-    get_value.side_effect = [{"one": {'type': 'AWAV', 'unit': 'Angstrom'}, "two": {'type': 'AWAV', 'unit': 'm'}, "three": {'type': 'FREQ', 'unit': 'GHz'}}]
+    get_value.side_effect = [
+        {
+            "one": {"type": "AWAV", "unit": "Angstrom"},
+            "two": {"type": "AWAV", "unit": "m"},
+            "three": {"type": "FREQ", "unit": "GHz"},
+        }
+    ]
     types = image.spectral_coordinate_types_supported
     get_value.assert_called_with("spectralCoordsSupported")
     assert types == {ST.AWAV, ST.FREQ}
 
 
 def test_spectral_coordinate_types_supported_ignores_unsupported_types(image, get_value):
-    get_value.side_effect = [{"one": {'type': 'CHANNEL', 'unit': ''}, "two": {'type': None, 'unit': ''}, "three": {'type': 'NATIVE', 'unit': ''}, "four": {'type': 'FREQ', 'unit': 'GHz'}}]
+    get_value.side_effect = [
+        {
+            "one": {"type": "CHANNEL", "unit": ""},
+            "two": {"type": None, "unit": ""},
+            "three": {"type": "NATIVE", "unit": ""},
+            "four": {"type": "FREQ", "unit": "GHz"},
+        }
+    ]
     assert image.spectral_coordinate_types_supported == {ST.FREQ}
 
 
@@ -598,16 +670,21 @@ def test_set_spectral_coordinate_rejects_contract_only_units(image, property_, c
     call_action.assert_not_called()
 
 
-@pytest.mark.parametrize("args,expected_unit", [
-    ([230.538], "GHz"),
-    ([230538, FU.MHZ], "MHz"),
-])
+@pytest.mark.parametrize(
+    "args,expected_unit",
+    [
+        ([230.538], "GHz"),
+        ([230538, FU.MHZ], "MHz"),
+    ],
+)
 def test_set_rest_frequency(mocker, image, call_action, args, expected_unit):
     image.set_rest_frequency(*args)
-    call_action.assert_has_calls([
-        mocker.call("restFreqStore.setCustomUnit", expected_unit),
-        mocker.call("restFreqStore.setCustomVal", args[0]),
-    ])
+    call_action.assert_has_calls(
+        [
+            mocker.call("restFreqStore.setCustomUnit", expected_unit),
+            mocker.call("restFreqStore.setCustomVal", args[0]),
+        ]
+    )
 
 
 @pytest.mark.parametrize("args", [[0], [-1], [1, "km/s"]])

@@ -3,12 +3,25 @@
 Image objects should not be instantiated directly, and should only be created through methods on the :obj:`carta.session.Session` object.
 """
 
-
 from .constants import FrequencyUnit, ImageType, Polarization, SpatialAxis, SpectralSystem, SpectralType, SpectralUnit
 from .view import View
 from .util import Macro, cached, BasePathMixin, CartaScriptingException, Point as Pt
 from .units import AngularSize, WorldCoordinate
-from .validation import validate, Number, Constant, Boolean, Evaluate, Attr, Attrs, OneOf, Size, Coordinate, NoneOr, IterableOf, Point
+from .validation import (
+    validate,
+    Number,
+    Constant,
+    Boolean,
+    Evaluate,
+    Attr,
+    Attrs,
+    OneOf,
+    Size,
+    Coordinate,
+    NoneOr,
+    IterableOf,
+    Point,
+)
 from .metadata import parse_header
 from .raster import Raster
 from .contours import Contours
@@ -21,7 +34,13 @@ from .generation import MomentImages, PvImages
 # These members exist to match the frontend contract, but setting them through
 # the wrapper is not supported yet.
 UNSUPPORTED_SPECTRAL_TYPES = (SpectralType.CHANNEL, SpectralType.NATIVE)
-UNSUPPORTED_SPECTRAL_UNITS = (SpectralUnit.M_SQUARE, SpectralUnit.MM_SQUARE, SpectralUnit.UM_SQUARE, SpectralUnit.NM_SQUARE, SpectralUnit.ANGSTROM_SQUARE)
+UNSUPPORTED_SPECTRAL_UNITS = (
+    SpectralUnit.M_SQUARE,
+    SpectralUnit.MM_SQUARE,
+    SpectralUnit.UM_SQUARE,
+    SpectralUnit.NM_SQUARE,
+    SpectralUnit.ANGSTROM_SQUARE,
+)
 
 
 class Image(View, BasePathMixin):
@@ -81,7 +100,9 @@ class Image(View, BasePathMixin):
         return self.image_id
 
     @classmethod
-    def new(cls, session, directory, file_name, hdu, append, image_arithmetic, make_active=True, update_directory=False):
+    def new(
+        cls, session, directory, file_name, hdu, append, image_arithmetic, make_active=True, update_directory=False
+    ):
         """Open or append a new image in the session and return an image object associated with it.
 
         This method should not be used directly. It is wrapped by :obj:`carta.session.Session.open_image`, :obj:`carta.session.Session.open_complex_image` and :obj:`carta.session.Session.open_LEL_image`.
@@ -189,7 +210,7 @@ class Image(View, BasePathMixin):
             The shape of the image; dimensions ordered with width last.
 
         """
-        return list(reversed([self.width, self.height, self.depth, self.num_polarizations][:self.ndim]))
+        return list(reversed([self.width, self.height, self.depth, self.num_polarizations][: self.ndim]))
 
     @property
     @cached
@@ -399,7 +420,9 @@ class Image(View, BasePathMixin):
 
         else:
             if not self.valid_wcs:
-                raise ValueError("Cannot parse world coordinates. This image does not contain valid WCS information. Please use image coordinates (in pixels) instead.")
+                raise ValueError(
+                    "Cannot parse world coordinates. This image does not contain valid WCS information. Please use image coordinates (in pixels) instead."
+                )
 
             number_format_x, number_format_y = self.session.wcs.numbers.format
             x_value = WorldCoordinate.with_format(number_format_x).from_string(x, SpatialAxis.X)
@@ -428,7 +451,9 @@ class Image(View, BasePathMixin):
             self.call_action(f"zoomToSize{axis.upper()}", size)
         else:
             if not self.valid_wcs:
-                raise ValueError("Cannot parse angular size. This image does not contain valid WCS information. Please use a pixel size instead.")
+                raise ValueError(
+                    "Cannot parse angular size. This image does not contain valid WCS information. Please use a pixel size instead."
+                )
             self.call_action(f"zoomToSize{axis.upper()}Wcs", str(AngularSize.from_string(size)))
 
     @validate(Number(), Boolean())
@@ -482,7 +507,7 @@ class Image(View, BasePathMixin):
         set of :obj:`carta.constants.SpectralType`
             The supported spectral coordinate types.
         """
-        types = {v['type'] for v in self.get_value("spectralCoordsSupported").values()} - {"CHANNEL", "NATIVE", None}
+        types = {v["type"] for v in self.get_value("spectralCoordsSupported").values()} - {"CHANNEL", "NATIVE", None}
         return {SpectralType(t) for t in types}
 
     @validate(Constant(SpectralSystem))
@@ -508,7 +533,10 @@ class Image(View, BasePathMixin):
             raise ValueError(f"Cannot set spectral system. Unsupported system: {spectral_system}.")
         self.call_action("setSpectralSystem", spectral_system)
 
-    @validate(Constant(SpectralType, exclude=UNSUPPORTED_SPECTRAL_TYPES), NoneOr(Constant(SpectralUnit, exclude=UNSUPPORTED_SPECTRAL_UNITS)))
+    @validate(
+        Constant(SpectralType, exclude=UNSUPPORTED_SPECTRAL_TYPES),
+        NoneOr(Constant(SpectralUnit, exclude=UNSUPPORTED_SPECTRAL_UNITS)),
+    )
     def set_spectral_coordinate(self, spectral_type, spectral_unit=None):
         """Set the coordinate type and unit used for the spectral axis in the image viewer.
 
@@ -646,7 +674,9 @@ class Image(View, BasePathMixin):
         """
         converted_points = []
         for x, y in points:
-            converted_points.append((self.from_angular_size(x, SpatialAxis.X), self.from_angular_size(y, SpatialAxis.Y)))
+            converted_points.append(
+                (self.from_angular_size(x, SpatialAxis.X), self.from_angular_size(y, SpatialAxis.Y))
+            )
         return converted_points
 
     @validate(IterableOf(Point.NumericPoint()))

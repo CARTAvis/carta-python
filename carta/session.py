@@ -22,7 +22,7 @@ from .constants import (
     VersionMismatchAction,
 )
 from .backend import Backend, _BackendParams, _EXECUTABLE_PATH, _stop_after_error
-from .token import _ANY_TOKEN, _BACKEND_TOKEN
+from .token import _ANY_TOKEN, _BACKEND_TOKEN, _url_for_display
 from .error_messages import (
     format_frontend_version_unavailable_error,
     format_session_validation_error,
@@ -46,7 +46,20 @@ from .util import (
     logger,
     Point as Pt,
 )
-from .validation import validate, String, Number, Color, Constant, Boolean, NoneOr, IterableOf, InstanceOf, MapOf, Union, Parameter
+from .validation import (
+    validate,
+    String,
+    Number,
+    Color,
+    Constant,
+    Boolean,
+    NoneOr,
+    IterableOf,
+    InstanceOf,
+    MapOf,
+    Union,
+    Parameter,
+)
 from .version import (
     action_failure_compatibility_suggestions,
     latest_compatibility,
@@ -87,6 +100,11 @@ class Session:
 
     The session object can be used to create image objects, which provide analogous convenience methods for functionality associated with individual images.
 
+    The session object can be used as a context manager. When the ``with`` block ends, also because of an exception, :obj:`carta.session.Session.close` is called. This shuts down only the browser and the backend process that this object started; a session from :obj:`carta.session.Session.interact` is left running, and with :obj:`carta.session.Session.start_and_interact` the frontend in the user's browser is left without a backend. For example::
+
+        with Session.start_and_create(Chrome()) as session:
+            session.open_image("image.fits")
+
     Parameters
     ----------
     session_id : integer
@@ -125,13 +143,45 @@ class Session:
         self._browser = browser
         self._backend = backend
 
+    def __enter__(self):
+        """Return this session, so that it can be used in a ``with`` statement."""
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        """Close this session at the end of a ``with`` block.
+
+        An exception raised in the block is not suppressed. If :obj:`carta.session.Session.close` also raises, the original exception is kept as the context of the new one.
+        """
+        self.close()
+
     def __del__(self):
         """Delete this session object."""
+        # If __init__ failed, close() would fail on the missing attributes. _protocol is
+        # checked too because close() may also use the protocol.
+        if not all(hasattr(self, name) for name in ("_protocol", "_browser", "_backend")):
+            return
         self.close()
 
     @classmethod
-    @validate(String(), Union(Number.ID, String(regex=r"^[0-9]+$")), _ANY_TOKEN, Boolean(), NoneOr(InstanceOf(Backend)), Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
-    def interact(cls, frontend_url, session_id, token=None, debug_no_auth=False, backend=None, connection_check_timeout=10, version_mismatch_action=VersionMismatchAction.ERROR):
+    @validate(
+        String(),
+        Union(Number.ID, String(regex=r"^[0-9]+$")),
+        _ANY_TOKEN,
+        Boolean(),
+        NoneOr(InstanceOf(Backend)),
+        Number(min=0, interval=Number.EXCLUDE),
+        Constant(VersionMismatchAction),
+    )
+    def interact(
+        cls,
+        frontend_url,
+        session_id,
+        token=None,
+        debug_no_auth=False,
+        backend=None,
+        connection_check_timeout=10,
+        version_mismatch_action=VersionMismatchAction.ERROR,
+    ):
         """Interact with an existing CARTA frontend session.
 
         Parameters
@@ -182,8 +232,27 @@ class Session:
         return session
 
     @classmethod
-    @validate(_EXECUTABLE_PATH, NoneOr(String()), _BackendParams(), _BACKEND_TOKEN, Number(min=0), Number(min=0), Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
-    def start_and_interact(cls, executable_path="carta", remote_host=None, params=tuple(), token=None, frontend_url_timeout=10, session_creation_timeout=10, connection_check_timeout=10, version_mismatch_action=VersionMismatchAction.ERROR):
+    @validate(
+        _EXECUTABLE_PATH,
+        NoneOr(String()),
+        _BackendParams(),
+        _BACKEND_TOKEN,
+        Number(min=0),
+        Number(min=0),
+        Number(min=0, interval=Number.EXCLUDE),
+        Constant(VersionMismatchAction),
+    )
+    def start_and_interact(
+        cls,
+        executable_path="carta",
+        remote_host=None,
+        params=tuple(),
+        token=None,
+        frontend_url_timeout=10,
+        session_creation_timeout=10,
+        connection_check_timeout=10,
+        version_mismatch_action=VersionMismatchAction.ERROR,
+    ):
         """Start a new CARTA backend instance and interact with the default CARTA frontend session which is created automatically in the user's browser. This method cannot be used with a CARTA controller instance.
 
         Parameters
@@ -229,7 +298,14 @@ class Session:
             does not satisfy the minimum requirement, and
             ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-        backend = Backend(("--enable_scripting", *params), executable_path, remote_host, token, frontend_url_timeout, session_creation_timeout)
+        backend = Backend(
+            ("--enable_scripting", *params),
+            executable_path,
+            remote_host,
+            token,
+            frontend_url_timeout,
+            session_creation_timeout,
+        )
         try:
             started = backend.start()
         except BaseException:
@@ -258,8 +334,25 @@ class Session:
             raise
 
     @classmethod
-    @validate(_BrowserInstance(), String(), _ANY_TOKEN, Number(min=0), Boolean(), Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
-    def create(cls, browser, frontend_url, token=None, timeout=10, debug_no_auth=False, connection_check_timeout=10, version_mismatch_action=VersionMismatchAction.ERROR):
+    @validate(
+        _BrowserInstance(),
+        String(),
+        _ANY_TOKEN,
+        Number(min=0),
+        Boolean(),
+        Number(min=0, interval=Number.EXCLUDE),
+        Constant(VersionMismatchAction),
+    )
+    def create(
+        cls,
+        browser,
+        frontend_url,
+        token=None,
+        timeout=10,
+        debug_no_auth=False,
+        connection_check_timeout=10,
+        version_mismatch_action=VersionMismatchAction.ERROR,
+    ):
         """Connect to an existing CARTA backend or CARTA controller instance and create a new session.
 
         Parameters
@@ -312,8 +405,29 @@ class Session:
         )
 
     @classmethod
-    @validate(_BrowserInstance(), _EXECUTABLE_PATH, NoneOr(String()), _BackendParams(), Number(min=0), _BACKEND_TOKEN, Number(min=0), Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
-    def start_and_create(cls, browser, executable_path="carta", remote_host=None, params=tuple(), timeout=10, token=None, frontend_url_timeout=10, connection_check_timeout=10, version_mismatch_action=VersionMismatchAction.ERROR):
+    @validate(
+        _BrowserInstance(),
+        _EXECUTABLE_PATH,
+        NoneOr(String()),
+        _BackendParams(),
+        Number(min=0),
+        _BACKEND_TOKEN,
+        Number(min=0),
+        Number(min=0, interval=Number.EXCLUDE),
+        Constant(VersionMismatchAction),
+    )
+    def start_and_create(
+        cls,
+        browser,
+        executable_path="carta",
+        remote_host=None,
+        params=tuple(),
+        timeout=10,
+        token=None,
+        frontend_url_timeout=10,
+        connection_check_timeout=10,
+        version_mismatch_action=VersionMismatchAction.ERROR,
+    ):
         """Start a new CARTA backend instance and create a new session. This method cannot be used with a CARTA controller instance (which already starts and stops backend instances for the user on demand).
 
         Parameters
@@ -372,7 +486,7 @@ class Session:
 
     def __repr__(self):
         """A human-readable representation of this session object."""
-        uri = self._protocol.frontend_url if self._protocol else None
+        uri = _url_for_display(self._protocol.frontend_url) if self._protocol else None
         try:
             version = self.carta_version
         except (AttributeError, CartaScriptingException):
@@ -590,10 +704,14 @@ class Session:
             The opened image.
         """
         directory, file_name = posixpath.split(path)
-        return Image.new(self, directory, file_name, hdu, append, False, make_active=make_active, update_directory=update_directory)
+        return Image.new(
+            self, directory, file_name, hdu, append, False, make_active=make_active, update_directory=update_directory
+        )
 
     @validate(String(), Constant(ComplexComponent), Boolean(), Boolean(), Boolean())
-    def open_complex_image(self, path, component=ComplexComponent.AMPLITUDE, append=False, make_active=True, update_directory=False):
+    def open_complex_image(
+        self, path, component=ComplexComponent.AMPLITUDE, append=False, make_active=True, update_directory=False
+    ):
         """Open or append a new complex-valued image.
 
         Parameters
@@ -616,7 +734,9 @@ class Session:
         """
         directory, file_name = posixpath.split(path)
         expression = f'{component}("{file_name}")'
-        return Image.new(self, directory, expression, "", append, True, make_active=make_active, update_directory=update_directory)
+        return Image.new(
+            self, directory, expression, "", append, True, make_active=make_active, update_directory=update_directory
+        )
 
     @validate(String(), String(), Boolean(), Boolean(), Boolean())
     def open_LEL_image(self, expression, directory=".", append=False, make_active=True, update_directory=False):
@@ -640,7 +760,9 @@ class Session:
         :obj:`carta.image.Image`
             The opened image.
         """
-        return Image.new(self, directory, expression, "", append, True, make_active=make_active, update_directory=update_directory)
+        return Image.new(
+            self, directory, expression, "", append, True, make_active=make_active, update_directory=update_directory
+        )
 
     @validate(IterableOf(String()), Boolean())
     def open_images(self, image_paths, append=False):
@@ -694,7 +816,9 @@ class Session:
             for stokes, path in image_paths.items():
                 directory, file_name = posixpath.split(path)
                 directory = self.resolve_file_path(directory)
-                stokes_images.append({"directory": directory, "file": file_name, "hdu": "", "polarizationType": stokes.proto_index})
+                stokes_images.append(
+                    {"directory": directory, "file": file_name, "hdu": "", "polarizationType": stokes.proto_index}
+                )
         else:
             stokes_guesses = set()
 
@@ -705,13 +829,17 @@ class Session:
                 stokes_guess = self.call_action("fileBrowserStore.getStokesFile", directory, file_name, "")
 
                 if not stokes_guess:
-                    raise ValueError(f"Could not deduce polarization for {path}. Please use a dictionary to specify the polarization mapping explicitly.")
+                    raise ValueError(
+                        f"Could not deduce polarization for {path}. Please use a dictionary to specify the polarization mapping explicitly."
+                    )
 
                 stokes_guesses.add(stokes_guess["polarizationType"])
                 stokes_images.append(stokes_guess)
 
             if len(stokes_guesses) < len(stokes_images):
-                raise ValueError("Duplicate polarizations deduced for provided images. Please use a dictionary to specify the polarization mapping explicitly.")
+                raise ValueError(
+                    "Duplicate polarizations deduced for provided images. Please use a dictionary to specify the polarization mapping explicitly."
+                )
 
         output_directory = self.pwd()
         output_hdu = ""
@@ -858,7 +986,9 @@ class Session:
         list of :obj:`carta.color_blending.ColorBlending`
             The requested color blending images.
         """
-        remote_ids = self.call_action("imageViewConfigStore.getImageIdsByType", ImageType.COLOR_BLENDING, response_expected=True)
+        remote_ids = self.call_action(
+            "imageViewConfigStore.getImageIdsByType", ImageType.COLOR_BLENDING, response_expected=True
+        )
 
         if color_blending_ids is None:
             color_blending_ids = remote_ids
@@ -1229,7 +1359,7 @@ class Session:
         background_color : {1}
             The background color. By default the background will be transparent.
         """
-        with open(file_name, 'wb') as f:
+        with open(file_name, "wb") as f:
             f.write(self.rendered_view_data(background_color))
 
     def close(self):
@@ -1238,6 +1368,8 @@ class Session:
         If this session opened a CARTA frontend session in a headless browser, this method will close the browser together with that session. If this session is interacting with a session running in an external browser, that browser session will be unaffected. This includes the new CARTA frontend session which is started automatically when :obj:`carta.session.Session.start_and_interact` is used: that frontend session is opened in the user's browser, which is not controlled by this object.
 
         If this session started a new backend process, this method will stop that process. If this session is interacting with an externally started backend process, that process will be unaffected.
+
+        This method also closes the HTTP connections that this session uses to send requests to the backend. Requests sent after this method is called open new connections.
 
         Calling this method more than once has no further effect. It is also called when the session object is garbage collected, which may happen some time after the last reference to it is removed.
         """
@@ -1255,5 +1387,10 @@ class Session:
             if browser is not None:
                 browser.close()
         finally:
-            if backend is not None:
-                backend.stop()
+            try:
+                if backend is not None:
+                    backend.stop()
+            finally:
+                # Close the HTTP connections even if the steps above fail.
+                if self._protocol is not None:
+                    self._protocol.close()
