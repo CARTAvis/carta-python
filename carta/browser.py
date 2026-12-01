@@ -131,6 +131,7 @@ class Browser:
         """
 
         _require_selenium()
+        protocol = None
         try:
             protocol = Protocol(frontend_url, token, debug_no_auth=debug_no_auth)
 
@@ -145,6 +146,11 @@ class Browser:
         except BaseException:
             # Close the browser on any failure, including KeyboardInterrupt, so no driver process is left behind.
             self._close_after_error()
+            if protocol is not None:
+                try:
+                    protocol.close()
+                except Exception:
+                    pass
             raise
         session._attach_resources(browser=self, backend=backend)
         return session
