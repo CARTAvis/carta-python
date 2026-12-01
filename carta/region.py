@@ -6,7 +6,16 @@ Region and annotation objects should not be instantiated directly, and should on
 import posixpath
 import math
 
-from .util import Macro, BasePathMixin, Point as Pt, cached, CartaBadID, CartaBadResponse, CartaValidationFailed
+from .util import (
+    Macro,
+    BasePathMixin,
+    Point as Pt,
+    cached,
+    CartaActionFailed,
+    CartaBadID,
+    CartaBadResponse,
+    CartaValidationFailed,
+)
 from .constants import (
     FileType,
     RegionType,
@@ -101,7 +110,7 @@ class RegionSet(BasePathMixin):
         """
         try:
             region_type = self.get_value(f"regionMap[{region_id}]", return_path="regionType")
-        except CartaBadResponse as e:
+        except (CartaActionFailed, CartaBadResponse) as e:
             raise CartaBadID(f"Could not find region with ID {region_id}.") from e
         return Region.existing(region_type, self, region_id)
 

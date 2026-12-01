@@ -265,6 +265,8 @@ Creating a new interactive session
 
         .. code-block:: python
 
+            from carta import Session, Chrome, ControllerToken
+
             session = Session.create(Chrome(headless=False), "FRONTEND URL", ControllerToken.from_file("path/to/token"))
 
         You can also create a custom :obj:`carta.browser.Browser` object with any appropriate browser executable and driver and any commandline parameters.

@@ -1125,6 +1125,11 @@ class Session:
         -------
         :obj:`carta.image.Image`
             The image with the specified ID.
+
+        Raises
+        ------
+        CartaBadID
+            If no image with the specified ID is open.
         """
         return self.view_by_id(image_id=image_id)
 

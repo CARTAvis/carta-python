@@ -12,7 +12,7 @@ from carta.constants import (
     TextPosition as TP,
     SpatialAxis as SA,
 )
-from carta.util import Point as Pt, Macro, CartaBadID, CartaBadResponse, CartaValidationFailed
+from carta.util import Point as Pt, Macro, CartaActionFailed, CartaBadID, CartaBadResponse, CartaValidationFailed
 
 # FIXTURES
 
@@ -146,8 +146,9 @@ def test_regionset_get(mocker, image, regionset_get_value):
     mock_existing.assert_called_with(RT.RECTANGLE, image.regions, 1)
 
 
-def test_regionset_get_missing_region(image, regionset_get_value):
-    regionset_get_value.side_effect = CartaBadResponse("no region")
+@pytest.mark.parametrize("error", [CartaBadResponse("no region"), CartaActionFailed("no region")])
+def test_regionset_get_missing_region(image, regionset_get_value, error):
+    regionset_get_value.side_effect = error
 
     with pytest.raises(CartaBadID, match="Could not find region with ID 7"):
         image.regions.get(7)
