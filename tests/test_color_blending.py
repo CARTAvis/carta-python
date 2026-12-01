@@ -6,7 +6,7 @@ from carta.constants import ColormapSet as CMS
 from carta.constants import ImageType
 from carta.constants import SpatialAxis as SA
 from carta.image import Image
-from carta.util import CartaActionFailed, CartaValidationFailed, Macro
+from carta.util import CartaActionFailed, CartaBadID, CartaValidationFailed, Macro
 
 # FIXTURES
 
@@ -91,7 +91,7 @@ def test_layer_repr_closed_when_image_not_in_views(session, color_blending, laye
     mocker.patch.object(
         session,
         "_find_view_index",
-        side_effect=RuntimeError("not in views"),
+        side_effect=CartaBadID("not in views"),
     )
     r = repr(Layer(color_blending, 3))
     assert r == ("[Closed] Layer(view_index=None, color_blending_id=0, layer_id=3)")
@@ -187,9 +187,9 @@ def test_layer_view_index_raises_when_image_not_in_views(session, color_blending
     mocker.patch.object(
         session,
         "_find_view_index",
-        side_effect=RuntimeError("not in views"),
+        side_effect=CartaBadID("not in views"),
     )
-    with pytest.raises(RuntimeError):
+    with pytest.raises(CartaBadID):
         Layer(color_blending, 3).view_index
 
 
@@ -241,7 +241,7 @@ def test_color_blending_repr_closed_when_not_in_views(session, color_blending, m
     mocker.patch.object(
         session,
         "call_action",
-        side_effect=RuntimeError("not in views"),
+        side_effect=CartaBadID("not in views"),
     )
     r = repr(color_blending)
     assert r == ("[Closed] ColorBlending(view_index=None, color_blending_id=0)")
@@ -276,7 +276,7 @@ def test_color_blending_view_index(session, color_blending, session_call_action)
 
 def test_color_blending_view_index_raises_when_missing(session, color_blending, session_call_action):
     session_call_action.return_value = -1
-    with pytest.raises(RuntimeError):
+    with pytest.raises(CartaBadID):
         color_blending.view_index
 
 

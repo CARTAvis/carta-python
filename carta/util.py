@@ -27,7 +27,7 @@ class CartaBadSession(CartaScriptingException):
 
 
 class CartaBadID(CartaScriptingException):
-    """A session ID is invalid."""
+    """An ID (such as a session, image, color blending, or view ID) is invalid or could not be found."""
 
     pass
 

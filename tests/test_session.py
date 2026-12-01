@@ -722,7 +722,7 @@ def test_images_uses_frame_names_for_explicit_ids(session, get_value):
 def test_images_list_all_closed_explicit_ids(session, get_value):
     get_value.return_value = [10]
 
-    with pytest.raises(RuntimeError) as exc_info:
+    with pytest.raises(CartaBadID) as exc_info:
         session.images(image_ids=[30, 10, 20])
 
     assert str(exc_info.value) == "No images with image_ids [30, 20] are open."
@@ -759,7 +759,7 @@ def test_color_blendings_uses_type_helper_for_explicit_ids(session, call_action)
 def test_color_blendings_type_helper_rejects_closed_explicit_ids(session, call_action):
     call_action.return_value = [3]
 
-    with pytest.raises(RuntimeError) as exc_info:
+    with pytest.raises(CartaBadID) as exc_info:
         session.color_blendings([7, 3, 5])
 
     assert str(exc_info.value) == "No color blendings with color_blending_ids [7, 5] are open."
@@ -794,7 +794,7 @@ def test_find_view_index_single_round_trip(session, call_action):
 
 def test_find_view_index_raises_when_missing(session, call_action):
     call_action.return_value = -1
-    with pytest.raises(RuntimeError):
+    with pytest.raises(CartaBadID):
         session._find_view_index(ImageType.FRAME, 99)
 
 
@@ -887,7 +887,7 @@ def test_view_by_id_by_image_id(session, get_value):
 def test_view_by_id_by_image_id_no_cross_type_fallback(session, get_value):
     get_value.side_effect = CartaBadResponse("undefined")
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(CartaBadID):
         session.view_by_id(image_id=7)
 
 
@@ -906,7 +906,7 @@ def test_view_by_id_by_color_blending_id(session, get_value):
 def test_view_by_id_by_color_blending_id_no_cross_type_fallback(session, get_value):
     get_value.side_effect = CartaBadResponse("undefined")
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(CartaBadID):
         session.view_by_id(color_blending_id=10)
 
 

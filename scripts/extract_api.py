@@ -83,7 +83,6 @@ RECEIVERS = {
     "self.colorbar": "Colorbar",
     "region_set": "RegionSet",
     "self.region_set": "RegionSet",
-    "self.active_frame().regions": "RegionSet",
 }
 
 # Names of parameters which hold a wrapper object, mapped to its class. A macro

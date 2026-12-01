@@ -2,7 +2,7 @@ import pytest
 
 from carta.image import Image
 from carta.view import View
-from carta.util import CartaActionFailed, CartaValidationFailed, Point as Pt
+from carta.util import CartaActionFailed, CartaBadID, CartaValidationFailed, Point as Pt
 from carta.constants import (
     ImageType,
     NumberFormat as NF,
@@ -201,9 +201,9 @@ def test_view_index_uses_find_view_index(session, mocker, image):
 
 
 def test_view_index_raises_when_missing(session, mocker):
-    mocker.patch.object(session, "_find_view_index", side_effect=RuntimeError)
+    mocker.patch.object(session, "_find_view_index", side_effect=CartaBadID)
     img = Image(session, 3)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(CartaBadID):
         img.view_index
 
 
@@ -227,7 +227,7 @@ def test_image_repr_closed_when_view_index_missing(session, image, mocker):
     mocker.patch.object(
         session,
         "_find_view_index",
-        side_effect=RuntimeError("not in views"),
+        side_effect=CartaBadID("not in views"),
     )
     r = repr(image)
     assert r == "[Closed] Image(view_index=None, image_id=0)"
@@ -240,7 +240,7 @@ def test_image_repr_closed_shows_cached_file_name(session, image, mocker):
     mocker.patch.object(
         session,
         "_find_view_index",
-        side_effect=RuntimeError("not in views"),
+        side_effect=CartaBadID("not in views"),
     )
     get_value = mocker.patch.object(image, "get_value")
     image._cache = {"file_name": "cube.fits"}

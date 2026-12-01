@@ -150,7 +150,7 @@ class Image(View, BasePathMixin):
 
         try:
             index = self.view_index
-        except (CartaScriptingException, RuntimeError):
+        except CartaScriptingException:
             return f"[Closed] {cls}(view_index=None{name_part}, image_id={self.image_id})"
 
         try:

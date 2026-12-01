@@ -1485,7 +1485,7 @@ class ImageWCSOverlay(BasePathMixin):
             self.image.session.wcs.title.set_custom_text(True)
 
     class ImageColorbar:
-        """The image WCS overlay title configuration.
+        """The image WCS overlay colorbar configuration.
 
         Attributes
         ----------
@@ -1512,10 +1512,11 @@ class ImageWCSOverlay(BasePathMixin):
                 Returns
                 -------
                 string
-                    The title text.
+                    The colorbar label text.
                 """
                 return self.image.get_value("colorbarLabelCustomText")
 
+            @validate(String())
             def set_text(self, label_text):
                 """Set the custom colorbar label text for this image.
 
