@@ -116,7 +116,7 @@ class Backend:
 
     """
 
-    FRONTEND_URL = re.compile(r"CARTA is accessible at (http://.*)")
+    FRONTEND_URL = re.compile(r"CARTA is accessible at (http://\S+)")
     SESSION_ID = re.compile(r"Session (\d+) \[[\d.]+\] Connected.")
     MAX_OUTPUT_LINES = 10000
     """The number of recent output lines kept in :obj:`carta.backend.Backend.output`."""
@@ -185,14 +185,17 @@ class Backend:
             False if the process exited, otherwise True.
         """
         deadline = time.monotonic() + timeout
+        done = False
         while True:
+            # Check after the event too, in case the process printed the line and then exited.
             if self.proc.poll() is not None:
                 # Let the reader collect the last output, so that errors are complete.
                 self._reader.join(timeout=1)
                 return False
-            remaining = deadline - time.monotonic()
-            if event.wait(timeout=max(0, min(0.1, remaining))) or remaining <= 0:
+            if done:
                 return True
+            remaining = deadline - time.monotonic()
+            done = event.wait(timeout=max(0, min(0.1, remaining))) or remaining <= 0
 
     def start(self):
         """Start the backend process.
@@ -257,6 +260,8 @@ class Backend:
                 logger.debug("Could not shut down backend because it was no longer running.")
             if self._reader is not None:
                 self._reader.join(timeout=1)
+                if not self._reader.is_alive():
+                    self.proc.stdout.close()
 
 
 def _stop_after_error(backend):

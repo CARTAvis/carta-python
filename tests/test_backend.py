@@ -2,6 +2,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -286,6 +287,9 @@ if mode == "flood":
 if mode == "error_exit":
     out.write(b"[error] bad thing\\n")
     sys.exit(1)
+if mode == "crlf":
+    out.write(b"[info] CARTA is accessible at http://localhost:3002/?token=abc\\r\\n")
+    out.flush()
 if mode == "session":
     time.sleep(0.2)
     out.write(b"Session 7 [1.2.3.4] Connected.\\n")
@@ -377,3 +381,38 @@ def test_start_returns_without_frontend_url_after_timeout(fake_backend):
     assert backend.start() is True
     assert backend.frontend_url is None
     assert backend.proc.poll() is None
+
+
+def test_start_returns_false_when_backend_exits_after_printing_url(mocker, launch_home):
+    backend = Backend(())
+    lines = iter([b"[info] CARTA is accessible at http://localhost:3002/?token=abc\n"])
+    process = mocker.Mock()
+
+    def readline():
+        # Let start() begin waiting before the URL arrives
+        time.sleep(0.05)
+        return next(lines, b"")
+
+    process.stdout.readline.side_effect = readline
+    # The process has exited by the time the frontend URL is seen
+    process.poll.side_effect = lambda: 1 if backend._frontend_url_event.is_set() else None
+    mocker.patch("carta.backend.subprocess.Popen", return_value=process)
+
+    assert backend.start() is False
+
+
+def test_start_strips_carriage_return_from_frontend_url(fake_backend):
+    # ssh -tt ends lines with CRLF
+    backend = fake_backend("crlf")
+
+    assert backend.start() is True
+    assert backend.frontend_url == "http://localhost:3002/?token=abc"
+
+
+def test_stop_closes_output_pipe(fake_backend):
+    backend = fake_backend("session", session_creation_timeout=5)
+    assert backend.start() is True
+
+    backend.stop()
+
+    assert backend.proc.stdout.closed
