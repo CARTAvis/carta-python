@@ -1,11 +1,67 @@
 """Internal module which starts new sessions and cleans up if starting one fails.
 
 All the session constructors of :obj:`carta.session.Session` and the session methods of :obj:`carta.browser.Browser` use the functions in this module. This module imports neither of those modules: the callers pass in the session class, and the browser is used only through its own methods.
+
+This module also holds the descriptions of the parameters which these constructors share, so that each description is written only once.
 """
+
+import re
+import textwrap
 
 from .backend import Backend, _stop_after_error
 from .protocol import Protocol
 from .util import CartaBadID, CartaBadSession, CartaBadUrl
+
+_PARAMETER_DOCS = {
+    "executable_path": """\
+executable_path : string, optional
+    A custom path to the CARTA backend executable. The default is ``"carta"``. On macOS, the default uses the CARTA desktop app in /Applications if it is installed; see :obj:`carta.backend.Backend`.""",
+    "remote_host": """\
+remote_host : string, optional
+    A remote host where the backend process should be launched, which must be accessible through passwordless ssh. By default the backend process is launched on the local host.""",
+    "headless_params": """\
+params : iterable, optional
+    Additional parameters to be passed to the backend process. By default scripting is enabled and the automatic browser is disabled. The parameters are appended to the end of the command, so a positional parameter for a data directory can be included. Example: ``["--verbosity", 5, "--port", 3010]``""",
+    "backend_token": """\
+token : :obj:`carta.token.BackendToken`, optional
+    The security token to use. Parsed from the backend output by default.""",
+    "frontend_url_timeout": """\
+frontend_url_timeout : number, optional
+    How long to keep checking the backend output for the frontend URL. Default: 10 seconds.""",
+    "token": """\
+token : :obj:`carta.token.Token`, optional
+    The security token used by the CARTA instance. You may omit this if the URL contains a token.""",
+    "timeout": """\
+timeout : number, optional
+    The number of seconds to spend parsing the frontend for connection information. 10 seconds by default.""",
+    "debug_no_auth": """\
+debug_no_auth : boolean, optional
+    Disable authentication. Set this if the backend has been started with the ``--debug_no_auth`` option. This is provided for debugging purposes only and should not be used under normal circumstances.""",
+    "connection_check_timeout": """\
+connection_check_timeout : number, optional
+    Maximum time in seconds to wait for the startup validation action.
+    Default: 10 seconds.""",
+    "version_mismatch_action": """\
+version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
+    Whether a version mismatch should produce a warning or raise an
+    exception. ``VersionMismatchAction.ERROR`` is the default.""",
+}
+
+_PLACEHOLDER = re.compile(r"^([ \t]*)<<(\w+)>>[ \t]*$", re.MULTILINE)
+
+
+def _document_parameters(function):
+    """Replace each ``<<name>>`` line in the docstring with the shared description of that parameter.
+
+    Apply this decorator before :obj:`carta.validation.validate`, which formats the docstring again.
+    """
+
+    def describe(match):
+        indent, name = match.groups()
+        return textwrap.indent(_PARAMETER_DOCS[name], indent)
+
+    function.__doc__ = _PLACEHOLDER.sub(describe, function.__doc__)
+    return function
 
 
 class _Startup:

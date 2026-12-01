@@ -21,6 +21,7 @@ else:
     _SELENIUM_IMPORT_ERROR = None
 
 from . import _launch
+from ._launch import _document_parameters
 from .backend import Backend, _BackendParams, _EXECUTABLE_PATH
 from .constants import VersionMismatchAction
 from .util import CartaBadSession
@@ -76,6 +77,7 @@ class Browser:
         Number(min=0, interval=Number.EXCLUDE),
         Constant(VersionMismatchAction),
     )
+    @_document_parameters
     def new_session_from_url(
         self,
         frontend_url,
@@ -94,20 +96,13 @@ class Browser:
         ----------
         frontend_url : string
             The URL of the frontend.
-        token : :obj:`carta.token.Token`, optional
-            The security token used by the CARTA instance. You may omit this if the URL contains a token.
+        <<token>>
         backend : :obj:`carta.backend.Backend`
             The backend object associated with this session, if any. It is stopped when the session is closed, but not if creating the session fails.
-        timeout : number, optional
-            The number of seconds to spend parsing the frontend for connection information. 10 seconds by default.
-        debug_no_auth : boolean, optional
-            Disable authentication. Set this if the backend has been started with the ``--debug_no_auth`` option. This is provided for debugging purposes only and should not be used under normal circumstances.
-        connection_check_timeout : number, optional
-            Maximum time in seconds to wait for the startup validation action.
-            Default: 10 seconds.
-        version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
-            Whether a version mismatch should produce a warning or raise an
-            exception. ``VersionMismatchAction.ERROR`` is the default.
+        <<timeout>>
+        <<debug_no_auth>>
+        <<connection_check_timeout>>
+        <<version_mismatch_action>>
 
         Returns
         -------
@@ -151,6 +146,7 @@ class Browser:
         Number(min=0, interval=Number.EXCLUDE),
         Constant(VersionMismatchAction),
     )
+    @_document_parameters
     def new_session_with_backend(
         self,
         executable_path="carta",
@@ -168,24 +164,14 @@ class Browser:
 
         Parameters
         ----------
-        executable_path : string, optional
-            A custom path to the CARTA backend executable. The default is ``"carta"``. On macOS, the default uses the CARTA desktop app in /Applications if it is installed; see :obj:`carta.backend.Backend`.
-        remote_host : string, optional
-            A remote host where the backend process should be launched, which must be accessible through passwordless ssh. By default the backend process is launched on the local host.
-        params : iterable, optional
-            Additional parameters to be passed to the backend process. By default scripting is enabled and the automatic browser is disabled. The parameters are appended to the end of the command, so a positional parameter for a data directory can be included. Example: ``["--verbosity", 5, "--port", 3010]``
-        timeout : number, optional
-            The number of seconds to spend parsing the frontend for connection information. 10 seconds by default.
-        token : :obj:`carta.token.BackendToken`, optional
-            The security token to use. Parsed from the backend output by default.
-        frontend_url_timeout : number, optional
-            How long to keep checking the backend output for the frontend URL. Default: 10 seconds.
-        connection_check_timeout : number, optional
-            Maximum time in seconds to wait for the startup validation action.
-            Default: 10 seconds.
-        version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
-            Whether a version mismatch should produce a warning or raise an
-            exception. ``VersionMismatchAction.ERROR`` is the default.
+        <<executable_path>>
+        <<remote_host>>
+        <<headless_params>>
+        <<timeout>>
+        <<backend_token>>
+        <<frontend_url_timeout>>
+        <<connection_check_timeout>>
+        <<version_mismatch_action>>
 
         Returns
         -------

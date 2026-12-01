@@ -23,6 +23,7 @@ from .constants import (
     VersionMismatchAction,
 )
 from . import _launch
+from ._launch import _document_parameters
 from .backend import Backend, _BackendParams, _EXECUTABLE_PATH
 from .token import _ANY_TOKEN, _BACKEND_TOKEN, _url_for_display
 from .error_messages import (
@@ -173,6 +174,7 @@ class Session:
         Number(min=0, interval=Number.EXCLUDE),
         Constant(VersionMismatchAction),
     )
+    @_document_parameters
     def interact(
         cls,
         frontend_url,
@@ -191,18 +193,12 @@ class Session:
             The frontend URL of the CARTA instance.
         session_id : integer
             The ID of an existing CARTA frontend session. You may supply this as a string of digits; it will be converted to an integer automatically.
-        token : :obj:`carta.token.Token`, optional
-            The security token used by the CARTA instance. You may omit this if the URL contains a token.
-        debug_no_auth : boolean, optional
-            Disable authentication. Set this if the backend has been started with the ``--debug_no_auth`` option. This is provided for debugging purposes only and should not be used under normal circumstances.
+        <<token>>
+        <<debug_no_auth>>
         backend : :obj:`carta.backend.Backend`
             The backend object associated with this session, if any. It is stopped when the session is closed, but not if connecting to the session fails. :obj:`carta.session.Session.start_and_interact` sets this to the backend that it starts.
-        connection_check_timeout : number, optional
-            Maximum time in seconds to wait for the startup validation action.
-            Default: 10 seconds.
-        version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
-            Whether a version mismatch should produce a warning or raise an
-            exception. ``VersionMismatchAction.ERROR`` is the default.
+        <<connection_check_timeout>>
+        <<version_mismatch_action>>
 
         Returns
         -------
@@ -247,6 +243,7 @@ class Session:
         Number(min=0, interval=Number.EXCLUDE),
         Constant(VersionMismatchAction),
     )
+    @_document_parameters
     def start_and_interact(
         cls,
         executable_path="carta",
@@ -262,24 +259,16 @@ class Session:
 
         Parameters
         ----------
-        executable_path : string, optional
-            A custom path to the CARTA backend executable. The default is ``"carta"``. On macOS, the default uses the CARTA desktop app in /Applications if it is installed; see :obj:`carta.backend.Backend`.
-        remote_host : string, optional
-            A remote host where the backend process should be launched, which must be accessible through passwordless ssh. By default the backend process is launched on the local host.
+        <<executable_path>>
+        <<remote_host>>
         params : iterable, optional
             Additional parameters to be passed to the backend process. By default scripting is enabled. The parameters are appended to the end of the command, so a positional parameter for a data directory can be included. Example: ``["--verbosity", 5, "--port", 3010]``
-        token : :obj:`carta.token.BackendToken`, optional
-            The security token to use. Parsed from the backend output by default.
-        frontend_url_timeout : number, optional
-            How long to keep checking the backend output for the frontend URL. Default: 10 seconds.
+        <<backend_token>>
+        <<frontend_url_timeout>>
         session_creation_timeout : number, optional
             How long to keep checking the output for a default session ID. Default: 10 seconds.
-        connection_check_timeout : number, optional
-            Maximum time in seconds to wait for the startup validation action.
-            Default: 10 seconds.
-        version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
-            Whether a version mismatch should produce a warning or raise an
-            exception. ``VersionMismatchAction.ERROR`` is the default.
+        <<connection_check_timeout>>
+        <<version_mismatch_action>>
 
         Returns
         -------
@@ -325,6 +314,7 @@ class Session:
         Number(min=0, interval=Number.EXCLUDE),
         Constant(VersionMismatchAction),
     )
+    @_document_parameters
     def create(
         cls,
         browser,
@@ -343,18 +333,11 @@ class Session:
             The browser to use to open the frontend.
         frontend_url : string
             The frontend URL of the CARTA instance.
-        token : :obj:`carta.token.Token`, optional
-            The security token used by the CARTA instance. You may omit this if the URL contains a token.
-        timeout : number, optional
-            The number of seconds to spend parsing the frontend for connection information. 10 seconds by default.
-        debug_no_auth : boolean, optional
-            Disable authentication. Set this if the backend has been started with the ``--debug_no_auth`` option. This is provided for debugging purposes only and should not be used under normal circumstances.
-        connection_check_timeout : number, optional
-            Maximum time in seconds to wait for the startup validation action.
-            Default: 10 seconds.
-        version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
-            Whether a version mismatch should produce a warning or raise an
-            exception. ``VersionMismatchAction.ERROR`` is the default.
+        <<token>>
+        <<timeout>>
+        <<debug_no_auth>>
+        <<connection_check_timeout>>
+        <<version_mismatch_action>>
 
         Returns
         -------
@@ -400,6 +383,7 @@ class Session:
         Number(min=0, interval=Number.EXCLUDE),
         Constant(VersionMismatchAction),
     )
+    @_document_parameters
     def start_and_create(
         cls,
         browser,
@@ -418,24 +402,14 @@ class Session:
         ----------
         browser : :obj:`carta.browser.Browser`
             The browser to use to open the frontend.
-        executable_path : string, optional
-            A custom path to the CARTA backend executable. The default is ``"carta"``. On macOS, the default uses the CARTA desktop app in /Applications if it is installed; see :obj:`carta.backend.Backend`.
-        remote_host : string, optional
-            A remote host where the backend process should be launched, which must be accessible through passwordless ssh. By default the backend process is launched on the local host.
-        params : iterable, optional
-            Additional parameters to be passed to the backend process. By default scripting is enabled and the automatic browser is disabled. The parameters are appended to the end of the command, so a positional parameter for a data directory can be included. Example: ``["--verbosity", 5, "--port", 3010]``
-        timeout : number, optional
-            The number of seconds to spend parsing the frontend for connection information. 10 seconds by default.
-        token : :obj:`carta.token.BackendToken`, optional
-            The security token to use. Parsed from the backend output by default.
-        frontend_url_timeout : number, optional
-            How long to keep checking the backend output for the frontend URL. Default: 10 seconds.
-        connection_check_timeout : number, optional
-            Maximum time in seconds to wait for the startup validation action.
-            Default: 10 seconds.
-        version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
-            Whether a version mismatch should produce a warning or raise an
-            exception. ``VersionMismatchAction.ERROR`` is the default.
+        <<executable_path>>
+        <<remote_host>>
+        <<headless_params>>
+        <<timeout>>
+        <<backend_token>>
+        <<frontend_url_timeout>>
+        <<connection_check_timeout>>
+        <<version_mismatch_action>>
 
         Returns
         -------

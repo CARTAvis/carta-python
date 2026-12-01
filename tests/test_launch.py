@@ -349,3 +349,31 @@ def test_interact_attaches_given_backend(backend, protocol, session_class):
 
     session_class.assert_called_once_with(123, protocol)
     session._attach_resources.assert_called_once_with(backend=backend)
+
+
+def test_document_parameters_fills_placeholders_with_indentation():
+    def function():
+        pass
+
+    # Python 3.13 removes the common indentation of docstrings, so set one with indentation explicitly.
+    function.__doc__ = (
+        "Summary.\n\n    Parameters\n    ----------\n    <<remote_host>>\n    other : string\n        Not shared.\n"
+    )
+    description = _launch._PARAMETER_DOCS["remote_host"].splitlines()[1].strip()
+
+    _launch._document_parameters(function)
+
+    assert function.__doc__.splitlines()[4:8] == [
+        "    remote_host : string, optional",
+        "        " + description,
+        "    other : string",
+        "        Not shared.",
+    ]
+
+
+def test_document_parameters_rejects_unknown_placeholder():
+    def function():
+        """<<unknown>>"""
+
+    with pytest.raises(KeyError):
+        _launch._document_parameters(function)
