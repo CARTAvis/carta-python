@@ -13,7 +13,8 @@ The final entry determines the requirements for the version under development:
 
 * ``carta_min`` defines the minimum CARTA series that provides complete
   functionality.
-* ``wrapper`` must match the major and minor components in ``VERSION.txt``.
+* ``wrapper`` must match the major and minor components of the version in
+  ``pyproject.toml``.
 * ``carta_max`` must be ``None``; the open-ended range covers every later
   CARTA series until a known breaking change closes it.
 
@@ -41,23 +42,26 @@ Starting a new development cycle
 After a release, prepare ``dev`` for the next release before merging feature
 work:
 
-#. Choose the next version and add a ``-dev`` suffix in ``VERSION.txt``. For
-   example, start 2.1 development with ``2.1.0-dev``.
+#. Choose the next version and set it with a ``.dev0`` suffix as ``version`` in
+   ``pyproject.toml``. For example, start 2.1 development with ``2.1.0.dev0``.
+   Write the version in normalized PEP 440 form, as it appears on PyPI
+   (``2.1.0.dev0``, ``2.1.0b1``, ``2.1.0rc1``, ``2.1.0``); a test checks this.
+   Then run ``uv lock``, because ``uv.lock`` records the project version.
 #. If the major/minor series changes, update ``wrapper`` in the final
    compatibility entry to match. If the CARTA minimum is unchanged, update the
    existing entry rather than adding an overlapping range.
-#. For a patch cycle, such as ``2.0.0`` to ``2.0.1-dev``, leave ``wrapper`` as
+#. For a patch cycle, such as ``2.0.0`` to ``2.0.1.dev0``, leave ``wrapper`` as
    ``"2.0"`` because the compatibility table tracks major/minor series.
 #. Run the focused version tests.
 
 For example, starting 2.1 development while retaining CARTA 6.1 as the minimum
 uses:
 
-.. code-block:: text
+.. code-block:: toml
 
-   2.1.0-dev
+   version = "2.1.0.dev0"
 
-in ``VERSION.txt`` and:
+in ``pyproject.toml`` and:
 
 .. code-block:: python
 
@@ -72,8 +76,8 @@ Pull requests during a development cycle
 -----------------------------------------
 
 Ordinary feature and fix pull requests target ``dev``. They should not change
-``VERSION.txt`` or the compatibility table unless they alter CARTA version
-requirements.
+the version in ``pyproject.toml`` or the compatibility table unless they alter
+CARTA version requirements.
 
 When a pull request introduces a dependency on a newer CARTA series, update the
 compatibility table, its tests, and its documentation in that same pull
@@ -110,11 +114,15 @@ range merely because CARTA increments its major version.
 Finishing a development cycle
 -----------------------------
 
-The release pull request from ``dev`` to ``main`` finalizes ``VERSION.txt`` by
-removing the ``-dev`` suffix, for example from ``2.1.0-dev`` to ``2.1.0``. It
+The release pull request from ``dev`` to ``main`` finalizes the version in
+``pyproject.toml`` by removing the ``.dev0`` suffix, for example from
+``2.1.0.dev0`` to ``2.1.0``, and runs ``uv lock``. It
 must verify that the final compatibility entry already matches the release
 major/minor version and minimum CARTA series. It should not be the first place
 where a compatibility change is recorded.
+
+A pre-release sets the version in the same way, for example ``2.1.0b1`` or
+``2.1.0rc1``, followed by ``uv lock``.
 
 Run the full test suite and documentation build before merging the release. If
 the compatibility table changed during the cycle, also run its focused tests:
