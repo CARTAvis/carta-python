@@ -6,9 +6,28 @@ import os
 import subprocess
 import pathlib
 import signal
+from collections.abc import Iterable
 
 from .token import BackendToken
 from .util import logger
+from .validation import InstanceOf, Parameter, String, Union
+
+
+class _BackendParams(Parameter):
+    """Validate additional backend command-line parameters."""
+
+    def validate(self, value, parent):
+        """Accept any iterable except a single string, which would be split into characters."""
+        if isinstance(value, (str, bytes)) or not isinstance(value, Iterable):
+            raise TypeError(f"{value!r} was provided, but {self.description} was expected.")
+
+    @property
+    def description(self):
+        """Describe the accepted backend parameters."""
+        return "an iterable of command-line parameters (not a single string)"
+
+
+_EXECUTABLE_PATH = Union(String(), InstanceOf(os.PathLike))
 
 
 class Backend:
@@ -154,3 +173,11 @@ class Backend:
                 self.proc.wait()
             except ProcessLookupError:
                 logger.debug("Could not shut down backend because it was no longer running.")
+
+
+def _stop_after_error(backend):
+    """Stop a backend after a startup error without hiding that error."""
+    try:
+        backend.stop()
+    except Exception:
+        logger.exception("Failed to stop CARTA backend after session creation failed.")
