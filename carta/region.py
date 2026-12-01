@@ -2126,12 +2126,12 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
 
         Raises
         ------
-        ValueError
+        CartaValidationFailed
             If the length is in angular size units, but no spatial axis is provided.
         """
         if isinstance(length, str):
             if spatial_axis is None:
-                raise ValueError(
+                raise CartaValidationFailed(
                     "Please specify a spatial axis to convert length from angular size units, or use pixels instead."
                 )
             length = self.region_set.image.from_angular_size(length, spatial_axis)
