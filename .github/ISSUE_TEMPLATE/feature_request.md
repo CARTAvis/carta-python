@@ -2,7 +2,7 @@
 name: Feature request
 about: Suggest something that carta-python should be able to do
 title: ''
-labels: ''
+labels: enhancement
 assignees: ''
 
 ---
