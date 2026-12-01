@@ -219,14 +219,11 @@ Creating a new interactive session
             session = Session.start_and_interact(remote_host="REMOTE HOSTNAME OR IP")
 
         For local macOS launches with the default ``executable_path="carta"``,
-        the wrapper checks these locations in order:
-
-        #. A valid ``carta`` alias in your shell configuration files.
-        #. ``/Applications/CARTA.app/Contents/MacOS/CARTA``.
-        #. A ``carta`` executable on ``PATH``.
-
-        No alias is needed for the standard desktop app installation. For a
-        custom app name or location, specify its executable explicitly:
+        the wrapper uses the CARTA desktop app at
+        ``/Applications/CARTA.app/Contents/MacOS/CARTA`` if it is installed,
+        and otherwise a ``carta`` executable on ``PATH``. Shell aliases are not
+        used. For a custom app name or location, specify its executable
+        explicitly:
 
         .. code-block:: python
 
@@ -234,16 +231,8 @@ Creating a new interactive session
                 executable_path="/Applications/CARTA-6.1.app/Contents/MacOS/CARTA"
             )
 
-        Aliases support literal absolute paths or paths starting with ``~/``,
-        ``$HOME/`` or ``${HOME}/``, optionally followed by literal arguments.
-        Arguments in the alias are added to every launch, and the wrapper logs a
-        warning when it uses them. The wrapper does not execute shell
-        configuration files or expand other shell variables; an alias it cannot
-        use is skipped, and the reason is logged at debug level. For more
-        complex configurations, pass ``executable_path`` and ``params``
-        explicitly.
-        See :obj:`carta.backend.Backend` for the alias search order and
-        executable resolution details.
+        Pass extra backend options with ``params``. See
+        :obj:`carta.backend.Backend` for how the executable is found.
 
         ``start_and_interact`` returns once connected, without waiting for
         the CARTA window to close.

@@ -5,7 +5,6 @@ import pytest
 
 from carta.backend import Backend
 from carta import backend as backend_module
-from carta.protocol import AuthType, Protocol
 
 
 @pytest.fixture
@@ -97,7 +96,7 @@ def test_start_keeps_macos_path_search_order(launch_home, popen, monkeypatch):
     assert popen.call_args.args[0] == (str(first),)
 
 
-def test_start_finds_macos_app_without_alias(launch_home, popen):
+def test_start_finds_macos_app(launch_home, popen):
     system_app = make_executable(backend_module._MACOS_APP_EXECUTABLE)
 
     assert Backend(("--enable_scripting",)).start() is False
@@ -120,406 +119,67 @@ def test_start_prefers_macos_app_to_path(launch_home, popen, monkeypatch):
     assert popen.call_args.args[0] == (str(system_app),)
 
 
-@pytest.mark.parametrize("definition", [
-    "alias carta='{path}'",
-    '  alias carta="{path}" # custom CARTA installation',
-    "alias carta='{path}'; # custom CARTA installation",
-    "alias carta='{path}'; export CARTA_HOME=/tmp",
-    "export CARTA_HOME=/tmp; alias carta='{path}'",
-    "alias ll='ls -l' carta='{path}'",
-])
-def test_start_prefers_custom_carta_alias(definition, launch_home, popen, monkeypatch):
-    executable = make_executable(launch_home / "Apps/CARTA 2.app/Contents/MacOS/CARTA")
-    alias_path = launch_home / "custom-carta"
-    alias_path.symlink_to(executable)
-    (launch_home / ".zshrc").write_text(
-        "# unrelated shell configuration\nalias ls='ls -l'\n"
-        + definition.format(path=alias_path) + "\n"
-    )
-    make_executable(backend_module._MACOS_APP_EXECUTABLE)
-    make_executable(launch_home / "bin/carta")
-    monkeypatch.setenv("PATH", "bin")
-
-    Backend(("--enable_scripting",)).start()
-
-    popen.assert_called_once_with(
-        (str(executable), "--enable_scripting"),
-        stdout=subprocess.PIPE,
-        cwd=launch_home,
-        preexec_fn=os.setpgrp,
-    )
-
-
-def test_start_reads_alias_path_with_spaces(launch_home, popen):
-    executable = make_executable(launch_home / "Apps/CARTA 2.app/Contents/MacOS/CARTA")
-    (launch_home / ".zshrc").write_text(f"alias carta='{executable}'\n")
-
-    Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(executable),)
-
-
-def test_start_expands_home_in_alias(launch_home, popen):
-    executable = make_executable(launch_home / "Applications/CARTA.app/Contents/MacOS/CARTA")
-    make_executable(backend_module._MACOS_APP_EXECUTABLE)
-    (launch_home / ".zshrc").write_text("alias carta='~/Applications/CARTA.app/Contents/MacOS/CARTA'\n")
-
-    Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(executable),)
-
-
-@pytest.mark.parametrize("prefix", ["$HOME", "${HOME}"])
-@pytest.mark.parametrize("quote", ["'", '"'])
-def test_start_expands_home_variable_in_alias(prefix, quote, launch_home, popen):
-    executable = make_executable(launch_home / "Applications/CARTA.app/Contents/MacOS/CARTA")
-    (launch_home / ".zshrc").write_text(f"alias carta={quote}{prefix}/Applications/CARTA.app/Contents/MacOS/CARTA{quote}\n")
-
-    Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(executable),)
-
-
-def test_start_expands_double_quoted_home_variable_in_alias(launch_home, popen):
-    executable = make_executable(launch_home / "CARTA 2.app/Contents/MacOS/CARTA")
-    (launch_home / ".zshrc").write_text("alias carta='\"$HOME/CARTA 2.app/Contents/MacOS/CARTA\" --no_browser'\n")
-
-    Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(executable), "--no_browser")
-
-
-def test_start_expands_home_variable_in_alias_arguments(launch_home, popen):
-    app = launch_home / "CARTA.app/Contents/Resources/app"
-    backend_executable = make_executable(app / "carta-backend/bin/carta_backend")
-    (launch_home / ".zshrc").write_text(
-        "alias carta='$HOME/CARTA.app/Contents/Resources/app/carta-backend/bin/carta_backend"
-        " --frontend_folder ${HOME}/CARTA.app/Contents/Resources/app/'\n"
-    )
-
-    Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(backend_executable), "--frontend_folder", f"{app}/")
-
-
-@pytest.mark.parametrize("definition", [
-    "alias carta='$HOMEDIR/CARTA'",
-    "alias carta='/opt/$HOME/CARTA'",
-    "alias carta='$CARTA_HOME/CARTA'",
-    "alias carta='/opt/\"$HOME/CARTA\"'",
-    "alias carta='/opt/CARTA --frontend_folder=\"$HOME/app\"'",
-    "alias carta=\\''$HOME/CARTA'\\'",
-])
-def test_start_skips_other_shell_variables_in_alias(definition, launch_home, popen, caplog):
-    app = make_executable(backend_module._MACOS_APP_EXECUTABLE)
-    (launch_home / ".zshrc").write_text(definition + "\n")
-
-    with caplog.at_level("DEBUG", logger="carta_scripting"):
-        Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(app),)
-    assert "it uses shell syntax, which is not evaluated" in caplog.text
-
-
-def test_start_warns_about_alias_arguments(launch_home, popen, caplog):
-    executable = make_executable(launch_home / "CARTA.app/Contents/MacOS/CARTA")
-    (launch_home / ".zshrc").write_text(f"alias carta='{executable} --no_browser --port 3010'\n")
-
-    with caplog.at_level("WARNING", logger="carta_scripting"):
-        Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(executable), "--no_browser", "--port", "3010")
-    assert "adds arguments to every backend launch: --no_browser --port 3010" in caplog.text
-    assert "executable_path" in caplog.text
-
-
-def test_start_does_not_warn_about_alias_without_arguments(launch_home, popen, caplog):
-    executable = make_executable(launch_home / "CARTA.app/Contents/MacOS/CARTA")
-    (launch_home / ".zshrc").write_text(f"alias carta='{executable}'\n")
-
-    with caplog.at_level("WARNING", logger="carta_scripting"):
-        Backend(()).start()
-
-    assert caplog.records == []
-
-
-def test_start_logs_why_an_alias_is_skipped(launch_home, popen, caplog):
-    missing = launch_home / "missing/CARTA"
-    (launch_home / ".zshrc").write_text(f"alias carta='{missing} --debug'\n")
-    (launch_home / ".bashrc").write_text("alias carta='carta-relative'\n")
-
-    with caplog.at_level("DEBUG", logger="carta_scripting"):
-        Backend(()).start()
-
-    assert f"{missing} is not an executable file" in caplog.text
-    assert "its command is not an absolute or home-relative path" in caplog.text
-
-
-def test_start_logs_skipped_alias_as_written(launch_home, popen, caplog):
-    (launch_home / ".zshrc").write_text("alias carta='$HOME/missing/CARTA --debug'\n")
-
-    with caplog.at_level("DEBUG", logger="carta_scripting"):
-        Backend(()).start()
-
-    assert "('$HOME/missing/CARTA --debug')" in caplog.text
-
-
-def test_start_logs_empty_alias(launch_home, popen, caplog):
-    app = make_executable(backend_module._MACOS_APP_EXECUTABLE)
-    (launch_home / ".zshrc").write_text("alias carta=''\n")
-
-    with caplog.at_level("DEBUG", logger="carta_scripting"):
-        Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(app),)
-    assert "it is empty" in caplog.text
-
-
-def test_start_passes_browser_mode_alias_arguments(launch_home, popen):
-    app = launch_home / "CARTA 6.app/Contents/Resources/app"
-    backend_executable = make_executable(app / "carta-backend/bin/carta_backend")
-    make_executable(backend_module._MACOS_APP_EXECUTABLE)
-    (launch_home / ".zshrc").write_text(
-        f"alias carta=\"'{backend_executable}' --frontend_folder '{app}/'\"\n"
-    )
-
-    Backend(("--enable_scripting", "--verbosity", 5)).start()
-
-    popen.assert_called_once_with(
-        (str(backend_executable), "--frontend_folder", f"{app}/", "--enable_scripting", "--verbosity", "5"),
-        stdout=subprocess.PIPE,
-        cwd=launch_home,
-        preexec_fn=os.setpgrp,
-    )
-
-
-def test_start_expands_home_in_alias_arguments(launch_home, popen):
-    backend_executable = make_executable(launch_home / "CARTA.app/Contents/Resources/app/carta-backend/bin/carta_backend")
-    (launch_home / ".zshrc").write_text(
-        "alias carta='~/CARTA.app/Contents/Resources/app/carta-backend/bin/carta_backend"
-        " --frontend_folder ~/CARTA.app/Contents/Resources/app/'\n"
-    )
-
-    Backend(()).start()
-
-    assert popen.call_args.args[0] == (
-        str(backend_executable), "--frontend_folder", f"{launch_home}/CARTA.app/Contents/Resources/app/",
-    )
-
-
-def test_start_resolves_alias_executable_with_arguments(launch_home, popen):
-    executable = make_executable(launch_home / "CARTA.app/Contents/MacOS/CARTA")
-    link = launch_home / "carta-link"
-    link.symlink_to(executable)
-    (launch_home / ".zshrc").write_text(f"alias carta='{link} --debug'\n")
-
-    Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(executable), "--debug")
-
-
-@pytest.mark.parametrize("flag_source", ["alias", "params", "neither"])
-def test_start_uses_resolved_authentication_mode(flag_source, launch_home, popen, mocker):
-    executable = make_executable(launch_home / "CARTA.app/Contents/MacOS/CARTA")
-    alias_args = ("--debug_no_auth",) if flag_source == "alias" else ()
-    params = ("--debug_no_auth",) if flag_source == "params" else ()
-    (launch_home / ".zshrc").write_text(
-        f"alias carta='{executable} {' '.join(alias_args)}'\n"
-    )
-    no_auth = flag_source != "neither"
-    frontend_url = "http://localhost:3000" + ("" if no_auth else "?token=test-token")
-    process = popen.return_value
-    process.poll.return_value = None
-    process.stdout.readline.side_effect = [
-        f"CARTA is accessible at {frontend_url}\n".encode(), b"",
-    ]
-    mocker.patch("carta.backend.time.sleep")
-    backend = Backend(("--enable_scripting", *params))
-
-    assert backend.start() is True
-
-    assert popen.call_args.args[0] == (str(executable), *alias_args, "--enable_scripting", *params)
-    assert backend.debug_no_auth is no_auth
-    protocol = Protocol(backend.frontend_url, backend.token, debug_no_auth=backend.debug_no_auth)
-    assert protocol.auth == (AuthType.NONE if no_auth else AuthType.BACKEND)
-    if no_auth:
-        assert backend.token is None
-    else:
-        assert protocol.backend_token.string == "test-token"
-
-
-@pytest.mark.parametrize("executable", ["missing", "relative"])
-def test_start_skips_unusable_alias_with_arguments(executable, launch_home, popen):
-    system_app = make_executable(backend_module._MACOS_APP_EXECUTABLE)
-    path = "/missing/carta_backend" if executable == "missing" else "bin/carta_backend"
-    make_executable(launch_home / "bin/carta_backend")
-    (launch_home / ".zshrc").write_text(f"alias carta='{path} --frontend_folder /tmp'\n")
-
-    Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(system_app),)
-
-
-def test_start_uses_last_alias_definition(launch_home, popen):
-    first = make_executable(launch_home / "CARTA1.app/Contents/MacOS/CARTA")
-    last = make_executable(launch_home / "CARTA2.app/Contents/MacOS/CARTA")
-    (launch_home / ".zshrc").write_text(f"alias carta='{first}'\nalias carta={last}\n")
-
-    Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(last),)
-
-
-@pytest.mark.parametrize("invalid_app", ["missing", "directory", "not_executable", "broken_symlink"])
-def test_start_skips_unusable_carta_alias(invalid_app, launch_home, popen):
-    alias_path = launch_home / "CARTA2.app/Contents/MacOS/CARTA"
-    (launch_home / ".zshrc").write_text(f"alias carta='{alias_path}'\n")
-    if invalid_app == "directory":
-        alias_path.mkdir(parents=True)
-    elif invalid_app == "not_executable":
-        make_executable(alias_path).chmod(0o644)
-    elif invalid_app == "broken_symlink":
-        alias_path.parent.mkdir(parents=True)
-        alias_path.symlink_to("missing-executable")
-    system_app = make_executable(backend_module._MACOS_APP_EXECUTABLE)
-
-    Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(system_app),)
-
-
-@pytest.mark.parametrize("configuration", [
-    "# alias carta='{path}'",
-    "alias carta='{path}",
-    "alias carta='$CARTA_EXECUTABLE'",
-    "alias carta='$(echo {path})'",
-    "alias carta='{path} $FRONTEND_FOLDER'",
-    "alias carta='{path} --verbosity 5 | tee carta.log'",
-    "alias carta='{path} --frontend_folder *'",
-    "alias carta='{path} \"unterminated'",
-    "alias carta='relative/CARTA'",
-    "if true; then alias carta='{path}'; fi",
-    "alias carta='{path}'\nunalias carta",
-    "alias carta='{path}'; unalias carta",
-    "alias carta='{path}'\nunalias -a",
-    "alias carta='~user/CARTA'",
-    "alias carta='{path}'\nalias carta='/missing/CARTA'",
-])
-def test_start_falls_back_for_unsupported_alias(configuration, launch_home, popen):
-    custom_app = make_executable(launch_home / "CARTA2.app/Contents/MacOS/CARTA")
-    system_app = make_executable(backend_module._MACOS_APP_EXECUTABLE)
-    (launch_home / ".zshrc").write_text(configuration.format(path=custom_app) + "\n")
-
-    Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(system_app),)
-
-
-@pytest.mark.parametrize("configuration", ["directory", "invalid_encoding"])
-def test_start_falls_back_for_unreadable_zshrc(configuration, launch_home, popen):
-    system_app = make_executable(backend_module._MACOS_APP_EXECUTABLE)
-    zshrc = launch_home / ".zshrc"
-    if configuration == "directory":
-        zshrc.mkdir()
-    else:
-        zshrc.write_bytes(b"\xff")
-
-    Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(system_app),)
-
-
-def test_start_uses_explicit_executable_before_alias(launch_home, popen):
-    explicit = make_executable(launch_home / "explicit/CARTA")
-    custom_app = make_executable(launch_home / "CARTA2.app/Contents/MacOS/CARTA")
-    make_executable(backend_module._MACOS_APP_EXECUTABLE)
+def test_start_ignores_shell_alias(launch_home, popen):
+    custom_app = make_executable(launch_home / "CARTA-6.1.app/Contents/MacOS/CARTA")
     (launch_home / ".zshrc").write_text(f"alias carta='{custom_app}'\n")
 
-    Backend((), executable_path=str(explicit)).start()
-
-    assert popen.call_args.args[0] == (str(explicit),)
-
-
-@pytest.mark.parametrize("filename", [".bash_profile", ".bash_login", ".profile", ".bashrc"])
-def test_start_reads_bash_alias_configuration(filename, launch_home, popen):
-    executable = make_executable(launch_home / "CARTA2.app/Contents/MacOS/CARTA")
-    (launch_home / filename).write_text(f"alias carta='{executable}'\n")
-    make_executable(backend_module._MACOS_APP_EXECUTABLE)
-
     Backend(()).start()
 
-    assert popen.call_args.args[0] == (str(executable),)
+    assert popen.call_args.args[0] == ("carta",)
 
 
-def test_start_prefers_first_bash_login_profile(launch_home, popen):
-    executables = []
-    for index, filename in enumerate((".bash_profile", ".bash_login", ".profile", ".bashrc")):
-        executable = make_executable(launch_home / f"CARTA{index}.app/Contents/MacOS/CARTA")
-        executables.append(executable)
-        (launch_home / filename).write_text(f"alias carta='{executable}'\n")
-
-    Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(executables[0]),)
-
-
-@pytest.mark.parametrize("profile_content", ["# no CARTA alias", "alias carta='/missing/CARTA'"])
-def test_start_searches_bashrc_after_selected_profile(profile_content, launch_home, popen):
-    ignored = make_executable(launch_home / "ignored/CARTA")
-    executable = make_executable(launch_home / "bashrc/CARTA")
-    (launch_home / ".bash_profile").write_text(profile_content + "\n")
-    (launch_home / ".bash_login").write_text(f"alias carta='{ignored}'\n")
-    (launch_home / ".bashrc").write_text(f"alias carta='{executable}'\n")
-
-    Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(executable),)
-
-
-def test_start_prefers_zshrc_to_bash_configuration(launch_home, popen, monkeypatch):
-    zsh_executable = make_executable(launch_home / "zsh/CARTA")
-    (launch_home / ".zshrc").write_text(f"alias carta='{zsh_executable}'\n")
-    bash_executable = make_executable(launch_home / "bash/CARTA")
-    (launch_home / ".bash_profile").write_text(f"alias carta='{bash_executable}'\n")
-    (launch_home / ".bashrc").write_text(f"alias carta='{bash_executable}'\n")
-    make_executable(backend_module._MACOS_APP_EXECUTABLE)
-    monkeypatch.setenv("SHELL", "/bin/bash")
-
-    Backend(()).start()
-
-    assert popen.call_args.args[0] == (str(zsh_executable),)
-
-
-@pytest.mark.parametrize("shell", ["/bin/zsh", "/bin/bash", "/usr/local/bin/fish", None])
-def test_start_discovers_alias_independently_of_shell(shell, launch_home, popen, monkeypatch):
-    executable = make_executable(launch_home / "bashrc/CARTA")
-    (launch_home / ".bashrc").write_text(f"alias carta='{executable}'\n")
-    make_executable(backend_module._MACOS_APP_EXECUTABLE)
-    if shell is None:
-        monkeypatch.delenv("SHELL", raising=False)
+@pytest.mark.parametrize("unusable_app", ["directory", "not_executable"])
+def test_start_falls_back_to_path_for_unusable_macos_app(unusable_app, launch_home, popen, monkeypatch):
+    app = backend_module._MACOS_APP_EXECUTABLE
+    if unusable_app == "directory":
+        app.mkdir(parents=True)
     else:
-        monkeypatch.setenv("SHELL", shell)
+        make_executable(app).chmod(0o644)
+    path_carta = make_executable(launch_home / "bin/carta")
+    monkeypatch.setenv("PATH", "bin")
 
     Backend(()).start()
+
+    assert popen.call_args.args[0] == (str(path_carta),)
+
+
+def test_start_accepts_path_like_executable(launch_home, popen):
+    executable = make_executable(launch_home / "Apps/CARTA.app/Contents/MacOS/CARTA")
+    link = launch_home / "carta-link"
+    link.symlink_to(executable)
+
+    Backend((), executable_path=link).start()
 
     assert popen.call_args.args[0] == (str(executable),)
 
 
-def test_start_preserves_missing_default_error(launch_home, popen, monkeypatch):
+def test_start_adds_hint_when_default_is_missing(launch_home, popen, monkeypatch):
     monkeypatch.setenv("PATH", "")
     popen.side_effect = FileNotFoundError(2, "No such file or directory", "carta")
+    applications = backend_module._MACOS_APP_EXECUTABLE.parents[3]
 
     with pytest.raises(FileNotFoundError) as error:
         Backend(()).start()
 
     assert error.value.filename == "carta"
+    assert f"CARTA.app was not found in {applications}, and carta is not on PATH" in str(error.value)
     assert "pass executable_path" in str(error.value)
     assert popen.call_args.args[0] == ("carta",)
 
 
+def test_start_does_not_add_hint_for_other_missing_files(launch_home, popen, monkeypatch):
+    monkeypatch.setenv("PATH", "")
+    popen.side_effect = FileNotFoundError(2, "No such file or directory", str(launch_home))
+
+    with pytest.raises(FileNotFoundError) as error:
+        Backend(()).start()
+
+    assert error.value.filename == str(launch_home)
+    assert "pass executable_path" not in str(error.value)
+
+
 def test_start_does_not_add_missing_hint_when_executable_was_found(launch_home, popen):
-    executable = make_executable(launch_home / "CARTA.app/Contents/MacOS/CARTA")
-    (launch_home / ".zshrc").write_text(f"alias carta='{executable}'\n")
+    executable = make_executable(backend_module._MACOS_APP_EXECUTABLE)
     popen.side_effect = FileNotFoundError(2, "No such file or directory", str(executable))
 
     with pytest.raises(FileNotFoundError) as error:
@@ -532,28 +192,16 @@ def test_start_does_not_add_missing_hint_when_executable_was_found(launch_home, 
 @pytest.mark.parametrize("executable", ["custom-carta", "./missing-carta"])
 def test_start_does_not_replace_custom_executable(executable, launch_home, popen, monkeypatch):
     make_executable(backend_module._MACOS_APP_EXECUTABLE)
-    (launch_home / ".zshrc").write_text(f"alias carta='{backend_module._MACOS_APP_EXECUTABLE}'\n")
     monkeypatch.setenv("PATH", "")
     popen.side_effect = FileNotFoundError(2, "No such file or directory", executable)
 
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(FileNotFoundError) as error:
         Backend((), executable_path=executable).start()
 
     expected = str(launch_home / "missing-carta") if executable.startswith("./") else executable
     assert popen.call_args.args[0] == (expected,)
-
-
-def test_start_preserves_missing_executable_error(launch_home, popen, monkeypatch):
-    monkeypatch.setenv("PATH", "")
-    popen.side_effect = FileNotFoundError(2, "No such file or directory", "missing-carta")
-    backend = Backend((), executable_path="missing-carta")
-
-    with pytest.raises(FileNotFoundError) as error:
-        backend.start()
-
-    assert error.value.filename == "missing-carta"
+    assert error.value.filename == executable
     assert "pass executable_path" not in str(error.value)
-    assert popen.call_args.args[0] == ("missing-carta",)
 
 
 @pytest.mark.parametrize("platform,remote_host,expected", [
