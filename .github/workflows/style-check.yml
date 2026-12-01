@@ -20,3 +20,5 @@ jobs:
         run: uv sync --locked --only-group lint
       - name: Lint with Ruff
         run: uv run --no-sync ruff check
+      - name: Check formatting with Ruff
+        run: uv run --no-sync ruff format --check

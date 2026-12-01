@@ -71,6 +71,7 @@ default-groups = ["dev"]
 
 [tool.ruff]
 target-version = "py310"
+line-length = 120
 extend-exclude = ["docs/source/conf.py", "scripts/update_palette_colours.py"]
 
 [tool.ruff.lint]
