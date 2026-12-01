@@ -261,9 +261,14 @@ Invalid arguments to the session creation methods raise
 
 * A session ID which is not an integer or a string of digits. In 1.x this
   raised ``CartaBadID``.
-* A token which is not a :obj:`carta.token.BackendToken` or
-  :obj:`carta.token.ControllerToken` object. In 1.x this raised
-  ``CartaBadToken``.
+* A token of the wrong type. :obj:`carta.session.Session.interact` and
+  :obj:`carta.session.Session.create` accept a
+  :obj:`carta.token.BackendToken` or :obj:`carta.token.ControllerToken`
+  object. :obj:`carta.session.Session.start_and_interact` and
+  :obj:`carta.session.Session.start_and_create` accept only a
+  :obj:`carta.token.BackendToken` object. In 1.x the token was checked
+  only when the connection to the backend was set up, and an object which
+  was not a token raised ``CartaBadToken``.
 
 Before:
 
