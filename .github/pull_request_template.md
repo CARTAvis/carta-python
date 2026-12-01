@@ -27,6 +27,6 @@ For dependencies and compatibility:
 
 For pull requests targeting `main`:
 
-- [ ] `VERSION.txt` finalized for the release
+- [ ] version in `pyproject.toml` finalized for the release and `uv.lock` updated
 - [ ] final compatibility entry matches the release major/minor version and
       minimum supported CARTA series

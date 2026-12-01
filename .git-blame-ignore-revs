@@ -1,0 +1,6 @@
+# Commits that only change formatting. GitHub skips them in its blame view.
+# To skip them in a local `git blame` too, run once in your clone:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Enforce Ruff formatting (#202)
+d7589a75ee2e8458277cffece68ca7e6376bf4dc

@@ -15,7 +15,7 @@ cannot know the last minor version of a major series, so when a range ends
 before a major boundary, confirm by hand that ``carta_max`` is that last minor
 version; otherwise the skipped series has no recommendation. The final
 entry must omit ``carta_max``; every earlier entry must set it. The ``wrapper``
-value in the final entry must match the major and minor version in ``VERSION.txt``.
+value in the final entry must match the major and minor version in ``pyproject.toml``.
 Its ``carta_min`` value defines the minimum CARTA version for which the current
 carta-python release provides complete functionality.
 """
