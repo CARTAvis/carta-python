@@ -956,3 +956,12 @@ def test_title_text(overlay, mock_images, image, mock_property):
     mock_property("carta.wcs_overlay.ImageWCSOverlay.ImageTitle")("text", "Custom text here!")
     text = overlay.title.text([0])[0]
     assert text == "Custom text here!"
+
+
+def test_image_colorbar_label_set_text_validates_string(image, mock_call_action):
+    image_call_action = mock_call_action(image)
+    assert "{0}" not in image.wcs.colorbar.label.set_text.__doc__
+
+    with pytest.raises(CartaValidationFailed):
+        image.wcs.colorbar.label.set_text(123)
+    image_call_action.assert_not_called()
