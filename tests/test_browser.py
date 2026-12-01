@@ -7,7 +7,17 @@ import pytest
 
 import carta
 
-SELENIUM_MODULES = ("selenium", "selenium.webdriver", "selenium.common", "selenium.common.exceptions", "selenium.webdriver.chrome", "selenium.webdriver.chrome.options", "selenium.webdriver.chrome.service", "selenium.webdriver.common", "selenium.webdriver.common.by")
+SELENIUM_MODULES = (
+    "selenium",
+    "selenium.webdriver",
+    "selenium.common",
+    "selenium.common.exceptions",
+    "selenium.webdriver.chrome",
+    "selenium.webdriver.chrome.options",
+    "selenium.webdriver.chrome.service",
+    "selenium.webdriver.common",
+    "selenium.webdriver.common.by",
+)
 
 
 @pytest.fixture
@@ -20,6 +30,7 @@ def browser():
     """
     try:
         import selenium  # noqa: F401
+
         stubs = {}
     except ImportError:
         stubs = {name: mock.MagicMock() for name in SELENIUM_MODULES}
@@ -57,10 +68,11 @@ def test_chrome_passes_driver_path_as_service(browser, chrome_driver, service):
     assert "executable_path" not in kwargs
 
 
-def test_chrome_without_driver_path_uses_default_service(browser, chrome_driver, service):
+def test_chrome_without_driver_path_uses_default_service(
+    browser, chrome_driver, service
+):
     browser.Chrome()
 
     service.assert_not_called()
     assert "service" not in chrome_driver.call_args.kwargs
     assert "executable_path" not in chrome_driver.call_args.kwargs
-
