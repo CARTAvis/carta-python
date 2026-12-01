@@ -124,9 +124,13 @@ def test_close_twice():
 
 
 class _CookieHandler(http.server.BaseHTTPRequestHandler):
-    """Answer every request with a cookie, and record the Cookie header of each request."""
+    """Answer every request with a cookie, and record the client address and Cookie header of each request."""
+
+    # Keep connections open between requests, so that connection reuse can be checked.
+    protocol_version = "HTTP/1.1"
 
     def do_POST(self):
+        self.server.client_addresses.append(self.client_address)
         self.server.cookie_headers.append(self.headers.get("Cookie"))
         self.rfile.read(int(self.headers["Content-Length"]))
         body = json.dumps({"success": True}).encode()
@@ -144,6 +148,7 @@ class _CookieHandler(http.server.BaseHTTPRequestHandler):
 @pytest.fixture
 def cookie_server():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _CookieHandler)
+    server.client_addresses = []
     server.cookie_headers = []
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -161,6 +166,21 @@ def test_requests_do_not_send_cookies_from_earlier_responses(cookie_server):
     protocol.close()
 
     assert cookie_server.cookie_headers == [None, None]
+
+
+def test_requests_after_close_use_a_new_connection(cookie_server):
+    host, port = cookie_server.server_address
+    protocol = Protocol(f"http://{host}:{port}", BackendToken("token"))
+
+    protocol.request_scripting_action(1, "first.action")
+    protocol.request_scripting_action(1, "second.action")
+    protocol.close()
+    protocol.request_scripting_action(1, "third.action")
+    protocol.close()
+
+    first, second, third = cookie_server.client_addresses
+    assert first == second
+    assert third != first
 
 
 def test_refresh_token_response_not_json(mocker, requests_post):
