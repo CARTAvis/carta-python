@@ -55,6 +55,7 @@ def test_controller_token_decodes_padded_standard_base64_payload(username):
         ({}, False, False),
         ({"refresh": True}, True, False),
         ({"scripting": True}, False, True),
+        ({"refresh": False, "scripting": False}, False, False),
     ],
 )
 def test_controller_token_refresh_and_scripting_flags(claims, refresh, scripting):
@@ -62,6 +63,16 @@ def test_controller_token_refresh_and_scripting_flags(claims, refresh, scripting
 
     assert token.refresh is refresh
     assert token.scripting is scripting
+
+
+def test_controller_token_failed_decode_sets_no_values():
+    token = ControllerToken(make_jwt({"exp": 4102444800}))
+
+    with pytest.raises(CartaBadToken):
+        token.username
+    # A second property must not return a value left over from the failed decode
+    with pytest.raises(CartaBadToken):
+        token.expires
 
 
 def test_controller_token_decode_error_does_not_include_token_string():
@@ -112,6 +123,7 @@ def test_backend_token_url_error_does_not_include_url(url):
         ("http://[::1]:3000/path?a=1", "http://[::1]:3000/path"),
         ("localhost:3000/?token=token-value-123", None),
         ("http://user:token-value-123\uff0f@localhost:3000/", None),
+        ("http://user:token-value-123@/", None),
     ],
 )
 def test_url_for_display_leaves_out_user_information_and_query(url, expected):

@@ -30,6 +30,8 @@ def _url_for_display(url):
     if not (parsed.scheme and parsed.netloc):
         return None
     host = parsed.netloc.rpartition("@")[2]
+    if not host:
+        return None
     path = parsed.path.split(";", 1)[0]
     return f"{parsed.scheme}://{host}{path}"
 
@@ -126,18 +128,19 @@ class ControllerToken(Token):
             decoded_payload = base64.urlsafe_b64decode(payload)
             decoded_dict = json.loads(decoded_payload.decode("utf-8"))
 
-            exp = int(decoded_dict["exp"])
-            self._expires = datetime.datetime.fromtimestamp(exp)
-            self._username = decoded_dict["username"]
-            self._refresh = False
-            self._scripting = False
-            if "refresh" in decoded_dict:
-                self._refresh = True
-            if "scripting" in decoded_dict:
-                self._scripting = True
+            expires = datetime.datetime.fromtimestamp(int(decoded_dict["exp"]))
+            username = decoded_dict["username"]
+            refresh = bool(decoded_dict.get("refresh", False))
+            scripting = bool(decoded_dict.get("scripting", False))
 
         except Exception as e:
             raise CartaBadToken(f"The token string cannot be converted to a controller token: {e}") from e
+
+        # Set the attributes only after the whole payload was read, so that a failed decode sets none of them.
+        self._expires = expires
+        self._username = username
+        self._refresh = refresh
+        self._scripting = scripting
 
     @property
     def expires(self):
