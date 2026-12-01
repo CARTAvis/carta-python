@@ -16,7 +16,13 @@ CLOSED_REGION_TYPES = (RegionType.RECTANGLE, RegionType.ELLIPSE, RegionType.POLY
 # These members exist to match the frontend contract, but using them for a
 # spectral range through the wrapper is not supported yet.
 UNSUPPORTED_SPECTRAL_TYPES = (SpectralType.CHANNEL, SpectralType.NATIVE)
-UNSUPPORTED_SPECTRAL_UNITS = (SpectralUnit.M_SQUARE, SpectralUnit.MM_SQUARE, SpectralUnit.UM_SQUARE, SpectralUnit.NM_SQUARE, SpectralUnit.ANGSTROM_SQUARE)
+UNSUPPORTED_SPECTRAL_UNITS = (
+    SpectralUnit.M_SQUARE,
+    SpectralUnit.MM_SQUARE,
+    SpectralUnit.UM_SQUARE,
+    SpectralUnit.NM_SQUARE,
+    SpectralUnit.ANGSTROM_SQUARE,
+)
 
 
 def channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels):
@@ -49,7 +55,9 @@ def channel_settings(spectral_range, spectral_type, spectral_unit, spectral_syst
     """
     if spectral_range is not None and channels is not None:
         raise CartaValidationFailed("Give either a spectral range or channels, not both.")
-    if spectral_range is None and (spectral_type is not None or spectral_unit is not None or spectral_system is not None):
+    if spectral_range is None and (
+        spectral_type is not None or spectral_unit is not None or spectral_system is not None
+    ):
         raise CartaValidationFailed("A spectral type, unit or system needs a spectral range.")
     if channels is not None:
         first, last = channels
@@ -189,6 +197,7 @@ class GenerationJob:
 
     def _images(self, images):
         from .image import Image
+
         return [Image(self.session, image["fileId"]) for image in images]
 
 
@@ -200,6 +209,7 @@ class MomentJob(GenerationJob):
 
     def _images(self, images):
         from .image import Image
+
         if any("moment" not in image for image in images):
             raise CartaBadResponse("The frontend could not tell which moment each new image shows.")
         return {Moment(image["moment"]): Image(self.session, image["fileId"]) for image in images}
@@ -266,7 +276,19 @@ class MomentImages:
         NoneOr(IterableOf(Number(), min_size=2, max_size=2)),
         Boolean(),
     )
-    def generate(self, moments, region=None, spectral_range=None, spectral_type=None, spectral_unit=None, spectral_system=None, channels=None, mask=MomentMask.NONE, pixel_range=None, keep=True):
+    def generate(
+        self,
+        moments,
+        region=None,
+        spectral_range=None,
+        spectral_type=None,
+        spectral_unit=None,
+        spectral_system=None,
+        channels=None,
+        mask=MomentMask.NONE,
+        pixel_range=None,
+        keep=True,
+    ):
         """Start a job that makes moment images of this image.
 
         The job runs in the background. Call :obj:`carta.generation.MomentJob.wait` on the returned job to get the new images.
@@ -314,7 +336,9 @@ class MomentImages:
         settings = {"moments": list(dict.fromkeys(Moment(m) for m in moments)), "mask": mask, "keep": bool(keep)}
         if region is not None:
             if region.region_type not in CLOSED_REGION_TYPES:
-                raise CartaValidationFailed(f"Moments are made over a rectangle, ellipse or polygon region, not over a region of the type {region.region_type.name}.")
+                raise CartaValidationFailed(
+                    f"Moments are made over a rectangle, ellipse or polygon region, not over a region of the type {region.region_type.name}."
+                )
             # The frontend checks that the image has the region. An image that is spatially matched to another image shares the regions of that image.
             if region.session is not self.session:
                 raise CartaValidationFailed("The region belongs to another session.")
@@ -327,12 +351,15 @@ class MomentImages:
             first, last = pixel_range
             settings["pixelRange"] = {"min": first, "max": last}
         settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
-        job_id = self.session.call_action("imageGenerationJobs.startMoments", self.image.image_id, settings, response_expected=True)
+        job_id = self.session.call_action(
+            "imageGenerationJobs.startMoments", self.image.image_id, settings, response_expected=True
+        )
         return MomentJob(self.session, job_id)
 
     def _open_images(self, file_ids):
         # The frontend keeps a closed image in the list of the image that it was made from.
         from .image import Image
+
         open_ids = set(self.session.get_value("frames", return_path="frameInfo.fileId"))
         return [Image(self.session, file_id) for file_id in file_ids if file_id in open_ids]
 

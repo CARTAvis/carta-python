@@ -118,6 +118,7 @@ class CartaMissingResponse(CartaBadResponse):
 
 class CartaJobFailed(CartaScriptingException):
     """A job that makes images in the background failed or was cancelled."""
+
     pass
 
 

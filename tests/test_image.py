@@ -670,16 +670,21 @@ def test_set_spectral_coordinate_rejects_contract_only_units(image, property_, c
     call_action.assert_not_called()
 
 
-@pytest.mark.parametrize("args,expected_unit", [
-    ([230.538], "GHz"),
-    ([230538, FU.MHZ], "MHz"),
-])
+@pytest.mark.parametrize(
+    "args,expected_unit",
+    [
+        ([230.538], "GHz"),
+        ([230538, FU.MHZ], "MHz"),
+    ],
+)
 def test_set_rest_frequency(mocker, image, call_action, args, expected_unit):
     image.set_rest_frequency(*args)
-    call_action.assert_has_calls([
-        mocker.call("restFreqStore.setCustomUnit", expected_unit),
-        mocker.call("restFreqStore.setCustomVal", args[0]),
-    ])
+    call_action.assert_has_calls(
+        [
+            mocker.call("restFreqStore.setCustomUnit", expected_unit),
+            mocker.call("restFreqStore.setCustomVal", args[0]),
+        ]
+    )
 
 
 @pytest.mark.parametrize("args", [[0], [-1], [1, "km/s"]])
