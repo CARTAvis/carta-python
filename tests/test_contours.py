@@ -1,5 +1,7 @@
 import pytest
 
+from carta.util import CartaValidationFailed
+
 from carta.contours import Contours
 from carta.constants import Colormap as CM, SmoothingMode as SM, ContourDashMode as CDM
 
@@ -83,11 +85,20 @@ def test_set_colormap(mocker, contours, call_action):
         ([0.5, 1.5], {}, [("setColormapBias", 0.5), ("setColormapContrast", 1.5)]),
         ([], {"bias": 0.5}, [("setColormapBias", 0.5)]),
         ([], {"contrast": 1.5}, [("setColormapContrast", 1.5)]),
+        ([], {"contrast": 2.5}, [("setColormapContrast", 2.5)]),
+        ([-1, 3], {}, [("setColormapBias", -1), ("setColormapContrast", 3)]),
     ],
 )
 def test_set_bias_and_contrast(mocker, contours, call_action, args, kwargs, expected_calls):
     contours.set_bias_and_contrast(*args, **kwargs)
     call_action.assert_has_calls([mocker.call(*call) for call in expected_calls])
+
+
+@pytest.mark.parametrize("kwargs", [{"bias": -1.5}, {"bias": 1.5}, {"contrast": -0.5}, {"contrast": 3.5}])
+def test_set_bias_and_contrast_invalid(contours, call_action, kwargs):
+    with pytest.raises(CartaValidationFailed):
+        contours.set_bias_and_contrast(**kwargs)
+    call_action.assert_not_called()
 
 
 def test_apply(contours, image_call_action):
