@@ -318,6 +318,8 @@ def fake_backend(tmp_path):
             # SIGKILL, because a process blocked on a full pipe may not exit on SIGINT
             os.killpg(backend.proc.pid, signal.SIGKILL)
             backend.proc.wait()
+        if backend._reader is not None:
+            backend._reader.join(timeout=5)
 
 
 def test_start_keeps_reading_output(fake_backend, tmp_path):
@@ -414,5 +416,14 @@ def test_stop_closes_output_pipe(fake_backend):
     assert backend.start() is True
 
     backend.stop()
+
+    assert backend.proc.stdout.closed
+
+
+def test_reader_closes_output_pipe_when_backend_exits(fake_backend):
+    backend = fake_backend("error_exit")
+
+    assert backend.start() is False
+    backend._reader.join(timeout=5)
 
     assert backend.proc.stdout.closed
