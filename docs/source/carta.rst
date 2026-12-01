@@ -1,6 +1,26 @@
 carta package
 =============
 
+.. py:module:: carta
+
+The ``carta`` package provides the most common names, so that they can be
+imported directly, for example ``from carta import Session, Chrome``. They are
+the same objects as in the submodules, and are documented there:
+
+* :obj:`carta.session.Session`
+* :obj:`carta.browser.Chrome`
+* :obj:`carta.token.BackendToken`
+* :obj:`carta.token.ControllerToken`
+* :obj:`carta.constants.VersionMismatchAction`
+* :obj:`carta.util.CartaScriptingException`
+
+.. py:data:: __version__
+   :type: str
+
+   The installed version of ``carta-python``, for example ``"2.0.0"``. It is
+   ``"0+unknown"`` if the package is imported from a directory without
+   installing it.
+
 carta.backend module
 --------------------
 
