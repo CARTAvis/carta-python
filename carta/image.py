@@ -399,9 +399,7 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If a mix of image and world coordinates is provided, or if world coordinates are provided and the image has no valid WCS information.
-        ValueError
-            If world coordinates do not match the session-wide number formats.
+            If a mix of image and world coordinates is provided, if world coordinates are provided and the image has no valid WCS information, or if world coordinates do not match the session-wide number formats.
         """
         x_is_pixel = isinstance(x, (int, float))
         y_is_pixel = isinstance(y, (int, float))
@@ -420,8 +418,11 @@ class Image(View, BasePathMixin):
                 )
 
             number_format_x, number_format_y = self.session.wcs.numbers.format
-            x_value = WorldCoordinate.with_format(number_format_x).from_string(x, SpatialAxis.X)
-            y_value = WorldCoordinate.with_format(number_format_y).from_string(y, SpatialAxis.Y)
+            try:
+                x_value = WorldCoordinate.with_format(number_format_x).from_string(x, SpatialAxis.X)
+                y_value = WorldCoordinate.with_format(number_format_y).from_string(y, SpatialAxis.Y)
+            except ValueError as e:
+                raise CartaValidationFailed(str(e)) from e
             self.call_action("setCenterWcs", str(x_value), str(y_value))
 
     @validate(Size(), Constant(SpatialAxis))

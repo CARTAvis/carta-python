@@ -318,8 +318,8 @@ def test_set_center_valid_wcs(image, property_, mock_property, call_action, x, y
     [
         ("abc", "def", True, NF.DEGREES, NF.DEGREES, CartaValidationFailed, "Invalid function parameter"),
         ("123", "123", False, NF.DEGREES, NF.DEGREES, CartaValidationFailed, "does not contain valid WCS information"),
-        ("123", "123", True, NF.HMS, NF.DMS, ValueError, "does not match expected format"),
-        ("123", "123", True, NF.DEGREES, NF.DMS, ValueError, "does not match expected format"),
+        ("123", "123", True, NF.HMS, NF.DMS, CartaValidationFailed, "does not match expected format"),
+        ("123", "123", True, NF.DEGREES, NF.DMS, CartaValidationFailed, "does not match expected format"),
         (123, "123", True, NF.DEGREES, NF.DEGREES, CartaValidationFailed, "Cannot mix image and world coordinates"),
         ("123", 123, True, NF.DEGREES, NF.DEGREES, CartaValidationFailed, "Cannot mix image and world coordinates"),
     ],
