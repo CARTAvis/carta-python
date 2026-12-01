@@ -11,7 +11,7 @@ assignees: ''
 A clear and concise description of what the bug is.
 
 **To Reproduce**
-A short script that shows the problem. Remove the security token from any URL, for example `?token=...`.
+A short script that shows the problem. Remove security tokens before you post: the `?token=...` part of any URL, token strings passed to `BackendToken` or `ControllerToken`, and the contents of controller token files. Check the error message and any CARTA output below as well.
 
 ```python
 from carta import Session, Chrome
@@ -21,7 +21,7 @@ session = Session.start_and_create(Chrome())
 ```
 
 **Error message**
-The full traceback, if there is one.
+The full traceback, if there is one, and the output of the CARTA backend if you have it.
 
 ```
 ```
@@ -35,11 +35,11 @@ If applicable, add screenshots or the images that the script saved.
 **Platform info (please complete the following information):**
  - OS [e.g. macOS Sequoia, Ubuntu 24.04]:
  - Python version [e.g. 3.12]:
- - carta-python version [`python -c "import carta; print(carta.__version__)"`]:
+ - carta-python version [`python -c "import carta; print(carta.__version__)"`; if that fails, `pip show carta-python` or `pip show carta`; for a source checkout, the branch or commit]:
  - CARTA version [`session.carta_version`, or the version in the CARTA GUI]:
- - CARTA installation [e.g. desktop app, backend and frontend build, CARTA controller]:
- - How the session is created [e.g. `Session.interact`, `Session.create`, `Session.start_and_create`]:
- - Browser and driver, for sessions in a headless browser [e.g. Chrome 140, chromedriver 140]:
+ - CARTA installation [e.g. desktop app, backend and frontend build, CARTA controller; local or on a remote host]:
+ - How the session is created [e.g. `Session.interact`, `Session.start_and_interact`, `Session.create`, `Session.start_and_create`]:
+ - Browser and driver, for sessions that carta-python opens in a browser [e.g. Chrome 140, chromedriver 140, headless or not]:
 
 **Additional context**
 Add any other context about the problem here.
