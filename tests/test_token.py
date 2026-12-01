@@ -36,6 +36,21 @@ def test_controller_token_decodes_base64url_payload(username, character):
     assert token.expires == datetime.datetime.fromtimestamp(4102444800)
 
 
+@pytest.mark.parametrize(
+    "claims, refresh, scripting",
+    [
+        ({}, False, False),
+        ({"refresh": True}, True, False),
+        ({"scripting": True}, False, True),
+    ],
+)
+def test_controller_token_refresh_and_scripting_flags(claims, refresh, scripting):
+    token = ControllerToken(make_jwt({"username": "bob", "exp": 4102444800, **claims}))
+
+    assert token.refresh is refresh
+    assert token.scripting is scripting
+
+
 def test_controller_token_decode_error_does_not_include_token_string():
     string = "header.not-a-valid-payload.signature"
 

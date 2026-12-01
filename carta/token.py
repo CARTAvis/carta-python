@@ -104,6 +104,8 @@ class ControllerToken(Token):
             exp = int(decoded_dict["exp"])
             self._expires = datetime.datetime.fromtimestamp(exp)
             self._username = decoded_dict["username"]
+            self._refresh = False
+            self._scripting = False
             if "refresh" in decoded_dict:
                 self._refresh = True
             if "scripting" in decoded_dict:
