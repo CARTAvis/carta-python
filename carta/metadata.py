@@ -34,9 +34,9 @@ def parse_header(raw_header):
         except KeyError:
             try:
                 value = raw_entry["value"]
-                if value == 'T':
+                if value == "T":
                     return True
-                if value == 'F':
+                if value == "F":
                     return False
                 return value
             except KeyError:

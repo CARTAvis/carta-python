@@ -161,9 +161,9 @@ def _older_carta_suggestions(version, current):
         suggestions.append(
             f"If CARTA cannot be upgraded, use carta-python {recommended.wrapper_label}, "
             f"the recommended series for CARTA {recommended.carta_label}:\n"
-            f"  python -m pip install --upgrade \"carta-python~={recommended.wrapper}.0\"\n"
+            f'  python -m pip install --upgrade "carta-python~={recommended.wrapper}.0"\n'
             "  or, for a uv-managed script:\n"
-            f"  uv add --script your_script.py \"carta-python~={recommended.wrapper}.0\" "
+            f'  uv add --script your_script.py "carta-python~={recommended.wrapper}.0" '
             "--upgrade-package carta-python\n"
             "  uv run your_script.py"
         )
@@ -234,8 +234,7 @@ def action_failure_compatibility_suggestions(version, message):
         return []
 
     return [
-        "For direct scripting calls, verify that the frontend action, attribute, "
-        "or response path exists.",
+        "For direct scripting calls, verify that the frontend action, attribute, or response path exists.",
         "If this failure started after a CARTA upgrade, upgrade carta-python to "
         "the latest available release and retry:\n"
         "  python -m pip install --upgrade carta-python\n"

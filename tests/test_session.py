@@ -55,9 +55,13 @@ def method(session, mock_method):
 
 # TODO fill in missing session tests
 
-@pytest.mark.parametrize("name,classname", [
-    ("wcs", "SessionWCSOverlay"),
-])
+
+@pytest.mark.parametrize(
+    "name,classname",
+    [
+        ("wcs", "SessionWCSOverlay"),
+    ],
+)
 def test_subobjects(session, name, classname):
     assert isinstance(session, Session)
     assert getattr(session, name).__class__.__name__ == classname
@@ -76,23 +80,15 @@ def test_session_repr_includes_carta_version(session, get_value, mocker):
     session._protocol = mocker.Mock(frontend_url="http://localhost:3000")
     get_value.return_value = "6.0.0"
 
-    assert (
-        repr(session)
-        == "Session(session_id=0, uri='http://localhost:3000', carta_version='6.0.0')"
-    )
+    assert repr(session) == "Session(session_id=0, uri='http://localhost:3000', carta_version='6.0.0')"
 
 
-def test_session_repr_uses_cached_carta_version_without_lookup(
-    session, mocker
-):
+def test_session_repr_uses_cached_carta_version_without_lookup(session, mocker):
     session._protocol = mocker.Mock(frontend_url="http://localhost:3000")
     session._cache = {"carta_version": "6.0.0"}
     get_value = mocker.patch.object(session, "get_value")
 
-    assert (
-        repr(session)
-        == "Session(session_id=0, uri='http://localhost:3000', carta_version='6.0.0')"
-    )
+    assert repr(session) == "Session(session_id=0, uri='http://localhost:3000', carta_version='6.0.0')"
     get_value.assert_not_called()
 
 
@@ -105,6 +101,7 @@ def test_session_repr_omits_carta_version_when_lookup_fails(session, mocker):
     )
 
     assert repr(session) == "Session(session_id=0, uri='http://localhost:3000')"
+
 
 def test_direct_session_construction_does_not_validate_session(mocker):
     validate_session = mocker.patch.object(Session, "_validate_session")
@@ -138,14 +135,10 @@ def test_validate_session_rejects_nonpositive_timeout_before_action(session, cal
     call_action.assert_not_called()
 
 
-def test_validate_session_warns_for_unsupported_version_when_requested(
-    session, call_action, caplog
-):
+def test_validate_session_warns_for_unsupported_version_when_requested(session, call_action, caplog):
     call_action.return_value = "6.0.0"
 
-    session._validate_session(
-        timeout=3, version_mismatch_action=VersionMismatchAction.WARN
-    )
+    session._validate_session(timeout=3, version_mismatch_action=VersionMismatchAction.WARN)
 
     assert "older than the minimum" in caplog.text
     assert "complete functionality with carta-python 2.0.x" in caplog.text
@@ -154,9 +147,7 @@ def test_validate_session_warns_for_unsupported_version_when_requested(
     assert "version_mismatch_action=VersionMismatchAction.WARN" not in caplog.text
 
 
-def test_validate_session_raises_for_unsatisfied_minimum_in_error_mode(
-    session, call_action
-):
+def test_validate_session_raises_for_unsatisfied_minimum_in_error_mode(session, call_action):
     call_action.return_value = "5.9.0"
 
     with pytest.raises(CartaUnsupportedVersion, match="older than the minimum"):
@@ -170,15 +161,16 @@ def test_validate_session_raises_for_unsatisfied_minimum_in_error_mode(
     "version_mismatch_action",
     [VersionMismatchAction.WARN, VersionMismatchAction.ERROR],
 )
-def test_validate_session_accepts_newer_frontend_major(
-    session, call_action, caplog, version_mismatch_action
-):
+def test_validate_session_accepts_newer_frontend_major(session, call_action, caplog, version_mismatch_action):
     call_action.return_value = "7.0.0"
 
-    assert session._validate_session(
-        timeout=3,
-        version_mismatch_action=version_mismatch_action,
-    ) == "7.0.0"
+    assert (
+        session._validate_session(
+            timeout=3,
+            version_mismatch_action=version_mismatch_action,
+        )
+        == "7.0.0"
+    )
 
     assert not caplog.text
 
@@ -190,15 +182,11 @@ def test_validate_session_validates_action_before_fetching_version(session, call
     call_action.assert_not_called()
 
 
-def test_validate_session_reports_invalid_frontend_version_in_error_mode(
-    session, call_action
-):
+def test_validate_session_reports_invalid_frontend_version_in_error_mode(session, call_action):
     call_action.return_value = "bad.version"
 
     with pytest.raises(CartaUnsupportedVersion, match="invalid CARTA version"):
-        session._validate_session(
-            timeout=2, version_mismatch_action=VersionMismatchAction.ERROR
-        )
+        session._validate_session(timeout=2, version_mismatch_action=VersionMismatchAction.ERROR)
 
 
 @pytest.mark.parametrize(
@@ -208,9 +196,7 @@ def test_validate_session_reports_invalid_frontend_version_in_error_mode(
         CartaMissingResponse("frontendVersion returned no response"),
     ],
 )
-def test_validate_session_reports_unavailable_frontend_version_in_error_mode(
-    session, call_action, error
-):
+def test_validate_session_reports_unavailable_frontend_version_in_error_mode(session, call_action, error):
     call_action.side_effect = error
 
     with pytest.raises(CartaUnsupportedVersion) as e:
@@ -228,17 +214,16 @@ def test_validate_session_reports_unavailable_frontend_version_in_error_mode(
     assert e.value.__cause__ is error
 
 
-def test_validate_session_warns_when_frontend_version_is_unavailable(
-    session, call_action, caplog
-):
-    call_action.side_effect = CartaMissingResponse(
-        "frontendVersion returned no response"
-    )
+def test_validate_session_warns_when_frontend_version_is_unavailable(session, call_action, caplog):
+    call_action.side_effect = CartaMissingResponse("frontendVersion returned no response")
 
-    assert session._validate_session(
-        timeout=2,
-        version_mismatch_action=VersionMismatchAction.WARN,
-    ) is None
+    assert (
+        session._validate_session(
+            timeout=2,
+            version_mismatch_action=VersionMismatchAction.WARN,
+        )
+        is None
+    )
 
     assert "Could not retrieve `frontendVersion`" in caplog.text
     assert "\n\nSuggested actions:\n" in caplog.text
@@ -247,9 +232,7 @@ def test_validate_session_warns_when_frontend_version_is_unavailable(
     assert not hasattr(session, "_cache")
 
 
-def test_validate_session_logs_why_frontend_version_is_unavailable(
-    session, call_action, caplog
-):
+def test_validate_session_logs_why_frontend_version_is_unavailable(session, call_action, caplog):
     call_action.side_effect = CartaActionFailed("Missing action function: fetchParameter")
 
     with caplog.at_level(logging.DEBUG, logger="carta_scripting"):
@@ -275,9 +258,7 @@ def test_validate_session_wraps_connection_failure(session, call_action, mocker)
     assert "Possible causes:" not in message
 
 
-def test_validate_session_reports_status_from_chained_request_failure(
-    session, call_action, mocker
-):
+def test_validate_session_reports_status_from_chained_request_failure(session, call_action, mocker):
     session._protocol = mocker.Mock(frontend_url="http://localhost:3000")
     request_error = CartaRequestFailed(
         "request failed",
@@ -343,10 +324,13 @@ def test_call_action_does_not_add_suggestions_to_ordinary_failure(session, mocke
     assert str(error.value) == "Error: File not found"
 
 
-@pytest.mark.parametrize("error, version", [
-    (CartaActionFailed("Error: Missing action function: newAction"), None),
-    (CartaRequestFailed("session is unavailable"), "7.0.0"),
-])
+@pytest.mark.parametrize(
+    "error, version",
+    [
+        (CartaActionFailed("Error: Missing action function: newAction"), None),
+        (CartaRequestFailed("session is unavailable"), "7.0.0"),
+    ],
+)
 def test_call_action_leaves_error_unchanged_without_suggestions(session, mocker, error, version):
     original_message = str(error)
     fail_action(session, mocker, error, version=version)
@@ -369,6 +353,7 @@ def protocol(mocker):
 @pytest.fixture
 def make_backend(mocker):
     """Return a factory for a started Backend mock returned by ``carta.session.Backend``."""
+
     def make_backend(**attributes):
         values = dict(frontend_url="http://localhost:3000", last_session_id=123, debug_no_auth=False, errors=[])
         values.update(attributes)
@@ -376,6 +361,7 @@ def make_backend(mocker):
         backend.start.return_value = True
         mocker.patch("carta.session.Backend", return_value=backend)
         return backend
+
     return make_backend
 
 
@@ -389,10 +375,16 @@ def test_interact_checks_connection_by_default(mocker, protocol):
     validate_session.assert_called_once_with(timeout=10, version_mismatch_action=VersionMismatchAction.ERROR)
 
 
-@pytest.mark.parametrize("options, expected", [
-    ({"connection_check_timeout": 4}, {"timeout": 4, "version_mismatch_action": VersionMismatchAction.ERROR}),
-    ({"version_mismatch_action": VersionMismatchAction.WARN}, {"timeout": 10, "version_mismatch_action": VersionMismatchAction.WARN}),
-])
+@pytest.mark.parametrize(
+    "options, expected",
+    [
+        ({"connection_check_timeout": 4}, {"timeout": 4, "version_mismatch_action": VersionMismatchAction.ERROR}),
+        (
+            {"version_mismatch_action": VersionMismatchAction.WARN},
+            {"timeout": 10, "version_mismatch_action": VersionMismatchAction.WARN},
+        ),
+    ],
+)
 def test_interact_passes_connection_check_options(mocker, protocol, options, expected):
     validate_session = mocker.patch.object(Session, "_validate_session")
 
@@ -445,11 +437,16 @@ def test_start_and_interact_stops_backend_when_backend_start_raises(make_backend
     backend.stop.assert_called_once_with()
 
 
-@pytest.mark.parametrize("frontend_url, last_session_id, error, match", [
-    (None, None, CartaBadUrl, "Could not parse CARTA frontend URL"),
-    ("http://localhost:3000", None, CartaBadID, "Could not parse default CARTA session ID"),
-])
-def test_start_and_interact_preserves_parse_error_when_backend_stop_fails(make_backend, frontend_url, last_session_id, error, match):
+@pytest.mark.parametrize(
+    "frontend_url, last_session_id, error, match",
+    [
+        (None, None, CartaBadUrl, "Could not parse CARTA frontend URL"),
+        ("http://localhost:3000", None, CartaBadID, "Could not parse default CARTA session ID"),
+    ],
+)
+def test_start_and_interact_preserves_parse_error_when_backend_stop_fails(
+    make_backend, frontend_url, last_session_id, error, match
+):
     backend = make_backend(frontend_url=frontend_url, last_session_id=last_session_id)
     backend.stop.side_effect = RuntimeError("stop failed")
 
@@ -530,17 +527,22 @@ def test_start_and_create_passes_connection_check_options_to_browser(mocker):
         connection_check_timeout=4,
         version_mismatch_action=VersionMismatchAction.WARN,
     )
+
+
 # PATHS
 
 
-@pytest.mark.parametrize("path, expected_path", [
-    ("foo", "/current/dir/foo"),
-    ("/foo", "/foo"),
-    ("..", "/current"),
-    (".", "/current/dir"),
-    ("foo/..", "/current/dir"),
-    ("foo/../bar", "/current/dir/bar"),
-])
+@pytest.mark.parametrize(
+    "path, expected_path",
+    [
+        ("foo", "/current/dir/foo"),
+        ("/foo", "/foo"),
+        ("..", "/current"),
+        (".", "/current/dir"),
+        ("foo/..", "/current/dir"),
+        ("foo/../bar", "/current/dir/bar"),
+    ],
+)
 def test_resolve_file_path(session, method, path, expected_path):
     method("pwd", ["/current/dir"])
     assert session.resolve_file_path(path) == expected_path
@@ -549,14 +551,16 @@ def test_resolve_file_path(session, method, path, expected_path):
 def test_pwd(session, call_action, get_value):
     get_value.side_effect = ["current/dir/"]
     pwd = session.pwd()
-    call_action.assert_called_with("fileBrowserStore.getFileList", Macro('fileBrowserStore', 'startingDirectory'))
+    call_action.assert_called_with("fileBrowserStore.getFileList", Macro("fileBrowserStore", "startingDirectory"))
     get_value.assert_called_with("fileBrowserStore.fileList.directory")
     assert pwd == "/current/dir"
 
 
 def test_ls(session, method, call_action):
     method("pwd", ["/current/dir"])
-    call_action.side_effect = [{"files": [{"name": "foo.fits"}, {"name": "bar.fits"}], "subdirectories": [{"name": "baz"}]}]
+    call_action.side_effect = [
+        {"files": [{"name": "foo.fits"}, {"name": "bar.fits"}], "subdirectories": [{"name": "baz"}]}
+    ]
     ls = session.ls()
     call_action.assert_called_with("backendService.getFileList", "/current/dir", 2)
     assert ls == ["bar.fits", "baz/", "foo.fits"]
@@ -580,9 +584,7 @@ def test_views_heterogeneous(session, get_value):
 
     views = session.views()
 
-    get_value.assert_called_once_with(
-        "imageViewConfigStore.imageListSummary"
-    )
+    get_value.assert_called_once_with("imageViewConfigStore.imageListSummary")
     assert len(views) == 3
     assert isinstance(views[0], Image) and views[0].image_id == 10
     assert isinstance(views[1], ColorBlending) and views[1].color_blending_id == 3
@@ -600,9 +602,7 @@ def test_views_skips_unsupported_view_type(session, get_value, caplog, capsys):
         views = session.views()
 
     assert [view.image_id for view in views] == [10, 20]
-    assert [record.getMessage() for record in caplog.records] == [
-        "Skipping unsupported PV_PREVIEW view at index 1."
-    ]
+    assert [record.getMessage() for record in caplog.records] == ["Skipping unsupported PV_PREVIEW view at index 1."]
     assert capsys.readouterr().out == ""
 
 
@@ -642,9 +642,7 @@ def test_image_by_id_rejects_invalid_ids(session, image_id):
 def test_views_empty(session, get_value):
     get_value.return_value = []
     assert session.views() == []
-    get_value.assert_called_once_with(
-        "imageViewConfigStore.imageListSummary"
-    )
+    get_value.assert_called_once_with("imageViewConfigStore.imageListSummary")
 
 
 def test_views_uses_one_summary_for_explicit_indices(session, get_value):
@@ -656,13 +654,12 @@ def test_views_uses_one_summary_for_explicit_indices(session, get_value):
 
     views = session.views(view_indices=[2, 0, 2])
 
-    assert [
-        (type(view), view.image_id if isinstance(view, Image) else view.color_blending_id)
-        for view in views
-    ] == [(Image, 20), (Image, 10), (Image, 20)]
-    get_value.assert_called_once_with(
-        "imageViewConfigStore.imageListSummary"
-    )
+    assert [(type(view), view.image_id if isinstance(view, Image) else view.color_blending_id) for view in views] == [
+        (Image, 20),
+        (Image, 10),
+        (Image, 20),
+    ]
+    get_value.assert_called_once_with("imageViewConfigStore.imageListSummary")
 
 
 def test_views_explicit_indices_list_all_out_of_range(session, get_value):
@@ -675,22 +672,16 @@ def test_views_explicit_indices_list_all_out_of_range(session, get_value):
 
     assert str(exc_info.value) == "No views with indices [2, 1] are open."
 
-    get_value.assert_called_once_with(
-        "imageViewConfigStore.imageListSummary"
-    )
+    get_value.assert_called_once_with("imageViewConfigStore.imageListSummary")
 
 
 def test_views_explicit_indices_raise_for_unsupported_type(session, get_value):
-    get_value.return_value = [
-        {"type": ImageType.PV_PREVIEW, "id": -2}
-    ]
+    get_value.return_value = [{"type": ImageType.PV_PREVIEW, "id": -2}]
 
     with pytest.raises(NotImplementedError):
         session.views(view_indices=[0])
 
-    get_value.assert_called_once_with(
-        "imageViewConfigStore.imageListSummary"
-    )
+    get_value.assert_called_once_with("imageViewConfigStore.imageListSummary")
 
 
 @pytest.mark.parametrize("view_indices", [[-1], [1.5], ["1"]])
@@ -735,10 +726,7 @@ def test_color_blendings_uses_frontend_type_helper(session, call_action):
 
     color_blendings = session.color_blendings()
 
-    assert [
-        color_blending.color_blending_id
-        for color_blending in color_blendings
-    ] == [3, 7]
+    assert [color_blending.color_blending_id for color_blending in color_blendings] == [3, 7]
     call_action.assert_called_once_with(
         "imageViewConfigStore.getImageIdsByType",
         ImageType.COLOR_BLENDING,
@@ -751,10 +739,7 @@ def test_color_blendings_uses_type_helper_for_explicit_ids(session, call_action)
 
     color_blendings = session.color_blendings([7, 3, 7])
 
-    assert [
-        color_blending.color_blending_id
-        for color_blending in color_blendings
-    ] == [7, 3, 7]
+    assert [color_blending.color_blending_id for color_blending in color_blendings] == [7, 3, 7]
     call_action.assert_called_once_with(
         "imageViewConfigStore.getImageIdsByType",
         ImageType.COLOR_BLENDING,
@@ -768,10 +753,7 @@ def test_color_blendings_type_helper_rejects_closed_explicit_ids(session, call_a
     with pytest.raises(RuntimeError) as exc_info:
         session.color_blendings([7, 3, 5])
 
-    assert (
-        str(exc_info.value)
-        == "No color blendings with color_blending_ids [7, 5] are open."
-    )
+    assert str(exc_info.value) == "No color blendings with color_blending_ids [7, 5] are open."
 
     call_action.assert_called_once_with(
         "imageViewConfigStore.getImageIdsByType",
@@ -829,15 +811,16 @@ def test_view_by_id_rejects_positional(session):
         session.view_by_id(0)
 
 
-@pytest.mark.parametrize("keyword", [
-    "view_index",
-    "image_id",
-    "color_blending_id",
-])
+@pytest.mark.parametrize(
+    "keyword",
+    [
+        "view_index",
+        "image_id",
+        "color_blending_id",
+    ],
+)
 @pytest.mark.parametrize("value", [-1, 1.5, "1"])
-def test_view_by_id_rejects_invalid_identifier(
-    session, get_value, keyword, value
-):
+def test_view_by_id_rejects_invalid_identifier(session, get_value, keyword, value):
     with pytest.raises(CartaValidationFailed):
         session.view_by_id(**{keyword: value})
 
@@ -855,19 +838,13 @@ def test_view_by_id_rejects_invalid_identifier(
         ),
     ],
 )
-def test_view_by_id_by_view_index(
-    session, get_value, entry, expected_type, expected_id
-):
+def test_view_by_id_by_view_index(session, get_value, entry, expected_type, expected_id):
     get_value.return_value = entry
 
     img = session.view_by_id(view_index=0)
     assert isinstance(img, expected_type)
-    assert (
-        img.image_id if expected_type is Image else img.color_blending_id
-    ) == expected_id
-    get_value.assert_called_once_with(
-        "imageViewConfigStore.imageListSummary[0]"
-    )
+    assert (img.image_id if expected_type is Image else img.color_blending_id) == expected_id
+    get_value.assert_called_once_with("imageViewConfigStore.imageListSummary[0]")
 
 
 def test_view_by_id_by_view_index_out_of_range(session, get_value):
@@ -876,14 +853,10 @@ def test_view_by_id_by_view_index_out_of_range(session, get_value):
     with pytest.raises(IndexError):
         session.view_by_id(view_index=99)
 
-    get_value.assert_called_once_with(
-        "imageViewConfigStore.imageListSummary[99]"
-    )
+    get_value.assert_called_once_with("imageViewConfigStore.imageListSummary[99]")
 
 
-def test_view_by_id_by_view_index_raises_on_unsupported_type(
-    session, get_value
-):
+def test_view_by_id_by_view_index_raises_on_unsupported_type(session, get_value):
     get_value.return_value = {"type": ImageType.PV_PREVIEW, "id": -2}
 
     with pytest.raises(NotImplementedError):
@@ -921,9 +894,7 @@ def test_view_by_id_by_color_blending_id(session, get_value):
     )
 
 
-def test_view_by_id_by_color_blending_id_no_cross_type_fallback(
-    session, get_value
-):
+def test_view_by_id_by_color_blending_id_no_cross_type_fallback(session, get_value):
     get_value.side_effect = CartaBadResponse("undefined")
 
     with pytest.raises(RuntimeError):
@@ -942,9 +913,7 @@ def test_view_by_id_uses_targeted_frontend_lookups(session, get_value):
     session.view_by_id(color_blending_id=7)
 
     assert get_value.call_args_list == [
-        call(
-            "imageViewConfigStore.imageListSummary[0]"
-        ),
+        call("imageViewConfigStore.imageListSummary[0]"),
         call("frameMap[10]", return_path="frameInfo.fileId"),
         call(
             "imageViewConfigStore.colorBlendingImageMap[7]",
@@ -967,9 +936,7 @@ def test_active_view_uses_structured_lookup_for_image(session, get_value):
     )
 
 
-def test_active_view_uses_structured_lookup_for_color_blending(
-    session, get_value
-):
+def test_active_view_uses_structured_lookup_for_color_blending(session, get_value):
     get_value.return_value = {"type": ImageType.COLOR_BLENDING, "id": 3}
     active = session.active_view()
     assert isinstance(active, ColorBlending)
@@ -1000,9 +967,7 @@ def test_active_frame_is_deprecated_and_returns_active_image(session, mocker):
 
 
 def test_active_frame_raises_for_non_image_active_view(session, mocker):
-    active_view = mocker.patch.object(
-        session, "active_view", return_value=ColorBlending(session, 3)
-    )
+    active_view = mocker.patch.object(session, "active_view", return_value=ColorBlending(session, 3))
 
     with pytest.warns(DeprecationWarning):
         with pytest.raises(TypeError, match="currently active view is not an image"):
@@ -1014,15 +979,16 @@ def test_active_frame_raises_for_non_image_active_view(session, mocker):
 # open_as_color_blending / create_color_blending
 
 
-@pytest.mark.parametrize("files", [
-    ["a.fits"],
-    ["a.fits", "b.fits"],
-    ["a.fits", "b.fits", "c.fits"],
-    ["a.fits", "b.fits", "c.fits", "d.fits"],
-])
-def test_open_as_color_blending_opens_files_sets_matching_and_creates_blending(
-    session, mocker, files
-):
+@pytest.mark.parametrize(
+    "files",
+    [
+        ["a.fits"],
+        ["a.fits", "b.fits"],
+        ["a.fits", "b.fits", "c.fits"],
+        ["a.fits", "b.fits", "c.fits", "d.fits"],
+    ],
+)
+def test_open_as_color_blending_opens_files_sets_matching_and_creates_blending(session, mocker, files):
     images = [mocker.MagicMock(name=f"image{i}") for i in range(len(files))]
     open_images = mocker.patch.object(
         session,
@@ -1049,9 +1015,7 @@ def test_open_as_color_blending_opens_files_sets_matching_and_creates_blending(
 
 def test_open_as_color_blending_rejects_empty_file_list(session, mocker):
     open_images = mocker.patch.object(session, "open_images")
-    create_color_blending = mocker.patch.object(
-        session, "create_color_blending"
-    )
+    create_color_blending = mocker.patch.object(session, "create_color_blending")
 
     with pytest.raises(CartaValidationFailed) as e:
         session.open_as_color_blending([])
@@ -1061,13 +1025,18 @@ def test_open_as_color_blending_rejects_empty_file_list(session, mocker):
     create_color_blending.assert_not_called()
 
 
-@pytest.mark.parametrize("open_image_count,layer_count,expected_colormap_set", [
-    (1, 1, ColormapSet.RGB),
-    (3, 3, ColormapSet.RGB),
-    (5, 3, ColormapSet.RGB),
-    (5, 4, ColormapSet.RAINBOW),
-])
-def test_create_color_blending_calls_frontend_create_action(session, mocker, open_image_count, layer_count, expected_colormap_set):
+@pytest.mark.parametrize(
+    "open_image_count,layer_count,expected_colormap_set",
+    [
+        (1, 1, ColormapSet.RGB),
+        (3, 3, ColormapSet.RGB),
+        (5, 3, ColormapSet.RGB),
+        (5, 4, ColormapSet.RAINBOW),
+    ],
+)
+def test_create_color_blending_calls_frontend_create_action(
+    session, mocker, open_image_count, layer_count, expected_colormap_set
+):
     get_value = mocker.patch.object(
         session,
         "get_value",
@@ -1100,9 +1069,7 @@ def test_create_color_blending_calls_frontend_create_action(session, mocker, ope
     assert result.color_blending_id == 123
 
 
-def test_create_color_blending_with_images_sets_reference_and_matching(
-    session, mocker
-):
+def test_create_color_blending_with_images_sets_reference_and_matching(session, mocker):
     images = [Image(session, 10), Image(session, 20), Image(session, 30)]
     for image in images:
         mocker.patch.object(image, "make_spatial_reference")
@@ -1138,9 +1105,7 @@ def test_create_color_blending_with_images_sets_reference_and_matching(
 
 
 @pytest.mark.parametrize("images", [[], [object()]])
-def test_create_color_blending_rejects_invalid_images(
-    session, mocker, images
-):
+def test_create_color_blending_rejects_invalid_images(session, mocker, images):
     call_action = mocker.patch.object(session, "call_action")
 
     with pytest.raises(CartaValidationFailed):
@@ -1162,9 +1127,7 @@ def test_create_color_blending_rejects_duplicate_images(session, mocker):
     call_action.assert_not_called()
 
 
-def test_create_color_blending_rejects_image_from_another_session(
-    session, mocker
-):
+def test_create_color_blending_rejects_image_from_another_session(session, mocker):
     images = [Image(session, 10), Image(Session(1, None), 20)]
     call_action = mocker.patch.object(session, "call_action")
 
@@ -1189,73 +1152,137 @@ def test_create_color_blending_raises_when_no_images_are_open(session, mocker):
 
 def test_set_cursor(session, call_action):
     session.set_cursor(1, 2)
-    call_action.assert_called_once_with(
-        "activeFrame.setCursorPosition", Pt(1, 2)
-    )
+    call_action.assert_called_once_with("activeFrame.setCursorPosition", Pt(1, 2))
+
 
 # OPENING IMAGES
 
 
-@pytest.mark.parametrize("args,kwargs,expected_args,expected_kwargs", [
-    # Open plain image
-    (["subdir/image.fits"], {},
-     ["subdir", "image.fits", "", False, False], {"make_active": True, "update_directory": False}),
-    # Append plain image
-    (["subdir/image.fits"], {"append": True},
-     ["subdir", "image.fits", "", True, False], {"make_active": True, "update_directory": False}),
-    # Append plain image; don't make active
-    (["subdir/image.fits"], {"append": True, "make_active": False},
-     ["subdir", "image.fits", "", True, False], {"make_active": False, "update_directory": False}),
-    # Open plain image; select different HDU
-    (["subdir/image.fits"], {"hdu": "3"},
-     ["subdir", "image.fits", "3", False, False], {"make_active": True, "update_directory": False}),
-    # Open plain image; update file browser directory
-    (["subdir/image.fits"], {"update_directory": True},
-     ["subdir", "image.fits", "", False, False], {"make_active": True, "update_directory": True}),
-])
+@pytest.mark.parametrize(
+    "args,kwargs,expected_args,expected_kwargs",
+    [
+        # Open plain image
+        (
+            ["subdir/image.fits"],
+            {},
+            ["subdir", "image.fits", "", False, False],
+            {"make_active": True, "update_directory": False},
+        ),
+        # Append plain image
+        (
+            ["subdir/image.fits"],
+            {"append": True},
+            ["subdir", "image.fits", "", True, False],
+            {"make_active": True, "update_directory": False},
+        ),
+        # Append plain image; don't make active
+        (
+            ["subdir/image.fits"],
+            {"append": True, "make_active": False},
+            ["subdir", "image.fits", "", True, False],
+            {"make_active": False, "update_directory": False},
+        ),
+        # Open plain image; select different HDU
+        (
+            ["subdir/image.fits"],
+            {"hdu": "3"},
+            ["subdir", "image.fits", "3", False, False],
+            {"make_active": True, "update_directory": False},
+        ),
+        # Open plain image; update file browser directory
+        (
+            ["subdir/image.fits"],
+            {"update_directory": True},
+            ["subdir", "image.fits", "", False, False],
+            {"make_active": True, "update_directory": True},
+        ),
+    ],
+)
 def test_open_image(mocker, session, args, kwargs, expected_args, expected_kwargs):
     mock_image_new = mocker.patch.object(Image, "new")
     session.open_image(*args, **kwargs)
     mock_image_new.assert_called_with(session, *expected_args, **expected_kwargs)
 
 
-@pytest.mark.parametrize("args,kwargs,expected_args,expected_kwargs", [
-    # Open complex image with default component
-    (["subdir/image.fits"], {},
-     ["subdir", 'AMPLITUDE("image.fits")', "", False, True], {"make_active": True, "update_directory": False}),
-    # Open complex image with component selected
-    (["subdir/image.fits"], {"component": CC.PHASE},
-     ["subdir", 'PHASE("image.fits")', "", False, True], {"make_active": True, "update_directory": False}),
-    # Append complex image
-    (["subdir/image.fits"], {"component": CC.REAL, "append": True},
-     ["subdir", 'REAL("image.fits")', "", True, True], {"make_active": True, "update_directory": False}),
-    # Append complex image; don't make active
-    (["subdir/image.fits"], {"component": CC.REAL, "append": True, "make_active": False},
-     ["subdir", 'REAL("image.fits")', "", True, True], {"make_active": False, "update_directory": False}),
-    # Open complex image; update file browser directory
-    (["subdir/image.fits"], {"component": CC.IMAG, "update_directory": True},
-     ["subdir", 'IMAG("image.fits")', "", False, True], {"make_active": True, "update_directory": True}),
-])
+@pytest.mark.parametrize(
+    "args,kwargs,expected_args,expected_kwargs",
+    [
+        # Open complex image with default component
+        (
+            ["subdir/image.fits"],
+            {},
+            ["subdir", 'AMPLITUDE("image.fits")', "", False, True],
+            {"make_active": True, "update_directory": False},
+        ),
+        # Open complex image with component selected
+        (
+            ["subdir/image.fits"],
+            {"component": CC.PHASE},
+            ["subdir", 'PHASE("image.fits")', "", False, True],
+            {"make_active": True, "update_directory": False},
+        ),
+        # Append complex image
+        (
+            ["subdir/image.fits"],
+            {"component": CC.REAL, "append": True},
+            ["subdir", 'REAL("image.fits")', "", True, True],
+            {"make_active": True, "update_directory": False},
+        ),
+        # Append complex image; don't make active
+        (
+            ["subdir/image.fits"],
+            {"component": CC.REAL, "append": True, "make_active": False},
+            ["subdir", 'REAL("image.fits")', "", True, True],
+            {"make_active": False, "update_directory": False},
+        ),
+        # Open complex image; update file browser directory
+        (
+            ["subdir/image.fits"],
+            {"component": CC.IMAG, "update_directory": True},
+            ["subdir", 'IMAG("image.fits")', "", False, True],
+            {"make_active": True, "update_directory": True},
+        ),
+    ],
+)
 def test_open_complex_image(mocker, session, args, kwargs, expected_args, expected_kwargs):
     mock_image_new = mocker.patch.object(Image, "new")
     session.open_complex_image(*args, **kwargs)
     mock_image_new.assert_called_with(session, *expected_args, **expected_kwargs)
 
 
-@pytest.mark.parametrize("args,kwargs,expected_args,expected_kwargs", [
-    # Open LEL image
-    (["2*image.fits"], {},
-     [".", '2*image.fits', "", False, True], {"make_active": True, "update_directory": False}),
-    # Append LEL image
-    (["2*image.fits+image.fits"], {"append": True},
-     [".", '2*image.fits+image.fits', "", True, True], {"make_active": True, "update_directory": False}),
-    # Append LEL image; don't make active
-    (["2*image.fits+image.fits"], {"append": True, "make_active": False},
-     [".", '2*image.fits+image.fits', "", True, True], {"make_active": False, "update_directory": False}),
-    # Open LEL image; update file browser directory
-    (["2*image.fits/image.fits"], {"update_directory": True},
-     [".", '2*image.fits/image.fits', "", False, True], {"make_active": True, "update_directory": True}),
-])
+@pytest.mark.parametrize(
+    "args,kwargs,expected_args,expected_kwargs",
+    [
+        # Open LEL image
+        (
+            ["2*image.fits"],
+            {},
+            [".", "2*image.fits", "", False, True],
+            {"make_active": True, "update_directory": False},
+        ),
+        # Append LEL image
+        (
+            ["2*image.fits+image.fits"],
+            {"append": True},
+            [".", "2*image.fits+image.fits", "", True, True],
+            {"make_active": True, "update_directory": False},
+        ),
+        # Append LEL image; don't make active
+        (
+            ["2*image.fits+image.fits"],
+            {"append": True, "make_active": False},
+            [".", "2*image.fits+image.fits", "", True, True],
+            {"make_active": False, "update_directory": False},
+        ),
+        # Open LEL image; update file browser directory
+        (
+            ["2*image.fits/image.fits"],
+            {"update_directory": True},
+            [".", "2*image.fits/image.fits", "", False, True],
+            {"make_active": True, "update_directory": True},
+        ),
+    ],
+)
 def test_open_LEL_image(mocker, session, args, kwargs, expected_args, expected_kwargs):
     mock_image_new = mocker.patch.object(Image, "new")
     session.open_LEL_image(*args, **kwargs)
@@ -1266,60 +1293,93 @@ def test_open_LEL_image(mocker, session, args, kwargs, expected_args, expected_k
 def test_open_images(mocker, session, method, append):
     mock_open_image = method("open_image", ["1", "2", "3"])
     images = session.open_images(["foo.fits", "bar.fits", "baz.fits"], append)
-    mock_open_image.assert_has_calls([
-        mocker.call("foo.fits", append=append),
-        mocker.call("bar.fits", append=True),
-        mocker.call("baz.fits", append=True),
-    ])
+    mock_open_image.assert_has_calls(
+        [
+            mocker.call("foo.fits", append=append),
+            mocker.call("bar.fits", append=True),
+            mocker.call("baz.fits", append=True),
+        ]
+    )
     assert images == ["1", "2", "3"]
 
 
-@pytest.mark.parametrize("paths,expected_args", [
-    (["foo.fits", "bar.fits", "baz.fits"], [
-        [
-            {"directory": "/resolved/path", "file": "foo.fits", "hdu": "", "polarizationType": 1},
-            {"directory": "/resolved/path", "file": "bar.fits", "hdu": "", "polarizationType": 2},
-            {"directory": "/resolved/path", "file": "baz.fits", "hdu": "", "polarizationType": 3},
-        ], "/current/dir", ""]),
-])
-@pytest.mark.parametrize("append,expected_command", [
-    (True, "appendConcatFile"),
-    (False, "openConcatFile"),
-])
-def test_open_hypercube_guess_polarization(mocker, session, call_action, method, paths, expected_args, append, expected_command):
+@pytest.mark.parametrize(
+    "paths,expected_args",
+    [
+        (
+            ["foo.fits", "bar.fits", "baz.fits"],
+            [
+                [
+                    {"directory": "/resolved/path", "file": "foo.fits", "hdu": "", "polarizationType": 1},
+                    {"directory": "/resolved/path", "file": "bar.fits", "hdu": "", "polarizationType": 2},
+                    {"directory": "/resolved/path", "file": "baz.fits", "hdu": "", "polarizationType": 3},
+                ],
+                "/current/dir",
+                "",
+            ],
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "append,expected_command",
+    [
+        (True, "appendConcatFile"),
+        (False, "openConcatFile"),
+    ],
+)
+def test_open_hypercube_guess_polarization(
+    mocker, session, call_action, method, paths, expected_args, append, expected_command
+):
     method("pwd", ["/current/dir"])
     method("resolve_file_path", ["/resolved/path"] * 3)
     call_action.side_effect = [*expected_args[0], 123]
 
     hypercube = session.open_hypercube(paths, append)
 
-    call_action.assert_has_calls([
-        mocker.call("fileBrowserStore.getStokesFile", "/resolved/path", "foo.fits", ""),
-        mocker.call("fileBrowserStore.getStokesFile", "/resolved/path", "bar.fits", ""),
-        mocker.call("fileBrowserStore.getStokesFile", "/resolved/path", "baz.fits", ""),
-        mocker.call(expected_command, *expected_args),
-    ])
+    call_action.assert_has_calls(
+        [
+            mocker.call("fileBrowserStore.getStokesFile", "/resolved/path", "foo.fits", ""),
+            mocker.call("fileBrowserStore.getStokesFile", "/resolved/path", "bar.fits", ""),
+            mocker.call("fileBrowserStore.getStokesFile", "/resolved/path", "baz.fits", ""),
+            mocker.call(expected_command, *expected_args),
+        ]
+    )
 
     assert type(hypercube) is Image
     assert hypercube.session == session
     assert hypercube.image_id == 123
 
 
-@pytest.mark.parametrize("paths,expected_calls,mocked_side_effect,expected_error", [
-    (["foo.fits", "bar.fits"], [
-        ("fileBrowserStore.getStokesFile", "/resolved/path", "foo.fits", ""),
-    ], [
-        None,
-    ], "Could not deduce polarization for"),
-    (["foo.fits", "bar.fits"], [
-        ("fileBrowserStore.getStokesFile", "/resolved/path", "foo.fits", ""),
-        ("fileBrowserStore.getStokesFile", "/resolved/path", "bar.fits", ""),
-    ], [
-        {"directory": "/resolved/path", "file": "foo.fits", "hdu": "", "polarizationType": 1},
-        {"directory": "/resolved/path", "file": "bar.fits", "hdu": "", "polarizationType": 1},
-    ], "Duplicate polarizations deduced"),
-])
-def test_open_hypercube_guess_polarization_bad(mocker, session, call_action, method, paths, expected_calls, mocked_side_effect, expected_error):
+@pytest.mark.parametrize(
+    "paths,expected_calls,mocked_side_effect,expected_error",
+    [
+        (
+            ["foo.fits", "bar.fits"],
+            [
+                ("fileBrowserStore.getStokesFile", "/resolved/path", "foo.fits", ""),
+            ],
+            [
+                None,
+            ],
+            "Could not deduce polarization for",
+        ),
+        (
+            ["foo.fits", "bar.fits"],
+            [
+                ("fileBrowserStore.getStokesFile", "/resolved/path", "foo.fits", ""),
+                ("fileBrowserStore.getStokesFile", "/resolved/path", "bar.fits", ""),
+            ],
+            [
+                {"directory": "/resolved/path", "file": "foo.fits", "hdu": "", "polarizationType": 1},
+                {"directory": "/resolved/path", "file": "bar.fits", "hdu": "", "polarizationType": 1},
+            ],
+            "Duplicate polarizations deduced",
+        ),
+    ],
+)
+def test_open_hypercube_guess_polarization_bad(
+    mocker, session, call_action, method, paths, expected_calls, mocked_side_effect, expected_error
+):
     method("pwd", ["/current/dir"])
     method("resolve_file_path", ["/resolved/path"] * 3)
     call_action.side_effect = mocked_side_effect
@@ -1331,38 +1391,57 @@ def test_open_hypercube_guess_polarization_bad(mocker, session, call_action, met
     call_action.assert_has_calls([mocker.call(*args) for args in expected_calls])
 
 
-@pytest.mark.parametrize("paths,expected_args", [
-    ({Pol.I: "foo.fits", Pol.Q: "bar.fits", Pol.U: "baz.fits"}, [
-        [
-            {"directory": "/resolved/path", "file": "foo.fits", "hdu": "", "polarizationType": 1},
-            {"directory": "/resolved/path", "file": "bar.fits", "hdu": "", "polarizationType": 2},
-            {"directory": "/resolved/path", "file": "baz.fits", "hdu": "", "polarizationType": 3},
-        ], "/current/dir", ""]),
-])
-@pytest.mark.parametrize("append,expected_command", [
-    (True, "appendConcatFile"),
-    (False, "openConcatFile"),
-])
-def test_open_hypercube_explicit_polarization(mocker, session, call_action, method, paths, expected_args, append, expected_command):
+@pytest.mark.parametrize(
+    "paths,expected_args",
+    [
+        (
+            {Pol.I: "foo.fits", Pol.Q: "bar.fits", Pol.U: "baz.fits"},
+            [
+                [
+                    {"directory": "/resolved/path", "file": "foo.fits", "hdu": "", "polarizationType": 1},
+                    {"directory": "/resolved/path", "file": "bar.fits", "hdu": "", "polarizationType": 2},
+                    {"directory": "/resolved/path", "file": "baz.fits", "hdu": "", "polarizationType": 3},
+                ],
+                "/current/dir",
+                "",
+            ],
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "append,expected_command",
+    [
+        (True, "appendConcatFile"),
+        (False, "openConcatFile"),
+    ],
+)
+def test_open_hypercube_explicit_polarization(
+    mocker, session, call_action, method, paths, expected_args, append, expected_command
+):
     method("pwd", ["/current/dir"])
     method("resolve_file_path", ["/resolved/path"] * 3)
     call_action.side_effect = [123]
 
     hypercube = session.open_hypercube(paths, append)
 
-    call_action.assert_has_calls([
-        mocker.call(expected_command, *expected_args),
-    ])
+    call_action.assert_has_calls(
+        [
+            mocker.call(expected_command, *expected_args),
+        ]
+    )
 
     assert type(hypercube) is Image
     assert hypercube.session == session
     assert hypercube.image_id == 123
 
 
-@pytest.mark.parametrize("paths,expected_error", [
-    ({Pol.I: "foo.fits"}, "at least 2"),
-    (["foo.fits"], "at least 2"),
-])
+@pytest.mark.parametrize(
+    "paths,expected_error",
+    [
+        ({Pol.I: "foo.fits"}, "at least 2"),
+        (["foo.fits"], "at least 2"),
+    ],
+)
 @pytest.mark.parametrize("append", [True, False])
 def test_open_hypercube_bad(mocker, session, call_action, method, paths, expected_error, append):
     method("pwd", ["/current/dir"])
@@ -1373,18 +1452,24 @@ def test_open_hypercube_bad(mocker, session, call_action, method, paths, expecte
     assert expected_error in str(e.value)
 
 
-@pytest.mark.parametrize("method,args", [
-    ("interact", ("http://localhost:3000?token=x", 123)),
-    ("start_and_interact", ()),
-    ("create", ("browser", "http://localhost:3000?token=x")),
-    ("start_and_create", ("browser",)),
-])
-@pytest.mark.parametrize("options", [
-    {"connection_check_timeout": -1},
-    {"connection_check_timeout": 0},
-    {"connection_check_timeout": "invalid"},
-    {"version_mismatch_action": "invalid"},
-])
+@pytest.mark.parametrize(
+    "method,args",
+    [
+        ("interact", ("http://localhost:3000?token=x", 123)),
+        ("start_and_interact", ()),
+        ("create", ("browser", "http://localhost:3000?token=x")),
+        ("start_and_create", ("browser",)),
+    ],
+)
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"connection_check_timeout": -1},
+        {"connection_check_timeout": 0},
+        {"connection_check_timeout": "invalid"},
+        {"version_mismatch_action": "invalid"},
+    ],
+)
 @pytest.mark.parametrize("positional", [False, True])
 def test_session_creation_rejects_options_before_side_effects(method, args, options, positional, mocker):
     backend = mocker.patch("carta.session.Backend")
@@ -1406,35 +1491,38 @@ def test_session_creation_rejects_options_before_side_effects(method, args, opti
     assert browser.mock_calls == []
 
 
-@pytest.mark.parametrize("method,options", [
-    ("interact", {"frontend_url": None}),
-    ("interact", {"session_id": None}),
-    ("interact", {"session_id": -1}),
-    ("interact", {"session_id": 1.5}),
-    ("interact", {"session_id": "-1"}),
-    ("interact", {"session_id": "invalid"}),
-    ("interact", {"token": "token"}),
-    ("interact", {"debug_no_auth": "invalid"}),
-    ("interact", {"backend": object()}),
-    ("start_and_interact", {"executable_path": None}),
-    ("start_and_interact", {"remote_host": 123}),
-    ("start_and_interact", {"params": None}),
-    ("start_and_interact", {"token": "token"}),
-    ("start_and_interact", {"frontend_url_timeout": -1}),
-    ("start_and_interact", {"session_creation_timeout": -1}),
-    ("create", {"browser": object()}),
-    ("create", {"frontend_url": None}),
-    ("create", {"token": "token"}),
-    ("create", {"timeout": -1}),
-    ("create", {"debug_no_auth": "invalid"}),
-    ("start_and_create", {"browser": object()}),
-    ("start_and_create", {"executable_path": None}),
-    ("start_and_create", {"remote_host": 123}),
-    ("start_and_create", {"params": None}),
-    ("start_and_create", {"timeout": -1}),
-    ("start_and_create", {"token": "token"}),
-    ("start_and_create", {"frontend_url_timeout": -1}),
-])
+@pytest.mark.parametrize(
+    "method,options",
+    [
+        ("interact", {"frontend_url": None}),
+        ("interact", {"session_id": None}),
+        ("interact", {"session_id": -1}),
+        ("interact", {"session_id": 1.5}),
+        ("interact", {"session_id": "-1"}),
+        ("interact", {"session_id": "invalid"}),
+        ("interact", {"token": "token"}),
+        ("interact", {"debug_no_auth": "invalid"}),
+        ("interact", {"backend": object()}),
+        ("start_and_interact", {"executable_path": None}),
+        ("start_and_interact", {"remote_host": 123}),
+        ("start_and_interact", {"params": None}),
+        ("start_and_interact", {"token": "token"}),
+        ("start_and_interact", {"frontend_url_timeout": -1}),
+        ("start_and_interact", {"session_creation_timeout": -1}),
+        ("create", {"browser": object()}),
+        ("create", {"frontend_url": None}),
+        ("create", {"token": "token"}),
+        ("create", {"timeout": -1}),
+        ("create", {"debug_no_auth": "invalid"}),
+        ("start_and_create", {"browser": object()}),
+        ("start_and_create", {"executable_path": None}),
+        ("start_and_create", {"remote_host": 123}),
+        ("start_and_create", {"params": None}),
+        ("start_and_create", {"timeout": -1}),
+        ("start_and_create", {"token": "token"}),
+        ("start_and_create", {"frontend_url_timeout": -1}),
+    ],
+)
 @pytest.mark.parametrize("positional", [False, True])
 def test_session_creation_validates_all_parameters_before_side_effects(method, options, positional, mocker):
     backend = mocker.patch("carta.session.Backend")
@@ -1483,15 +1571,21 @@ def test_interact_accepts_integer_and_digit_string_ids(session_id, token_class, 
 @pytest.mark.parametrize("params_kind", ["tuple", "list", "generator"])
 def test_session_startup_accepts_numeric_params_and_zero_waits(method, params_kind, mocker):
     token = BackendToken("token")
-    backend = mocker.Mock(spec=Backend, frontend_url="http://localhost:3000", last_session_id="123", debug_no_auth=False)
+    backend = mocker.Mock(
+        spec=Backend, frontend_url="http://localhost:3000", last_session_id="123", debug_no_auth=False
+    )
     backend.start.return_value = True
     backend_class = mocker.patch("carta.session.Backend", return_value=backend)
     mocker.patch.object(Session, "interact", return_value="session")
     browser = mocker.Mock(spec=Browser)
     browser.new_session_with_backend.return_value = "session"
-    params = {"tuple": ("--verbosity", 5), "list": ["--verbosity", 5], "generator": iter(("--verbosity", 5))}[params_kind]
+    params = {"tuple": ("--verbosity", 5), "list": ["--verbosity", 5], "generator": iter(("--verbosity", 5))}[
+        params_kind
+    ]
     if method == "start_and_interact":
-        result = Session.start_and_interact(params=params, token=token, frontend_url_timeout=0, session_creation_timeout=0)
+        result = Session.start_and_interact(
+            params=params, token=token, frontend_url_timeout=0, session_creation_timeout=0
+        )
         backend_class.assert_called_once_with(("--enable_scripting", "--verbosity", 5), "carta", None, token, 0, 0)
     else:
         result = Session.start_and_create(browser, params=params, token=token, timeout=0, frontend_url_timeout=0)
@@ -1508,7 +1602,10 @@ def test_session_creation_rejects_string_token_without_echoing_it(mocker):
         Session.interact("http://localhost:3000", 123, token="secret-token-value")
 
     assert "secret-token-value" not in str(error.value)
-    assert "a value of type str was provided, but an instance of carta.token.BackendToken or carta.token.ControllerToken or None was expected." in str(error.value)
+    assert (
+        "a value of type str was provided, but an instance of carta.token.BackendToken or carta.token.ControllerToken or None was expected."
+        in str(error.value)
+    )
     protocol.assert_not_called()
 
 
@@ -1523,7 +1620,9 @@ def test_start_and_interact_rejects_single_string_params(mocker):
 
 def test_start_and_interact_accepts_path_executable(mocker, tmp_path):
     executable = tmp_path / "carta"
-    backend = mocker.Mock(spec=Backend, frontend_url="http://localhost:3000", last_session_id=123, debug_no_auth=False, errors=[])
+    backend = mocker.Mock(
+        spec=Backend, frontend_url="http://localhost:3000", last_session_id=123, debug_no_auth=False, errors=[]
+    )
     backend.start.return_value = True
     backend_class = mocker.patch("carta.session.Backend", return_value=backend)
     mocker.patch.object(Session, "interact")
@@ -1535,12 +1634,14 @@ def test_start_and_interact_accepts_path_executable(mocker, tmp_path):
 
 def test_set_viewer_grid(session, call_action):
     session.set_viewer_grid(2, 3, GridMode.DYNAMIC)
-    call_action.assert_has_calls([
-        call("widgetsStore.setImageMultiPanelEnabled", True),
-        call("preferenceStore.setPreference", "imagePanelRows", 2),
-        call("preferenceStore.setPreference", "imagePanelColumns", 3),
-        call("preferenceStore.setPreference", "imagePanelMode", GridMode.DYNAMIC),
-    ])
+    call_action.assert_has_calls(
+        [
+            call("widgetsStore.setImageMultiPanelEnabled", True),
+            call("preferenceStore.setPreference", "imagePanelRows", 2),
+            call("preferenceStore.setPreference", "imagePanelColumns", 3),
+            call("preferenceStore.setPreference", "imagePanelMode", GridMode.DYNAMIC),
+        ]
+    )
 
 
 def test_set_viewer_grid_rejects_contract_only_mode(session, call_action):

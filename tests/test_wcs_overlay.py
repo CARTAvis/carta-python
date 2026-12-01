@@ -1,7 +1,17 @@
 import pytest
 
 from carta.util import CartaValidationFailed
-from carta.constants import NumberFormat as NF, Overlay as O, CoordinateSystem as CS, PaletteColor as PC, FontFamily as FF, FontStyle as FS, LabelType as LT, ColorbarPosition as CP, BeamType as BT
+from carta.constants import (
+    NumberFormat as NF,
+    Overlay as O,
+    CoordinateSystem as CS,
+    PaletteColor as PC,
+    FontFamily as FF,
+    FontStyle as FS,
+    LabelType as LT,
+    ColorbarPosition as CP,
+    BeamType as BT,
+)
 
 
 # FIXTURES
@@ -21,6 +31,7 @@ def get_value(overlay, mock_get_value):
 def component_get_value(overlay, mocker):
     def func(comp_enum, mock_value=None):
         return mocker.patch.object(overlay.get(comp_enum), "get_value", return_value=mock_value)
+
     return func
 
 
@@ -43,6 +54,7 @@ def call_action(overlay, mock_call_action):
 def component_call_action(overlay, mock_call_action):
     def func(comp_enum):
         return mock_call_action(overlay.get(comp_enum))
+
     return func
 
 
@@ -55,6 +67,7 @@ def method(overlay, mock_method):
 def component_method(overlay, mock_method):
     def func(comp_enum):
         return mock_method(overlay.get(comp_enum))
+
     return func
 
 
@@ -76,29 +89,35 @@ def mock_images(image, mocker):
 # TESTS
 
 
-@pytest.mark.parametrize("name,classname", [
-    ("global_", "Global"),
-    ("title", "Title"),
-    ("grid", "Grid"),
-    ("border", "Border"),
-    ("ticks", "Ticks"),
-    ("axes", "Axes"),
-    ("numbers", "Numbers"),
-    ("labels", "Labels"),
-    ("colorbar", "Colorbar"),
-    ("beam", "Beam"),
-])
+@pytest.mark.parametrize(
+    "name,classname",
+    [
+        ("global_", "Global"),
+        ("title", "Title"),
+        ("grid", "Grid"),
+        ("border", "Border"),
+        ("ticks", "Ticks"),
+        ("axes", "Axes"),
+        ("numbers", "Numbers"),
+        ("labels", "Labels"),
+        ("colorbar", "Colorbar"),
+        ("beam", "Beam"),
+    ],
+)
 def test_subobjects(overlay, name, classname):
     assert getattr(overlay, name).__class__.__name__ == classname
 
 
-@pytest.mark.parametrize("name,classname", [
-    ("border", "ColorbarBorder"),
-    ("ticks", "ColorbarTicks"),
-    ("numbers", "ColorbarNumbers"),
-    ("label", "ColorbarLabel"),
-    ("gradient", "ColorbarGradient"),
-])
+@pytest.mark.parametrize(
+    "name,classname",
+    [
+        ("border", "ColorbarBorder"),
+        ("ticks", "ColorbarTicks"),
+        ("numbers", "ColorbarNumbers"),
+        ("label", "ColorbarLabel"),
+        ("gradient", "ColorbarGradient"),
+    ],
+)
 def test_colorbar_subobjects(overlay, name, classname):
     assert getattr(overlay.colorbar, name).__class__.__name__ == classname
 
@@ -117,6 +136,7 @@ def test_set_view_area(overlay, session_call_action):
 
 # COMPONENT TESTS
 
+
 @pytest.mark.parametrize("comp_enum", [O.GLOBAL])
 def test_set_color(overlay, comp_enum, component_call_action):
     comp = overlay.get(comp_enum)
@@ -130,10 +150,12 @@ def test_set_color_with_custom_flag(mocker, overlay, comp_enum, component_call_a
     comp = overlay.get(comp_enum)
     comp_call_action = component_call_action(comp_enum)
     comp.set_color(PC.ROSE)
-    comp_call_action.assert_has_calls([
-        mocker.call("setColor", "auto-rose"),
-        mocker.call("setCustomColor", True),
-    ])
+    comp_call_action.assert_has_calls(
+        [
+            mocker.call("setColor", "auto-rose"),
+            mocker.call("setCustomColor", True),
+        ]
+    )
 
 
 @pytest.mark.parametrize("comp_enum", set(O) - {O.GLOBAL, O.BEAM})
@@ -247,10 +269,12 @@ def test_show_hide(mocker, overlay, component_method, comp_enum):
     comp.show()
     comp.hide()
 
-    comp_method.assert_has_calls([
-        mocker.call(True),
-        mocker.call(False),
-    ])
+    comp_method.assert_has_calls(
+        [
+            mocker.call(True),
+            mocker.call(False),
+        ]
+    )
 
 
 @pytest.mark.parametrize("comp_enum", set(O) - {O.GLOBAL, O.TICKS, O.BEAM})
@@ -328,11 +352,13 @@ def test_global_coordinate_system(overlay, component_get_value):
 def test_grid_set_gap(mocker, overlay, component_call_action):
     grid_call_action = component_call_action(O.GRID)
     overlay.grid.set_gap(2, 3)
-    grid_call_action.assert_has_calls([
-        mocker.call("setGapX", 2),
-        mocker.call("setGapY", 3),
-        mocker.call("setCustomGap", True),
-    ])
+    grid_call_action.assert_has_calls(
+        [
+            mocker.call("setGapX", 2),
+            mocker.call("setGapY", 3),
+            mocker.call("setCustomGap", True),
+        ]
+    )
 
 
 def test_grid_set_custom_gap(overlay, component_call_action):
@@ -362,18 +388,23 @@ def test_grid_custom_gap(overlay, component_get_value):
 def test_numbers_set_format(mocker, overlay, component_call_action, x, y):
     numbers_call_action = component_call_action(O.NUMBERS)
     overlay.numbers.set_format(x, y)
-    numbers_call_action.assert_has_calls([
-        mocker.call("setFormatX", x),
-        mocker.call("setFormatY", y),
-        mocker.call("setCustomFormat", True),
-    ])
+    numbers_call_action.assert_has_calls(
+        [
+            mocker.call("setFormatX", x),
+            mocker.call("setFormatY", y),
+            mocker.call("setCustomFormat", True),
+        ]
+    )
 
 
-@pytest.mark.parametrize("x,y", [
-    ("invalid", "invalid"),
-    (NF.DEGREES, "invalid"),
-    ("invalid", NF.DEGREES),
-])
+@pytest.mark.parametrize(
+    "x,y",
+    [
+        ("invalid", "invalid"),
+        (NF.DEGREES, "invalid"),
+        ("invalid", NF.DEGREES),
+    ],
+)
 def test_numbers_set_format_invalid(overlay, x, y):
     with pytest.raises(CartaValidationFailed) as e:
         overlay.numbers.set_format(x, y)
@@ -391,10 +422,12 @@ def test_numbers_format(overlay, component_get_value, mocker):
     numbers_get_value = component_get_value(O.NUMBERS)
     numbers_get_value.side_effect = [NF.DEGREES, NF.DEGREES]
     x, y = overlay.numbers.format
-    numbers_get_value.assert_has_calls([
-        mocker.call("formatTypeX"),
-        mocker.call("formatTypeY"),
-    ])
+    numbers_get_value.assert_has_calls(
+        [
+            mocker.call("formatTypeX"),
+            mocker.call("formatTypeY"),
+        ]
+    )
     assert isinstance(x, NF)
     assert isinstance(y, NF)
 
@@ -402,10 +435,12 @@ def test_numbers_format(overlay, component_get_value, mocker):
 def test_numbers_set_precision(mocker, overlay, component_call_action):
     numbers_call_action = component_call_action(O.NUMBERS)
     overlay.numbers.set_precision(3)
-    numbers_call_action.assert_has_calls([
-        mocker.call("setPrecision", 3),
-        mocker.call("setCustomPrecision", True),
-    ])
+    numbers_call_action.assert_has_calls(
+        [
+            mocker.call("setPrecision", 3),
+            mocker.call("setCustomPrecision", True),
+        ]
+    )
 
 
 def test_numbers_set_custom_precision(overlay, component_call_action):
@@ -432,11 +467,13 @@ def test_numbers_custom_precision(overlay, component_get_value):
 def test_labels_set_text(mocker, overlay, component_call_action):
     labels_call_action = component_call_action(O.LABELS)
     overlay.labels.set_text("AAA", "BBB")
-    labels_call_action.assert_has_calls([
-        mocker.call("setCustomLabelX", "AAA"),
-        mocker.call("setCustomLabelY", "BBB"),
-        mocker.call("setCustomText", True),
-    ])
+    labels_call_action.assert_has_calls(
+        [
+            mocker.call("setCustomLabelX", "AAA"),
+            mocker.call("setCustomLabelY", "BBB"),
+            mocker.call("setCustomText", True),
+        ]
+    )
 
 
 def test_labels_text(mocker, overlay, component_get_value):
@@ -451,11 +488,13 @@ def test_labels_text(mocker, overlay, component_get_value):
 def test_ticks_set_density(mocker, overlay, component_call_action):
     ticks_call_action = component_call_action(O.TICKS)
     overlay.ticks.set_density(2, 3)
-    ticks_call_action.assert_has_calls([
-        mocker.call("setDensityX", 2),
-        mocker.call("setDensityY", 3),
-        mocker.call("setCustomDensity", True),
-    ])
+    ticks_call_action.assert_has_calls(
+        [
+            mocker.call("setDensityX", 2),
+            mocker.call("setDensityY", 3),
+            mocker.call("setCustomDensity", True),
+        ]
+    )
 
 
 def test_ticks_set_custom_density(overlay, component_call_action):
@@ -566,13 +605,15 @@ def test_colorbar_set_border_properties(mocker, overlay, component_call_action):
     overlay.colorbar.border.set_color(PC.ROSE)
     overlay.colorbar.border.set_custom_color(False)
 
-    colorbar_call_action.assert_has_calls([
-        mocker.call("setBorderVisible", False),
-        mocker.call("setBorderWidth", 3),
-        mocker.call("setBorderColor", PC.ROSE),
-        mocker.call("setBorderCustomColor", True),
-        mocker.call("setBorderCustomColor", False),
-    ])
+    colorbar_call_action.assert_has_calls(
+        [
+            mocker.call("setBorderVisible", False),
+            mocker.call("setBorderWidth", 3),
+            mocker.call("setBorderColor", PC.ROSE),
+            mocker.call("setBorderCustomColor", True),
+            mocker.call("setBorderCustomColor", False),
+        ]
+    )
 
 
 def test_colorbar_get_border_properties(mocker, overlay, component_get_value):
@@ -584,12 +625,14 @@ def test_colorbar_get_border_properties(mocker, overlay, component_get_value):
     color = overlay.colorbar.border.color
     custom_color = overlay.colorbar.border.custom_color
 
-    colorbar_get_value.assert_has_calls([
-        mocker.call("isBorderVisible", return_path=None),
-        mocker.call("borderWidth", return_path=None),
-        mocker.call("borderColor", return_path=None),
-        mocker.call("hasBorderCustomColor", return_path=None),
-    ])
+    colorbar_get_value.assert_has_calls(
+        [
+            mocker.call("isBorderVisible", return_path=None),
+            mocker.call("borderWidth", return_path=None),
+            mocker.call("borderColor", return_path=None),
+            mocker.call("hasBorderCustomColor", return_path=None),
+        ]
+    )
 
     assert visible is True
     assert width == 3
@@ -599,7 +642,9 @@ def test_colorbar_get_border_properties(mocker, overlay, component_get_value):
 
 @pytest.mark.parametrize("method_name", ["call_action", "get_value"])
 @pytest.mark.parametrize("path", ["isVisible.value", "setFoo.bar", "a.b"])
-def test_colorbar_component_rejects_dotted_paths(overlay, component_call_action, component_get_value, method_name, path):
+def test_colorbar_component_rejects_dotted_paths(
+    overlay, component_call_action, component_get_value, method_name, path
+):
     colorbar_call_action = component_call_action(O.COLORBAR)
     colorbar_get_value = component_get_value(O.COLORBAR)
 
@@ -621,15 +666,17 @@ def test_colorbar_set_ticks_properties(mocker, overlay, component_call_action):
     overlay.colorbar.ticks.set_density(3)
     overlay.colorbar.ticks.set_length(3)
 
-    colorbar_call_action.assert_has_calls([
-        mocker.call("setTickVisible", False),
-        mocker.call("setTickWidth", 3),
-        mocker.call("setTickColor", PC.ROSE),
-        mocker.call("setTickCustomColor", True),
-        mocker.call("setTickCustomColor", False),
-        mocker.call("setTickDensity", 3),
-        mocker.call("setTickLen", 3),
-    ])
+    colorbar_call_action.assert_has_calls(
+        [
+            mocker.call("setTickVisible", False),
+            mocker.call("setTickWidth", 3),
+            mocker.call("setTickColor", PC.ROSE),
+            mocker.call("setTickCustomColor", True),
+            mocker.call("setTickCustomColor", False),
+            mocker.call("setTickDensity", 3),
+            mocker.call("setTickLen", 3),
+        ]
+    )
 
 
 def test_colorbar_get_ticks_properties(mocker, overlay, component_get_value):
@@ -643,14 +690,16 @@ def test_colorbar_get_ticks_properties(mocker, overlay, component_get_value):
     density = overlay.colorbar.ticks.density
     length = overlay.colorbar.ticks.length
 
-    colorbar_get_value.assert_has_calls([
-        mocker.call("isTickVisible", return_path=None),
-        mocker.call("tickWidth", return_path=None),
-        mocker.call("tickColor", return_path=None),
-        mocker.call("hasTickCustomColor", return_path=None),
-        mocker.call("tickDensity", return_path=None),
-        mocker.call("tickLen", return_path=None),
-    ])
+    colorbar_get_value.assert_has_calls(
+        [
+            mocker.call("isTickVisible", return_path=None),
+            mocker.call("tickWidth", return_path=None),
+            mocker.call("tickColor", return_path=None),
+            mocker.call("hasTickCustomColor", return_path=None),
+            mocker.call("tickDensity", return_path=None),
+            mocker.call("tickLen", return_path=None),
+        ]
+    )
 
     assert visible is True
     assert width == 3
@@ -672,18 +721,20 @@ def test_colorbar_set_numbers_properties(mocker, overlay, component_call_action)
     overlay.colorbar.numbers.set_font_size(20)
     overlay.colorbar.numbers.set_rotation(90)
 
-    colorbar_call_action.assert_has_calls([
-        mocker.call("setNumberVisible", False),
-        mocker.call("setNumberPrecision", 3),
-        mocker.call("setNumberCustomPrecision", True),
-        mocker.call("setNumberCustomPrecision", False),
-        mocker.call("setNumberColor", PC.ROSE),
-        mocker.call("setNumberCustomColor", True),
-        mocker.call("setNumberCustomColor", False),
-        mocker.call("setNumberFont", 9),
-        mocker.call("setNumberFontSize", 20),
-        mocker.call("setNumberRotation", 90),
-    ])
+    colorbar_call_action.assert_has_calls(
+        [
+            mocker.call("setNumberVisible", False),
+            mocker.call("setNumberPrecision", 3),
+            mocker.call("setNumberCustomPrecision", True),
+            mocker.call("setNumberCustomPrecision", False),
+            mocker.call("setNumberColor", PC.ROSE),
+            mocker.call("setNumberCustomColor", True),
+            mocker.call("setNumberCustomColor", False),
+            mocker.call("setNumberFont", 9),
+            mocker.call("setNumberFontSize", 20),
+            mocker.call("setNumberRotation", 90),
+        ]
+    )
 
 
 def test_colorbar_get_numbers_properties(mocker, overlay, component_get_value):
@@ -699,16 +750,18 @@ def test_colorbar_get_numbers_properties(mocker, overlay, component_get_value):
     font_size = overlay.colorbar.numbers.font_size
     rotation = overlay.colorbar.numbers.rotation
 
-    colorbar_get_value.assert_has_calls([
-        mocker.call("isNumberVisible", return_path=None),
-        mocker.call("numberPrecision", return_path=None),
-        mocker.call("hasNumberCustomPrecision", return_path=None),
-        mocker.call("numberColor", return_path=None),
-        mocker.call("hasNumberCustomColor", return_path=None),
-        mocker.call("numberFont", return_path=None),
-        mocker.call("numberFontSize", return_path=None),
-        mocker.call("numberRotation", return_path=None),
-    ])
+    colorbar_get_value.assert_has_calls(
+        [
+            mocker.call("isNumberVisible", return_path=None),
+            mocker.call("numberPrecision", return_path=None),
+            mocker.call("hasNumberCustomPrecision", return_path=None),
+            mocker.call("numberColor", return_path=None),
+            mocker.call("hasNumberCustomColor", return_path=None),
+            mocker.call("numberFont", return_path=None),
+            mocker.call("numberFontSize", return_path=None),
+            mocker.call("numberRotation", return_path=None),
+        ]
+    )
 
     assert visible is True
     assert precision == 3
@@ -732,16 +785,18 @@ def test_colorbar_set_label_properties(mocker, overlay, component_call_action):
     overlay.colorbar.label.set_font_size(20)
     overlay.colorbar.label.set_rotation(90)
 
-    colorbar_call_action.assert_has_calls([
-        mocker.call("setLabelVisible", False),
-        mocker.call("setLabelColor", PC.ROSE),
-        mocker.call("setLabelCustomColor", True),
-        mocker.call("setLabelCustomColor", False),
-        mocker.call("setLabelCustomText", False),
-        mocker.call("setLabelFont", 9),
-        mocker.call("setLabelFontSize", 20),
-        mocker.call("setLabelRotation", 90),
-    ])
+    colorbar_call_action.assert_has_calls(
+        [
+            mocker.call("setLabelVisible", False),
+            mocker.call("setLabelColor", PC.ROSE),
+            mocker.call("setLabelCustomColor", True),
+            mocker.call("setLabelCustomColor", False),
+            mocker.call("setLabelCustomText", False),
+            mocker.call("setLabelFont", 9),
+            mocker.call("setLabelFontSize", 20),
+            mocker.call("setLabelRotation", 90),
+        ]
+    )
 
 
 def test_colorbar_get_label_properties(mocker, overlay, component_get_value):
@@ -756,15 +811,17 @@ def test_colorbar_get_label_properties(mocker, overlay, component_get_value):
     font_size = overlay.colorbar.label.font_size
     rotation = overlay.colorbar.label.rotation
 
-    colorbar_get_value.assert_has_calls([
-        mocker.call("isLabelVisible", return_path=None),
-        mocker.call("labelColor", return_path=None),
-        mocker.call("hasLabelCustomColor", return_path=None),
-        mocker.call("hasLabelCustomText", return_path=None),
-        mocker.call("labelFont", return_path=None),
-        mocker.call("labelFontSize", return_path=None),
-        mocker.call("labelRotation", return_path=None),
-    ])
+    colorbar_get_value.assert_has_calls(
+        [
+            mocker.call("isLabelVisible", return_path=None),
+            mocker.call("labelColor", return_path=None),
+            mocker.call("hasLabelCustomColor", return_path=None),
+            mocker.call("hasLabelCustomText", return_path=None),
+            mocker.call("labelFont", return_path=None),
+            mocker.call("labelFontSize", return_path=None),
+            mocker.call("labelRotation", return_path=None),
+        ]
+    )
 
     assert visible is True
     assert color is PC.ROSE
@@ -779,23 +836,28 @@ def test_colorbar_get_label_properties(mocker, overlay, component_get_value):
 def test_colorbar_set_gradient_properties(mocker, overlay, component_call_action):
     colorbar_call_action = component_call_action(O.COLORBAR)
     overlay.colorbar.gradient.set_visible(False)
-    colorbar_call_action.assert_has_calls([
-        mocker.call("setGradientVisible", False),
-    ])
+    colorbar_call_action.assert_has_calls(
+        [
+            mocker.call("setGradientVisible", False),
+        ]
+    )
 
 
 def test_colorbar_get_gradient_properties(mocker, overlay, component_get_value):
     colorbar_get_value = component_get_value(O.COLORBAR)
     colorbar_get_value.side_effect = [True]
     visible = overlay.colorbar.gradient.visible
-    colorbar_get_value.assert_has_calls([
-        mocker.call("isGradientVisible", return_path=None),
-    ])
+    colorbar_get_value.assert_has_calls(
+        [
+            mocker.call("isGradientVisible", return_path=None),
+        ]
+    )
     assert visible is True
 
 
 # PER-IMAGE WCS
 # These tests check that the per-image functions are called. Those functions are tested in test_image.
+
 
 def test_beam_set_position(overlay, mock_images, image_beam_method):
     image_beam_set_position = image_beam_method("set_position", None)
@@ -846,10 +908,12 @@ def test_beam_show_hide(mocker, overlay, mock_images, image_beam_method):
     overlay.beam.show([0])
     overlay.beam.hide([0])
 
-    image_beam_set_visible.assert_has_calls([
-        mocker.call(True),
-        mocker.call(False),
-    ])
+    image_beam_set_visible.assert_has_calls(
+        [
+            mocker.call(True),
+            mocker.call(False),
+        ]
+    )
 
 
 def test_beam_visible(overlay, mock_images, image_beam_property):

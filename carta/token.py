@@ -68,7 +68,7 @@ class BackendToken(Token):
 
         parsed_query = urllib.parse.parse_qs(parsed_url.query)
 
-        base_url = parsed_url._replace(query='').geturl().rstrip("/")
+        base_url = parsed_url._replace(query="").geturl().rstrip("/")
 
         if "token" not in parsed_query:
             token = None
@@ -92,7 +92,7 @@ class ControllerToken(Token):
 
     def _decode_jwt(self):
         try:
-            payload = self.string.split('.')[1]
+            payload = self.string.split(".")[1]
 
             payload = payload.ljust(4 * math.ceil(len(payload) / 4), "=")
 
@@ -264,7 +264,9 @@ class _OptionalToken(Parameter):
     def validate(self, value, parent):
         """Check the token type, reporting only the type of an invalid value."""
         if value is not None and not isinstance(value, self._instance_of.types):
-            raise TypeError(f"a value of type {type(value).__name__} was provided, but {self.description} was expected.")
+            raise TypeError(
+                f"a value of type {type(value).__name__} was provided, but {self.description} was expected."
+            )
 
     @property
     def description(self):

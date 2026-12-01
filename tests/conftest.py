@@ -20,6 +20,7 @@ def image(session):
 def mock_get_value(mocker):
     def func(obj):
         return mocker.patch.object(obj, "get_value")
+
     return func
 
 
@@ -27,6 +28,7 @@ def mock_get_value(mocker):
 def mock_call_action(mocker):
     def func(obj):
         return mocker.patch.object(obj, "call_action")
+
     return func
 
 
@@ -34,8 +36,12 @@ def mock_call_action(mocker):
 def mock_property(mocker):
     def func_outer(class_path):
         def func_inner(property_name, mock_value):
-            return mocker.patch(f"{class_path}.{property_name}", new_callable=mocker.PropertyMock, return_value=mock_value)
+            return mocker.patch(
+                f"{class_path}.{property_name}", new_callable=mocker.PropertyMock, return_value=mock_value
+            )
+
         return func_inner
+
     return func_outer
 
 
@@ -44,5 +50,7 @@ def mock_method(mocker):
     def func_outer(obj):
         def func_inner(method_name, return_values):
             return mocker.patch.object(obj, method_name, side_effect=return_values)
+
         return func_inner
+
     return func_outer

@@ -99,10 +99,7 @@ class Layer(BasePathMixin):
         try:
             index = self.view_index
         except (CartaScriptingException, RuntimeError):
-            return (
-                f"[Closed] {cls}(view_index=None, "
-                f"color_blending_id={cb_id}, layer_id={self.layer_id})"
-            )
+            return f"[Closed] {cls}(view_index=None, color_blending_id={cb_id}, layer_id={self.layer_id})"
 
         try:
             name = self.file_name
@@ -110,10 +107,7 @@ class Layer(BasePathMixin):
             inverted = self.inverted
             alpha = self.alpha
         except CartaScriptingException:
-            return (
-                f"[Closed] {cls}(view_index={index}, "
-                f"color_blending_id={cb_id}, layer_id={self.layer_id})"
-            )
+            return f"[Closed] {cls}(view_index={index}, color_blending_id={cb_id}, layer_id={self.layer_id})"
 
         return (
             f"{cls}(view_index={index}, color_blending_id={cb_id}, "
@@ -257,24 +251,14 @@ class ColorBlending(View, BasePathMixin):
         try:
             index = self.view_index
         except (CartaScriptingException, RuntimeError):
-            return (
-                f"[Closed] {cls}(view_index=None, "
-                f"color_blending_id={self.color_blending_id})"
-            )
+            return f"[Closed] {cls}(view_index=None, color_blending_id={self.color_blending_id})"
 
         try:
             name = self.file_name
         except CartaScriptingException:
-            return (
-                f"[Closed] {cls}(view_index={index}, "
-                f"color_blending_id={self.color_blending_id})"
-            )
+            return f"[Closed] {cls}(view_index={index}, color_blending_id={self.color_blending_id})"
 
-        return (
-            f"{cls}(view_index={index}, "
-            f"color_blending_id={self.color_blending_id}, "
-            f"file_name={name!r})"
-        )
+        return f"{cls}(view_index={index}, color_blending_id={self.color_blending_id}, file_name={name!r})"
 
     # METADATA
 
@@ -317,9 +301,7 @@ class ColorBlending(View, BasePathMixin):
         """
         return self.get_value("frames.length")
 
-    @validate(
-        Evaluate(IterableOf, Number(0, 1), Attr("depth"), Attr("depth"))
-    )
+    @validate(Evaluate(IterableOf, Number(0, 1), Attr("depth"), Attr("depth")))
     def set_alphas(self, alpha_list):
         """Set the alpha value for the color blending layers.
 
@@ -331,9 +313,7 @@ class ColorBlending(View, BasePathMixin):
         for alpha, layer in zip(alpha_list, self.layers()):
             layer.set_alpha(alpha)
 
-    @validate(
-        NoneOr(Evaluate(IterableOf, Evaluate(Number, 0, Attr("depth"), Number.INCLUDE_MIN, step=1)))
-    )
+    @validate(NoneOr(Evaluate(IterableOf, Evaluate(Number, 0, Attr("depth"), Number.INCLUDE_MIN, step=1))))
     def layers(self, layer_ids=None):
         """Return all or selected Layer objects for this color blending.
 
@@ -411,10 +391,7 @@ class ColorBlending(View, BasePathMixin):
         image_id = image.image_id
         layer_image_ids = self.get_value("frames", return_path="frameInfo.fileId")
         if image_id in layer_image_ids:
-            raise CartaValidationFailed(
-                f"Image with image_id={image_id} is already in the "
-                "color blending layers."
-            )
+            raise CartaValidationFailed(f"Image with image_id={image_id} is already in the color blending layers.")
 
         if layer_index == 0:
             image.set_spatial_matching(True)
@@ -549,6 +526,4 @@ class ColorBlending(View, BasePathMixin):
 
     def close(self):
         """Close this color blending object."""
-        self.session.call_action(
-            "imageViewConfigStore.removeColorBlending", self._frame
-        )
+        self.session.call_action("imageViewConfigStore.removeColorBlending", self._frame)

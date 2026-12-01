@@ -46,7 +46,20 @@ from .util import (
     logger,
     Point as Pt,
 )
-from .validation import validate, String, Number, Color, Constant, Boolean, NoneOr, IterableOf, InstanceOf, MapOf, Union, Parameter
+from .validation import (
+    validate,
+    String,
+    Number,
+    Color,
+    Constant,
+    Boolean,
+    NoneOr,
+    IterableOf,
+    InstanceOf,
+    MapOf,
+    Union,
+    Parameter,
+)
 from .version import (
     action_failure_compatibility_suggestions,
     latest_compatibility,
@@ -130,8 +143,25 @@ class Session:
         self.close()
 
     @classmethod
-    @validate(String(), Union(Number.ID, String(regex=r"^[0-9]+$")), _ANY_TOKEN, Boolean(), NoneOr(InstanceOf(Backend)), Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
-    def interact(cls, frontend_url, session_id, token=None, debug_no_auth=False, backend=None, connection_check_timeout=10, version_mismatch_action=VersionMismatchAction.ERROR):
+    @validate(
+        String(),
+        Union(Number.ID, String(regex=r"^[0-9]+$")),
+        _ANY_TOKEN,
+        Boolean(),
+        NoneOr(InstanceOf(Backend)),
+        Number(min=0, interval=Number.EXCLUDE),
+        Constant(VersionMismatchAction),
+    )
+    def interact(
+        cls,
+        frontend_url,
+        session_id,
+        token=None,
+        debug_no_auth=False,
+        backend=None,
+        connection_check_timeout=10,
+        version_mismatch_action=VersionMismatchAction.ERROR,
+    ):
         """Interact with an existing CARTA frontend session.
 
         Parameters
@@ -182,8 +212,27 @@ class Session:
         return session
 
     @classmethod
-    @validate(_EXECUTABLE_PATH, NoneOr(String()), _BackendParams(), _BACKEND_TOKEN, Number(min=0), Number(min=0), Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
-    def start_and_interact(cls, executable_path="carta", remote_host=None, params=tuple(), token=None, frontend_url_timeout=10, session_creation_timeout=10, connection_check_timeout=10, version_mismatch_action=VersionMismatchAction.ERROR):
+    @validate(
+        _EXECUTABLE_PATH,
+        NoneOr(String()),
+        _BackendParams(),
+        _BACKEND_TOKEN,
+        Number(min=0),
+        Number(min=0),
+        Number(min=0, interval=Number.EXCLUDE),
+        Constant(VersionMismatchAction),
+    )
+    def start_and_interact(
+        cls,
+        executable_path="carta",
+        remote_host=None,
+        params=tuple(),
+        token=None,
+        frontend_url_timeout=10,
+        session_creation_timeout=10,
+        connection_check_timeout=10,
+        version_mismatch_action=VersionMismatchAction.ERROR,
+    ):
         """Start a new CARTA backend instance and interact with the default CARTA frontend session which is created automatically in the user's browser. This method cannot be used with a CARTA controller instance.
 
         Parameters
@@ -229,7 +278,14 @@ class Session:
             does not satisfy the minimum requirement, and
             ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-        backend = Backend(("--enable_scripting", *params), executable_path, remote_host, token, frontend_url_timeout, session_creation_timeout)
+        backend = Backend(
+            ("--enable_scripting", *params),
+            executable_path,
+            remote_host,
+            token,
+            frontend_url_timeout,
+            session_creation_timeout,
+        )
         try:
             started = backend.start()
         except BaseException:
@@ -258,8 +314,25 @@ class Session:
             raise
 
     @classmethod
-    @validate(_BrowserInstance(), String(), _ANY_TOKEN, Number(min=0), Boolean(), Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
-    def create(cls, browser, frontend_url, token=None, timeout=10, debug_no_auth=False, connection_check_timeout=10, version_mismatch_action=VersionMismatchAction.ERROR):
+    @validate(
+        _BrowserInstance(),
+        String(),
+        _ANY_TOKEN,
+        Number(min=0),
+        Boolean(),
+        Number(min=0, interval=Number.EXCLUDE),
+        Constant(VersionMismatchAction),
+    )
+    def create(
+        cls,
+        browser,
+        frontend_url,
+        token=None,
+        timeout=10,
+        debug_no_auth=False,
+        connection_check_timeout=10,
+        version_mismatch_action=VersionMismatchAction.ERROR,
+    ):
         """Connect to an existing CARTA backend or CARTA controller instance and create a new session.
 
         Parameters
@@ -312,8 +385,29 @@ class Session:
         )
 
     @classmethod
-    @validate(_BrowserInstance(), _EXECUTABLE_PATH, NoneOr(String()), _BackendParams(), Number(min=0), _BACKEND_TOKEN, Number(min=0), Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
-    def start_and_create(cls, browser, executable_path="carta", remote_host=None, params=tuple(), timeout=10, token=None, frontend_url_timeout=10, connection_check_timeout=10, version_mismatch_action=VersionMismatchAction.ERROR):
+    @validate(
+        _BrowserInstance(),
+        _EXECUTABLE_PATH,
+        NoneOr(String()),
+        _BackendParams(),
+        Number(min=0),
+        _BACKEND_TOKEN,
+        Number(min=0),
+        Number(min=0, interval=Number.EXCLUDE),
+        Constant(VersionMismatchAction),
+    )
+    def start_and_create(
+        cls,
+        browser,
+        executable_path="carta",
+        remote_host=None,
+        params=tuple(),
+        timeout=10,
+        token=None,
+        frontend_url_timeout=10,
+        connection_check_timeout=10,
+        version_mismatch_action=VersionMismatchAction.ERROR,
+    ):
         """Start a new CARTA backend instance and create a new session. This method cannot be used with a CARTA controller instance (which already starts and stops backend instances for the user on demand).
 
         Parameters
@@ -590,10 +684,14 @@ class Session:
             The opened image.
         """
         directory, file_name = posixpath.split(path)
-        return Image.new(self, directory, file_name, hdu, append, False, make_active=make_active, update_directory=update_directory)
+        return Image.new(
+            self, directory, file_name, hdu, append, False, make_active=make_active, update_directory=update_directory
+        )
 
     @validate(String(), Constant(ComplexComponent), Boolean(), Boolean(), Boolean())
-    def open_complex_image(self, path, component=ComplexComponent.AMPLITUDE, append=False, make_active=True, update_directory=False):
+    def open_complex_image(
+        self, path, component=ComplexComponent.AMPLITUDE, append=False, make_active=True, update_directory=False
+    ):
         """Open or append a new complex-valued image.
 
         Parameters
@@ -616,7 +714,9 @@ class Session:
         """
         directory, file_name = posixpath.split(path)
         expression = f'{component}("{file_name}")'
-        return Image.new(self, directory, expression, "", append, True, make_active=make_active, update_directory=update_directory)
+        return Image.new(
+            self, directory, expression, "", append, True, make_active=make_active, update_directory=update_directory
+        )
 
     @validate(String(), String(), Boolean(), Boolean(), Boolean())
     def open_LEL_image(self, expression, directory=".", append=False, make_active=True, update_directory=False):
@@ -640,7 +740,9 @@ class Session:
         :obj:`carta.image.Image`
             The opened image.
         """
-        return Image.new(self, directory, expression, "", append, True, make_active=make_active, update_directory=update_directory)
+        return Image.new(
+            self, directory, expression, "", append, True, make_active=make_active, update_directory=update_directory
+        )
 
     @validate(IterableOf(String()), Boolean())
     def open_images(self, image_paths, append=False):
@@ -694,7 +796,9 @@ class Session:
             for stokes, path in image_paths.items():
                 directory, file_name = posixpath.split(path)
                 directory = self.resolve_file_path(directory)
-                stokes_images.append({"directory": directory, "file": file_name, "hdu": "", "polarizationType": stokes.proto_index})
+                stokes_images.append(
+                    {"directory": directory, "file": file_name, "hdu": "", "polarizationType": stokes.proto_index}
+                )
         else:
             stokes_guesses = set()
 
@@ -705,13 +809,17 @@ class Session:
                 stokes_guess = self.call_action("fileBrowserStore.getStokesFile", directory, file_name, "")
 
                 if not stokes_guess:
-                    raise ValueError(f"Could not deduce polarization for {path}. Please use a dictionary to specify the polarization mapping explicitly.")
+                    raise ValueError(
+                        f"Could not deduce polarization for {path}. Please use a dictionary to specify the polarization mapping explicitly."
+                    )
 
                 stokes_guesses.add(stokes_guess["polarizationType"])
                 stokes_images.append(stokes_guess)
 
             if len(stokes_guesses) < len(stokes_images):
-                raise ValueError("Duplicate polarizations deduced for provided images. Please use a dictionary to specify the polarization mapping explicitly.")
+                raise ValueError(
+                    "Duplicate polarizations deduced for provided images. Please use a dictionary to specify the polarization mapping explicitly."
+                )
 
         output_directory = self.pwd()
         output_hdu = ""
@@ -858,7 +966,9 @@ class Session:
         list of :obj:`carta.color_blending.ColorBlending`
             The requested color blending images.
         """
-        remote_ids = self.call_action("imageViewConfigStore.getImageIdsByType", ImageType.COLOR_BLENDING, response_expected=True)
+        remote_ids = self.call_action(
+            "imageViewConfigStore.getImageIdsByType", ImageType.COLOR_BLENDING, response_expected=True
+        )
 
         if color_blending_ids is None:
             color_blending_ids = remote_ids
@@ -1229,7 +1339,7 @@ class Session:
         background_color : {1}
             The background color. By default the background will be transparent.
         """
-        with open(file_name, 'wb') as f:
+        with open(file_name, "wb") as f:
             f.write(self.rendered_view_data(background_color))
 
     def close(self):

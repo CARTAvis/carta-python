@@ -113,14 +113,23 @@ class Backend:
         A backend object with a process which has not been started.
 
     """
+
     FRONTEND_URL = re.compile(r"CARTA is accessible at (http://.*)")
     SESSION_ID = re.compile(r"Session (\d+) \[[\d.]+\] Connected.")
 
-    def __init__(self, params, executable_path="carta", remote_host=None, token=None, frontend_url_timeout=10, session_creation_timeout=0):
+    def __init__(
+        self,
+        params,
+        executable_path="carta",
+        remote_host=None,
+        token=None,
+        frontend_url_timeout=10,
+        session_creation_timeout=0,
+    ):
         self.proc = None
         self.frontend_url = None
         self.token = token
-        self.debug_no_auth = ("--debug_no_auth" in params)
+        self.debug_no_auth = "--debug_no_auth" in params
         self.output = []
         self.errors = []
         self.last_session_id = None

@@ -8,11 +8,23 @@ import urllib.parse
 import json
 
 from .token import BackendToken, ControllerToken
-from .util import logger, CartaBadRequest, CartaRequestFailed, CartaActionFailed, CartaBadResponse, CartaMissingResponse, CartaBadToken, CartaBadUrl, CartaEncoder, split_action_path
+from .util import (
+    logger,
+    CartaBadRequest,
+    CartaRequestFailed,
+    CartaActionFailed,
+    CartaBadResponse,
+    CartaMissingResponse,
+    CartaBadToken,
+    CartaBadUrl,
+    CartaEncoder,
+    split_action_path,
+)
 
 
 class AuthType:
     """The type of authentication used to connect to the backend or controller."""
+
     BACKEND, CONTROLLER, NONE = 0, 1, 2
 
 
@@ -50,6 +62,7 @@ class Protocol:
     CartaBadUrl
         If an invalid URL was provided.
     """
+
     ACTION_PATH = "/api/scripting/action"
     REFRESH_TOKEN_PATH = "/api/auth/login"
     SCRIPTING_TOKEN_PATH = "/api/auth/refresh"
@@ -63,7 +76,9 @@ class Protocol:
         else:
             if isinstance(token, ControllerToken):
                 if not token.refresh:
-                    raise CartaBadToken("A long-lived controller refresh token was expected, but a different controller token was provided.")
+                    raise CartaBadToken(
+                        "A long-lived controller refresh token was expected, but a different controller token was provided."
+                    )
                 self.auth = AuthType.CONTROLLER
                 self.refresh_token = token
                 self.check_refresh_token()
@@ -112,21 +127,27 @@ class Protocol:
 
         payload = json.dumps({"username": username, "password": password})
         headers = {
-            'Content-Type': 'application/json',
+            "Content-Type": "application/json",
         }
 
         try:
-            response = requests.post(url=frontend_url.rstrip("/") + cls.REFRESH_TOKEN_PATH, headers=headers, data=payload)
+            response = requests.post(
+                url=frontend_url.rstrip("/") + cls.REFRESH_TOKEN_PATH, headers=headers, data=payload
+            )
         except requests.exceptions.RequestException as e:
             raise CartaBadRequest(f"Request for refresh token was invalid: {e}") from e
 
         try:
             response_data = response.json()
         except simplejson.errors.JSONDecodeError as e:
-            raise CartaBadResponse(f"Request for refresh token received a response which could not be decoded.\nError: {e}") from e
+            raise CartaBadResponse(
+                f"Request for refresh token received a response which could not be decoded.\nError: {e}"
+            ) from e
 
         if response.status_code != 200:
-            raise CartaRequestFailed(f"Request for refresh token failed with status code {response.status_code}: {response_data['message']}.")
+            raise CartaRequestFailed(
+                f"Request for refresh token failed with status code {response.status_code}: {response_data['message']}."
+            )
 
         token_string = None
 
@@ -207,7 +228,9 @@ class Protocol:
             If the refresh token has expired.
         """
         if not self.refresh_token.valid():
-            raise CartaBadToken("Long-lived controller token has expired. Please use `Protocol.request_refresh_token` to log in and save a new token.")
+            raise CartaBadToken(
+                "Long-lived controller token has expired. Please use `Protocol.request_refresh_token` to log in and save a new token."
+            )
 
     def request_scripting_token(self):
         """Request a scripting token from the controller and cache it on this object.
@@ -226,8 +249,8 @@ class Protocol:
         payload = json.dumps({"scripting": True})
 
         headers = {
-            'Content-Type': 'application/json',
-            'Cookie': f'Refresh-Token={self.refresh_token.string}',
+            "Content-Type": "application/json",
+            "Cookie": f"Refresh-Token={self.refresh_token.string}",
         }
 
         try:
@@ -238,10 +261,14 @@ class Protocol:
         try:
             response_data = response.json()
         except simplejson.errors.JSONDecodeError as e:
-            raise CartaBadResponse(f"Request for scripting token received a response which could not be decoded.\nError: {e}") from e
+            raise CartaBadResponse(
+                f"Request for scripting token received a response which could not be decoded.\nError: {e}"
+            ) from e
 
         if response.status_code != 200:
-            raise CartaRequestFailed(f"Request for scripting token failed with status code {response.status_code}: {response_data['message']}.")
+            raise CartaRequestFailed(
+                f"Request for scripting token failed with status code {response.status_code}: {response_data['message']}."
+            )
 
         self._scripting_token = ControllerToken(response_data["access_token"])
 
@@ -277,7 +304,9 @@ class Protocol:
         response_expected = kwargs.pop("response_expected", False)
         path, action = split_action_path(path)
 
-        logger.debug(f"Sending action request to backend; path: {path}; action: {action}; args: {args}, kwargs: {kwargs}")
+        logger.debug(
+            f"Sending action request to backend; path: {path}; action: {action}; args: {args}, kwargs: {kwargs}"
+        )
 
         request_kwargs = {
             "session_id": session_id,
@@ -297,7 +326,7 @@ class Protocol:
         carta_action_description = f"CARTA scripting action {action_path} called with parameters {args}"
 
         headers = {
-            'Content-Type': 'application/json',
+            "Content-Type": "application/json",
         }
 
         if self.controller_auth:
@@ -309,7 +338,9 @@ class Protocol:
             headers["Authorization"] = f"Bearer {self.backend_token.string}"
 
         try:
-            response = requests.post(url=self.base_url + self.ACTION_PATH, data=request_data, headers=headers, timeout=timeout)
+            response = requests.post(
+                url=self.base_url + self.ACTION_PATH, data=request_data, headers=headers, timeout=timeout
+            )
         except requests.exceptions.RequestException as e:
             raise CartaBadRequest(f"{carta_action_description} failed: {e}") from e
 
@@ -332,16 +363,20 @@ class Protocol:
         try:
             response_data = response.json()
         except simplejson.errors.JSONDecodeError as e:
-            raise CartaBadResponse(f"{carta_action_description} received a response which could not be decoded.\nError: {e}") from e
+            raise CartaBadResponse(
+                f"{carta_action_description} received a response which could not be decoded.\nError: {e}"
+            ) from e
 
         logger.debug(f"Got response: {response_data}")
 
-        if not response_data['success']:
-            raise CartaActionFailed(f"{carta_action_description} failed: {response_data.get('message', 'No error message received.')}")
+        if not response_data["success"]:
+            raise CartaActionFailed(
+                f"{carta_action_description} failed: {response_data.get('message', 'No error message received.')}"
+            )
 
-        if 'response' not in response_data:
+        if "response" not in response_data:
             if response_expected:
                 raise CartaMissingResponse(f"{carta_action_description} expected a response, but did not receive one.")
             return None
 
-        return response_data['response']
+        return response_data["response"]
