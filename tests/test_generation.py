@@ -9,7 +9,16 @@ from carta.constants import (
     SpectralType as ST,
     SpectralUnit as SU,
 )
-from carta.generation import GenerationJob, MomentImages, MomentJob, PvImages, PvJob, channel_settings
+from carta.generation import (
+    GenerationJob,
+    MomentImages,
+    MomentJob,
+    MomentSettings,
+    PvImages,
+    PvJob,
+    PvSettings,
+    channel_settings,
+)
 from carta.image import Image
 from carta.region import Region
 from carta.session import Session
@@ -404,25 +413,86 @@ def test_pv_generate_leaves_defaults_to_the_frontend(pv, session_call_action, re
     )
 
 
+MOMENT_REQUEST = {
+    "regionId": -1,
+    "moments": [0, 9],
+    "channelRange": {"min": 2, "max": 9},
+    "mask": 0,
+    "pixelRange": {"min": 0, "max": 0},
+    "keep": False,
+}
+
+
 @pytest.mark.parametrize(
-    "state,expected",
+    "job_class,request_,expected",
     [
         (
-            {
-                "status": "running",
-                "progress": 0,
-                "images": [],
-                "request": {"regionId": 4, "width": 3, "channelRange": None, "reverse": False, "keep": True},
-            },
-            {"regionId": 4, "width": 3, "channelRange": None, "reverse": False, "keep": True},
+            MomentJob,
+            MOMENT_REQUEST,
+            MomentSettings(
+                region_id=None, moments=(M.MEAN, M.MAX), channels=(2, 9), mask=MM.NONE, pixel_range=None, keep=False
+            ),
         ),
-        ({"status": "running", "progress": 0, "images": []}, None),
+        (
+            MomentJob,
+            {**MOMENT_REQUEST, "regionId": 5, "mask": 1, "pixelRange": {"min": 0.5, "max": 2.5}, "keep": True},
+            MomentSettings(
+                region_id=5, moments=(M.MEAN, M.MAX), channels=(2, 9), mask=MM(1), pixel_range=(0.5, 2.5), keep=True
+            ),
+        ),
+        (
+            PvJob,
+            {"regionId": 4, "width": 3, "channelRange": None, "reverse": False, "keep": True},
+            PvSettings(region_id=4, width=3, channels=None, reverse=False, keep=True),
+        ),
+        (
+            PvJob,
+            {"regionId": 4, "width": 5, "channelRange": {"min": 1, "max": 6}, "reverse": True, "keep": False},
+            PvSettings(region_id=4, width=5, channels=(1, 6), reverse=True, keep=False),
+        ),
     ],
 )
-def test_job_settings(session, session_call_action, state, expected):
-    session_call_action.return_value = state
-    assert PvJob(session, 2).settings == expected
+def test_job_settings(session, session_call_action, job_class, request_, expected):
+    session_call_action.return_value = {"status": "running", "progress": 0, "images": [], "request": request_}
+
+    settings = job_class(session, 2).settings
+
+    assert settings == expected
+    assert type(settings) is type(expected)
     session_call_action.assert_called_with("imageGenerationJobs.getJob", 2, response_expected=True)
+
+
+def test_job_settings_values_are_wrapper_types(session, session_call_action):
+    session_call_action.return_value = {"status": "done", "progress": 1, "images": [], "request": MOMENT_REQUEST}
+
+    settings = MomentJob(session, 2).settings
+
+    assert all(isinstance(m, M) for m in settings.moments)
+    assert isinstance(settings.mask, MM)
+    with pytest.raises(AttributeError):
+        settings.keep = True
+
+
+@pytest.mark.parametrize("job_class", [MomentJob, PvJob])
+def test_job_settings_without_request(session, session_call_action, job_class):
+    session_call_action.return_value = {"status": "running", "progress": 0, "images": []}
+    assert job_class(session, 2).settings is None
+
+
+@pytest.mark.parametrize(
+    "job_class,request_",
+    [
+        (MomentJob, {**MOMENT_REQUEST, "moments": [99]}),
+        (MomentJob, {key: value for key, value in MOMENT_REQUEST.items() if key != "channelRange"}),
+        (PvJob, {"regionId": 4, "width": 3, "channelRange": {"min": 1}, "reverse": False, "keep": True}),
+        (PvJob, ["not", "a", "dict"]),
+    ],
+)
+def test_job_settings_that_cannot_be_read(session, session_call_action, job_class, request_):
+    session_call_action.return_value = {"status": "running", "progress": 0, "images": [], "request": request_}
+
+    with pytest.raises(CartaBadResponse, match="job settings that cannot be read"):
+        job_class(session, 2).settings
 
 
 def test_pv_generate_sends_booleans(pv, session_call_action, region):

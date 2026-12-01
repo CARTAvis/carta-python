@@ -4,6 +4,7 @@ The classes in this module should not be instantiated directly. When an image ob
 """
 
 import time
+from dataclasses import dataclass
 
 from .constants import ImageType, JobStatus, Moment, MomentMask, RegionType, SpectralSystem, SpectralType, SpectralUnit
 from .region import Region
@@ -90,6 +91,91 @@ def channel_settings(spectral_range, spectral_type, spectral_unit, spectral_syst
     return {"spectralRange": spectral}
 
 
+def _range(value):
+    """Return a frontend ``{min, max}`` dictionary as a tuple."""
+    return (value["min"], value["max"])
+
+
+@dataclass(frozen=True)
+class MomentSettings:
+    """The settings that a moment job uses, after the frontend has filled in its defaults.
+
+    The :obj:`carta.generation.GenerationJob.settings` of a :obj:`carta.generation.MomentJob` are this object. It should not be instantiated directly.
+
+    Attributes
+    ----------
+    region_id : integer or None
+        The ID of the region that the moments are made over, or ``None`` for the whole image.
+    moments : tuple of :obj:`carta.constants.Moment`
+        The moments that the job makes.
+    channels : tuple of two integers
+        The first and last channel, as channel indices. Spectral values are converted to channels.
+    mask : :obj:`carta.constants.MomentMask`
+        How the pixel range masks the cube.
+    pixel_range : tuple of two numbers or None
+        The pixel range of the mask, from low to high, or ``None`` when there is no mask.
+    keep : boolean
+        Whether the moment images made from the image before are kept.
+    """
+
+    region_id: int | None
+    moments: tuple
+    channels: tuple
+    mask: MomentMask
+    pixel_range: tuple | None
+    keep: bool
+
+    @classmethod
+    def _from_frontend(cls, request):
+        mask = MomentMask(request["mask"])
+        return cls(
+            region_id=None if request["regionId"] == -1 else request["regionId"],
+            moments=tuple(Moment(m) for m in request["moments"]),
+            channels=_range(request["channelRange"]),
+            mask=mask,
+            pixel_range=None if mask == MomentMask.NONE else _range(request["pixelRange"]),
+            keep=bool(request["keep"]),
+        )
+
+
+@dataclass(frozen=True)
+class PvSettings:
+    """The settings that a PV job uses, after the frontend has filled in its defaults.
+
+    The :obj:`carta.generation.GenerationJob.settings` of a :obj:`carta.generation.PvJob` are this object. It should not be instantiated directly.
+
+    Attributes
+    ----------
+    region_id : integer
+        The ID of the line or polyline region that the PV image follows.
+    width : integer
+        The number of pixels that the cut is averaged over.
+    channels : tuple of two integers or None
+        The first and last channel, as channel indices, or ``None`` when all channels are used. Spectral values are converted to channels.
+    reverse : boolean
+        Whether the position axis is drawn vertically and the spectral axis horizontally.
+    keep : boolean
+        Whether the PV images made from the image before are kept.
+    """
+
+    region_id: int
+    width: int
+    channels: tuple | None
+    reverse: bool
+    keep: bool
+
+    @classmethod
+    def _from_frontend(cls, request):
+        channel_range = request["channelRange"]
+        return cls(
+            region_id=request["regionId"],
+            width=request["width"],
+            channels=None if channel_range is None else _range(channel_range),
+            reverse=bool(request["reverse"]),
+            keep=bool(request["keep"]),
+        )
+
+
 class GenerationJob:
     """A job that makes images from an image in the background.
 
@@ -158,26 +244,32 @@ class GenerationJob:
         """
         return self._state().get("error")
 
+    SETTINGS_CLASS = None
+    """The class of the settings of this kind of job. Subclasses set it."""
+
     @property
     def settings(self):
         """The settings that the job uses, after the frontend has filled in its defaults.
 
         Use this to see the values that the job really uses, such as the default width of a PV image. The settings are the same while the job runs and after it ends.
 
-        The dictionary is passed on from the frontend as it is, so its keys are those of the frontend. Both kinds of job have these keys:
-
-        * ``regionId``: the ID of the region, or ``-1`` for the whole image.
-        * ``channelRange``: a dictionary with the first and last channel as ``min`` and ``max``, as channel indices. Spectral values are converted to channels.
-        * ``keep``: whether the earlier images are kept.
-
-        A moment job also has ``moments`` (a list of integers, the values of :obj:`carta.constants.Moment`), ``mask`` (an integer, the value of :obj:`carta.constants.MomentMask`) and ``pixelRange`` (a dictionary with ``min`` and ``max``). A PV job also has ``width`` and ``reverse``; its ``channelRange`` is ``None`` when all channels are used.
-
         Returns
         -------
-        dict or None
-            The settings. ``None`` if the frontend does not give the settings.
+        :obj:`carta.generation.MomentSettings`, :obj:`carta.generation.PvSettings` or None
+            The settings, in the form for this kind of job. ``None`` if the frontend does not give the settings.
+
+        Raises
+        ------
+        CartaBadResponse
+            If the frontend returns settings that this wrapper cannot read.
         """
-        return self._state().get("request")
+        request = self._state().get("request")
+        if request is None:
+            return None
+        try:
+            return self.SETTINGS_CLASS._from_frontend(request)
+        except (KeyError, TypeError, ValueError) as e:
+            raise CartaBadResponse(f"The frontend returned job settings that cannot be read: {request!r}.") from e
 
     @validate(Number.POSITIVE)
     def cancel(self, timeout=60):
@@ -256,8 +348,10 @@ class GenerationJob:
 class MomentJob(GenerationJob):
     """A job that makes moment images.
 
-    This class should not be instantiated directly. :obj:`carta.generation.MomentImages.generate` returns a job.
+    This class should not be instantiated directly. :obj:`carta.generation.MomentImages.generate` returns a job. Its :obj:`carta.generation.GenerationJob.settings` are a :obj:`carta.generation.MomentSettings` object.
     """
+
+    SETTINGS_CLASS = MomentSettings
 
     def _images(self, images):
         if any("moment" not in image for image in images):
@@ -459,8 +553,10 @@ class MomentImages(DerivedImages):
 class PvJob(GenerationJob):
     """A job that makes a PV image.
 
-    This class should not be instantiated directly. :obj:`carta.generation.PvImages.generate` returns a job.
+    This class should not be instantiated directly. :obj:`carta.generation.PvImages.generate` returns a job. Its :obj:`carta.generation.GenerationJob.settings` are a :obj:`carta.generation.PvSettings` object.
     """
+
+    SETTINGS_CLASS = PvSettings
 
     def _images(self, images):
         return _image(self.session, images[0]["fileId"]) if images else None
@@ -548,7 +644,7 @@ class PvImages(DerivedImages):
         line_region : {0}
             A line or polyline region of this image, or of the image that it is spatially matched to. The PV image follows this cut.
         width : {1}
-            The number of pixels that the cut is averaged over. The default is the default of the GUI (``3`` at the time of writing). :obj:`carta.generation.GenerationJob.settings` shows the width that the job uses.
+            The number of pixels that the cut is averaged over. The default is the default of the GUI (``3`` at the time of writing). The ``width`` of the job's :obj:`carta.generation.GenerationJob.settings` shows the width that it uses.
         spectral_range : {2}
             The first and last spectral value.
         spectral_type : {3}
