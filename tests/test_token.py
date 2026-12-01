@@ -36,6 +36,19 @@ def test_controller_token_decodes_base64url_payload(username, character):
     assert token.expires == datetime.datetime.fromtimestamp(4102444800)
 
 
+@pytest.mark.parametrize("username", ["alice", "bob>>", "bob??"])
+def test_controller_token_decodes_padded_standard_base64_payload(username):
+    payload = {"username": username, "exp": 4102444800}
+    encoded = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
+    assert encoded.endswith("=")
+    assert "-" not in encoded and "_" not in encoded
+
+    token = ControllerToken(f"header.{encoded}.signature")
+
+    assert token.username == username
+    assert token.expires == datetime.datetime.fromtimestamp(4102444800)
+
+
 @pytest.mark.parametrize(
     "claims, refresh, scripting",
     [
@@ -59,8 +72,11 @@ def test_controller_token_decode_error_does_not_include_token_string():
 
     assert string not in str(error.value)
     assert "not-a-valid-payload" not in str(error.value)
-    assert "cannot be converted to a controller token" in str(error.value)
+    message = str(error.value)
+    assert message.startswith("The token string cannot be converted to a controller token: ")
     assert error.value.__cause__ is not None
+    assert message.endswith(str(error.value.__cause__))
+    assert str(error.value.__cause__)
 
 
 @pytest.mark.parametrize(

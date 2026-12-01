@@ -1606,9 +1606,9 @@ def test_session_creation_rejects_string_token_without_echoing_it(mocker):
     protocol = mocker.patch("carta.session.Protocol")
 
     with pytest.raises(CartaValidationFailed) as error:
-        Session.interact("http://localhost:3000", 123, token="secret-token-value")
+        Session.interact("http://localhost:3000", 123, token="token-value-123")
 
-    assert "secret-token-value" not in str(error.value)
+    assert "token-value-123" not in str(error.value)
     assert (
         "a value of type str was provided, but an instance of carta.token.BackendToken or carta.token.ControllerToken or None was expected."
         in str(error.value)
