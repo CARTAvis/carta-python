@@ -218,6 +218,39 @@ Creating a new interactive session
             # New session, start remote backend
             session = Session.start_and_interact(remote_host="REMOTE HOSTNAME OR IP")
 
+        For local macOS launches with the default ``executable_path="carta"``,
+        the wrapper uses the CARTA desktop app at
+        ``/Applications/CARTA.app/Contents/MacOS/CARTA`` if it is installed,
+        and otherwise a ``carta`` executable on ``PATH``. Shell aliases are not
+        used. For a custom app name or location, specify its executable
+        explicitly:
+
+        .. code-block:: python
+
+            session = Session.start_and_interact(
+                executable_path="/Applications/CARTA-6.1.app/Contents/MacOS/CARTA"
+            )
+
+        Pass extra backend options with ``params``. See
+        :obj:`carta.backend.Backend` for how the executable is found.
+
+        ``start_and_interact`` returns once connected, without waiting for
+        the CARTA window to close.
+        To start CARTA and then continue at a Python prompt, save the
+        following as ``start_carta.py``:
+
+        .. code-block:: python
+
+            from carta.session import Session
+
+            session = Session.start_and_interact()
+            # Open an image here with session.open_image(...), if needed.
+
+        Run it with ``python -i start_carta.py``. Keep ``session`` at module
+        scope so it remains available at the prompt, and call
+        ``session.close()`` when finished. The session stops the backend it
+        started when cleaned up, including when a normal script finishes.
+
     .. tab:: Controller access
 
         It isn't possible to create a new CARTA session automatically in your default browser using a controller instance. However, you can adapt the instructions below for `creating a new non-interactive session`_ in a browser controlled by the wrapper, and use a custom browser which isn't headless. For example, you can disable the headless option in the built-in Chrome browser configuration with a parameter:

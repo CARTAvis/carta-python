@@ -6,6 +6,8 @@ import os
 import subprocess
 import pathlib
 import signal
+import shutil
+import sys
 from collections.abc import Iterable
 
 from .token import BackendToken
@@ -30,6 +32,33 @@ class _BackendParams(Parameter):
 _EXECUTABLE_PATH = Union(String(), InstanceOf(os.PathLike))
 
 
+_MACOS_APP_EXECUTABLE = pathlib.Path("/Applications/CARTA.app/Contents/MacOS/CARTA")
+
+
+def _is_executable_file(path):
+    """Check whether a path is an existing file with execute permission."""
+    return path.is_file() and os.access(path, os.X_OK)
+
+
+def _resolve_local_executable(executable_path, cwd):
+    """Return the local macOS executable path with symlinks resolved.
+
+    The default ``"carta"`` uses the CARTA desktop app in /Applications if it
+    is installed, and otherwise ``carta`` on PATH.
+    """
+    if executable_path == "carta" and _is_executable_file(_MACOS_APP_EXECUTABLE):
+        return str(_MACOS_APP_EXECUTABLE.resolve())
+
+    if os.path.dirname(executable_path):
+        return str((cwd / executable_path).resolve())
+
+    search_path = os.pathsep.join(str(cwd / directory) for directory in os.get_exec_path())
+    executable = shutil.which(executable_path, path=search_path)
+    if executable is None:
+        return executable_path
+    return str(pathlib.Path(executable).resolve())
+
+
 class Backend:
     """Helper class for managing a CARTA backend process.
 
@@ -40,7 +69,14 @@ class Backend:
     params : iterable
         Parameters to pass to the CARTA backend process. Example: ``["--verbosity", 5, "--port", 3010]``
     executable_path : string
-        The path to the backend executable. Default: ``"carta"``.
+        The path to the backend executable. Default: ``"carta"``. For local
+        macOS launches, the default uses the CARTA desktop app at
+        /Applications/CARTA.app/Contents/MacOS/CARTA if it is installed, and
+        otherwise ``carta`` on PATH. Shell aliases are not used; pass the
+        path of any other CARTA installation explicitly, including the full
+        path of ``carta`` on PATH to use it instead of the app. Executable
+        symlinks are resolved before starting the process so an Electron app
+        can locate its bundled helpers.
     remote_host : string
         If this is set, an attempt will be made to start the backend over ``ssh`` on this host.
     token : :obj:`carta.token.BackendToken`
@@ -90,8 +126,10 @@ class Backend:
         self.last_session_id = None
         self.frontend_url_timeout = frontend_url_timeout
         self.session_creation_timeout = session_creation_timeout
+        self._remote_host = remote_host
 
         ssh_cmd = ("ssh", "-tt", remote_host) if remote_host is not None else tuple()
+        self._executable_index = len(ssh_cmd)
         self.cmd = tuple(str(p) for p in (*ssh_cmd, executable_path, *params))
 
     def _update_output(self):
@@ -111,7 +149,29 @@ class Backend:
         This method creates the subprocess object and parses the backend host and the frontend URL from the process output.
         """
         # TODO currently we log everything to stdout, but maybe we shouldn't
-        self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, cwd=pathlib.Path.home(), preexec_fn=os.setpgrp)
+        cwd = pathlib.Path.home()
+        cmd = self.cmd
+        if sys.platform == "darwin" and self._remote_host is None:
+            cmd = (_resolve_local_executable(cmd[0], cwd), *cmd[1:])
+        executable = cmd[self._executable_index]
+        if self._remote_host is None:
+            logger.debug(f"Starting CARTA backend with executable: {executable}")
+        else:
+            logger.debug(f"Starting CARTA backend on {self._remote_host} with executable: {executable}")
+        try:
+            self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, cwd=cwd, preexec_fn=os.setpgrp)
+        except FileNotFoundError as error:
+            # cmd[0] is still "carta" only if neither the app nor PATH had it.
+            missing_default = cmd[0] == "carta" and error.filename == "carta"
+            if sys.platform == "darwin" and self._remote_host is None and missing_default:
+                app = _MACOS_APP_EXECUTABLE.parents[2]
+                raise FileNotFoundError(
+                    error.errno,
+                    f"{error.strerror}. {app.name} was not found in {app.parent}, and carta is not on PATH; "
+                    "pass executable_path with the path to the CARTA executable",
+                    error.filename,
+                ) from error
+            raise
         os.set_blocking(self.proc.stdout.fileno(), False)
 
         start = time.time()
