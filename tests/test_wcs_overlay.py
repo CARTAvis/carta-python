@@ -648,7 +648,7 @@ def test_colorbar_component_rejects_dotted_paths(
     colorbar_call_action = component_call_action(O.COLORBAR)
     colorbar_get_value = component_get_value(O.COLORBAR)
 
-    with pytest.raises(ValueError) as e:
+    with pytest.raises(CartaValidationFailed) as e:
         getattr(overlay.colorbar.border, method_name)(path)
 
     assert "dotted path" in str(e.value)

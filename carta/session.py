@@ -807,8 +807,8 @@ class Session:
 
         Raises
         ------
-        ValueError
-            If explicit polarizations are not provided, and cannot be deduced from the image headers or names.
+        CartaValidationFailed
+            If explicit polarizations are not provided, and cannot be deduced from the image headers or names, or if the same polarization is deduced for more than one image.
         """
         stokes_images = []
 
@@ -829,7 +829,7 @@ class Session:
                 stokes_guess = self.call_action("fileBrowserStore.getStokesFile", directory, file_name, "")
 
                 if not stokes_guess:
-                    raise ValueError(
+                    raise CartaValidationFailed(
                         f"Could not deduce polarization for {path}. Please use a dictionary to specify the polarization mapping explicitly."
                     )
 
@@ -837,7 +837,7 @@ class Session:
                 stokes_images.append(stokes_guess)
 
             if len(stokes_guesses) < len(stokes_images):
-                raise ValueError(
+                raise CartaValidationFailed(
                     "Duplicate polarizations deduced for provided images. Please use a dictionary to specify the polarization mapping explicitly."
                 )
 
@@ -1062,7 +1062,7 @@ class Session:
 
         Raises
         ------
-        ValueError
+        CartaValidationFailed
             If zero or more than one of the keyword arguments is provided.
             The error message lists the three accepted keyword names so
             the API is discoverable from the exception alone.
@@ -1076,7 +1076,7 @@ class Session:
         provided_values = {k: v for k, v in provided.items() if v is not None}
 
         if len(provided_values) != 1:
-            raise ValueError(
+            raise CartaValidationFailed(
                 "view_by_id requires exactly one of the keyword arguments "
                 "`view_index`, `image_id`, or `color_blending_id`; "
                 f"got {len(provided_values)} with values {provided_values!r}."

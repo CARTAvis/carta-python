@@ -5,7 +5,7 @@ Image objects should not be instantiated directly, and should only be created th
 
 from .constants import ImageType, Polarization, SpatialAxis, SpectralSystem, SpectralType, SpectralUnit
 from .view import View
-from .util import Macro, cached, BasePathMixin, CartaScriptingException, Point as Pt
+from .util import Macro, cached, BasePathMixin, CartaScriptingException, CartaValidationFailed, Point as Pt
 from .units import AngularSize, WorldCoordinate
 from .validation import (
     validate,
@@ -398,7 +398,7 @@ class Image(View, BasePathMixin):
 
         Raises
         ------
-        ValueError
+        CartaValidationFailed
             If a mix of image and world coordinates is provided, if world coordinates are provided and the image has no valid WCS information, or if world coordinates do not match the session-wide number formats.
         """
         x_is_pixel = isinstance(x, (int, float))
@@ -409,17 +409,20 @@ class Image(View, BasePathMixin):
             self.call_action("setCenter", x, y)
 
         elif x_is_pixel or y_is_pixel:
-            raise ValueError("Cannot mix image and world coordinates.")
+            raise CartaValidationFailed("Cannot mix image and world coordinates.")
 
         else:
             if not self.valid_wcs:
-                raise ValueError(
+                raise CartaValidationFailed(
                     "Cannot parse world coordinates. This image does not contain valid WCS information. Please use image coordinates (in pixels) instead."
                 )
 
             number_format_x, number_format_y = self.session.wcs.numbers.format
-            x_value = WorldCoordinate.with_format(number_format_x).from_string(x, SpatialAxis.X)
-            y_value = WorldCoordinate.with_format(number_format_y).from_string(y, SpatialAxis.Y)
+            try:
+                x_value = WorldCoordinate.with_format(number_format_x).from_string(x, SpatialAxis.X)
+                y_value = WorldCoordinate.with_format(number_format_y).from_string(y, SpatialAxis.Y)
+            except ValueError as e:
+                raise CartaValidationFailed(str(e)) from e
             self.call_action("setCenterWcs", str(x_value), str(y_value))
 
     @validate(Size(), Constant(SpatialAxis))
@@ -437,14 +440,14 @@ class Image(View, BasePathMixin):
 
         Raises
         ------
-        ValueError
+        CartaValidationFailed
             If an angular size is provided and the image has no valid WCS information.
         """
         if isinstance(size, (int, float)):
             self.call_action(f"zoomToSize{axis.upper()}", size)
         else:
             if not self.valid_wcs:
-                raise ValueError(
+                raise CartaValidationFailed(
                     "Cannot parse angular size. This image does not contain valid WCS information. Please use a pixel size instead."
                 )
             self.call_action(f"zoomToSize{axis.upper()}Wcs", str(AngularSize.from_string(size)))
@@ -516,14 +519,14 @@ class Image(View, BasePathMixin):
 
         Raises
         ------
-        ValueError
+        CartaValidationFailed
             If this is not a spatial-spectral image, or the system is not supported.
         """
         if not self.is_pv:
-            raise ValueError("Cannot set spectral system. This is not a position-velocity image.")
+            raise CartaValidationFailed("Cannot set spectral system. This is not a position-velocity image.")
         spectral_system = SpectralSystem(spectral_system)
         if spectral_system not in self.spectral_systems_supported:
-            raise ValueError(f"Cannot set spectral system. Unsupported system: {spectral_system}.")
+            raise CartaValidationFailed(f"Cannot set spectral system. Unsupported system: {spectral_system}.")
         self.call_action("setSpectralSystem", spectral_system)
 
     @validate(
@@ -544,21 +547,21 @@ class Image(View, BasePathMixin):
 
         Raises
         ------
-        ValueError
+        CartaValidationFailed
             If this is not a spatial-spectral image, or the type is not supported, or the unit is not supported.
         """
         if not self.is_pv:
-            raise ValueError("Cannot set spectral coordinate. This is not a position-velocity image.")
+            raise CartaValidationFailed("Cannot set spectral coordinate. This is not a position-velocity image.")
 
         spectral_type = SpectralType(spectral_type)
         description = spectral_type.description
         if spectral_type not in self.spectral_coordinate_types_supported:
-            raise ValueError(f"Cannot set spectral coordinate. Unsupported type: {description}.")
+            raise CartaValidationFailed(f"Cannot set spectral coordinate. Unsupported type: {description}.")
 
         if spectral_unit is not None:
             spectral_unit = SpectralUnit(spectral_unit)
             if spectral_unit not in spectral_type.units:
-                raise ValueError(f"Cannot set spectral coordinate. Unsupported unit: {spectral_unit}.")
+                raise CartaValidationFailed(f"Cannot set spectral coordinate. Unsupported unit: {spectral_unit}.")
         else:
             spectral_unit = spectral_type.default_unit
 

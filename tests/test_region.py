@@ -1504,7 +1504,7 @@ def test_set_point_length(mocker, region, call_action, image_method, args, kwarg
         reg.set_point_length(*args, **kwargs)
         mock_action_caller.assert_has_calls([mocker.call(*c) for c in expected_calls])
     else:
-        with pytest.raises(ValueError) as e:
+        with pytest.raises(CartaValidationFailed) as e:
             reg.set_point_length(*args, **kwargs)
         assert error_contains in str(e.value)
 

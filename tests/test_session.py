@@ -802,14 +802,14 @@ def test_find_view_index_raises_when_missing(session, call_action):
 
 
 def test_view_by_id_requires_exactly_one_keyword(session, get_value):
-    # Zero keywords -> ValueError with all three names listed.
-    with pytest.raises(ValueError) as e:
+    # Zero keywords -> CartaValidationFailed with all three names listed.
+    with pytest.raises(CartaValidationFailed) as e:
         session.view_by_id()
     for name in ("view_index", "image_id", "color_blending_id"):
         assert name in str(e.value)
     assert "got 0 with values {}" in str(e.value)
-    # Multiple keywords -> ValueError.
-    with pytest.raises(ValueError) as e:
+    # Multiple keywords -> CartaValidationFailed.
+    with pytest.raises(CartaValidationFailed) as e:
         session.view_by_id(image_id=1, color_blending_id=2)
     assert "'image_id': 1" in str(e.value)
     assert "'color_blending_id': 2" in str(e.value)
@@ -1393,7 +1393,7 @@ def test_open_hypercube_guess_polarization_bad(
     method("resolve_file_path", ["/resolved/path"] * 3)
     call_action.side_effect = mocked_side_effect
 
-    with pytest.raises(ValueError) as e:
+    with pytest.raises(CartaValidationFailed) as e:
         session.open_hypercube(paths)
     assert expected_error in str(e.value)
 

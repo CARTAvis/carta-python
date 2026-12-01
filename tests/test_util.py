@@ -3,9 +3,19 @@ import warnings
 import pytest
 
 from carta.util import (
+    CartaScriptingException,
+    CartaValidationFailed,
     Point as Pt,
     deprecated,
 )
+
+
+def test_validation_failed_is_scripting_exception_and_value_error():
+    assert issubclass(CartaValidationFailed, CartaScriptingException)
+    assert issubclass(CartaValidationFailed, ValueError)
+
+    with pytest.raises(ValueError):
+        raise CartaValidationFailed("bad argument")
 
 
 def test_deprecated_warns_and_preserves_function_metadata():

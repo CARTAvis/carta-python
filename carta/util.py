@@ -44,8 +44,11 @@ class CartaBadUrl(CartaScriptingException):
     pass
 
 
-class CartaValidationFailed(CartaScriptingException):
-    """A user-supplied parameter or requirement is invalid."""
+class CartaValidationFailed(CartaScriptingException, ValueError):
+    """A user-supplied parameter or requirement is invalid.
+
+    This is also a subclass of :obj:`ValueError`, so code which catches :obj:`ValueError` also catches it.
+    """
 
     pass
 
