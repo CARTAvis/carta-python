@@ -4,7 +4,6 @@ import getpass
 import http.cookiejar
 
 import requests
-import simplejson
 import urllib.parse
 import json
 
@@ -144,7 +143,7 @@ class Protocol:
 
         try:
             response_data = response.json()
-        except simplejson.errors.JSONDecodeError as e:
+        except requests.exceptions.JSONDecodeError as e:
             raise CartaBadResponse(
                 f"Request for refresh token received a response which could not be decoded.\nError: {e}"
             ) from e
@@ -274,7 +273,7 @@ class Protocol:
 
         try:
             response_data = response.json()
-        except simplejson.errors.JSONDecodeError as e:
+        except requests.exceptions.JSONDecodeError as e:
             raise CartaBadResponse(
                 f"Request for scripting token received a response which could not be decoded.\nError: {e}"
             ) from e
@@ -376,7 +375,7 @@ class Protocol:
 
         try:
             response_data = response.json()
-        except simplejson.errors.JSONDecodeError as e:
+        except requests.exceptions.JSONDecodeError as e:
             raise CartaBadResponse(
                 f"{carta_action_description} received a response which could not be decoded.\nError: {e}"
             ) from e
