@@ -35,11 +35,16 @@ What's new in 2.0
   of the block. ``Session.close`` can be called more than once.
 * **Breaking:** ``VectorOverlay.configure`` and ``VectorOverlay.plot`` take
   keyword arguments only, and ``pixel_averaging_enabled`` was removed.
+* **Breaking:** an invalid session ID or a token of the wrong type passed to
+  the session creation methods raises
+  :obj:`carta.util.CartaValidationFailed` (it was ``CartaBadID`` or
+  ``CartaBadToken``).
+* **Breaking:** ``Image.from_list`` was removed. Use ``Session.images``.
 * Selenium is an optional dependency: install
   ``carta-python[browser]`` to create sessions in a browser controlled by the
   wrapper.
-* On macOS, sessions started by the wrapper use the CARTA desktop app in
-  ``/Applications`` by default, if it is installed.
+* On macOS, sessions which start a local backend use the CARTA desktop app
+  in ``/Applications`` by default, if it is installed.
 * When a frontend action fails, the error message can include suggestions
   for fixing a version mismatch.
 
@@ -86,7 +91,7 @@ Supported versions
      - 4.0 or later
      - 6.1.0 or later
 
-CARTA 6.0 renamed frontend properties which the wrapper uses, so some 1.x
+CARTA 6 renamed frontend properties which the wrapper uses, so some 1.x
 features, such as the WCS overlay settings, do not work with current CARTA
 versions. If you cannot upgrade CARTA to 6.1.0 or later, keep using 1.2.0.
 
@@ -143,6 +148,10 @@ request (the default is 10 seconds).
         version_mismatch_action=VersionMismatchAction.WARN,
     )
     print(session.carta_version)
+
+``session.carta_version`` is the version reported by the frontend. CARTA
+versions earlier than 6.0 do not report a version, so with
+``VersionMismatchAction.WARN`` this property raises an exception for them.
 
 Views and color blending
 ------------------------
@@ -228,8 +237,9 @@ errors:
 Exceptions
 ----------
 
-All exceptions raised by the wrapper are still subclasses of
-:obj:`carta.util.CartaScriptingException`.
+All exception classes defined in :obj:`carta.util` (such as
+:obj:`carta.util.CartaBadID` and :obj:`carta.util.CartaValidationFailed`) are
+still subclasses of :obj:`carta.util.CartaScriptingException`.
 
 A missing ID raises :obj:`carta.util.CartaBadID`:
 
@@ -313,7 +323,8 @@ Vector overlay
 * All parameters are keyword-only. Positional calls raise ``TypeError``.
 * ``pixel_averaging_enabled`` was removed. To turn off pixel averaging, set
   ``pixel_averaging=1``. ``pixel_averaging`` must be a positive integer.
-* ``fractional_intensity`` must be a boolean.
+* ``fractional_intensity`` must be a boolean (``0`` and ``1`` are also
+  accepted). Other numbers, such as ``0.5``, are rejected.
 * The new ``threshold_option`` parameter selects whether the threshold applies
   to Stokes I or to linear polarization.
 
@@ -355,15 +366,15 @@ Other changes
   ``collections.deque`` objects which keep only the most recent lines.
   The backend output is read in a background thread for as long as the
   process runs.
-* On macOS, the default ``executable_path="carta"`` uses
+* On macOS, when the backend is started on the local host (without
+  ``remote_host``), the default ``executable_path="carta"`` uses
   ``/Applications/CARTA.app`` if it is installed, and otherwise ``carta`` on
   ``PATH``. Pass ``executable_path`` to use another installation.
 * ``ControllerToken.save`` creates the token file with owner-only (``0600``)
   permissions on POSIX systems.
-* ``return_path`` in ``Session.get_value`` and ``Session.call_action`` also
-  accepts a list or a dictionary of paths.
 * New enum members and enums in :obj:`carta.constants`, for example
-  ``Colormap`` colors, ``Scaling`` members, ``CoordinateSystem.IMAGE``,
+  ``Colormap`` colors, ``Scaling.SINH`` and ``Scaling.ASINH``,
+  ``CoordinateSystem.IMAGE``,
   ``ColormapSet``, ``ImageType`` and ``VersionMismatchAction``.
 * New ``Image`` methods to convert coordinates and sizes, for example
   :obj:`carta.image.Image.from_world_coordinate_points` and
