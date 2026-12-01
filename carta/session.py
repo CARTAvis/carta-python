@@ -1054,7 +1054,7 @@ class Session:
 
         If this session started a new backend process, this method will stop that process. If this session is interacting with an externally started backend process, that process will be unaffected.
 
-        Calling this method more than once has no further effect. It is also called when the session object is deleted.
+        Calling this method more than once has no further effect. It is also called when the session object is garbage collected, which may happen some time after the last reference to it is removed.
         """
 
         # Clear the references first, so that a second call (for example from
@@ -1064,7 +1064,8 @@ class Session:
         backend, self._backend = self._backend, None
 
         # Stop the backend even if closing the browser fails, so that the
-        # backend process is not left running.
+        # backend process is not left running. The browser reference is
+        # already cleared, so a failed browser close is not retried.
         try:
             if browser is not None:
                 browser.close()
