@@ -77,6 +77,7 @@ def session(mocker):
 @pytest.fixture
 def make_backend(mocker):
     """Return a factory for a started Backend mock returned by ``carta.browser.Backend``."""
+
     def make_backend(**attributes):
         values = dict(frontend_url="http://localhost:3000", token=BackendToken("token"), debug_no_auth=False, errors=[])
         values.update(attributes)
@@ -84,6 +85,7 @@ def make_backend(mocker):
         backend.start.return_value = True
         mocker.patch("carta.browser.Backend", return_value=backend)
         return backend
+
     return make_backend
 
 
@@ -148,6 +150,32 @@ def test_new_session_from_url_closes_browser_and_preserves_validation_error(brow
     assert browser.driver.closed is True
 
 
+@pytest.mark.parametrize("step", ["driver", "session_id", "validation"])
+def test_new_session_from_url_closes_protocol_when_later_step_fails(mocker, browser_module, protocol, session, step):
+    browser = make_browser(browser_module.Browser)
+    error = RuntimeError(f"{step} failed")
+    if step == "driver":
+        browser.driver.get = mocker.Mock(side_effect=error)
+    elif step == "session_id":
+        mocker.patch.object(browser, "_wait_for_session_id", side_effect=error)
+    else:
+        session._validate_session.side_effect = error
+
+    with pytest.raises(RuntimeError, match=f"{step} failed"):
+        browser.new_session_from_url("http://localhost:3000?token=x")
+
+    protocol.close.assert_called_once_with()
+
+
+def test_new_session_from_url_keeps_error_when_protocol_close_fails(browser_module, protocol, session):
+    browser = make_browser(browser_module.Browser)
+    session._validate_session.side_effect = CartaUnsupportedVersion("bad version")
+    protocol.close.side_effect = RuntimeError("close failed")
+
+    with pytest.raises(CartaUnsupportedVersion):
+        browser.new_session_from_url("http://localhost:3000?token=x")
+
+
 def test_new_session_from_url_closes_browser_when_protocol_fails(mocker, browser_module):
     browser = make_browser(browser_module.Browser)
     mocker.patch("carta.browser.Protocol", side_effect=CartaBadToken("bad token"))
@@ -167,7 +195,9 @@ def test_new_session_from_url_preserves_validation_error_when_close_fails(browse
 
 
 @pytest.mark.parametrize("error", [CartaBadSession("startup failed"), KeyboardInterrupt()])
-def test_new_session_with_backend_stops_backend_when_session_creation_fails(mocker, browser_module, make_backend, error):
+def test_new_session_with_backend_stops_backend_when_session_creation_fails(
+    mocker, browser_module, make_backend, error
+):
     browser = make_browser(browser_module.Browser)
     backend = make_backend()
     mocker.patch.object(browser, "new_session_from_url", side_effect=error)
@@ -224,7 +254,9 @@ def test_new_session_with_backend_passes_version_options(mocker, browser_module,
     session = mocker.Mock()
     new_session = mocker.patch.object(browser, "new_session_from_url", return_value=session)
 
-    result = browser.new_session_with_backend(connection_check_timeout=4, version_mismatch_action=VersionMismatchAction.WARN)
+    result = browser.new_session_with_backend(
+        connection_check_timeout=4, version_mismatch_action=VersionMismatchAction.WARN
+    )
 
     assert result is session
     new_session.assert_called_once_with(
@@ -280,18 +312,26 @@ def test_new_session_with_backend_closes_browser_when_backend_stop_is_interrupte
     assert browser.driver.closed is True
 
 
-@pytest.mark.parametrize("method,args", [
-    ("new_session_from_url", ("http://localhost:3000?token=x",)),
-    ("new_session_with_backend", ()),
-])
-@pytest.mark.parametrize("options", [
-    {"connection_check_timeout": -1},
-    {"connection_check_timeout": 0},
-    {"connection_check_timeout": "invalid"},
-    {"version_mismatch_action": "invalid"},
-])
+@pytest.mark.parametrize(
+    "method,args",
+    [
+        ("new_session_from_url", ("http://localhost:3000?token=x",)),
+        ("new_session_with_backend", ()),
+    ],
+)
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"connection_check_timeout": -1},
+        {"connection_check_timeout": 0},
+        {"connection_check_timeout": "invalid"},
+        {"version_mismatch_action": "invalid"},
+    ],
+)
 @pytest.mark.parametrize("positional", [False, True])
-def test_browser_creation_rejects_options_before_side_effects(method, args, options, positional, mocker, browser_module):
+def test_browser_creation_rejects_options_before_side_effects(
+    method, args, options, positional, mocker, browser_module
+):
     backend = mocker.patch("carta.browser.Backend")
     protocol = mocker.patch("carta.browser.Protocol")
     browser = make_browser(browser_module.Browser)
@@ -311,21 +351,26 @@ def test_browser_creation_rejects_options_before_side_effects(method, args, opti
     assert browser.driver.mock_calls == []
 
 
-@pytest.mark.parametrize("method,options", [
-    ("new_session_from_url", {"frontend_url": None}),
-    ("new_session_from_url", {"token": "token"}),
-    ("new_session_from_url", {"backend": object()}),
-    ("new_session_from_url", {"timeout": -1}),
-    ("new_session_from_url", {"debug_no_auth": "invalid"}),
-    ("new_session_with_backend", {"executable_path": None}),
-    ("new_session_with_backend", {"remote_host": 123}),
-    ("new_session_with_backend", {"params": None}),
-    ("new_session_with_backend", {"timeout": -1}),
-    ("new_session_with_backend", {"token": "token"}),
-    ("new_session_with_backend", {"frontend_url_timeout": -1}),
-])
+@pytest.mark.parametrize(
+    "method,options",
+    [
+        ("new_session_from_url", {"frontend_url": None}),
+        ("new_session_from_url", {"token": "token"}),
+        ("new_session_from_url", {"backend": object()}),
+        ("new_session_from_url", {"timeout": -1}),
+        ("new_session_from_url", {"debug_no_auth": "invalid"}),
+        ("new_session_with_backend", {"executable_path": None}),
+        ("new_session_with_backend", {"remote_host": 123}),
+        ("new_session_with_backend", {"params": None}),
+        ("new_session_with_backend", {"timeout": -1}),
+        ("new_session_with_backend", {"token": "token"}),
+        ("new_session_with_backend", {"frontend_url_timeout": -1}),
+    ],
+)
 @pytest.mark.parametrize("positional", [False, True])
-def test_browser_creation_validates_all_parameters_before_side_effects(method, options, positional, mocker, browser_module):
+def test_browser_creation_validates_all_parameters_before_side_effects(
+    method, options, positional, mocker, browser_module
+):
     backend = mocker.patch("carta.browser.Backend")
     protocol = mocker.patch("carta.browser.Protocol")
     browser = make_browser(browser_module.Browser)
@@ -356,13 +401,30 @@ def test_browser_startup_accepts_numeric_params_and_zero_waits(params_kind, mock
     browser = make_browser(browser_module.Browser)
     expected = mocker.Mock()
     new_session = mocker.patch.object(browser, "new_session_from_url", return_value=expected)
-    params = {"tuple": ("--verbosity", 5), "list": ["--verbosity", 5], "generator": iter(("--verbosity", 5))}[params_kind]
+    params = {"tuple": ("--verbosity", 5), "list": ["--verbosity", 5], "generator": iter(("--verbosity", 5))}[
+        params_kind
+    ]
 
     result = browser.new_session_with_backend(params=params, token=token, timeout=0, frontend_url_timeout=0)
 
     assert result is expected
-    backend_class.assert_called_once_with(("--no_browser", "--enable_scripting", "--verbosity", 5), "carta", None, token, frontend_url_timeout=0, session_creation_timeout=0)
-    new_session.assert_called_once_with("http://localhost:3000", token, backend=backend, timeout=0, debug_no_auth=False, connection_check_timeout=10, version_mismatch_action=VersionMismatchAction.ERROR)
+    backend_class.assert_called_once_with(
+        ("--no_browser", "--enable_scripting", "--verbosity", 5),
+        "carta",
+        None,
+        token,
+        frontend_url_timeout=0,
+        session_creation_timeout=0,
+    )
+    new_session.assert_called_once_with(
+        "http://localhost:3000",
+        token,
+        backend=backend,
+        timeout=0,
+        debug_no_auth=False,
+        connection_check_timeout=10,
+        version_mismatch_action=VersionMismatchAction.ERROR,
+    )
 
 
 @pytest.mark.parametrize("token_class", [BackendToken, ControllerToken])
@@ -375,7 +437,9 @@ def test_new_session_from_url_accepts_token_types_and_backend(token_class, mocke
     mocker.patch("carta.browser.Session", return_value=session)
     browser = make_browser(browser_module.Browser)
 
-    result = browser.new_session_from_url("http://localhost:3000", token=token, backend=backend, timeout=0.1, debug_no_auth=False)
+    result = browser.new_session_from_url(
+        "http://localhost:3000", token=token, backend=backend, timeout=0.1, debug_no_auth=False
+    )
 
     assert result is session
     protocol_class.assert_called_once_with("http://localhost:3000", token, debug_no_auth=False)

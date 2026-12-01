@@ -466,7 +466,7 @@ class Constant(OneOf):
         if self.clazz.__module__ is None or self.clazz.__module__ == str.__class__.__module__:
             fullname = self.clazz.__name__  # Avoid reporting __builtin__
         else:
-            fullname = self.clazz.__module__ + '.' + self.clazz.__name__
+            fullname = self.clazz.__module__ + "." + self.clazz.__name__
         if self.exclude:
             exclude_list = ", ".join(_enum_member_name(e) for e in self.exclude)
             excluding = f" excluding {exclude_list}"
@@ -625,10 +625,162 @@ class MapOf(IterableOf):
             The description.
         """
 
-        return re.sub("^an iterable (.*?)in which each element is (.*)$", rf"a dictionary \1in which each key is {self.param.description} and each value is {self.value_param.description}", super().description)
+        return re.sub(
+            "^an iterable (.*?)in which each element is (.*)$",
+            rf"a dictionary \1in which each key is {self.param.description} and each value is {self.value_param.description}",
+            super().description,
+        )
 
 
-COLORNAMES = ('aliceblue', 'antiquewhite', 'aqua', 'aquamarine', 'azure', 'beige', 'bisque', 'black', 'blanchedalmond', 'blue', 'blueviolet', 'brown', 'burlywood', 'cadetblue', 'chartreuse', 'chocolate', 'coral', 'cornflowerblue', 'cornsilk', 'crimson', 'cyan', 'darkblue', 'darkcyan', 'darkgoldenrod', 'darkgray', 'darkgrey', 'darkgreen', 'darkkhaki', 'darkmagenta', 'darkolivegreen', 'darkorange', 'darkorchid', 'darkred', 'darksalmon', 'darkseagreen', 'darkslateblue', 'darkslategray', 'darkslategrey', 'darkturquoise', 'darkviolet', 'deeppink', 'deepskyblue', 'dimgray', 'dimgrey', 'dodgerblue', 'firebrick', 'floralwhite', 'forestgreen', 'fuchsia', 'gainsboro', 'ghostwhite', 'gold', 'goldenrod', 'gray', 'grey', 'green', 'greenyellow', 'honeydew', 'hotpink', 'indianred', 'indigo', 'ivory', 'khaki', 'lavender', 'lavenderblush', 'lawngreen', 'lemonchiffon', 'lightblue', 'lightcoral', 'lightcyan', 'lightgoldenrodyellow', 'lightgray', 'lightgrey', 'lightgreen', 'lightpink', 'lightsalmon', 'lightseagreen', 'lightskyblue', 'lightslategray', 'lightslategrey', 'lightsteelblue', 'lightyellow', 'lime', 'limegreen', 'linen', 'magenta', 'maroon', 'mediumaquamarine', 'mediumblue', 'mediumorchid', 'mediumpurple', 'mediumseagreen', 'mediumslateblue', 'mediumspringgreen', 'mediumturquoise', 'mediumvioletred', 'midnightblue', 'mintcream', 'mistyrose', 'moccasin', 'navajowhite', 'navy', 'oldlace', 'olive', 'olivedrab', 'orange', 'orangered', 'orchid', 'palegoldenrod', 'palegreen', 'paleturquoise', 'palevioletred', 'papayawhip', 'peachpuff', 'peru', 'pink', 'plum', 'powderblue', 'purple', 'red', 'rosybrown', 'royalblue', 'saddlebrown', 'salmon', 'sandybrown', 'seagreen', 'seashell', 'sienna', 'silver', 'skyblue', 'slateblue', 'slategray', 'slategrey', 'snow', 'springgreen', 'steelblue', 'tan', 'teal', 'thistle', 'tomato', 'turquoise', 'violet', 'wheat', 'white', 'whitesmoke', 'yellow', 'yellowgreen')
+COLORNAMES = (
+    "aliceblue",
+    "antiquewhite",
+    "aqua",
+    "aquamarine",
+    "azure",
+    "beige",
+    "bisque",
+    "black",
+    "blanchedalmond",
+    "blue",
+    "blueviolet",
+    "brown",
+    "burlywood",
+    "cadetblue",
+    "chartreuse",
+    "chocolate",
+    "coral",
+    "cornflowerblue",
+    "cornsilk",
+    "crimson",
+    "cyan",
+    "darkblue",
+    "darkcyan",
+    "darkgoldenrod",
+    "darkgray",
+    "darkgrey",
+    "darkgreen",
+    "darkkhaki",
+    "darkmagenta",
+    "darkolivegreen",
+    "darkorange",
+    "darkorchid",
+    "darkred",
+    "darksalmon",
+    "darkseagreen",
+    "darkslateblue",
+    "darkslategray",
+    "darkslategrey",
+    "darkturquoise",
+    "darkviolet",
+    "deeppink",
+    "deepskyblue",
+    "dimgray",
+    "dimgrey",
+    "dodgerblue",
+    "firebrick",
+    "floralwhite",
+    "forestgreen",
+    "fuchsia",
+    "gainsboro",
+    "ghostwhite",
+    "gold",
+    "goldenrod",
+    "gray",
+    "grey",
+    "green",
+    "greenyellow",
+    "honeydew",
+    "hotpink",
+    "indianred",
+    "indigo",
+    "ivory",
+    "khaki",
+    "lavender",
+    "lavenderblush",
+    "lawngreen",
+    "lemonchiffon",
+    "lightblue",
+    "lightcoral",
+    "lightcyan",
+    "lightgoldenrodyellow",
+    "lightgray",
+    "lightgrey",
+    "lightgreen",
+    "lightpink",
+    "lightsalmon",
+    "lightseagreen",
+    "lightskyblue",
+    "lightslategray",
+    "lightslategrey",
+    "lightsteelblue",
+    "lightyellow",
+    "lime",
+    "limegreen",
+    "linen",
+    "magenta",
+    "maroon",
+    "mediumaquamarine",
+    "mediumblue",
+    "mediumorchid",
+    "mediumpurple",
+    "mediumseagreen",
+    "mediumslateblue",
+    "mediumspringgreen",
+    "mediumturquoise",
+    "mediumvioletred",
+    "midnightblue",
+    "mintcream",
+    "mistyrose",
+    "moccasin",
+    "navajowhite",
+    "navy",
+    "oldlace",
+    "olive",
+    "olivedrab",
+    "orange",
+    "orangered",
+    "orchid",
+    "palegoldenrod",
+    "palegreen",
+    "paleturquoise",
+    "palevioletred",
+    "papayawhip",
+    "peachpuff",
+    "peru",
+    "pink",
+    "plum",
+    "powderblue",
+    "purple",
+    "red",
+    "rosybrown",
+    "royalblue",
+    "saddlebrown",
+    "salmon",
+    "sandybrown",
+    "seagreen",
+    "seashell",
+    "sienna",
+    "silver",
+    "skyblue",
+    "slateblue",
+    "slategray",
+    "slategrey",
+    "snow",
+    "springgreen",
+    "steelblue",
+    "tan",
+    "teal",
+    "thistle",
+    "tomato",
+    "turquoise",
+    "violet",
+    "wheat",
+    "white",
+    "whitesmoke",
+    "yellow",
+    "yellowgreen",
+)
 
 
 class TupleColor(Parameter):
@@ -680,9 +832,9 @@ class TupleColor(Parameter):
 
         See :obj:`carta.validation.Parameter.validate` for general information about this method.
         """
-        value = re.sub(r'\s', '', value)
+        value = re.sub(r"\s", "", value)
 
-        m = re.match(r'(hsla?|rgba?)\((.*)\)', value)
+        m = re.match(r"(hsla?|rgba?)\((.*)\)", value)
         if m is None:
             raise ValueError(f"{value} is not {self.description}.")
 
@@ -760,7 +912,9 @@ class Coordinate(Union):
             Number(),
             self.WorldCoordinate(),
         )
-        super().__init__(*options, description="a number, a string in H:M:S or D:M:S format, or a numeric string with degree units")
+        super().__init__(
+            *options, description="a number, a string in H:M:S or D:M:S format, or a numeric string with degree units"
+        )
 
 
 class Point(Union):
@@ -775,27 +929,21 @@ class Point(Union):
         """A pair of numbers."""
 
         def __init__(self):
-            options = (
-                IterableOf(Number(), min_size=2, max_size=2),
-            )
+            options = (IterableOf(Number(), min_size=2, max_size=2),)
             super().__init__(*options, description="a pair of numbers")
 
     class WorldCoordinatePoint(Union):
         """A pair of WCS coordinate strings."""
 
         def __init__(self):
-            options = (
-                IterableOf(Coordinate.WorldCoordinate(), min_size=2, max_size=2),
-            )
+            options = (IterableOf(Coordinate.WorldCoordinate(), min_size=2, max_size=2),)
             super().__init__(*options, description="a pair of coordinate strings")
 
     class AngularSizePoint(Union):
         """A pair of angular size strings."""
 
         def __init__(self):
-            options = (
-                IterableOf(Size.AngularSize(), min_size=2, max_size=2),
-            )
+            options = (IterableOf(Size.AngularSize(), min_size=2, max_size=2),)
             super().__init__(*options, description="a pair of size strings")
 
     class CoordinatePoint(Union):
@@ -829,11 +977,13 @@ class Point(Union):
 
 class Attr(str):
     """A wrapper for arguments to be passed to the :obj:`carta.validation.Evaluate` descriptor. These arguments are string names of properties on the parent object of the decorated method, which will be evaluated at runtime."""
+
     pass
 
 
 class Attrs(str):
     """A wrapper for arguments to be passed to the :obj:`carta.validation.Evaluate` descriptor. These arguments are string names of properties on the parent object of the decorated method, which will be evaluated at runtime. Unlike `carta.validation.Attr`, the wrapped property is assumed to be an iterable which should be unpacked."""
+
     pass
 
 
@@ -995,6 +1145,7 @@ def validate(*vargs):
         newfunc.VARGS = vargs
 
         return newfunc
+
     return decorator
 
 

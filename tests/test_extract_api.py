@@ -20,7 +20,17 @@ def scan_source(source, module="example.py"):
 
 
 def make_site(line=1, method="get", path="items", return_path=""):
-    return extract.Site(module="example.py", line=line, clazz="Example", method=method, wrapper="get_value", receiver="self", path=path, exact=True, return_path=return_path)
+    return extract.Site(
+        module="example.py",
+        line=line,
+        clazz="Example",
+        method=method,
+        wrapper="get_value",
+        receiver="self",
+        path=path,
+        exact=True,
+        return_path=return_path,
+    )
 
 
 @pytest.fixture(scope="module")
@@ -97,7 +107,9 @@ def test_check_reports_unresolved_sites_when_writing_manifest(monkeypatch, tmp_p
     output = tmp_path / "api.json"
     unresolved = [("carta/example.py:4", "Example", "get", "self.get_value(path)")]
     monkeypatch.setattr(extract, "scan", lambda: ([], unresolved))
-    monkeypatch.setattr(sys, "argv", [str(SCRIPTS / "extract_api.py"), "--check", "--write-manifest", "--output", str(output)])
+    monkeypatch.setattr(
+        sys, "argv", [str(SCRIPTS / "extract_api.py"), "--check", "--write-manifest", "--output", str(output)]
+    )
 
     assert extract.main() == 1
 
@@ -145,112 +157,115 @@ class Example:
     assert scanner.sites[0].dynamic is True
 
 
-@pytest.mark.parametrize("source", [
-    # Only one of the candidates is a constant.
-    """\
+@pytest.mark.parametrize(
+    "source",
+    [
+        # Only one of the candidates is a constant.
+        """\
 class Example:
     def get(self, flag):
         path = "isValidWcs" if flag else self._compute()
         return self.get_value(path)
 """,
-    # A loop over a tuple with a computed element.
-    """\
+        # A loop over a tuple with a computed element.
+        """\
 class Example:
     def get(self):
         for path in ("isValidWcs", self.name()):
             self.get_value(path)
 """,
-    # A loop over a computed iterable.
-    """\
+        # A loop over a computed iterable.
+        """\
 class Example:
     def get(self):
         for path in self.paths():
             self.get_value(path)
 """,
-    # A parameter with a default assigned in the body can still be passed by the caller.
-    """\
+        # A parameter with a default assigned in the body can still be passed by the caller.
+        """\
 class Example:
     def get(self, path=None):
         if path is None:
             path = "isValidWcs"
         return self.get_value(path)
 """,
-    # A projection which is not a literal.
-    """\
+        # A projection which is not a literal.
+        """\
 class Example:
     def get(self, field):
         return self.get_value("frameInfo", field)
 """,
-    # A macro with a computed variable name.
-    """\
+        # A macro with a computed variable name.
+        """\
 class Example:
     def get(self, name):
         self.call_action("setFoo", Macro("", name))
 """,
-    # A macro built with keyword arguments.
-    """\
+        # A macro built with keyword arguments.
+        """\
 class Example:
     def get(self):
         self.call_action("setFoo", Macro(target="", variable="bar"))
 """,
-    # A starred argument list which does not start with a constant path.
-    """\
+        # A starred argument list which does not start with a constant path.
+        """\
 class Example:
     def get(self, action):
         args = [action]
         return self.call_action(*args)
 """,
-    # Keyword arguments unpacked with ** may hide a projection.
-    """\
+        # Keyword arguments unpacked with ** may hide a projection.
+        """\
 class Example:
     def get(self, options):
         return self.get_value("frameInfo", **options)
 """,
-    """\
+        """\
 class Example:
     def set(self, options):
         self.call_action("setFoo", **options)
 """,
-    # A list which contains itself.
-    """\
+        # A list which contains itself.
+        """\
 class Example:
     def set(self):
         args = ["setFoo"]
         args = [*args, self.macro("", "bar")]
         self.call_action(*args)
 """,
-    """\
+        """\
 class Example:
     def set(self, value):
         extra = [value]
         extra = [extra, 1]
         self.call_action("setFoo", extra)
 """,
-    # A macro on an object which replay cannot find.
-    # image is only known to be an Image when it is a parameter which is not reassigned.
-    """\
+        # A macro on an object which replay cannot find.
+        # image is only known to be an Image when it is a parameter which is not reassigned.
+        """\
 class Example:
     def set(self):
         image = self.session.color_blending()
         self.call_action("setFoo", image._frame)
 """,
-    """\
+        """\
 class Example:
     def set(self, image):
         image = self.other
         self.call_action("setFoo", image._frame)
 """,
-    """\
+        """\
 class Example:
     def set(self, other):
         self.call_action("setFoo", other.macro("", "bar"))
 """,
-    """\
+        """\
 class Example:
     def set(self, other):
         self.call_action("setFoo", other._frame)
 """,
-])
+    ],
+)
 def test_scanner_reports_partially_resolved_call_sites(source):
     scanner = scan_source(source)
 
@@ -262,75 +277,111 @@ REFERENCED = "referenced without being called"
 NAMED = "wrapper named by a string"
 
 
-@pytest.mark.parametrize("source,description", [
-    # An alias called later
-    ("""\
+@pytest.mark.parametrize(
+    "source,description",
+    [
+        # An alias called later
+        (
+            """\
 class Example:
     def get(self):
         f = self.get_value
         return f("isVisible")
-""", REFERENCED),
-    # A partial application
-    ("""\
+""",
+            REFERENCED,
+        ),
+        # A partial application
+        (
+            """\
 class Example:
     def set(self):
         return functools.partial(self.call_action, "setFoo")
-""", REFERENCED),
-    # An alias defined in the class body
-    ("""\
+""",
+            REFERENCED,
+        ),
+        # An alias defined in the class body
+        (
+            """\
 class Example:
     fetch = BasePathMixin.get_value
-""", REFERENCED),
-    # An alias inside a plumbing method, whose direct calls are exempt
-    ("""\
+""",
+            REFERENCED,
+        ),
+        # An alias inside a plumbing method, whose direct calls are exempt
+        (
+            """\
 class BasePathMixin:
     def call_action(self, path):
         send = self.session.call_action
         return send(path)
-""", REFERENCED),
-    # getattr with a constant name, with or without a default
-    ("""\
+""",
+            REFERENCED,
+        ),
+        # getattr with a constant name, with or without a default
+        (
+            """\
 class Example:
     def get(self):
         return getattr(self, "get_value")("isVisible")
-""", NAMED),
-    ("""\
+""",
+            NAMED,
+        ),
+        (
+            """\
 class Example:
     def get(self):
         return getattr(self, "get_value", None)("isVisible")
-""", NAMED),
-    # A nested getattr is reported once
-    ("""\
+""",
+            NAMED,
+        ),
+        # A nested getattr is reported once
+        (
+            """\
 class Example:
     def set(self):
         return getattr(self.session, "call_action")("setFoo")
-""", NAMED),
-    # A name stored in a variable
-    ("""\
+""",
+            NAMED,
+        ),
+        # A name stored in a variable
+        (
+            """\
 class Example:
     def get(self):
         name = "get_value"
         return getattr(self, name)("isVisible")
-""", NAMED),
-    # operator helpers
-    ("""\
+""",
+            NAMED,
+        ),
+        # operator helpers
+        (
+            """\
 class Example:
     def get(self):
         return operator.methodcaller("get_value", "isVisible")(self)
-""", NAMED),
-    ("""\
+""",
+            NAMED,
+        ),
+        (
+            """\
 class Example:
     def set(self):
         return attrgetter("call_action")(self)("setFoo")
-""", NAMED),
-    # Annotations do not apply to indirect use
-    ("""\
+""",
+            NAMED,
+        ),
+        # Annotations do not apply to indirect use
+        (
+            """\
 class Example:
     def get(self):
         f = self.get_value  # carta-api:dynamic
         return f("isVisible")
-""", REFERENCED),
-])
+""",
+            REFERENCED,
+        ),
+    ],
+)
 def test_scanner_reports_wrappers_used_indirectly(source, description):
     # Scan as util.py so that BasePathMixin.call_action is a plumbing method.
     scanner = scan_source(source, "util.py")
@@ -404,23 +455,26 @@ class Example:
     assert [site.path for site in scanner.sites] == ["getImageDataUrl"]
 
 
-@pytest.mark.parametrize("source", [
-    # A macro appended to the list which holds the path.
-    """\
+@pytest.mark.parametrize(
+    "source",
+    [
+        # A macro appended to the list which holds the path.
+        """\
 class Example:
     def set(self):
         args = ["setFoo"]
         args.append(self.macro("", "bar"))
         self.call_action(*args)
 """,
-    # A macro in a list unpacked into the arguments.
-    """\
+        # A macro in a list unpacked into the arguments.
+        """\
 class Example:
     def set(self):
         args = [self.macro("", "bar")]
         self.call_action("setFoo", *args)
 """,
-])
+    ],
+)
 def test_scanner_records_macros_in_unpacked_arguments(source):
     scanner = scan_source(source)
 
@@ -439,20 +493,29 @@ class Example:
     assert [site.args for site in scanner.sites] == [(("attr", "image._frame"),)]
 
 
-@pytest.mark.parametrize("source, match", [
-    # Image has no _region attribute.
-    ("""\
+@pytest.mark.parametrize(
+    "source, match",
+    [
+        # Image has no _region attribute.
+        (
+            """\
 class Image:
     def set(self):
         self.call_action("setFoo", self._region)
-""", "Could not resolve macro"),
-    # No object of this class is registered.
-    ("""\
+""",
+            "Could not resolve macro",
+        ),
+        # No object of this class is registered.
+        (
+            """\
 class Unregistered:
     def set(self):
         self.session.call_action("setFoo", self._frame)
-""", "No registered object to resolve macro"),
-])
+""",
+            "No registered object to resolve macro",
+        ),
+    ],
+)
 def test_replay_rejects_a_macro_it_cannot_resolve(source, match):
     scanner = scan_source(source)
     assert scanner.unresolved == []
@@ -539,7 +602,10 @@ def test_manifest_projection_serialisation_is_independent_of_scan_order():
 
     assert manifests[0] == manifests[1]
     assert [entry["return_path"] for entry in json.loads(manifests[0])["apis"]] == [
-        "", "id", ["id", "name"], {"name": "name", "region_id": "id"},
+        "",
+        "id",
+        ["id", "name"],
+        {"name": "name", "region_id": "id"},
     ]
 
 
@@ -574,6 +640,6 @@ def test_frontend_runtime_types_are_declared_on_wrapper_classes():
     assert extract.frontend_runtime_types(
         "frameMap[*].regionSet.regionMap[*].setText", object.__new__(TextAnnotation)
     ) == ["TextAnnotationStore"]
-    assert extract.frontend_runtime_types(
-        "overlaySettings.global.setColor", object.__new__(Global)
-    ) == ["OverlayGlobalSettings"]
+    assert extract.frontend_runtime_types("overlaySettings.global.setColor", object.__new__(Global)) == [
+        "OverlayGlobalSettings"
+    ]

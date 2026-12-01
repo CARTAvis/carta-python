@@ -7,8 +7,33 @@ import posixpath
 import math
 
 from .util import Macro, BasePathMixin, Point as Pt, cached, CartaBadResponse, CartaValidationFailed
-from .constants import FileType, RegionType, CoordinateType, PointShape, TextPosition, AnnotationFontStyle, AnnotationFont, SpatialAxis
-from .validation import validate, Constant, IterableOf, Number, String, Point, NoneOr, Boolean, OneOf, InstanceOf, MapOf, Color, all_optional, Union, Size
+from .constants import (
+    FileType,
+    RegionType,
+    CoordinateType,
+    PointShape,
+    TextPosition,
+    AnnotationFontStyle,
+    AnnotationFont,
+    SpatialAxis,
+)
+from .validation import (
+    validate,
+    Constant,
+    IterableOf,
+    Number,
+    String,
+    Point,
+    NoneOr,
+    Boolean,
+    OneOf,
+    InstanceOf,
+    MapOf,
+    Color,
+    all_optional,
+    Union,
+    Size,
+)
 from .units import AngularSize
 
 # This member exists to match the frontend contract, but adding it through
@@ -97,7 +122,11 @@ class RegionSet(BasePathMixin):
         directory, file_name = posixpath.split(path)
         directory = self.session.resolve_file_path(directory)
 
-        file_type = FileType(self.session.call_action("backendService.getRegionFileInfo", directory, file_name, return_path="fileInfo.type"))
+        file_type = FileType(
+            self.session.call_action(
+                "backendService.getRegionFileInfo", directory, file_name, return_path="fileInfo.type"
+            )
+        )
 
         self.session.call_action("importRegion", directory, file_name, file_type, self.image._frame)
 
@@ -122,9 +151,13 @@ class RegionSet(BasePathMixin):
         if region_ids is None:
             region_ids = self.get_value("regionList", return_path="id")[1:]
 
-        self.session.call_action("exportRegions", directory, file_name, coordinate_type, file_type, region_ids, self.image._frame)
+        self.session.call_action(
+            "exportRegions", directory, file_name, coordinate_type, file_type, region_ids, self.image._frame
+        )
 
-    @validate(Constant(RegionType, exclude=UNSUPPORTED_REGION_TYPES), IterableOf(Point.NumericPoint()), Number(), String())
+    @validate(
+        Constant(RegionType, exclude=UNSUPPORTED_REGION_TYPES), IterableOf(Point.NumericPoint()), Number(), String()
+    )
     def add_region(self, region_type, points, rotation=0, name=""):
         """Add a new region or annotation to this image.
 
@@ -357,7 +390,9 @@ class RegionSet(BasePathMixin):
         center, size = RectangularRegion._center_size_from_corners(bottom_left, top_right)
         return self.add_ellipse_from_size(center, size, rotation, annotation, name)
 
-    @validate(Union(IterableOf(Point.NumericPoint(), 3), IterableOf(Point.WorldCoordinatePoint(), 3)), Boolean(), String())
+    @validate(
+        Union(IterableOf(Point.NumericPoint(), 3), IterableOf(Point.WorldCoordinatePoint(), 3)), Boolean(), String()
+    )
     def add_polygon(self, points, annotation=False, name=""):
         """Add a new polygonal region or polygonal annotation to this image.
 
@@ -404,7 +439,9 @@ class RegionSet(BasePathMixin):
         region_type = RegionType.ANNLINE if annotation else RegionType.LINE
         return self.add_region(region_type, [start, end], name=name)
 
-    @validate(Union(IterableOf(Point.NumericPoint(), 3), IterableOf(Point.WorldCoordinatePoint(), 3)), Boolean(), String())
+    @validate(
+        Union(IterableOf(Point.NumericPoint(), 3), IterableOf(Point.WorldCoordinatePoint(), 3)), Boolean(), String()
+    )
     def add_polyline(self, points, annotation=False, name=""):
         """Add a new polyline region or polyline annotation to this image.
 
@@ -618,7 +655,13 @@ class Region(BasePathMixin):
         return cls.region_class(region_type)(region_set, region_id)
 
     @classmethod
-    @validate(InstanceOf(RegionSet), Constant(RegionType, exclude=UNSUPPORTED_REGION_TYPES), IterableOf(Point.NumericPoint()), Number(), String())
+    @validate(
+        InstanceOf(RegionSet),
+        Constant(RegionType, exclude=UNSUPPORTED_REGION_TYPES),
+        IterableOf(Point.NumericPoint()),
+        Number(),
+        String(),
+    )
     def new(cls, region_set, region_type, points, rotation=0, name=""):
         """Create a new region.
 
@@ -644,7 +687,9 @@ class Region(BasePathMixin):
         """
         region_type = RegionType(region_type)
         points = [Pt(*point) for point in points]
-        region_id = region_set.call_action("addRegionAsync", region_type, points, rotation, name, return_path="regionId")
+        region_id = region_set.call_action(
+            "addRegionAsync", region_type, points, rotation, name, return_path="regionId"
+        )
         return cls.existing(region_type, region_set, region_id)
 
     @classmethod
@@ -887,7 +932,7 @@ class HasSizeMixin:
             The height.
         """
         size = self.get_value("wcsSize")
-        return (f"{size['x']}\"", f"{size['y']}\"")
+        return (f'{size["x"]}"', f'{size["y"]}"')
 
     @property
     def line_width(self):
@@ -1147,7 +1192,7 @@ class HasVerticesMixin:
 
         new_vertices = []
 
-        for (dx, dy) in deltas:
+        for dx, dy in deltas:
             x = cx + dx * cos_rot - dy * sin_rot
             y = cy + dy * cos_rot + dx * sin_rot
             new_vertices.append((x, y))
@@ -1241,7 +1286,9 @@ class HasEndpointsMixin:
             The new length, in pixels or angular size units.
         """
         if isinstance(length, str):
-            length = self.length * AngularSize.from_string(length).arcsec / AngularSize.from_string(self.wcs_length).arcsec
+            length = (
+                self.length * AngularSize.from_string(length).arcsec / AngularSize.from_string(self.wcs_length).arcsec
+            )
 
         rad = math.radians(self.rotation)
 
@@ -1362,6 +1409,7 @@ class HasPointerMixin:
 
 class LineRegion(HasEndpointsMixin, HasRotationMixin, HasSizeMixin, Region):
     """A line region or annotation."""
+
     REGION_TYPES = (RegionType.LINE, RegionType.ANNLINE)
     """The region types corresponding to this class."""
 
@@ -1407,7 +1455,9 @@ class LineRegion(HasEndpointsMixin, HasRotationMixin, HasSizeMixin, Region):
         for i in range(num_points + 1):
             points.append((sx + i * dx, sy + i * dy))
 
-        polyline = self.region_set.add_polyline(points, annotation=(self.region_type == RegionType.ANNLINE), name=self.name)
+        polyline = self.region_set.add_polyline(
+            points, annotation=(self.region_type == RegionType.ANNLINE), name=self.name
+        )
 
         polyline.set_color(self.color)
         polyline.set_line_style(self.line_width, self.dash_length)
@@ -1442,18 +1492,21 @@ class LineRegion(HasEndpointsMixin, HasRotationMixin, HasSizeMixin, Region):
 
 class PolylineRegion(HasVerticesMixin, HasSizeMixin, Region):
     """A polyline region or annotation."""
+
     REGION_TYPES = (RegionType.POLYLINE, RegionType.ANNPOLYLINE)
     """The region types corresponding to this class."""
 
 
 class PolygonRegion(HasVerticesMixin, HasSizeMixin, Region):
     """A polygonal region or annotation."""
+
     REGION_TYPES = (RegionType.POLYGON, RegionType.ANNPOLYGON)
     """The region types corresponding to this class."""
 
 
 class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
     """A rectangular region or annotation."""
+
     REGION_TYPES = (RegionType.RECTANGLE, RegionType.ANNRECTANGLE)
     """The region types corresponding to this class."""
 
@@ -1609,12 +1662,14 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
 
         sin_rot, cos_rot = math.sin(rot), math.cos(rot)
 
-        for (dx, dy) in deltas:
+        for dx, dy in deltas:
             x = cx + dx * cos_rot - dy * sin_rot
             y = cy + dy * cos_rot + dx * sin_rot
             points.append((x, y))
 
-        polygon = self.region_set.add_polygon(points, annotation=(self.region_type == RegionType.ANNRECTANGLE), name=self.name)
+        polygon = self.region_set.add_polygon(
+            points, annotation=(self.region_type == RegionType.ANNRECTANGLE), name=self.name
+        )
 
         polygon.set_color(self.color)
         polygon.set_line_style(self.line_width, self.dash_length)
@@ -1649,6 +1704,7 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
 
 class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
     """An elliptical region or annotation."""
+
     REGION_TYPES = (RegionType.ELLIPSE, RegionType.ANNELLIPSE)
     """The region types corresponding to this class."""
 
@@ -1796,7 +1852,9 @@ class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
             y = cy + sin_rot * rot_a + cos_rot * rot_b
             points.append((x, y))
 
-        polygon = self.region_set.add_polygon(points, annotation=(self.region_type == RegionType.ANNELLIPSE), name=self.name)
+        polygon = self.region_set.add_polygon(
+            points, annotation=(self.region_type == RegionType.ANNELLIPSE), name=self.name
+        )
 
         polygon.set_color(self.color)
         polygon.set_line_style(self.line_width, self.dash_length)
@@ -1833,6 +1891,7 @@ class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
 
 class PointAnnotation(Region):
     """A point annotation."""
+
     REGION_TYPES = (RegionType.ANNPOINT,)
     """The region types corresponding to this class."""
     FRONTEND_RUNTIME_TYPE = "PointAnnotationStore"
@@ -1884,6 +1943,7 @@ class PointAnnotation(Region):
 
 class TextAnnotation(HasFontMixin, HasRotationMixin, HasSizeMixin, Region):
     """A text annotation."""
+
     REGION_TYPES = (RegionType.ANNTEXT,)
     """The region types corresponding to this class."""
     FRONTEND_RUNTIME_TYPE = "TextAnnotationStore"
@@ -1939,6 +1999,7 @@ class TextAnnotation(HasFontMixin, HasRotationMixin, HasSizeMixin, Region):
 
 class VectorAnnotation(HasPointerMixin, HasEndpointsMixin, HasRotationMixin, HasSizeMixin, Region):
     """A vector annotation."""
+
     REGION_TYPES = (RegionType.ANNVECTOR,)
     """The region types corresponding to this class."""
     FRONTEND_RUNTIME_TYPE = "VectorAnnotationStore"
@@ -1946,6 +2007,7 @@ class VectorAnnotation(HasPointerMixin, HasEndpointsMixin, HasRotationMixin, Has
 
 class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
     """A compass annotation."""
+
     REGION_TYPES = (RegionType.ANNCOMPASS,)
     """The region types corresponding to this class."""
     FRONTEND_RUNTIME_TYPE = "CompassAnnotationStore"
@@ -2060,7 +2122,9 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
         """
         if isinstance(length, str):
             if spatial_axis is None:
-                raise ValueError("Please specify a spatial axis to convert length from angular size units, or use pixels instead.")
+                raise ValueError(
+                    "Please specify a spatial axis to convert length from angular size units, or use pixels instead."
+                )
             length = self.region_set.image.from_angular_size(length, spatial_axis)
         self.call_action("setLength", length)
 
@@ -2107,6 +2171,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
 
 class RulerAnnotation(HasFontMixin, HasEndpointsMixin, HasRotationMixin, HasSizeMixin, Region):
     """A ruler annotation."""
+
     REGION_TYPES = (RegionType.ANNRULER,)
     """The region types corresponding to this class."""
     FRONTEND_RUNTIME_TYPE = "RulerAnnotationStore"

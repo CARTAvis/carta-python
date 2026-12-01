@@ -300,7 +300,11 @@ class Scanner(ast.NodeVisitor):
                 bind_unknown(child.target)
             elif isinstance(child, ast.NamedExpr):
                 bind(child.target, child.value)
-            elif isinstance(child, ast.Call) and getattr(child.func, "attr", "") in ("append", "extend") and isinstance(child.func.value, ast.Name):
+            elif (
+                isinstance(child, ast.Call)
+                and getattr(child.func, "attr", "") in ("append", "extend")
+                and isinstance(child.func.value, ast.Name)
+            ):
                 assignments[child.func.value.id].extend(Appended(arg) for arg in child.args)
             elif isinstance(child, (ast.For, ast.comprehension)):
                 bind_loop(child)
@@ -545,7 +549,11 @@ class Scanner(ast.NodeVisitor):
             for value in self.assignments[-1].get(node.value.id, [UNKNOWN]):
                 if isinstance(value, Appended):
                     continue
-                if not isinstance(value, (ast.List, ast.Tuple)) or not value.elts or isinstance(value.elts[0], ast.Starred):
+                if (
+                    not isinstance(value, (ast.List, ast.Tuple))
+                    or not value.elts
+                    or isinstance(value.elts[0], ast.Starred)
+                ):
                     raise Unresolved
                 heads.append(value.elts[0])
             if not heads:
@@ -646,9 +654,7 @@ def frontend_runtime_type(instance):
     """Return the frontend runtime type declared by a wrapper object."""
     runtime_type = getattr(instance, "FRONTEND_RUNTIME_TYPE", None)
     if runtime_type is None:
-        raise ValueError(
-            f"{type(instance).__name__} does not declare FRONTEND_RUNTIME_TYPE"
-        )
+        raise ValueError(f"{type(instance).__name__} does not declare FRONTEND_RUNTIME_TYPE")
     return runtime_type
 
 
@@ -674,10 +680,17 @@ def region_runtime_types(instance):
         if missing:
             names = ", ".join(sorted(missing))
             raise ValueError(f"Annotation classes do not declare FRONTEND_RUNTIME_TYPE: {names}")
-        return sorted({frontend_runtime_type(Region), *(frontend_runtime_type(clazz) for clazz in region_classes if "FRONTEND_RUNTIME_TYPE" in clazz.__dict__)})
-    raise ValueError(
-        f"{type(instance).__name__} does not declare FRONTEND_RUNTIME_TYPE"
-    )
+        return sorted(
+            {
+                frontend_runtime_type(Region),
+                *(
+                    frontend_runtime_type(clazz)
+                    for clazz in region_classes
+                    if "FRONTEND_RUNTIME_TYPE" in clazz.__dict__
+                ),
+            }
+        )
+    raise ValueError(f"{type(instance).__name__} does not declare FRONTEND_RUNTIME_TYPE")
 
 
 def frontend_runtime_types(path, instance):
@@ -686,7 +699,12 @@ def frontend_runtime_types(path, instance):
     if path == region_prefix or path.startswith(f"{region_prefix}."):
         return region_runtime_types(instance)
 
-    if path == "frameMap[*]" or path.startswith("frameMap[*].") or path == "activeFrame" or path.startswith("activeFrame."):
+    if (
+        path == "frameMap[*]"
+        or path.startswith("frameMap[*].")
+        or path == "activeFrame"
+        or path.startswith("activeFrame.")
+    ):
         return ["FrameStore"]
 
     if path == "overlaySettings":
@@ -731,7 +749,9 @@ def replay(registry, sites):
                 for owner in owners:
                     macro = resolve_macro(descriptor, owner)
                     if macro is None:
-                        raise ValueError(f"Could not resolve macro {descriptor} at {site.qualname} on {type(owner).__name__}")
+                        raise ValueError(
+                            f"Could not resolve macro {descriptor} at {site.qualname} on {type(owner).__name__}"
+                        )
                     full_path = macro_path(macro)
                     add("reference", full_path, site, runtime_types=frontend_runtime_types(full_path, owner))
     finally:
@@ -772,7 +792,9 @@ def manifest(apis):
                 "path": api.path,
                 "exact": api.exact,
                 "runtime_types": sorted(api.runtime_types),
-                "wrappers": sorted({s.qualname for s in api.sites if api.kind == "reference" or s.return_path == projection}),
+                "wrappers": sorted(
+                    {s.qualname for s in api.sites if api.kind == "reference" or s.return_path == projection}
+                ),
                 "return_path": projection,
             }
             if not api.required:
@@ -806,7 +828,11 @@ def print_report(apis, unresolved, sites, objects):
                 suffix = f" -> {return_paths}"
             else:
                 suffix = f" -> {return_paths[0]}" if return_paths[0] else ""
-            compatibility = "  [legacy" + (f" until={api.legacy_until}" if api.legacy_until else "") + "]" if not api.required else ""
+            compatibility = (
+                "  [legacy" + (f" until={api.legacy_until}" if api.legacy_until else "") + "]"
+                if not api.required
+                else ""
+            )
             print(f"  {api.path}{suffix}{'' if api.exact else '  [glob]'}{compatibility}")
     print_unresolved(unresolved)
 

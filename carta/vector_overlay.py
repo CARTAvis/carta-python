@@ -26,8 +26,34 @@ class VectorOverlay(BasePathMixin):
         self.session = image.session
         self._base_path = f"{image._base_path}.vectorOverlayConfig"
 
-    @validate(*all_optional(Constant(VectorOverlaySource), Constant(VectorOverlaySource), Number(min=1, step=1), Boolean(), Boolean(), Number(), OneOf(Polarization.I, Polarization.PLINEAR), Boolean(), Number(), Number()))
-    def configure(self, *, angular_source=None, intensity_source=None, pixel_averaging=None, fractional_intensity=None, threshold_enabled=None, threshold=None, threshold_option=None, debiasing=None, q_error=None, u_error=None):
+    @validate(
+        *all_optional(
+            Constant(VectorOverlaySource),
+            Constant(VectorOverlaySource),
+            Number(min=1, step=1),
+            Boolean(),
+            Boolean(),
+            Number(),
+            OneOf(Polarization.I, Polarization.PLINEAR),
+            Boolean(),
+            Number(),
+            Number(),
+        )
+    )
+    def configure(
+        self,
+        *,
+        angular_source=None,
+        intensity_source=None,
+        pixel_averaging=None,
+        fractional_intensity=None,
+        threshold_enabled=None,
+        threshold=None,
+        threshold_option=None,
+        debiasing=None,
+        q_error=None,
+        u_error=None,
+    ):
         """Configure vector overlay.
 
         All parameters are optional. For each option that is not provided, the value currently set in the frontend will be preserved. Initial frontend settings are noted below.
@@ -61,7 +87,18 @@ class VectorOverlay(BasePathMixin):
         """
 
         # Avoid doing a lot of needless work for a no-op
-        args = (angular_source, intensity_source, pixel_averaging, fractional_intensity, threshold_enabled, threshold, threshold_option, debiasing, q_error, u_error)
+        args = (
+            angular_source,
+            intensity_source,
+            pixel_averaging,
+            fractional_intensity,
+            threshold_enabled,
+            threshold,
+            threshold_option,
+            debiasing,
+            q_error,
+            u_error,
+        )
         if any(a is not None for a in args):
             # Boolean() also accepts 0 and 1, so send real booleans to the frontend.
             fractional_intensity, threshold_enabled, debiasing = (
@@ -204,8 +241,44 @@ class VectorOverlay(BasePathMixin):
         """Apply the vector overlay configuration."""
         self.image.call_action("applyVectorOverlay")
 
-    @validate(*all_optional(*configure.VARGS, *vargs(set_thickness, set_intensity_range, set_length_range, set_rotation_offset, set_color, set_colormap, set_bias_and_contrast)))
-    def plot(self, *, angular_source=None, intensity_source=None, pixel_averaging=None, fractional_intensity=None, threshold_enabled=None, threshold=None, threshold_option=None, debiasing=None, q_error=None, u_error=None, thickness=None, intensity_min=None, intensity_max=None, length_min=None, length_max=None, rotation_offset=None, color=None, colormap=None, bias=None, contrast=None):
+    @validate(
+        *all_optional(
+            *configure.VARGS,
+            *vargs(
+                set_thickness,
+                set_intensity_range,
+                set_length_range,
+                set_rotation_offset,
+                set_color,
+                set_colormap,
+                set_bias_and_contrast,
+            ),
+        )
+    )
+    def plot(
+        self,
+        *,
+        angular_source=None,
+        intensity_source=None,
+        pixel_averaging=None,
+        fractional_intensity=None,
+        threshold_enabled=None,
+        threshold=None,
+        threshold_option=None,
+        debiasing=None,
+        q_error=None,
+        u_error=None,
+        thickness=None,
+        intensity_min=None,
+        intensity_max=None,
+        length_min=None,
+        length_max=None,
+        rotation_offset=None,
+        color=None,
+        colormap=None,
+        bias=None,
+        contrast=None,
+    ):
         """Configure, style, and apply the vector overlay in a single step.
 
         If both a color and a colormap are provided, the colormap will be enabled. All parameters are keyword-only.

@@ -24,9 +24,7 @@ def test_redact_url(uri, expected):
 def test_session_validation_error_redacts_endpoint():
     error = CartaRequestFailed("failed", status_code=403, backend_message="Forbidden")
 
-    message = format_session_validation_error(
-        session_id=1, uri="http://h:3002/?token=secret", timeout=10, error=error
-    )
+    message = format_session_validation_error(session_id=1, uri="http://h:3002/?token=secret", timeout=10, error=error)
 
     assert "secret" not in message
     assert "Endpoint: 'http://h:3002/?token=<redacted>'" in message

@@ -4,7 +4,17 @@ import re
 from operator import attrgetter
 
 from .util import BasePathMixin
-from .constants import CoordinateSystem, LabelType, BeamType, PaletteColor, Overlay, NumberFormat, FontFamily, FontStyle, ColorbarPosition
+from .constants import (
+    CoordinateSystem,
+    LabelType,
+    BeamType,
+    PaletteColor,
+    Overlay,
+    NumberFormat,
+    FontFamily,
+    FontStyle,
+    ColorbarPosition,
+)
 from .validation import validate, String, Number, Constant, Boolean, NoneOr, IterableOf, all_optional
 
 
@@ -455,6 +465,7 @@ class Global(HasColor, OverlayComponent):
     session : :obj:`carta.session.Session` object
         The session object associated with this overlay component.
     """
+
     COMPONENT = Overlay.GLOBAL
     FRONTEND_RUNTIME_TYPE = "OverlayGlobalSettings"
 
@@ -533,6 +544,7 @@ class Title(HasCustomColor, HasCustomText, HasFont, HasVisibility, ImageWCSConne
     session : :obj:`carta.session.Session` object
         The session object associated with this overlay component.
     """
+
     COMPONENT = Overlay.TITLE
     FRONTEND_RUNTIME_TYPE = "OverlayTitleSettings"
 
@@ -576,6 +588,7 @@ class Grid(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
     session : :obj:`carta.session.Session` object
         The session object associated with this overlay component.
     """
+
     COMPONENT = Overlay.GRID
     FRONTEND_RUNTIME_TYPE = "OverlayGridSettings"
 
@@ -643,6 +656,7 @@ class Border(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
     session : :obj:`carta.session.Session` object
         The session object associated with this overlay component.
     """
+
     COMPONENT = Overlay.BORDER
     FRONTEND_RUNTIME_TYPE = "OverlayBorderSettings"
 
@@ -655,6 +669,7 @@ class Axes(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
     session : :obj:`carta.session.Session` object
         The session object associated with this overlay component.
     """
+
     COMPONENT = Overlay.AXES
     FRONTEND_RUNTIME_TYPE = "OverlayAxisSettings"
 
@@ -667,6 +682,7 @@ class Numbers(HasCustomColor, HasFont, HasVisibility, HasCustomPrecision, Overla
     session : :obj:`carta.session.Session` object
         The session object associated with this overlay component.
     """
+
     COMPONENT = Overlay.NUMBERS
     FRONTEND_RUNTIME_TYPE = "OverlayNumberSettings"
 
@@ -740,6 +756,7 @@ class Labels(HasCustomColor, HasCustomText, HasFont, HasVisibility, OverlayCompo
     session : :obj:`carta.session.Session` object
         The session object associated with this overlay component.
     """
+
     COMPONENT = Overlay.LABELS
     FRONTEND_RUNTIME_TYPE = "OverlayLabelSettings"
 
@@ -787,6 +804,7 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
     session : :obj:`carta.session.Session` object
         The session object associated with this overlay component.
     """
+
     COMPONENT = Overlay.TICKS
     FRONTEND_RUNTIME_TYPE = "OverlayTickSettings"
 
@@ -996,6 +1014,7 @@ class ColorbarBorder(HasVisibility, HasWidth, HasCustomColor, ColorbarComponent)
     colorbar : :obj:`carta.wcs_overlay.Colorbar` object
         The colorbar object associated with this colorbar component.
     """
+
     PREFIX = "border"
 
 
@@ -1007,6 +1026,7 @@ class ColorbarTicks(HasVisibility, HasWidth, HasCustomColor, ColorbarComponent):
     colorbar : :obj:`carta.wcs_overlay.Colorbar` object
         The colorbar object associated with this colorbar component.
     """
+
     PREFIX = "tick"
 
     @property
@@ -1062,10 +1082,13 @@ class ColorbarNumbers(HasVisibility, HasCustomPrecision, HasCustomColor, HasFont
     colorbar : :obj:`carta.wcs_overlay.Colorbar` object
         The colorbar object associated with this colorbar component.
     """
+
     PREFIX = "number"
 
 
-class ColorbarLabel(HasVisibility, HasCustomColor, HasCustomText, HasFont, HasRotation, ImageWCSConnector, ColorbarComponent):
+class ColorbarLabel(
+    HasVisibility, HasCustomColor, HasCustomText, HasFont, HasRotation, ImageWCSConnector, ColorbarComponent
+):
     """The WCS overlay colorbar label configuration.
 
     Attributes
@@ -1073,6 +1096,7 @@ class ColorbarLabel(HasVisibility, HasCustomColor, HasCustomText, HasFont, HasRo
     colorbar : :obj:`carta.wcs_overlay.Colorbar` object
         The colorbar object associated with this colorbar component.
     """
+
     PREFIX = "label"
 
     @validate(ImageWCSConnector.ANY_IDS)
@@ -1116,6 +1140,7 @@ class ColorbarGradient(HasVisibility, ColorbarComponent):
     colorbar : :obj:`carta.wcs_overlay.Colorbar` object
         The colorbar object associated with this colorbar component.
     """
+
     PREFIX = "gradient"
 
 
@@ -1139,6 +1164,7 @@ class Colorbar(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
     gradient : :obj:`carta.wcs_overlay.ColorbarGradient` object
         The gradient subcomponent.
     """
+
     COMPONENT = Overlay.COLORBAR
     FRONTEND_RUNTIME_TYPE = "OverlayColorbarSettings"
 
@@ -1227,6 +1253,7 @@ class Beam(ImageWCSConnector, OverlayComponent):
     session : :obj:`carta.session.Session` object
         The session object associated with this overlay component.
     """
+
     COMPONENT = Overlay.BEAM
     FRONTEND_RUNTIME_TYPE = "OverlayBeamSettings"
 
@@ -1576,7 +1603,7 @@ class ImageWCSOverlay(BasePathMixin):
         for component, clazz in {
             Overlay.TITLE: self.ImageTitle,
             Overlay.COLORBAR: self.ImageColorbar,
-            Overlay.BEAM: self.ImageBeam
+            Overlay.BEAM: self.ImageBeam,
         }.items():
             comp = clazz(image)
             self._components[component] = comp

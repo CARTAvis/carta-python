@@ -86,9 +86,7 @@ def test_layer_repr_healthy(session, color_blending, layer_property, mocker):
     find.assert_called_once_with(ImageType.FRAME, 42)
 
 
-def test_layer_repr_closed_when_image_not_in_views(
-    session, color_blending, layer_property, mocker
-):
+def test_layer_repr_closed_when_image_not_in_views(session, color_blending, layer_property, mocker):
     layer_property("image_id", 42)
     mocker.patch.object(
         session,
@@ -96,10 +94,7 @@ def test_layer_repr_closed_when_image_not_in_views(
         side_effect=RuntimeError("not in views"),
     )
     r = repr(Layer(color_blending, 3))
-    assert r == (
-        "[Closed] Layer(view_index=None, color_blending_id=0, "
-        "layer_id=3)"
-    )
+    assert r == ("[Closed] Layer(view_index=None, color_blending_id=0, layer_id=3)")
 
 
 def test_layer_repr_closed_when_image_is_gone(session, color_blending, mocker):
@@ -109,15 +104,10 @@ def test_layer_repr_closed_when_image_is_gone(session, color_blending, mocker):
         side_effect=CartaActionFailed("frame is gone"),
     )
     r = repr(Layer(color_blending, 3))
-    assert r == (
-        "[Closed] Layer(view_index=None, color_blending_id=0, "
-        "layer_id=3)"
-    )
+    assert r == ("[Closed] Layer(view_index=None, color_blending_id=0, layer_id=3)")
 
 
-def test_layer_repr_closed_when_file_name_read_fails(
-    session, color_blending, layer_property, mocker
-):
+def test_layer_repr_closed_when_file_name_read_fails(session, color_blending, layer_property, mocker):
     mocker.patch.object(session, "_find_view_index", return_value=2)
     layer_property("image_id", 42)
     mocker.patch(
@@ -126,10 +116,7 @@ def test_layer_repr_closed_when_file_name_read_fails(
         side_effect=CartaActionFailed("file_name read failed"),
     )
     r = repr(Layer(color_blending, 3))
-    assert r == (
-        "[Closed] Layer(view_index=2, color_blending_id=0, "
-        "layer_id=3)"
-    )
+    assert r == ("[Closed] Layer(view_index=2, color_blending_id=0, layer_id=3)")
 
 
 def test_layer_file_name_property(layer, layer_get_value):
@@ -172,9 +159,7 @@ def test_layer_delete(layer, mocker):
 
 
 def test_layer_set_image(layer, image, mocker):
-    set_layer_image = mocker.patch.object(
-        layer.color_blending, "set_layer_image"
-    )
+    set_layer_image = mocker.patch.object(layer.color_blending, "set_layer_image")
 
     layer.set_image(image)
 
@@ -182,9 +167,7 @@ def test_layer_set_image(layer, image, mocker):
 
 
 def test_layer_set_image_rejects_invalid_image(layer, mocker):
-    set_layer_image = mocker.patch.object(
-        layer.color_blending, "set_layer_image"
-    )
+    set_layer_image = mocker.patch.object(layer.color_blending, "set_layer_image")
 
     with pytest.raises(CartaValidationFailed):
         layer.set_image(object())
@@ -199,9 +182,7 @@ def test_layer_view_index(session, color_blending, layer_property, mocker):
     find.assert_called_once_with(ImageType.FRAME, 42)
 
 
-def test_layer_view_index_raises_when_image_not_in_views(
-    session, color_blending, layer_property, mocker
-):
+def test_layer_view_index_raises_when_image_not_in_views(session, color_blending, layer_property, mocker):
     layer_property("image_id", 42)
     mocker.patch.object(
         session,
@@ -246,38 +227,27 @@ def test_color_blending_init(session):
     assert color_blending.color_blending_id == 3
     expected = "imageViewConfigStore.colorBlendingImageMap[3]"
     assert color_blending._base_path == expected
-    assert color_blending._frame == Macro(
-        "", "imageViewConfigStore.colorBlendingImageMap[3]"
-    )
+    assert color_blending._frame == Macro("", "imageViewConfigStore.colorBlendingImageMap[3]")
 
 
 def test_color_blending_repr_healthy(session, color_blending, cb_property, mocker):
     mocker.patch.object(session, "call_action", return_value=2)
     cb_property("file_name", "Color Blending 1")
     r = repr(color_blending)
-    assert r == (
-        "ColorBlending(view_index=2, color_blending_id=0, "
-        "file_name='Color Blending 1')"
-    )
+    assert r == ("ColorBlending(view_index=2, color_blending_id=0, file_name='Color Blending 1')")
 
 
-def test_color_blending_repr_closed_when_not_in_views(
-    session, color_blending, mocker
-):
+def test_color_blending_repr_closed_when_not_in_views(session, color_blending, mocker):
     mocker.patch.object(
         session,
         "call_action",
         side_effect=RuntimeError("not in views"),
     )
     r = repr(color_blending)
-    assert r == (
-        "[Closed] ColorBlending(view_index=None, color_blending_id=0)"
-    )
+    assert r == ("[Closed] ColorBlending(view_index=None, color_blending_id=0)")
 
 
-def test_color_blending_repr_closed_when_backing_entry_is_gone(
-    session, color_blending, mocker
-):
+def test_color_blending_repr_closed_when_backing_entry_is_gone(session, color_blending, mocker):
     mocker.patch.object(session, "call_action", return_value=2)
     mocker.patch(
         "carta.color_blending.ColorBlending.file_name",
@@ -285,9 +255,7 @@ def test_color_blending_repr_closed_when_backing_entry_is_gone(
         side_effect=CartaActionFailed("color blending is gone"),
     )
     r = repr(color_blending)
-    assert r == (
-        "[Closed] ColorBlending(view_index=2, color_blending_id=0)"
-    )
+    assert r == ("[Closed] ColorBlending(view_index=2, color_blending_id=0)")
 
 
 def test_color_blending_file_name(color_blending, cb_get_value):
@@ -295,9 +263,7 @@ def test_color_blending_file_name(color_blending, cb_get_value):
     cb_get_value.assert_called_with("filename")
 
 
-def test_color_blending_view_index(
-    session, color_blending, session_call_action
-):
+def test_color_blending_view_index(session, color_blending, session_call_action):
     session_call_action.return_value = 2
     assert color_blending.view_index == 2
     session_call_action.assert_called_once_with(
@@ -308,9 +274,7 @@ def test_color_blending_view_index(
     )
 
 
-def test_color_blending_view_index_raises_when_missing(
-    session, color_blending, session_call_action
-):
+def test_color_blending_view_index_raises_when_missing(session, color_blending, session_call_action):
     session_call_action.return_value = -1
     with pytest.raises(RuntimeError):
         color_blending.view_index
@@ -335,9 +299,7 @@ def test_color_blending_make_active(session, color_blending, session_call_action
     # make_active must be driven by color_blending_id via setActiveImageById.
     # It must not depend on view_index (which is volatile).
     color_blending.make_active()
-    session_call_action.assert_called_with(
-        "setActiveImageById", ImageType.COLOR_BLENDING, 0
-    )
+    session_call_action.assert_called_with("setActiveImageById", ImageType.COLOR_BLENDING, 0)
 
 
 def test_color_blending_make_active_does_not_read_view_index(
@@ -360,9 +322,7 @@ def test_color_blending_layers_derived(session, mocker):
     gv.assert_called_once_with("frames.length")
 
 
-def test_color_blending_layers_accepts_ids_in_order_with_duplicates(
-    color_blending, mocker
-):
+def test_color_blending_layers_accepts_ids_in_order_with_duplicates(color_blending, mocker):
     mocker.patch.object(
         ColorBlending,
         "depth",
@@ -376,9 +336,7 @@ def test_color_blending_layers_accepts_ids_in_order_with_duplicates(
 
 
 @pytest.mark.parametrize("layer_ids", [[-1], [3], [1.5], ["1"]])
-def test_color_blending_layers_rejects_invalid_ids(
-    color_blending, mocker, layer_ids
-):
+def test_color_blending_layers_rejects_invalid_ids(color_blending, mocker, layer_ids):
     mocker.patch.object(
         ColorBlending,
         "depth",
@@ -398,9 +356,7 @@ def test_color_blending_add_layer(color_blending, cb_call_action, image):
     cb_call_action.assert_called_with("addSelectedFrame", image._frame)
 
 
-def test_color_blending_add_layer_rejects_invalid_image(
-    color_blending, cb_call_action
-):
+def test_color_blending_add_layer_rejects_invalid_image(color_blending, cb_call_action):
     with pytest.raises(CartaValidationFailed):
         color_blending.add_layer(object())
 
@@ -408,9 +364,7 @@ def test_color_blending_add_layer_rejects_invalid_image(
 
 
 @pytest.mark.parametrize("idx,expected_param", [(1, 0), (3, 2)])
-def test_color_blending_delete_layer(
-    color_blending, cb_call_action, idx, expected_param, mocker
-):
+def test_color_blending_delete_layer(color_blending, cb_call_action, idx, expected_param, mocker):
     mocker.patch.object(
         ColorBlending,
         "depth",
@@ -421,9 +375,7 @@ def test_color_blending_delete_layer(
     cb_call_action.assert_called_with("deleteSelectedFrame", expected_param)
 
 
-def test_color_blending_delete_base_layer_promotes_next_layer(
-    color_blending, cb_call_action, mocker
-):
+def test_color_blending_delete_base_layer_promotes_next_layer(color_blending, cb_call_action, mocker):
     mocker.patch.object(
         ColorBlending,
         "depth",
@@ -432,9 +384,7 @@ def test_color_blending_delete_base_layer_promotes_next_layer(
     )
     layers = [Layer(color_blending, 0), Layer(color_blending, 1)]
     mocker.patch.object(color_blending, "layers", return_value=layers)
-    mocker.patch.object(
-        Layer, "image_id", new_callable=mocker.PropertyMock, return_value=42
-    )
+    mocker.patch.object(Layer, "image_id", new_callable=mocker.PropertyMock, return_value=42)
     image = mocker.patch("carta.color_blending.Image", autospec=True)
 
     color_blending.delete_layer(0)
@@ -444,18 +394,14 @@ def test_color_blending_delete_base_layer_promotes_next_layer(
     image.return_value.make_spatial_reference.assert_called_once_with()
 
 
-def test_color_blending_delete_only_base_layer_closes_color_blending(
-    color_blending, cb_call_action, mocker
-):
+def test_color_blending_delete_only_base_layer_closes_color_blending(color_blending, cb_call_action, mocker):
     mocker.patch.object(
         ColorBlending,
         "depth",
         new_callable=mocker.PropertyMock,
         return_value=1,
     )
-    mocker.patch.object(
-        color_blending, "layers", return_value=[Layer(color_blending, 0)]
-    )
+    mocker.patch.object(color_blending, "layers", return_value=[Layer(color_blending, 0)])
     close = mocker.patch.object(color_blending, "close")
 
     color_blending.delete_layer(0)
@@ -465,9 +411,7 @@ def test_color_blending_delete_only_base_layer_closes_color_blending(
 
 
 @pytest.mark.parametrize("idx", [-1, 2])
-def test_color_blending_delete_layer_rejects_out_of_range(
-    color_blending, cb_call_action, idx, mocker
-):
+def test_color_blending_delete_layer_rejects_out_of_range(color_blending, cb_call_action, idx, mocker):
     mocker.patch.object(
         ColorBlending,
         "depth",
@@ -494,15 +438,11 @@ def test_color_blending_set_layer_image_projects_layer_ids(
     cb_get_value.return_value = []
     color_blending.set_layer_image(idx, image)
     cb_get_value.assert_called_once_with("frames", return_path="frameInfo.fileId")
-    cb_call_action.assert_called_with(
-        "setSelectedFrame", expected_param, image._frame
-    )
+    cb_call_action.assert_called_with("setSelectedFrame", expected_param, image._frame)
 
 
 @pytest.mark.parametrize("idx", [-1, 2])
-def test_color_blending_set_layer_image_rejects_out_of_range(
-    color_blending, cb_call_action, image, idx, mocker
-):
+def test_color_blending_set_layer_image_rejects_out_of_range(color_blending, cb_call_action, image, idx, mocker):
     mocker.patch.object(
         ColorBlending,
         "depth",
@@ -538,9 +478,7 @@ def test_color_blending_set_layer_image_rejects_existing_image(
     make_spatial_reference.assert_not_called()
 
 
-def test_color_blending_set_base_layer_image(
-    color_blending, cb_call_action, cb_get_value, image, mocker
-):
+def test_color_blending_set_base_layer_image(color_blending, cb_call_action, cb_get_value, image, mocker):
     mocker.patch.object(
         ColorBlending,
         "depth",
@@ -717,6 +655,4 @@ def test_color_blending_toggle_visibility_noop(
 
 def test_color_blending_close(session, color_blending, session_call_action):
     color_blending.close()
-    session_call_action.assert_called_with(
-        "imageViewConfigStore.removeColorBlending", color_blending._frame
-    )
+    session_call_action.assert_called_with("imageViewConfigStore.removeColorBlending", color_blending._frame)

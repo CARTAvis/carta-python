@@ -34,14 +34,14 @@ def _require_selenium():
         raise CartaBadSession(
             "Browser automation requires the optional Selenium dependency.\n\n"
             "Install it with pip:\n"
-            "  python -m pip install --upgrade \"carta-python[browser]\"\n\n"
+            '  python -m pip install --upgrade "carta-python[browser]"\n\n'
             "For a uv-managed script:\n"
-            "  uv add --script your_script.py \"carta-python[browser]\"\n"
+            '  uv add --script your_script.py "carta-python[browser]"\n'
             "  uv run your_script.py\n\n"
             "If your script already pins carta-python, include the same "
             "version constraint when adding the browser extra, for example:\n"
             "  uv add --script your_script.py "
-            "\"carta-python[browser]~=2.0.0\" --upgrade-package carta-python\n"
+            '"carta-python[browser]~=2.0.0" --upgrade-package carta-python\n'
             "  uv run your_script.py"
         ) from _SELENIUM_IMPORT_ERROR
 
@@ -67,8 +67,25 @@ class Browser:
     def __init__(self, driver_class, **kwargs):
         self.driver = driver_class(**kwargs)
 
-    @validate(String(), _ANY_TOKEN, NoneOr(InstanceOf(Backend)), Number(min=0), Boolean(), Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
-    def new_session_from_url(self, frontend_url, token=None, backend=None, timeout=10, debug_no_auth=False, connection_check_timeout=10, version_mismatch_action=VersionMismatchAction.ERROR):
+    @validate(
+        String(),
+        _ANY_TOKEN,
+        NoneOr(InstanceOf(Backend)),
+        Number(min=0),
+        Boolean(),
+        Number(min=0, interval=Number.EXCLUDE),
+        Constant(VersionMismatchAction),
+    )
+    def new_session_from_url(
+        self,
+        frontend_url,
+        token=None,
+        backend=None,
+        timeout=10,
+        debug_no_auth=False,
+        connection_check_timeout=10,
+        version_mismatch_action=VersionMismatchAction.ERROR,
+    ):
         """Create a new session by connecting to an existing backend.
 
         You can use :obj:`carta.session.Session.create`, which wraps this method.
@@ -114,6 +131,7 @@ class Browser:
         """
 
         _require_selenium()
+        protocol = None
         try:
             protocol = Protocol(frontend_url, token, debug_no_auth=debug_no_auth)
 
@@ -128,12 +146,36 @@ class Browser:
         except BaseException:
             # Close the browser on any failure, including KeyboardInterrupt, so no driver process is left behind.
             self._close_after_error()
+            if protocol is not None:
+                try:
+                    protocol.close()
+                except Exception:
+                    pass
             raise
         session._attach_resources(browser=self, backend=backend)
         return session
 
-    @validate(_EXECUTABLE_PATH, NoneOr(String()), _BackendParams(), Number(min=0), _BACKEND_TOKEN, Number(min=0), Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
-    def new_session_with_backend(self, executable_path="carta", remote_host=None, params=tuple(), timeout=10, token=None, frontend_url_timeout=10, connection_check_timeout=10, version_mismatch_action=VersionMismatchAction.ERROR):
+    @validate(
+        _EXECUTABLE_PATH,
+        NoneOr(String()),
+        _BackendParams(),
+        Number(min=0),
+        _BACKEND_TOKEN,
+        Number(min=0),
+        Number(min=0, interval=Number.EXCLUDE),
+        Constant(VersionMismatchAction),
+    )
+    def new_session_with_backend(
+        self,
+        executable_path="carta",
+        remote_host=None,
+        params=tuple(),
+        timeout=10,
+        token=None,
+        frontend_url_timeout=10,
+        connection_check_timeout=10,
+        version_mismatch_action=VersionMismatchAction.ERROR,
+    ):
         """Create a new session after launching a new backend process.
 
         You can use :obj:`carta.session.Session.start_and_create`, which wraps this method. This method starts a backend process, parses the frontend URL from the output, and calls :obj:`carta.browser.Browser.new_session_from_url`.
@@ -180,7 +222,14 @@ class Browser:
             ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
 
-        backend = Backend(("--no_browser", "--enable_scripting", *params), executable_path, remote_host, token, frontend_url_timeout=frontend_url_timeout, session_creation_timeout=0)
+        backend = Backend(
+            ("--no_browser", "--enable_scripting", *params),
+            executable_path,
+            remote_host,
+            token,
+            frontend_url_timeout=frontend_url_timeout,
+            session_creation_timeout=0,
+        )
         try:
             started = backend.start()
         except BaseException:
