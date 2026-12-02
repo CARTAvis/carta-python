@@ -1,3 +1,5 @@
+import inspect
+
 import pytest
 
 from carta.constants import RegionType as RT
@@ -21,6 +23,7 @@ SESSION_AND_IMAGE_SETTERS = [
     (lambda session, image: session.wcs.numbers, "set_format"),
     (lambda session, image: session.wcs.labels, "set_text"),
     (lambda session, image: session.wcs.ticks, "set_density"),
+    (lambda session, image: session.wcs.grid, "set_gap"),
     (lambda session, image: session.wcs.beam, "set_position"),
     (lambda session, image: image.wcs.beam, "set_position"),
 ]
@@ -60,7 +63,8 @@ def test_setter_without_arguments_raises(session, image, no_requests, get_object
 def test_setter_with_explicit_none_arguments_raises(session, image, no_requests, get_object, method_name):
     obj = get_object(session, image)
     method = getattr(obj, method_name)
-    names = [name for name in method.__wrapped__.__code__.co_varnames[1 : method.__wrapped__.__code__.co_argcount]]
+    names = list(inspect.signature(method).parameters)
+    assert names
     with pytest.raises(CartaValidationFailed, match="was called without any of its parameters"):
         method(**{name: None for name in names if name != "image_ids"})
 
