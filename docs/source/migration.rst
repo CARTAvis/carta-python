@@ -8,7 +8,7 @@ What's new in 2.0
 -----------------
 
 * The package is published on PyPI as ``carta-python``. Install it with
-  ``pip install carta-python``. It requires Python 3.10 or later and
+  ``pip install carta-python``. It requires Python 3.11 or later and
   CARTA 6.1.0 or later.
 * Every session creation method checks the CARTA version. An unsupported
   version raises :obj:`carta.util.CartaUnsupportedVersion`; use
@@ -163,7 +163,7 @@ Supported versions
      - 2.0
    * - Python
      - 3.6 or later
-     - 3.10 or later
+     - 3.11 or later
    * - CARTA
      - 4.0 or later
      - 6.1.0 or later
