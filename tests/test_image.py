@@ -930,11 +930,17 @@ def test_to_world_coordinate_points_checks_the_settings_for_every_output(image, 
 @pytest.mark.parametrize(
     "system,header,expected_frame",
     [
-        ("FK5", ("FK5", "1975.0", "1975.0"), {"frame": "fk5", "equinox": "J1975.0"}),
+        # AST reports the equinox J1975 of an FK5 header as a Besselian epoch.
+        ("FK5", ("FK5", "1975.0007435379207", "1975.0007435379207"), {"frame": "fk5", "equinox": "J1975.0"}),
+        ("FK5", ("FK5", "2010.0", "2010.0"), {"frame": "fk5", "equinox": "J2010.0"}),
         ("FK5", ("FK5", "J1975", None), {"frame": "fk5", "equinox": "J1975.0"}),
-        ("FK5", ("ICRS", "1975.0", "1975.0"), {"frame": "fk5", "equinox": "J2000.0"}),
+        ("FK5", ("ICRS", "1975.0007435379207", None), {"frame": "fk5", "equinox": "J2000.0"}),
         ("FK5", ("FK5", None, None), {"frame": "fk5", "equinox": "J2000.0"}),
-        ("FK4", ("FK4", "1950.0", "1960.0"), {"frame": "fk4", "equinox": "B1950.0", "obstime": "B1960.0"}),
+        (
+            "FK4",
+            ("FK4", "1950.0", "1959.9990552476081"),
+            {"frame": "fk4", "equinox": "B1950.0", "obstime": "B1959.9990552476081"},
+        ),
         ("FK4", ("FK4", "B1900", "J2000"), {"frame": "fk4", "equinox": "B1900.0", "obstime": "J2000.0"}),
         ("FK4", ("FK5", "1975.0", "1975.0"), {"frame": "fk4", "equinox": "B1950.0", "obstime": "B1950.0"}),
     ],
@@ -946,9 +952,9 @@ def test_world_coordinates_use_the_header_equinox_for_the_header_system(
     call_action.return_value = [{"x": "187.5", "y": "-30.5"}]
     [coord] = image.to_world_coordinate_points([(1, 2)], output="skycoord")
     assert coord.frame.name == expected_frame["frame"]
-    assert coord.frame.equinox == Time(expected_frame["equinox"])
+    assert abs((coord.frame.equinox - Time(expected_frame["equinox"])).jd) < 0.01
     if "obstime" in expected_frame:
-        assert coord.frame.obstime == Time(expected_frame["obstime"])
+        assert abs((coord.frame.obstime - Time(expected_frame["obstime"])).jd) < 0.01
 
     # A SkyCoord in that frame is converted back without precession.
     call_action.reset_mock()
@@ -960,7 +966,7 @@ def test_world_coordinates_use_the_header_equinox_for_the_header_system(
 
 
 def test_header_equinox_moves_a_skycoord(image, call_action, world_settings):
-    world_settings(NF.DEGREES, NF.DEGREES, "FK5", header=("FK5", "1975.0", "1975.0"))
+    world_settings(NF.DEGREES, NF.DEGREES, "FK5", header=("FK5", "1975.0007435379207", "1975.0007435379207"))
     call_action.side_effect = converted_center
     coord = SkyCoord(187.5 * u.deg, -30.5 * u.deg, frame="fk5", equinox="J2000")
     image.from_world_coordinate_points([coord])
@@ -974,7 +980,14 @@ def test_header_equinox_moves_a_skycoord(image, call_action, world_settings):
 def test_set_center_reports_a_center_the_frontend_refuses(image, call_action):
     call_action.return_value = False
     with pytest.raises(CartaActionFailed, match="did not accept the center"):
-        image.set_center(float("nan"), 2)
+        image.set_center(1, 2)
+
+
+@pytest.mark.parametrize("x", [float("nan"), float("inf")])
+def test_set_center_refuses_a_center_which_is_not_finite(image, call_action, x):
+    with pytest.raises(CartaValidationFailed, match="not a finite position"):
+        image.set_center(x, 2)
+    call_action.assert_not_called()
 
 
 def test_world_value_for_the_wrong_axis_uses_the_right_article(image, world_settings):
