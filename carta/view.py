@@ -5,6 +5,7 @@ that :obj:`carta.image.Image` and :obj:`carta.color_blending.ColorBlending`
 can share a common protocol without one having to import the other.
 """
 
+import math
 from abc import ABC, abstractmethod
 
 from .constants import ImageType, SpatialAxis
@@ -138,6 +139,8 @@ class View(ABC):
 
         if is_pixel:
             # Image coordinates
+            if not (math.isfinite(x) and math.isfinite(y)):
+                raise CartaValidationFailed(f"The center ({x}, {y}) is not a finite position in image coordinates.")
             center_x, center_y = x, y
         else:
             if not image.valid_wcs:
