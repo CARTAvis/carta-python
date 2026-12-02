@@ -669,3 +669,18 @@ Other changes
 * New ``Image`` methods to convert coordinates and sizes, for example
   :obj:`carta.image.Image.from_world_coordinate_points` and
   :obj:`carta.image.Image.to_angular_size_points`.
+
+Known CARTA issues
+------------------
+
+These are problems in the CARTA frontend which affect scripts. carta-python
+raises an error instead of giving a wrong result.
+
+* After an image without WCS information is opened, the session has no
+  coordinate system or number format, so world coordinates cannot be used for
+  any image (`CARTAvis/carta-frontend#3108
+  <https://github.com/CARTAvis/carta-frontend/issues/3108>`_). Open images
+  without WCS information before the images with WCS information, or close
+  them and then open an image with WCS information again. Closing them alone
+  does not always restore the settings. Image coordinates in pixels still
+  work.
