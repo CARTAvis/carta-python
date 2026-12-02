@@ -1,9 +1,13 @@
+import astropy.units as u
 import pytest
+from astropy.coordinates import Angle, SkyCoord
 
 from carta.image import Image
 from carta.view import View
+from carta.units import WorldValue
 from carta.util import CartaActionFailed, CartaBadID, CartaValidationFailed, Point as Pt
 from carta.constants import (
+    CoordinateSystem as CS,
     ImageType,
     NumberFormat as NF,
     SpatialAxis as SA,
@@ -294,46 +298,98 @@ def test_set_center_valid_pixels(image, property_, call_action, x, y):
     call_action.assert_called_with("setCenter", x, y)
 
 
+@pytest.fixture
+def world_settings(image, mocker):
+    def func(x_fmt=NF.DEGREES, y_fmt=NF.DEGREES, system="ICRS"):
+        return mocker.patch.object(image, "_world_settings", return_value=(x_fmt, y_fmt, system))
+
+    return func
+
+
 @pytest.mark.parametrize(
-    "x,y,x_fmt,y_fmt,x_norm,y_norm",
+    "x,y,x_fmt,y_fmt,system,x_norm,y_norm",
     [
-        ("123", "12", NF.DEGREES, NF.DEGREES, "123", "12"),
-        ("123deg", "12 deg", NF.DEGREES, NF.DEGREES, "123", "12"),
-        ("12:34:56.789", "12:34:56.789", NF.HMS, NF.DMS, "12:34:56.789", "12:34:56.789"),
-        ("12h34m56.789s", "12d34m56.789s", NF.HMS, NF.DMS, "12:34:56.789", "12:34:56.789"),
-        ("12h34m56.789s", "5h34m56.789s", NF.HMS, NF.HMS, "12:34:56.789", "5:34:56.789"),
-        ("12d34m56.789s", "12d34m56.789s", NF.DMS, NF.DMS, "12:34:56.789", "12:34:56.789"),
+        ("123deg", "12 deg", NF.DEGREES, NF.DEGREES, "ICRS", "123", "12"),
+        ("12:34:56.789", "12:34:56.789", NF.HMS, NF.DMS, "ICRS", "12:34:56.789", "12:34:56.789"),
+        ("12h34m56.789s", "12d34m56.789s", NF.HMS, NF.DMS, "ICRS", "12:34:56.789", "12:34:56.789"),
+        ("12h34m56.789s", "5h34m56.789s", NF.HMS, NF.HMS, "ICRS", "12:34:56.789", "5:34:56.789"),
+        ("12d34m56.789s", "12d34m56.789s", NF.DMS, NF.DMS, "ICRS", "12:34:56.789", "12:34:56.789"),
+        # The input does not depend on the number format
+        ("187.5deg", "-30.5deg", NF.HMS, NF.DMS, "ICRS", "12:30:00", "-30:30:00"),
+        ("12h30m", "-30d30m", NF.DEGREES, NF.DEGREES, "ICRS", "187.5", "-30.5"),
+        # Values with colons are hours for the right ascension of an equatorial system
+        ("12:30:00", "-30:30:00", NF.DEGREES, NF.DEGREES, "ICRS", "187.5", "-30.5"),
+        ("12:30:00", "-30:30:00", NF.DEGREES, NF.DEGREES, "GALACTIC", "12.5", "-30.5"),
+        ("12:30:00", "-30:30:00", NF.DMS, NF.DMS, "ICRS", "12:30:00", "-30:30:00"),
+        (
+            WorldValue(187.5, SA.X, CS.ICRS),
+            WorldValue(-30.5, SA.Y, CS.ICRS),
+            NF.DEGREES,
+            NF.DEGREES,
+            "ICRS",
+            "187.5",
+            "-30.5",
+        ),
+        (187.5 * u.deg, Angle("-30d30m"), NF.DEGREES, NF.DEGREES, "ICRS", "187.5", "-30.5"),
     ],
 )
-def test_set_center_valid_wcs(image, property_, mock_property, call_action, x, y, x_fmt, y_fmt, x_norm, y_norm):
+def test_set_center_valid_wcs(
+    image, property_, world_settings, call_action, x, y, x_fmt, y_fmt, system, x_norm, y_norm
+):
     property_("valid_wcs", True)
-    mock_property("carta.wcs_overlay.Numbers")("format", (x_fmt, y_fmt))
+    world_settings(x_fmt, y_fmt, system)
 
     image.set_center(x, y)
     call_action.assert_called_with("setCenterWcs", x_norm, y_norm)
 
 
+@pytest.mark.parametrize("system,frame", [("ICRS", "icrs"), ("FK5", "fk5"), ("GALACTIC", "galactic")])
+def test_set_center_skycoord(image, property_, world_settings, call_action, system, frame):
+    property_("valid_wcs", True)
+    world_settings(NF.DEGREES, NF.DEGREES, system)
+    coord = SkyCoord(187.5 * u.deg, -30.5 * u.deg, frame="icrs")
+
+    image.set_center(coord)
+
+    expected = coord.transform_to(frame).spherical
+    action, x, y = call_action.call_args.args
+    assert action == "setCenterWcs"
+    assert float(x) == pytest.approx(expected.lon.deg, abs=1e-9)
+    assert float(y) == pytest.approx(expected.lat.deg, abs=1e-9)
+
+
 @pytest.mark.parametrize(
-    "x,y,wcs,x_fmt,y_fmt,error_contains",
+    "x,y,wcs,system,error_contains",
     [
-        ("abc", "def", True, NF.DEGREES, NF.DEGREES, "Invalid function parameter"),
-        ("123", "123", False, NF.DEGREES, NF.DEGREES, "does not contain valid WCS information"),
-        ("123", "123", True, NF.HMS, NF.DMS, "does not match expected format"),
-        ("123", "123", True, NF.DEGREES, NF.DMS, "does not match expected format"),
-        (123, "123", True, NF.DEGREES, NF.DEGREES, "Cannot mix image and world coordinates"),
-        ("123", 123, True, NF.DEGREES, NF.DEGREES, "Cannot mix image and world coordinates"),
+        ("abc", "def", True, "ICRS", "Invalid function parameter"),
+        ("123", "12", True, "ICRS", "Invalid function parameter"),
+        ("123deg", "12deg", False, "ICRS", "does not contain valid WCS information"),
+        (123, "12deg", True, "ICRS", "Cannot mix image and world coordinates"),
+        ("123deg", 12, True, "ICRS", "Cannot mix image and world coordinates"),
+        ("123deg", None, True, "ICRS", "needs both x and y"),
+        (SkyCoord(1 * u.deg, 2 * u.deg), "12deg", True, "ICRS", "not a SkyCoord and y"),
+        (
+            SkyCoord(1 * u.deg, 2 * u.deg),
+            None,
+            True,
+            "ECLIPTIC",
+            "cannot be converted to the ECLIPTIC coordinate system",
+        ),
+        (WorldValue(1, SA.X, CS.FK5), WorldValue(2, SA.Y, CS.FK5), True, "ICRS", "is in the FK5 system"),
+        ("123deg", "100deg", True, "ICRS", "outside the permitted latitude range"),
     ],
 )
-def test_set_center_invalid(image, property_, mock_property, call_action, x, y, wcs, x_fmt, y_fmt, error_contains):
+def test_set_center_invalid(image, property_, world_settings, call_action, x, y, wcs, system, error_contains):
     property_("width", 200)
     property_("height", 200)
     property_("valid_wcs", wcs)
-    mock_property("carta.wcs_overlay.Numbers")("format", (x_fmt, y_fmt))
+    world_settings(NF.DEGREES, NF.DEGREES, system)
 
     with pytest.raises(CartaValidationFailed) as e:
         image.set_center(x, y)
     assert type(e.value) is CartaValidationFailed
     assert error_contains in str(e.value)
+    call_action.assert_not_called()
 
 
 @pytest.mark.parametrize("axis", [SA.X, SA.Y])
@@ -343,7 +399,7 @@ def test_set_center_invalid(image, property_, mock_property, call_action, x, y, 
         (123, "zoomToSize{0}", 123.0),
         ("123arcsec", "zoomToSize{0}Wcs", '123"'),
         ('123"', "zoomToSize{0}Wcs", '123"'),
-        ("123", "zoomToSize{0}Wcs", '123"'),
+        (123 * u.arcsec, "zoomToSize{0}Wcs", "2.05'"),
         ("123arcmin", "zoomToSize{0}Wcs", "123'"),
         ("123deg", "zoomToSize{0}Wcs", "123deg"),
         ("123 deg", "zoomToSize{0}Wcs", "123deg"),
@@ -360,6 +416,7 @@ def test_zoom_to_size(image, property_, call_action, axis, val, action, norm):
     "val,wcs,error_contains",
     [
         ("123px", True, "Invalid function parameter"),
+        ("123", True, "Invalid function parameter"),
         ("abc", True, "Invalid function parameter"),
         ("123arcsec", False, "does not contain valid WCS information"),
     ],
@@ -388,24 +445,75 @@ def test_set_zoom_level_invalid(image, call_action, zoom, absolute):
     call_action.assert_not_called()
 
 
-def test_from_world_coordinate_points(image, call_action):
+def test_from_world_coordinate_points(image, call_action, world_settings):
+    world_settings(NF.HMS, NF.DMS, "ICRS")
     call_action.return_value = [{"x": 1, "y": 2}, {"x": 3, "y": 4}, {"x": 5, "y": 6}]
-    points = image.from_world_coordinate_points([("1", "2"), ("3", "4"), ("5", "6")])
-    call_action.assert_called_with("getImagePosFromWCS", [Pt("1", "2"), Pt("3", "4"), Pt("5", "6")])
+    points = image.from_world_coordinate_points(
+        [("187.5deg", "-30.5deg"), ("12h30m", "-30d30m"), SkyCoord(187.5 * u.deg, -30.5 * u.deg)]
+    )
+    call_action.assert_called_with(
+        "getImagePosFromWCS",
+        [Pt("12:30:00", "-30:30:00"), Pt("12:30:00", "-30:30:00"), Pt("12:30:00", "-30:30:00")],
+    )
     assert points == [(1, 2), (3, 4), (5, 6)]
 
 
-def test_from_world_coordinate_points_invalid(image):
+def test_from_world_coordinate_points_reports_points_the_frontend_cannot_convert(image, call_action, world_settings):
+    world_settings()
+    call_action.return_value = [{"x": 1, "y": 2}]
+    with pytest.raises(CartaValidationFailed, match="Could not convert all world coordinate points"):
+        image.from_world_coordinate_points([("1deg", "2deg"), ("3deg", "4deg")])
+
+
+@pytest.mark.parametrize("points", [[(1, 2), (3, 4)], [("1", "2")]])
+def test_from_world_coordinate_points_invalid(image, points):
     with pytest.raises(CartaValidationFailed) as e:
-        image.from_world_coordinate_points([(1, 2), (3, 4), (5, 6)])
-    assert "not a pair of coordinate strings" in str(e.value)
+        image.from_world_coordinate_points(points)
+    assert "not a pair of world coordinates, or a SkyCoord" in str(e.value)
 
 
-def test_to_world_coordinate_points(image, call_action):
-    call_action.return_value = [{"x": "1", "y": "2"}, {"x": "3", "y": "4"}, {"x": "5", "y": "6"}]
-    points = image.to_world_coordinate_points([(1, 2), (3, 4), (5, 6)])
-    call_action.assert_called_with("getWCSFromImagePos", [Pt(1, 2), Pt(3, 4), Pt(5, 6)])
-    assert points == [("1", "2"), ("3", "4"), ("5", "6")]
+def test_to_world_coordinate_points(image, call_action, world_settings):
+    world_settings(NF.HMS, NF.DMS, "ICRS")
+    call_action.return_value = [{"x": "12:30:00", "y": "-30:30:00"}, {"x": "0:00:00.5", "y": "1:00:00"}]
+    points = image.to_world_coordinate_points([(1, 2), (3, 4)])
+    call_action.assert_called_with("getWCSFromImagePos", [Pt(1, 2), Pt(3, 4)])
+    assert points == [
+        (WorldValue(187.5, SA.X, CS.ICRS), WorldValue(-30.5, SA.Y, CS.ICRS)),
+        (WorldValue(0.5 * 15 / 3600, SA.X, CS.ICRS), WorldValue(1, SA.Y, CS.ICRS)),
+    ]
+
+
+def test_to_world_coordinate_points_round_trip(image, call_action, world_settings):
+    world_settings(NF.DEGREES, NF.DEGREES, "ICRS")
+    call_action.return_value = [{"x": "187.5", "y": "-30.5"}]
+    [(x, y)] = image.to_world_coordinate_points([(1, 2)])
+
+    call_action.return_value = [{"x": 1, "y": 2}]
+    assert image.from_world_coordinate_points([(x, y)]) == [(1, 2)]
+    call_action.assert_called_with("getImagePosFromWCS", [Pt("187.5", "-30.5")])
+
+
+def test_to_world_coordinate_points_strings(image, call_action, world_settings):
+    settings = world_settings()
+    call_action.return_value = [{"x": "1", "y": "2"}, {"x": "3", "y": "4"}]
+    points = image.to_world_coordinate_points([(1, 2), (3, 4)], output="strings")
+    assert points == [("1", "2"), ("3", "4")]
+    settings.assert_not_called()
+
+
+def test_to_world_coordinate_points_skycoord(image, call_action, world_settings):
+    world_settings(NF.DEGREES, NF.DEGREES, "FK5")
+    call_action.return_value = [{"x": "187.5", "y": "-30.5"}]
+    [coord] = image.to_world_coordinate_points([(1, 2)], output="skycoord")
+    assert coord.frame.name == "fk5"
+    assert coord.ra.deg == pytest.approx(187.5)
+    assert coord.dec.deg == pytest.approx(-30.5)
+
+
+def test_to_world_coordinate_points_reports_points_the_frontend_cannot_convert(image, call_action):
+    call_action.return_value = []
+    with pytest.raises(CartaValidationFailed, match="Could not convert all image coordinate points"):
+        image.to_world_coordinate_points([(1, 2)])
 
 
 def test_to_world_coordinate_points_invalid(image):
@@ -414,11 +522,20 @@ def test_to_world_coordinate_points_invalid(image):
     assert "not a pair of numbers" in str(e.value)
 
 
+def test_world_settings(image, mocker):
+    mocker.patch("carta.wcs_overlay.Numbers.format", new_callable=mocker.PropertyMock, return_value=(NF.HMS, NF.DMS))
+    mocker.patch(
+        "carta.wcs_overlay.Global.effective_coordinate_system", new_callable=mocker.PropertyMock, return_value=CS.FK5
+    )
+    assert image._world_settings() == (NF.HMS, NF.DMS, CS.FK5)
+
+
 @pytest.mark.parametrize(
     "size,axis,expected_call",
     [
         ('100"', SA.X, ("getImageXValueFromArcsec", 100)),
         ('100"', SA.Y, ("getImageYValueFromArcsec", 100)),
+        (100 * u.arcsec, SA.X, ("getImageXValueFromArcsec", 100)),
     ],
 )
 def test_from_angular_size(image, call_action, size, axis, expected_call):
@@ -429,8 +546,9 @@ def test_from_angular_size(image, call_action, size, axis, expected_call):
 @pytest.mark.parametrize(
     "size,error_contains",
     [
-        (100, "a string was expected"),
-        ("100abc", "not an angular size"),
+        (100, "not an angular size"),
+        ("100", "not an angular size with a unit"),
+        ("100abc", "not an angular size with a unit"),
     ],
 )
 def test_from_angular_size_invalid(image, size, error_contains):
@@ -441,13 +559,13 @@ def test_from_angular_size_invalid(image, size, error_contains):
 
 def test_from_angular_size_points(mocker, image, method):
     mock_from_angular_size = method("from_angular_size", [1, 2, 3, 4])
-    points = image.from_angular_size_points([("1", "2"), ("3", "4")])
+    points = image.from_angular_size_points([('1"', '2"'), ("3arcmin", "4arcmin")])
     mock_from_angular_size.assert_has_calls(
         [
-            mocker.call("1", SA.X),
-            mocker.call("2", SA.Y),
-            mocker.call("3", SA.X),
-            mocker.call("4", SA.Y),
+            mocker.call('1"', SA.X),
+            mocker.call('2"', SA.Y),
+            mocker.call("3arcmin", SA.X),
+            mocker.call("4arcmin", SA.Y),
         ]
     )
     assert points == [(1, 2), (3, 4)]

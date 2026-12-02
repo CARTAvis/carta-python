@@ -64,6 +64,17 @@ What's new in 2.0
   a member for a misspelled name, such as ``Scaling.LOG`` for ``"log"``.
 * Each frontend call is logged at ``INFO`` level on the
   ``carta_scripting`` logger, with tokens removed.
+* **Breaking:** world coordinates no longer depend on the session's number
+  format, strings without a unit are refused, and
+  ``Image.to_world_coordinate_points`` returns
+  :obj:`carta.units.WorldValue` objects instead of strings. See
+  :ref:`coordinates-and-units` below.
+* World coordinates and angular sizes accept astropy ``SkyCoord``,
+  ``Angle`` and ``Quantity`` objects. Install ``carta-python[astropy]``
+  to use them; astropy is not required otherwise.
+* Rotations and the vector overlay intensities accept values with units, for
+  example ``"30deg"`` or ``"2mJy/pixel"``. ``carta.set_strict_units()``
+  makes a unit mandatory for these values.
 
 The sections below explain how to update a 1.x script.
 
@@ -352,6 +363,95 @@ did nothing in 1.x when they were called without any of them. They now raise
 :obj:`carta.util.CartaValidationFailed`, so that a mistake in a script is
 reported. ``Raster.set_clip`` also raises when only ``min`` or only ``max``
 is given without ``rank``; give both to set a custom range.
+
+.. _coordinates-and-units:
+
+Coordinates and units
+---------------------
+
+**World coordinates.** In 1.x, ``View.set_center``,
+``Image.from_world_coordinate_points`` and the region methods read world
+coordinate strings in the session's number format, so the same script
+worked or failed depending on ``session.wcs.numbers.set_format`` or on the
+format a user had chosen in the GUI. In 2.0 the input does not depend on the
+number format. A world coordinate can be:
+
+* degrees with a unit: ``"187.5deg"``, ``"-30.5 degrees"``;
+* hours or degrees with letters: ``"12h30m00s"``, ``"-30d30m00s"``;
+* values with colons: ``"12:30:00"``. These are read as hours for the right
+  ascension of an equatorial system (ICRS, FK5 or FK4) and as degrees
+  otherwise, unless the session's number format for the axis is H:M:S or
+  D:M:S. Use letters to avoid any doubt;
+* a :obj:`carta.units.WorldValue`, as returned by
+  ``Image.to_world_coordinate_points``;
+* an astropy ``Angle`` or ``Quantity``, or a single ``SkyCoord`` instead of
+  a pair. A ``SkyCoord`` is converted to the session's coordinate system.
+
+Strings without a unit are refused. In 1.x, ``"187.5"`` meant degrees for a
+coordinate and arcseconds for a size. Numbers are still pixels.
+
+Before:
+
+.. code-block:: python
+
+    session.wcs.numbers.set_format(NumberFormat.DEGREES, NumberFormat.DEGREES)
+    image.set_center("187.5", "-30.5")
+
+After:
+
+.. code-block:: python
+
+    image.set_center("187.5deg", "-30.5deg")
+    image.set_center("12h30m00s", "-30d30m00s")
+
+    from astropy.coordinates import SkyCoord
+    image.set_center(SkyCoord.from_name("M87"))
+
+**Returned coordinates.** ``Image.to_world_coordinate_points`` returns pairs
+of :obj:`carta.units.WorldValue` objects, which hold the value in degrees,
+the axis and the coordinate system. They can be passed to any method which
+accepts world coordinates. They are not numbers, so they cannot be mistaken
+for pixel positions. Use ``output="strings"`` for the strings formatted by
+the frontend, as in 1.x, or ``output="skycoord"`` for astropy ``SkyCoord``
+objects. The region properties which return world coordinates, such as
+``Region.wcs_center``, return :obj:`carta.units.WorldValue` objects too.
+
+Before:
+
+.. code-block:: python
+
+    [(ra, dec)] = image.to_world_coordinate_points([(100, 100)])
+    # ra and dec were strings such as "12:30:00.000"
+
+After:
+
+.. code-block:: python
+
+    [(ra, dec)] = image.to_world_coordinate_points([(100, 100)])
+    ra.degrees  # 187.5
+    image.set_center(ra, dec)
+
+    [(ra, dec)] = image.to_world_coordinate_points([(100, 100)], output="strings")
+
+**Angular sizes** accept strings with a unit, such as ``"2arcsec"`` or
+``'2"'``, and astropy angle quantities. Numbers are pixels. A string without
+a unit, which meant arcseconds in 1.x, is refused.
+
+**Physical quantities.** Parameters with one documented unit accept a plain
+number in that unit, a string with a unit or an astropy quantity. These are
+region rotations (degrees), the vector overlay rotation offset (degrees), the
+vector overlay threshold and intensity range (Jy/pixel), and the Stokes Q
+and U errors (Jy/beam). With ``carta.set_strict_units()``, a plain number
+other than zero is refused for these parameters, so that a value in the
+wrong unit is not used by mistake.
+
+.. code-block:: python
+
+    import carta
+
+    carta.set_strict_units()
+    region.set_rotation("30deg")
+    image.vectors.set_intensity_range("0.1mJy/pixel", "2mJy/pixel")
 
 Using a session in a ``with`` statement
 ---------------------------------------

@@ -965,3 +965,10 @@ def test_image_colorbar_label_set_text_validates_string(image, mock_call_action)
     with pytest.raises(CartaValidationFailed):
         image.wcs.colorbar.label.set_text(123)
     image_call_action.assert_not_called()
+
+
+@pytest.mark.parametrize("value,expected", [("ICRS", CS.ICRS), ("GALACTIC", CS.GALACTIC), (None, None)])
+def test_global_effective_coordinate_system(overlay, component_get_value, value, expected):
+    mock_get_value = component_get_value(O.GLOBAL, value)
+    assert overlay.global_.effective_coordinate_system == expected
+    mock_get_value.assert_called_with("explicitSystem")

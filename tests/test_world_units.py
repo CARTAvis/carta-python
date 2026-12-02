@@ -1,0 +1,218 @@
+import math
+
+import astropy.units as u
+import pytest
+from astropy.coordinates import Angle, SkyCoord
+
+from carta.constants import CoordinateSystem as CS, NumberFormat as NF, SpatialAxis as SA
+from carta.units import (
+    ANGLE,
+    FLUX_DENSITY_PER_BEAM,
+    FLUX_DENSITY_PER_PIXEL,
+    WorldValue,
+    angular_size_arcsec,
+    colon_is_hours,
+    format_world_degrees,
+    frontend_world_degrees,
+    is_quantity,
+    is_skycoord,
+    is_world_value,
+    set_strict_units,
+    skycoord_degrees,
+    strict_units,
+    world_string_degrees,
+    world_value_degrees,
+)
+
+
+@pytest.mark.parametrize(
+    "value,axis,colon_hours,expected",
+    [
+        ("187.5deg", SA.X, False, 187.5),
+        ("-30.5 degrees", SA.Y, False, -30.5),
+        ("-10deg", SA.X, False, 350),
+        ("12h30m", SA.X, False, 187.5),
+        ("12h30m00.5s", SA.X, False, 187.5 + 0.5 * 15 / 3600),
+        ("-30d30m", SA.Y, False, -30.5),
+        ("-0d30m", SA.Y, False, -0.5),
+        ("12:30:00", SA.X, True, 187.5),
+        ("12:30:00", SA.X, False, 12.5),
+        ("-00:30:00", SA.Y, False, -0.5),
+    ],
+)
+def test_world_string_degrees(value, axis, colon_hours, expected):
+    assert world_string_degrees(value, axis, colon_hours) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    "value,axis,error",
+    [
+        ("187.5", SA.X, "has no unit"),
+        ("abc", SA.X, "is not a world coordinate"),
+        ("100deg", SA.Y, "outside the permitted latitude range"),
+        ("12:60:00", SA.X, "less than 60"),
+    ],
+)
+def test_world_string_degrees_invalid(value, axis, error):
+    with pytest.raises(ValueError, match=error):
+        world_string_degrees(value, axis, True)
+
+
+@pytest.mark.parametrize(
+    "axis,number_format,system,expected",
+    [
+        (SA.X, NF.HMS, CS.GALACTIC, True),
+        (SA.X, NF.DMS, CS.ICRS, False),
+        (SA.X, NF.DEGREES, CS.ICRS, True),
+        (SA.X, NF.DEGREES, "FK5", True),
+        (SA.X, NF.DEGREES, CS.GALACTIC, False),
+        (SA.Y, NF.DEGREES, CS.ICRS, False),
+        (SA.X, NF.DEGREES, None, False),
+    ],
+)
+def test_colon_is_hours(axis, number_format, system, expected):
+    assert colon_is_hours(axis, number_format, system) == expected
+
+
+@pytest.mark.parametrize(
+    "degrees,number_format,axis,expected",
+    [
+        (187.5, NF.DEGREES, SA.X, "187.5"),
+        (187.5, NF.HMS, SA.X, "12:30:00"),
+        (-30.5, NF.DMS, SA.Y, "-30:30:00"),
+        (-0.5, NF.DMS, SA.Y, "-0:30:00"),
+        (10.000277777777777, NF.DMS, SA.Y, "10:00:01"),
+        (59.99999999999, NF.DMS, SA.Y, "60:00:00"),
+        (187.5 + 0.5 * 15 / 3600, NF.HMS, SA.X, "12:30:00.5"),
+    ],
+)
+def test_format_world_degrees(degrees, number_format, axis, expected):
+    assert format_world_degrees(degrees, number_format, axis) == expected
+
+
+@pytest.mark.parametrize(
+    "value,number_format,axis,expected",
+    [
+        ("187.5", NF.DEGREES, SA.X, 187.5),
+        ("12:30:00.000", NF.HMS, SA.X, 187.5),
+        ("-30:30:00.00", NF.DMS, SA.Y, -30.5),
+        ("12h30m00s", NF.HMS, SA.X, 187.5),
+    ],
+)
+def test_frontend_world_degrees(value, number_format, axis, expected):
+    assert frontend_world_degrees(value, number_format, axis) == pytest.approx(expected)
+
+
+def test_frontend_world_degrees_invalid():
+    with pytest.raises(ValueError, match="returned by the frontend"):
+        frontend_world_degrees("nonsense", NF.HMS, SA.X)
+
+
+@pytest.mark.parametrize("degrees", [0, 0.1, 187.5, 359.9999, 123.456789])
+@pytest.mark.parametrize("number_format", [NF.DEGREES, NF.HMS, NF.DMS])
+def test_format_and_parse_round_trip(degrees, number_format):
+    text = format_world_degrees(degrees, number_format, SA.X)
+    assert frontend_world_degrees(text, number_format, SA.X) == pytest.approx(degrees, abs=1e-9)
+
+
+def test_world_value():
+    value = WorldValue(187.5, SA.X, CS.ICRS)
+    assert str(value) == "187.5deg"
+    assert repr(value) == "WorldValue(187.5, axis='x', system='ICRS')"
+    assert value == WorldValue(187.5, "x", CS.ICRS)
+    assert value != WorldValue(187.5, SA.X, CS.FK5)
+    assert len({value, WorldValue(187.5, SA.X, CS.ICRS)}) == 1
+    assert value.to_quantity() == 187.5 * u.deg
+    assert is_world_value(str(value))
+    assert not isinstance(value, (int, float))
+
+
+def test_world_value_degrees():
+    assert world_value_degrees(WorldValue(10, SA.X, CS.ICRS), SA.X, NF.DEGREES, CS.ICRS) == 10
+    assert world_value_degrees(WorldValue(10, SA.X), SA.X, NF.DEGREES, CS.GALACTIC) == 10
+    assert world_value_degrees(Angle("1h"), SA.X) == pytest.approx(15)
+    with pytest.raises(ValueError, match="is in the FK5 system, but the session uses ICRS"):
+        world_value_degrees(WorldValue(10, SA.X, CS.FK5), SA.X, NF.DEGREES, CS.ICRS)
+    with pytest.raises(ValueError, match="is not a world coordinate"):
+        world_value_degrees(10, SA.X)
+
+
+def test_skycoord_degrees():
+    coord = SkyCoord(187.5 * u.deg, -30.5 * u.deg, frame="icrs")
+    assert skycoord_degrees(coord, CS.ICRS) == pytest.approx((187.5, -30.5))
+    galactic = coord.galactic
+    assert skycoord_degrees(coord, "GALACTIC") == pytest.approx((galactic.l.deg, galactic.b.deg))
+    with pytest.raises(ValueError, match="cannot be converted to the ECLIPTIC coordinate system"):
+        skycoord_degrees(coord, CS.ECLIPTIC)
+
+
+def test_astropy_objects_are_recognised():
+    assert is_quantity(1 * u.deg)
+    assert is_quantity(Angle("1d"))
+    assert not is_quantity("1deg")
+    assert not is_quantity(1)
+    assert is_skycoord(SkyCoord(1 * u.deg, 2 * u.deg))
+    assert not is_skycoord(SkyCoord([1, 2] * u.deg, [3, 4] * u.deg))
+    assert not is_skycoord((1, 2))
+
+
+def test_angular_size_arcsec():
+    assert angular_size_arcsec("2arcmin") == 120
+    assert angular_size_arcsec(2 * u.arcmin) == pytest.approx(120)
+    with pytest.raises(ValueError):
+        angular_size_arcsec(2)
+
+
+@pytest.mark.parametrize(
+    "kind,value,expected",
+    [
+        (ANGLE, 30, 30),
+        (ANGLE, "30deg", 30),
+        (ANGLE, "30 degrees", 30),
+        (ANGLE, "-1.5e1deg", -15),
+        (ANGLE, '3600"', 1),
+        (ANGLE, "60arcmin", 1),
+        (ANGLE, f"{math.pi}rad", 180),
+        (ANGLE, math.pi * u.rad, 180),
+        (FLUX_DENSITY_PER_PIXEL, "2mJy/pixel", 0.002),
+        (FLUX_DENSITY_PER_PIXEL, 2 * u.mJy / u.pix, 0.002),
+        (FLUX_DENSITY_PER_BEAM, "3uJy/beam", 3e-6),
+        (FLUX_DENSITY_PER_BEAM, 3 * u.uJy / u.beam, 3e-6),
+    ],
+)
+def test_quantity_kind_value_in_unit(kind, value, expected):
+    assert kind.value_in_unit(value) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    "kind,value",
+    [
+        (ANGLE, "30"),
+        (ANGLE, "30Jy/beam"),
+        (ANGLE, 30 * u.Jy),
+        (ANGLE, True),
+        (ANGLE, None),
+        (FLUX_DENSITY_PER_BEAM, "1Jy/pixel"),
+    ],
+)
+def test_quantity_kind_rejects(kind, value):
+    with pytest.raises(ValueError):
+        kind.value_in_unit(value)
+
+
+def test_strict_units(strict_mode):
+    assert strict_units()
+    with pytest.raises(ValueError, match="Strict units are enabled, so give a unit, for example '30deg'"):
+        ANGLE.value_in_unit(30)
+    assert ANGLE.value_in_unit(0) == 0
+    assert ANGLE.value_in_unit("30deg") == 30
+
+
+def test_strict_units_off_by_default():
+    assert not strict_units()
+    set_strict_units(True)
+    try:
+        assert strict_units()
+    finally:
+        set_strict_units(False)
+    assert not strict_units()

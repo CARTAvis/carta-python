@@ -23,6 +23,7 @@ from .constants import (
 )
 from .session import Session
 from .token import BackendToken, ControllerToken
+from .units import WorldValue, set_strict_units, strict_units
 from .util import (
     CartaActionFailed,
     CartaBadID,
@@ -80,4 +81,7 @@ __all__ = [
     "SpectralType",
     "SpectralUnit",
     "VersionMismatchAction",
+    "WorldValue",
+    "set_strict_units",
+    "strict_units",
 ]

@@ -65,9 +65,15 @@ def test_top_level_exports():
         "Chrome",
         "ControllerToken",
         "Session",
+        "WorldValue",
+        "set_strict_units",
+        "strict_units",
         *TOP_LEVEL_EXCEPTIONS,
         *TOP_LEVEL_ENUMS,
     }
+    assert carta.WorldValue is carta.units.WorldValue
+    assert carta.set_strict_units is carta.units.set_strict_units
+    assert carta.strict_units is carta.units.strict_units
 
 
 @pytest.mark.parametrize("name", TOP_LEVEL_EXCEPTIONS)

@@ -74,10 +74,10 @@ def test_arcmin_size_valid(size, valid):
         ("123 arcsecond", True),
         ("123 arcsec", True),
         ("123 asec", True),
-        ("123", True),
+        ("123", False),
         ('123"', True),
         ("123″", True),
-        ("-123", True),
+        ("-123", False),
         ("123 degrees", False),
         ("123cm", False),
         ("abc", False),
@@ -172,10 +172,8 @@ def test_arcmin_size_from_string(size, norm):
         ("123 arcsecond", '123"'),
         ("123 arcsec", '123"'),
         ("123 asec", '123"'),
-        ("123", '123"'),
         ('123"', '123"'),
         ("123″", '123"'),
-        ("-123", '-123"'),
     ],
 )
 def test_arcsec_size_from_string(size, norm):

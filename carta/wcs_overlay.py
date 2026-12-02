@@ -502,6 +502,23 @@ class Global(HasColor, OverlayComponent):
         return CoordinateSystem(self.get_value("system"))
 
     @property
+    def effective_coordinate_system(self):
+        """The coordinate system which the frontend uses for world coordinates.
+
+        This is the same as :obj:`carta.wcs_overlay.Global.coordinate_system`, except that :obj:`carta.constants.CoordinateSystem.AUTO` is replaced by the system chosen for the active image, for example :obj:`carta.constants.CoordinateSystem.ICRS`.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.CoordinateSystem` or ``None``
+            The coordinate system, or ``None`` if the frontend has none, for example when no image is open.
+        """
+        system = self.get_value("explicitSystem")
+        try:
+            return CoordinateSystem(system)
+        except ValueError:
+            return None
+
+    @property
     def labelling(self):
         """The labelling (internal or external).
 

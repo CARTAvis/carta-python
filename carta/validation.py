@@ -8,7 +8,7 @@ import itertools
 from enum import Enum
 
 from .util import CartaValidationFailed
-from .units import AngularSize, WorldCoordinate
+from .units import AngularSize, is_quantity, is_skycoord, is_world_value, _quantity_value
 
 
 class Parameter:
@@ -924,42 +924,72 @@ class Color(Union):
 
 
 class Size(Union):
-    """A representation of an angular size or a size in pixels. Can be a number or a numeric string with valid size units. A number is assumed to be a pixel value. Validates strings using :obj:`carta.util.AngularSize`."""
+    """A representation of an angular size or a size in pixels. Can be a number, a numeric string with an angular size unit, or an astropy angle quantity. A number is a pixel size; a string without a unit is not accepted. Validates strings using :obj:`carta.units.AngularSize`."""
 
-    class AngularSize(String):
-        """Helper validator class which uses :obj:`carta.util.AngularSize` to validate strings."""
+    class AngularSize(Parameter):
+        """Helper validator class which accepts an angular size string or an astropy angle quantity."""
 
         def validate(self, value, parent):
             """Check if the value can be parsed as an angular size.
 
             See :obj:`carta.validation.Parameter.validate` for general information about this method.
             """
-            super().validate(value, parent)
-            if not AngularSize.valid(value):
-                raise ValueError(f"{value} is not an angular size.")
+            if isinstance(value, str):
+                if not AngularSize.valid(value):
+                    raise ValueError(f"{value} is not an angular size with a unit.")
+            elif is_quantity(value):
+                _quantity_value(value, "arcsec")
+            else:
+                raise TypeError(f"{value} is not an angular size.")
+
+        @property
+        def description(self):
+            """A human-readable description of this parameter descriptor.
+
+            Returns
+            -------
+            string
+                The description.
+            """
+            return "a string with an angular size unit, such as ``'2arcsec'``, or an astropy angle quantity"
 
     def __init__(self):
         options = (
             Number(),
             self.AngularSize(),
         )
-        super().__init__(*options, description="a number or a numeric string with valid size units")
+        super().__init__(
+            *options, description="a number (pixels), a string with an angular size unit, or an astropy angle quantity"
+        )
 
 
 class Coordinate(Union):
-    """A representation of a world coordinate or image coordinate. Can be a number, a string in H:M:S or D:M:S format, or a numeric string with degree units. A number is assumed to be a pixel value. Validates strings using :obj:`carta.util.WorldCoordinate`."""
+    """A representation of a world coordinate or image coordinate.
 
-    class WorldCoordinate(String):
-        """Helper validator class which uses :obj:`carta.util.WorldCoordinate` to validate strings."""
+    A number is a pixel position. A world coordinate can be a string with a unit, such as ``"187.5deg"``, ``"12h30m00s"``, ``"-30d00m00s"`` or ``"12:30:00"``; a :obj:`carta.units.WorldValue` returned by another method; or an astropy angle quantity. Strings without a unit are not accepted. Validates strings using :obj:`carta.units.world_string_degrees`.
+    """
+
+    class WorldCoordinate(Parameter):
+        """Helper validator class which accepts a single world coordinate."""
 
         def validate(self, value, parent):
             """Check if the value can be parsed as a world coordinate.
 
             See :obj:`carta.validation.Parameter.validate` for general information about this method.
             """
-            super().validate(value, parent)
-            if not WorldCoordinate.valid(value):
+            if not is_world_value(value):
                 raise ValueError(f"{value} is not a world coordinate.")
+
+        @property
+        def description(self):
+            """A human-readable description of this parameter descriptor.
+
+            Returns
+            -------
+            string
+                The description.
+            """
+            return "a world coordinate string with a unit, a ``WorldValue``, or an astropy angle quantity"
 
     def __init__(self):
         options = (
@@ -967,16 +997,40 @@ class Coordinate(Union):
             self.WorldCoordinate(),
         )
         super().__init__(
-            *options, description="a number, a string in H:M:S or D:M:S format, or a numeric string with degree units"
+            *options,
+            description="a number (pixels), a world coordinate string with a unit such as ``'12h30m00s'`` or ``'187.5deg'``, a ``WorldValue``, or an astropy angle quantity",
         )
 
 
+class SkyCoordParameter(Parameter):
+    """A scalar astropy ``SkyCoord``. astropy is optional, so the object is recognised by its attributes."""
+
+    def validate(self, value, parent):
+        """Check if the value is a scalar ``SkyCoord``.
+
+        See :obj:`carta.validation.Parameter.validate` for general information about this method.
+        """
+        if not is_skycoord(value):
+            raise TypeError(f"{value} is not a SkyCoord.")
+
+    @property
+    def description(self):
+        """A human-readable description of this parameter descriptor.
+
+        Returns
+        -------
+        string
+            The description.
+        """
+        return "an astropy ``SkyCoord``"
+
+
 class Point(Union):
-    """A pair of numbers, WCS coordinate strings, or angular size strings, as an iterable with two values (which will be evaluated as ``x`` and ``y`` values in that order). Numbers will be interpreted as pixel values.
+    """A pair of numbers, world coordinates, or angular sizes, as an iterable with two values (which will be evaluated as ``x`` and ``y`` values in that order). Numbers will be interpreted as pixel values. A world coordinate point can also be a single astropy ``SkyCoord``.
 
     More fine-grained combinations of value options (numeric only, world coordinate only, angular size only, any coordinate, any size) are provided as local classes which may also be used individually.
 
-    The two values must always match (numbers, string coordinates and string sizes can't be mixed).
+    The two values must always match (pixel values, world coordinates and angular sizes can't be mixed).
     """
 
     class NumericPoint(Union):
@@ -987,18 +1041,21 @@ class Point(Union):
             super().__init__(*options, description="a pair of numbers")
 
     class WorldCoordinatePoint(Union):
-        """A pair of WCS coordinate strings."""
+        """A pair of world coordinates, or a single astropy ``SkyCoord``."""
 
         def __init__(self):
-            options = (IterableOf(Coordinate.WorldCoordinate(), min_size=2, max_size=2),)
-            super().__init__(*options, description="a pair of coordinate strings")
+            options = (
+                IterableOf(Coordinate.WorldCoordinate(), min_size=2, max_size=2),
+                SkyCoordParameter(),
+            )
+            super().__init__(*options, description="a pair of world coordinates, or a SkyCoord")
 
     class AngularSizePoint(Union):
-        """A pair of angular size strings."""
+        """A pair of angular sizes."""
 
         def __init__(self):
             options = (IterableOf(Size.AngularSize(), min_size=2, max_size=2),)
-            super().__init__(*options, description="a pair of size strings")
+            super().__init__(*options, description="a pair of angular sizes with units")
 
     class CoordinatePoint(Union):
         """A pair of coordinates."""
@@ -1008,7 +1065,9 @@ class Point(Union):
                 Point.NumericPoint(),
                 Point.WorldCoordinatePoint(),
             )
-            super().__init__(*options, description="a pair of numbers or coordinate strings")
+            super().__init__(
+                *options, description="a pair of numbers (pixels), a pair of world coordinates, or a SkyCoord"
+            )
 
     class SizePoint(Union):
         """A pair of angular sizes."""
@@ -1018,7 +1077,7 @@ class Point(Union):
                 Point.NumericPoint(),
                 Point.AngularSizePoint(),
             )
-            super().__init__(*options, description="a pair of numbers or size strings")
+            super().__init__(*options, description="a pair of numbers (pixels) or a pair of angular sizes with units")
 
     def __init__(self):
         options = (
@@ -1026,7 +1085,45 @@ class Point(Union):
             self.WorldCoordinatePoint(),
             self.AngularSizePoint(),
         )
-        super().__init__(*options, description="a pair of numbers, coordinate strings, or size strings")
+        super().__init__(*options, description="a pair of numbers, world coordinates, or angular sizes, or a SkyCoord")
+
+
+class PhysicalQuantity(Parameter):
+    """A physical quantity with one documented unit, such as a rotation in degrees.
+
+    It accepts a plain number in the documented unit (unless strict units are enabled, see :obj:`carta.units.set_strict_units`), a string with a unit, or an astropy quantity. The method converts the value with :obj:`carta.units.QuantityKind.value_in_unit`.
+
+    Parameters
+    ----------
+    kind : :obj:`carta.units.QuantityKind`
+        The kind of quantity, such as :obj:`carta.units.ANGLE`.
+
+    Attributes
+    ----------
+    kind : :obj:`carta.units.QuantityKind`
+        The kind of quantity.
+    """
+
+    def __init__(self, kind):
+        self.kind = kind
+
+    def validate(self, value, parent):
+        """Check if the value can be converted to the documented unit.
+
+        See :obj:`carta.validation.Parameter.validate` for general information about this method.
+        """
+        self.kind.value_in_unit(value)
+
+    @property
+    def description(self):
+        """A human-readable description of this parameter descriptor.
+
+        Returns
+        -------
+        string
+            The description.
+        """
+        return self.kind.description
 
 
 class Attr(str):

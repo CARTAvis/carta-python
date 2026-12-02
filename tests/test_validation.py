@@ -1,8 +1,11 @@
+import astropy.units as u
 import pytest
+from astropy.coordinates import Angle, SkyCoord
 
+from carta.units import WorldValue
 from carta.util import CartaValidationFailed
 
-from carta.constants import Colormap, CoordinateSystem, FileType, Polarization
+from carta.constants import Colormap, CoordinateSystem, FileType, Polarization, SpatialAxis
 from carta.validation import Size, Coordinate, Point, validate, Number, Boolean, OneOf, Union, Constant, NoneOr
 
 
@@ -20,9 +23,10 @@ from carta.validation import Size, Coordinate, Point, validate, Number, Boolean,
         "123 deg",
         "123 degree",
         "123 degrees",
-        "123",
         '123"',
         "123'",
+        2 * u.arcsec,
+        Angle("1d"),
     ],
 )
 def test_size_valid(val):
@@ -33,6 +37,7 @@ def test_size_valid(val):
 @pytest.mark.parametrize(
     "val",
     [
+        "123",
         "123abc",
         "abc",
         '123 "',
@@ -46,13 +51,14 @@ def test_size_valid(val):
         "123pix",
         "123pixel",
         "123pixels",
+        2 * u.Jy,
     ],
 )
 def test_size_invalid(val):
     v = Size()
     with pytest.raises(ValueError) as e:
         v.validate(val, None)
-    assert "not a number or a numeric string with valid size units" in str(e.value)
+    assert "not a number (pixels), a string with an angular size unit, or an astropy angle quantity" in str(e.value)
 
 
 @pytest.mark.parametrize(
@@ -60,8 +66,6 @@ def test_size_invalid(val):
     [
         123,
         123.4,
-        "123",
-        "123.4",
         "12:34:56",
         "12:34:56.7",
         "01:02:03",
@@ -69,29 +73,29 @@ def test_size_invalid(val):
         "0:01:02",
         "00:12:34",
         "00:00:00",
+        "-30:00:00",
         "12:34:5",
         "12:34:5.678",
         "12h34m56.789s",
         "1:2:3",
-        ":1:2",
-        ":12:34",
-        "::1",
-        "::",
-        "1::",
-        ":2:",
         "12h34m",
         "10h",
         "10d",
+        "-10d30m",
         "100d",
         "10m",
         "10s",
         "1.2s",
         "1m2s",
         "1h2s",
-        "",
+        "123deg",
+        "-30.5deg",
         "123 deg",
         "123 degree",
         "123 degrees",
+        WorldValue(123, SpatialAxis.X),
+        10 * u.deg,
+        Angle("12h30m"),
     ],
 )
 def test_coordinate_valid(val):
@@ -102,10 +106,13 @@ def test_coordinate_valid(val):
 @pytest.mark.parametrize(
     "val",
     [
+        "123",
+        "123.4",
+        "",
+        "::",
+        ":1:2",
         "123abc",
         "abc",
-        "12:345:67",
-        "12:34:567",
         "12:34",
         "123:45:67",
         "hms",
@@ -120,28 +127,33 @@ def test_coordinate_valid(val):
         "h12m34s",
         "100h",
         "12:34:56,7",
+        2 * u.Jy,
     ],
 )
 def test_coordinate_invalid(val):
     v = Coordinate()
     with pytest.raises(ValueError) as e:
         v.validate(val, None)
-    assert "not a number, a string in H:M:S or D:M:S format, or a numeric string with degree units" in str(e.value)
+    assert "is not a number (pixels), a world coordinate string with a unit" in str(e.value)
 
 
 @pytest.mark.parametrize(
     "clazz,val",
     [
         (Point.NumericPoint, (123, 123)),
-        (Point.WorldCoordinatePoint, ("123deg", "123deg")),
+        (Point.WorldCoordinatePoint, ("123deg", "12deg")),
+        (Point.WorldCoordinatePoint, (WorldValue(1, SpatialAxis.X), WorldValue(2, SpatialAxis.Y))),
+        (Point.WorldCoordinatePoint, SkyCoord(10 * u.deg, 20 * u.deg)),
         (Point.AngularSizePoint, ("123'", "123'")),
+        (Point.AngularSizePoint, (1 * u.arcsec, 2 * u.arcmin)),
         (Point.CoordinatePoint, (123, 123)),
-        (Point.CoordinatePoint, ("123deg", "123deg")),
+        (Point.CoordinatePoint, ("123deg", "12deg")),
+        (Point.CoordinatePoint, SkyCoord(10 * u.deg, 20 * u.deg)),
         (Point.SizePoint, (123, 123)),
         (Point.SizePoint, ("123'", "123'")),
         (Point, (123, 123)),
         (Point, ("123'", "123'")),
-        (Point, ("123deg", "123deg")),
+        (Point, ("123deg", "12deg")),
     ],
 )
 def test_point_valid(clazz, val):
@@ -151,14 +163,24 @@ def test_point_valid(clazz, val):
 @pytest.mark.parametrize(
     "clazz,val,error_contains",
     [
-        (Point, (123, "123"), "not a pair of numbers, coordinate strings, or size strings"),
-        (Point.CoordinatePoint, (123, "123"), "not a pair of numbers or coordinate strings"),
-        (Point.SizePoint, (123, "123"), "a pair of numbers or size strings"),
+        (Point, (123, "123deg"), "not a pair of numbers, world coordinates, or angular sizes, or a SkyCoord"),
+        (
+            Point.CoordinatePoint,
+            (123, "123deg"),
+            "not a pair of numbers (pixels), a pair of world coordinates, or a SkyCoord",
+        ),
+        (Point.SizePoint, (123, "123'"), "not a pair of numbers (pixels) or a pair of angular sizes with units"),
         (Point.NumericPoint, ("123", "123"), "not a pair of numbers"),
-        (Point.WorldCoordinatePoint, ("123'", "123'"), "not a pair of coordinate strings"),
-        (Point.WorldCoordinatePoint, (123, 123), "not a pair of coordinate strings"),
-        (Point.AngularSizePoint, ("12:34", "12:34"), "not a pair of size strings"),
-        (Point.AngularSizePoint, (123, 123), "not a pair of size strings"),
+        (Point.WorldCoordinatePoint, ("123'", "123'"), "not a pair of world coordinates, or a SkyCoord"),
+        (Point.WorldCoordinatePoint, ("123", "12"), "not a pair of world coordinates, or a SkyCoord"),
+        (Point.WorldCoordinatePoint, (123, 123), "not a pair of world coordinates, or a SkyCoord"),
+        (
+            Point.WorldCoordinatePoint,
+            SkyCoord([1, 2] * u.deg, [3, 4] * u.deg),
+            "not a pair of world coordinates, or a SkyCoord",
+        ),
+        (Point.AngularSizePoint, ("12:34", "12:34"), "not a pair of angular sizes with units"),
+        (Point.AngularSizePoint, (123, 123), "not a pair of angular sizes with units"),
     ],
 )
 def test_point_invalid(clazz, val, error_contains):

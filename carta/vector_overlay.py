@@ -1,8 +1,10 @@
 """This module contains functionality for interacting with the vector overlay of an image. The class in this module should not be instantiated directly. When an image object is created, a vector overlay object is automatically created as a property."""
 
+from .units import ANGLE, FLUX_DENSITY_PER_BEAM, FLUX_DENSITY_PER_PIXEL
 from .util import logger, Macro, BasePathMixin
 from .constants import Colormap, VectorOverlaySource, Polarization, Auto
 from .validation import (
+    PhysicalQuantity,
     validate,
     Number,
     Color,
@@ -45,11 +47,11 @@ class VectorOverlay(BasePathMixin):
             Number(min=1, step=1),
             Boolean(),
             Boolean(),
-            Number(),
+            PhysicalQuantity(FLUX_DENSITY_PER_PIXEL),
             OneOf(Polarization.I, Polarization.PLINEAR),
             Boolean(),
-            Number(),
-            Number(),
+            PhysicalQuantity(FLUX_DENSITY_PER_BEAM),
+            PhysicalQuantity(FLUX_DENSITY_PER_BEAM),
         )
     )
     def configure(
@@ -112,6 +114,12 @@ class VectorOverlay(BasePathMixin):
             u_error,
         )
         if any(a is not None for a in args):
+            if threshold is not None:
+                threshold = FLUX_DENSITY_PER_PIXEL.value_in_unit(threshold)
+            if q_error is not None:
+                q_error = FLUX_DENSITY_PER_BEAM.value_in_unit(q_error)
+            if u_error is not None:
+                u_error = FLUX_DENSITY_PER_BEAM.value_in_unit(u_error)
             # Boolean() also accepts 0 and 1, so send real booleans to the frontend.
             fractional_intensity, threshold_enabled, debiasing = (
                 None if value is None else bool(value) for value in (fractional_intensity, threshold_enabled, debiasing)
@@ -158,7 +166,12 @@ class VectorOverlay(BasePathMixin):
         self.call_action("setThickness", thickness)
 
     @requires_any_argument()
-    @validate(*all_optional(Union(Number(), Constant(Auto)), Union(Number(), Constant(Auto))))
+    @validate(
+        *all_optional(
+            Union(Constant(Auto), PhysicalQuantity(FLUX_DENSITY_PER_PIXEL)),
+            Union(Constant(Auto), PhysicalQuantity(FLUX_DENSITY_PER_PIXEL)),
+        )
+    )
     def set_intensity_range(self, intensity_min=None, intensity_max=None):
         """Set the vector overlay intensity range.
 
@@ -174,11 +187,15 @@ class VectorOverlay(BasePathMixin):
                 intensity_min = self.macro("", "intensityMin")
             elif intensity_min is Auto.AUTO:
                 intensity_min = Macro.UNDEFINED
+            else:
+                intensity_min = FLUX_DENSITY_PER_PIXEL.value_in_unit(intensity_min)
 
             if intensity_max is None:
                 intensity_max = self.macro("", "intensityMax")
             elif intensity_max is Auto.AUTO:
                 intensity_max = Macro.UNDEFINED
+            else:
+                intensity_max = FLUX_DENSITY_PER_PIXEL.value_in_unit(intensity_max)
 
             self.call_action("setIntensityRange", intensity_min, intensity_max)
 
@@ -195,7 +212,7 @@ class VectorOverlay(BasePathMixin):
         """
         self.call_action("setLengthRange", length_min, length_max)
 
-    @validate(Number())
+    @validate(PhysicalQuantity(ANGLE))
     def set_rotation_offset(self, rotation_offset):
         """Set the vector overlay rotation offset.
 
@@ -204,7 +221,7 @@ class VectorOverlay(BasePathMixin):
         rotation_offset : {0}
             The rotation offset in degrees. The initial value is ``0``.
         """
-        self.call_action("setRotationOffset", rotation_offset)
+        self.call_action("setRotationOffset", ANGLE.value_in_unit(rotation_offset))
 
     @validate(Color())
     def set_color(self, color):
