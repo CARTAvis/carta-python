@@ -536,7 +536,9 @@ After:
     session.open_image("cube.fits", append=True)
 
 ``Session.open_as_color_blending`` takes the same ``append`` parameter, and
-combines only the files it opens.
+combines only the files it opens. With ``append=True`` the images which were
+already open are kept, but the first new image becomes the spatial reference,
+as in 1.x.
 
 Using a session in a ``with`` statement
 ---------------------------------------
