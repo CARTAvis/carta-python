@@ -94,7 +94,7 @@ class Job:
         float
             The progress.
         """
-        return self.state().get("progress", 0)
+        return self.state().get("progress") or 0
 
     @property
     def error(self):
