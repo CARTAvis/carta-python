@@ -972,3 +972,10 @@ def test_global_effective_coordinate_system(overlay, component_get_value, value,
     mock_get_value = component_get_value(O.GLOBAL, value)
     assert overlay.global_.effective_coordinate_system == expected
     mock_get_value.assert_called_with("explicitSystem")
+
+
+def test_header_sky_system_reads_the_frontend_defaults(session, mocker):
+    values = {"defaultSystem": "FK5", "defaultEquinox": "1975.0007435379207", "defaultEpoch": "1975.0"}
+    get_value = mocker.patch.object(session.wcs.global_, "get_value", side_effect=values.__getitem__)
+    assert session.wcs.global_._header_sky_system() == ("FK5", "1975.0007435379207", "1975.0")
+    assert get_value.call_count == 3

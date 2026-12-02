@@ -118,7 +118,9 @@ class View(ABC):
         Raises
         ------
         CartaValidationFailed
-            If a mix of image and world coordinates is provided, if *y* is missing or given with a ``SkyCoord``, if world coordinates are provided and the image has no valid WCS information, or if a world coordinate cannot be converted or has no position in the image.
+            If a mix of image and world coordinates is provided, if *y* is missing or given with a ``SkyCoord``, if image coordinates are not finite numbers, if world coordinates are provided and the image has no valid WCS information, or if a world coordinate cannot be converted or has no position in the image.
+        CartaActionFailed
+            If the frontend does not accept the center.
         """
         if is_skycoord(x):
             if y is not None:
