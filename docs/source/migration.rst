@@ -110,6 +110,11 @@ What's new in 2.0
   DPI written into the file. ``Image.export_channels`` exports one file per
   channel. ``Session.set_view_size``, ``Session.view_size`` and
   ``Session.device_pixel_ratio`` set and read the size of the view.
+  With ``width`` or ``height`` the zoom is scaled with the view, so the file
+  shows the same field as the screen.
+* ``Chrome`` accepts path objects, such as ``pathlib.Path``, for
+  ``browser_path`` and ``driver_path``. ``options`` must be a list or a
+  tuple; a generator is refused.
 * **Breaking:** a headless ``Chrome()`` has a fixed window size
   (1920 x 1080), a device pixel ratio of 1, hidden scroll bars, the sRGB
   color profile, ANGLE for WebGL and the light color scheme, so that exported

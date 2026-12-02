@@ -3,9 +3,12 @@
 Use :obj:`carta.session.Session.export_png` to export a figure, and :obj:`carta.image.Image.export_channels` to export one figure per channel.
 """
 
+import os
 import struct
 import zlib
 from dataclasses import dataclass
+
+from .util import CartaValidationFailed
 
 CM_PER_INCH = 2.54
 """The number of centimetres in an inch."""
@@ -184,3 +187,12 @@ def png_dpi(data):
             if unit == 1:
                 return x * CM_PER_INCH / 100
     return None
+
+
+def _check_output_directory(path):
+    """Raise :obj:`carta.util.CartaValidationFailed` if the directory of an output file does not exist."""
+    if not path:
+        raise CartaValidationFailed("The output path is empty.")
+    directory = os.path.dirname(os.path.abspath(path))
+    if not os.path.isdir(directory):
+        raise CartaValidationFailed(f"The directory {directory!r} does not exist. Create it before exporting.")

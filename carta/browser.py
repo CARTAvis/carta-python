@@ -1,5 +1,6 @@
 """This module provides browser objects which can be used to create new sessions. It depends on the ``selenium`` library. The desired browser and its corresponding web driver also have to be installed."""
 
+import os
 import time
 
 try:
@@ -27,7 +28,7 @@ from .constants import VersionMismatchAction
 from .util import CartaBadSession
 from .session import Session
 from .token import _ANY_TOKEN, _BACKEND_TOKEN
-from .validation import validate, String, Number, Constant, Boolean, NoneOr, InstanceOf, IterableOf, OneOf
+from .validation import validate, String, Number, Constant, Boolean, NoneOr, InstanceOf, IterableOf, OneOf, LocalPath
 
 
 def _require_selenium():
@@ -291,9 +292,9 @@ class Chrome(Browser):
     ----------
     headless : boolean, optional
         Run the browser headless (this is the default).
-    browser_path : string, optional
+    browser_path : string or path object, optional
         A path to a custom chrome or chromium executable.
-    driver_path : string, optional
+    driver_path : string or path object, optional
         A path to a custom chromedriver executable.
     options : iterable, optional
         Additional options. A list of strings, one per option (``--option`` or ``--option=argument``). They are added after the options set by this class, so they can override them.
@@ -309,8 +310,8 @@ class Chrome(Browser):
 
     @validate(
         Boolean(),
-        NoneOr(String()),
-        NoneOr(String()),
+        NoneOr(LocalPath()),
+        NoneOr(LocalPath()),
         IterableOf(String()),
         IterableOf(Number(min=1, step=1), min_size=2, max_size=2),
         Number(min=0, interval=Number.EXCLUDE),
@@ -333,7 +334,7 @@ class Chrome(Browser):
         for opt in self._options(headless, window_size, device_scale_factor, software_rendering):
             chrome_options.add_argument(opt)
         if browser_path:
-            chrome_options.binary_location = browser_path
+            chrome_options.binary_location = os.fspath(browser_path)
         for opt in options:
             chrome_options.add_argument(opt)
 
@@ -344,7 +345,7 @@ class Chrome(Browser):
         # Selenium 4.10 removed the executable_path argument; the driver path
         # is now given to a Service object.
         if driver_path:
-            kwargs["service"] = Service(executable_path=driver_path)
+            kwargs["service"] = Service(executable_path=os.fspath(driver_path))
 
         super().__init__(webdriver.Chrome, **kwargs)
 

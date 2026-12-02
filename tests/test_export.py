@@ -65,8 +65,10 @@ def test_export_result_size_cm():
 class FakeFrontend:
     """Pretends to be the frontend for export calls."""
 
-    def __init__(self, png, pixel_ratio=1, image_ratio=1, view=(500, 400), lowered_ratio=None):
+    def __init__(self, png, pixel_ratio=1, image_ratio=1, view=(500, 400), lowered_ratio=None, zooms=None):
         self.png = png
+        # Image ID -> [zoom, ID of the spatial reference or None]
+        self.frames = {0: [2.0, None]} if zooms is None else zooms
         self.values = {
             "pixelRatio": pixel_ratio * image_ratio,
             "imageRatio": image_ratio,
@@ -78,9 +80,16 @@ class FakeFrontend:
         self.calls = []
 
     def get_value(self, path, return_path=None):
+        if path == "frameNames":
+            return list(self.frames)
+        if path.startswith("frameMap["):
+            frame = self.frames[int(path[9 : path.index("]")])]
+            return frame[0] if path.endswith(".zoomLevel") else frame[1]
         return self.values[path]
 
     def call_action(self, path, *args, **kwargs):
+        if path.endswith(".setZoom"):
+            self.frames[int(path[9 : path.index("]")])][0] = args[0]
         self.calls.append((path, *args))
         if path == "setImageRatio":
             ratio = args[0]
@@ -212,9 +221,10 @@ def test_export_png_restores_settings_when_export_fails(mocker, session, fronten
     with pytest.raises(CartaValidationFailed, match="boom"):
         session.export_png(str(tmp_path / "out.png"), width=100, scale=2)
 
-    assert fake.calls[-3:] == [
+    assert fake.calls[-4:] == [
         ("setImageRatio", 1),
         ("setIsExportingImage", False),
+        ("frameMap[0].setZoom", 2.0, True),
         ("setImageViewDimensions", 500, 400),
     ]
 
@@ -249,16 +259,17 @@ def channel_image(mocker, image):
     return image, make_active, set_channel, export_png
 
 
-def test_export_channels(mocker, channel_image):
+def test_export_channels(mocker, channel_image, tmp_path):
     image, make_active, set_channel, export_png = channel_image
 
-    results = image.export_channels("out/c{channel:02d}.png", [0, 3], scale=2, dpi=300)
+    pattern = str(tmp_path / "c{channel:02d}.png")
+    results = image.export_channels(pattern, [0, 3], scale=2, dpi=300)
 
-    assert results == ["out/c00.png", "out/c03.png"]
+    assert results == [pattern.format(channel=0), pattern.format(channel=3)]
     make_active.assert_called_once_with()
     assert set_channel.call_args_list == [mocker.call(0), mocker.call(3), mocker.call(2)]
     export_png.assert_called_with(
-        "out/c03.png",
+        pattern.format(channel=3),
         scale=2,
         width=None,
         height=None,
@@ -375,3 +386,75 @@ def test_export_channels_accepts_a_path_object(channel_image, tmp_path):
     image, _, _, export_png = channel_image
     image.export_channels(tmp_path / "c{channel}.png", [1])
     assert export_png.call_args.args[0] == str(tmp_path / "c1.png")
+
+
+def test_export_png_with_width_keeps_the_field_of_view(session, frontend, tmp_path):
+    fake = frontend(make_png(250, 200), view=(500, 400), zooms={0: [2.0, None], 1: [3.0, 0]})
+    session.export_png(str(tmp_path / "out.png"), width=250)
+    zoom_calls = [c for c in fake.calls if c[0].endswith(".setZoom")]
+    # Image 1 is matched to image 0 and follows it, so only image 0 is changed.
+    assert zoom_calls == [("frameMap[0].setZoom", 1.0, True), ("frameMap[0].setZoom", 2.0, True)]
+    assert fake.frames[0][0] == 2.0
+
+
+def test_export_png_with_only_height(session, frontend, tmp_path):
+    fake = frontend(make_png(250, 200), view=(500, 400))
+    session.export_png(str(tmp_path / "out.png"), height=200)
+    assert ("setImageViewDimensions", 250, 200) in fake.calls
+
+
+def test_export_png_view_size_uses_the_device_pixel_ratio(session, frontend, tmp_path):
+    fake = frontend(make_png(1000, 800), pixel_ratio=2, image_ratio=3, view=(500, 400))
+    session.export_png(str(tmp_path / "out.png"), width=1000, scale=1)
+    assert ("setImageViewDimensions", 500, 400) in fake.calls
+
+
+def test_export_png_keeps_the_original_error_when_restoring_fails(mocker, session, frontend, tmp_path):
+    fake = frontend(make_png(10, 10))
+    original = fake.call_action
+
+    def failing(path, *args, **kwargs):
+        if path == "waitForImageData":
+            raise CartaValidationFailed("boom")
+        if path == "setIsExportingImage" and args == (False,):
+            raise CartaActionFailed("restore failed")
+        return original(path, *args, **kwargs)
+
+    mocker.patch.object(session, "call_action", side_effect=failing)
+    with pytest.raises(CartaValidationFailed, match="boom"):
+        session.export_png(str(tmp_path / "out.png"), scale=2)
+    assert ("setImageRatio", 1) in fake.calls
+
+
+def test_export_png_refuses_a_view_larger_than_webgl_can_draw(session, frontend, tmp_path):
+    fake = frontend(make_png(1, 1), view=(500, 400))
+    session._browser.driver.execute_script.return_value = 4096
+    with pytest.raises(CartaValidationFailed, match="at most 4096"):
+        session.export_png(str(tmp_path / "out.png"), width=5000)
+    assert not any(c[0] == "setImageViewDimensions" for c in fake.calls)
+
+
+def test_export_png_reports_an_empty_data_url(mocker, session, frontend, tmp_path):
+    fake = frontend(make_png(1, 1))
+    original = fake.call_action
+    mocker.patch.object(
+        session,
+        "call_action",
+        side_effect=lambda path, *a, **k: "data:," if path == "getImageDataUrl" else original(path, *a, **k),
+    )
+    with pytest.raises(CartaValidationFailed, match="too large"):
+        session.export_png(str(tmp_path / "out.png"))
+
+
+def test_export_png_checks_the_directory_first(session, frontend, tmp_path):
+    fake = frontend(make_png(1, 1))
+    with pytest.raises(CartaValidationFailed, match="does not exist"):
+        session.export_png(str(tmp_path / "missing" / "out.png"))
+    assert fake.calls == []
+
+
+def test_lowered_scale_warning_points_at_the_caller(session, frontend, tmp_path):
+    frontend(make_png(500, 400), lowered_ratio=1)
+    with pytest.warns(UserWarning) as record:
+        session.export_png(str(tmp_path / "out.png"), scale=2)
+    assert record[0].filename == __file__

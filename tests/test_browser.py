@@ -571,3 +571,11 @@ def test_chrome_rejects_invalid_settings(browser_module, chrome_driver, kwargs):
     with pytest.raises(CartaValidationFailed):
         browser_module.Chrome(**kwargs)
     chrome_driver.assert_not_called()
+
+
+def test_chrome_accepts_path_objects(browser_module, chrome_driver, mocker):
+    from pathlib import Path
+
+    service = mocker.patch.object(browser_module, "Service")
+    browser_module.Chrome(driver_path=Path("/opt/chromedriver"), browser_path=Path("/opt/chrome"))
+    service.assert_called_once_with(executable_path="/opt/chromedriver")

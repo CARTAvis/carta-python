@@ -17,6 +17,7 @@ from .constants import (
     SpectralUnit,
 )
 from .view import View
+from .export import _check_output_directory
 from .util import Macro, cached, BasePathMixin, CartaScriptingException, CartaValidationFailed, Point as Pt
 from .units import (
     WorldValue,
@@ -581,13 +582,14 @@ class Image(View, BasePathMixin):
         path_pattern = os.fspath(path_pattern)
         try:
             distinct = path_pattern.format(channel=0) != path_pattern.format(channel=1)
-        except (KeyError, IndexError, ValueError) as e:
+        except (KeyError, IndexError, ValueError, AttributeError, TypeError) as e:
             raise CartaValidationFailed(f"path_pattern can only contain the {{channel}} field: {e}") from e
         if not distinct:
             raise CartaValidationFailed(
                 "path_pattern must contain {channel}, so that each channel is written to its own file."
             )
-        channels = list(range(self.depth)) if channels is None else list(channels)
+        channels = list(range(self.depth)) if channels is None else [int(channel) for channel in channels]
+        _check_output_directory(path_pattern.format(channel=channels[0] if channels else 0))
         if any(channel >= self.depth for channel in channels):
             raise CartaValidationFailed(
                 f"The image has {self.depth} channels; channel numbers must be smaller than that."
