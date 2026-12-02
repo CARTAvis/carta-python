@@ -193,6 +193,15 @@ class VersionMismatchAction(CartaPythonEnum, StrEnum):
     ERROR = "error"
 
 
+class JobStatus(CartaPythonEnum, StrEnum):
+    """The status of a job which runs in the frontend, such as making moment images. See :obj:`carta.jobs.Job`."""
+
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
 Scaling = _registered_enum(
     FrontendEnum,
     IntEnum,

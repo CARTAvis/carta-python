@@ -169,6 +169,38 @@ class CartaMissingResponse(CartaBadResponse):
     pass
 
 
+class CartaJobFailed(CartaScriptingException):
+    """A job which runs in the frontend failed. See :obj:`carta.jobs.Job`.
+
+    Parameters
+    ----------
+    *args
+        Positional arguments passed to :class:`Exception`.
+    job : :obj:`carta.jobs.Job`, optional
+        The job which failed.
+    frontend_message : str, optional
+        The reason given by the frontend, if any.
+
+    Attributes
+    ----------
+    job : :obj:`carta.jobs.Job` or None
+        The job which failed.
+    frontend_message : str or None
+        The reason given by the frontend.
+    """
+
+    def __init__(self, *args, job=None, frontend_message=None):
+        super().__init__(*args)
+        self.job = job
+        self.frontend_message = frontend_message
+
+
+class CartaJobCancelled(CartaJobFailed):
+    """A job which runs in the frontend was cancelled, by the script or by the user in the GUI. See :obj:`carta.jobs.Job`."""
+
+    pass
+
+
 class Macro:
     """A placeholder for a target and a variable which will be evaluated dynamically by the frontend.
 

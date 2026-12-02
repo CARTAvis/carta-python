@@ -1,0 +1,164 @@
+import pytest
+
+from carta.constants import JobStatus
+from carta.jobs import Job, finish
+from carta.util import CartaBadResponse, CartaJobCancelled, CartaJobFailed, CartaTimeout, CartaValidationFailed
+
+
+class FakeFrontend:
+    """Returns a sequence of job states, and records cancellations."""
+
+    def __init__(self, *states):
+        self.states = list(states)
+        self.requests = 0
+        self.cancelled = 0
+
+    def fetch(self):
+        self.requests += 1
+        state = self.states[0] if len(self.states) == 1 else self.states.pop(0)
+        return dict(state)
+
+    def cancel(self):
+        self.cancelled += 1
+
+
+def running(progress=0.0):
+    return {"status": "running", "progress": progress, "error": None}
+
+
+def done(result="result"):
+    return {"status": "done", "progress": 1, "error": None, "result": result}
+
+
+@pytest.fixture
+def sleeps(mocker):
+    """Replace time.sleep and time.monotonic, so that waiting takes no time."""
+    clock = {"now": 0.0}
+    calls = []
+
+    def sleep(seconds):
+        calls.append(seconds)
+        clock["now"] += seconds
+
+    mocker.patch("carta.jobs.time.sleep", side_effect=sleep)
+    mocker.patch("carta.jobs.time.monotonic", side_effect=lambda: clock["now"])
+    return calls
+
+
+def make_job(frontend, **kwargs):
+    return Job(7, frontend.fetch, frontend.cancel, kind="test", **kwargs)
+
+
+def test_properties():
+    frontend = FakeFrontend(running(0.25))
+    job = make_job(frontend)
+    assert job.status is JobStatus.RUNNING
+    assert job.progress == 0.25
+    assert job.error is None
+    assert not job.done
+    assert repr(job) == "Job(kind='test', job_id=7)"
+
+
+def test_wait_returns_converted_result(sleeps):
+    frontend = FakeFrontend(running(0.1), running(0.5), done([1, 2]))
+    job = make_job(frontend, convert_result=lambda result: [x * 10 for x in result])
+    assert job.wait() == [10, 20]
+    assert frontend.requests == 3
+
+
+def test_wait_backs_off_up_to_the_maximum(sleeps):
+    frontend = FakeFrontend(*[running()] * 8, done())
+    make_job(frontend).wait()
+    assert sleeps == [0.2, 0.4, 0.8, 1.6, 2.0, 2.0, 2.0, 2.0]
+
+
+def test_wait_with_fixed_poll_interval(sleeps):
+    frontend = FakeFrontend(running(), running(), done())
+    make_job(frontend).wait(poll_interval=0.5)
+    assert sleeps == [0.5, 0.5]
+
+
+def test_wait_reports_progress(sleeps):
+    frontend = FakeFrontend(running(0.0), running(0.0), running(0.5), done())
+    progress = []
+    make_job(frontend).wait(on_progress=progress.append)
+    assert progress == [0.0, 0.5, 1]
+
+
+def test_wait_times_out_without_cancelling(sleeps):
+    frontend = FakeFrontend(running())
+    job = make_job(frontend)
+    with pytest.raises(CartaTimeout, match="still running after 1 seconds. It was not cancelled") as e:
+        job.wait(timeout=1)
+    assert isinstance(e.value, TimeoutError)
+    assert frontend.cancelled == 0
+    assert sum(sleeps) == pytest.approx(1)
+
+
+def test_wait_on_failed_job():
+    frontend = FakeFrontend({"status": "failed", "progress": 0, "error": "Out of memory"})
+    job = make_job(frontend)
+    with pytest.raises(CartaJobFailed, match="The test job 7 failed: Out of memory.") as e:
+        job.wait()
+    assert e.value.job is job
+    assert e.value.frontend_message == "Out of memory"
+    assert not isinstance(e.value, CartaJobCancelled)
+
+
+def test_wait_on_failed_job_without_reason():
+    frontend = FakeFrontend({"status": "failed", "progress": 0})
+    with pytest.raises(CartaJobFailed, match="no reason was given"):
+        make_job(frontend).wait()
+
+
+def test_wait_on_cancelled_job():
+    frontend = FakeFrontend({"status": "cancelled", "progress": 0, "error": None})
+    with pytest.raises(CartaJobCancelled, match="was cancelled"):
+        make_job(frontend).wait()
+
+
+@pytest.mark.parametrize("state", [{"status": "unknown"}, {"progress": 1}, {"status": None}])
+def test_unknown_status(state):
+    frontend = FakeFrontend(state)
+    with pytest.raises(CartaBadResponse, match="unknown status"):
+        make_job(frontend).status
+
+
+def test_cancel():
+    frontend = FakeFrontend(running())
+    make_job(frontend).cancel()
+    assert frontend.cancelled == 1
+
+
+def test_result_is_wait(sleeps):
+    frontend = FakeFrontend(running(), done("value"))
+    assert make_job(frontend).result() == "value"
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"timeout": 0}, {"timeout": -1}, {"poll_interval": 0}, {"on_progress": "not callable"}],
+)
+def test_wait_validates_parameters(kwargs):
+    frontend = FakeFrontend(running())
+    with pytest.raises(CartaValidationFailed):
+        make_job(frontend).wait(**kwargs)
+    assert frontend.requests == 0
+
+
+def test_finish_waits_by_default(sleeps):
+    frontend = FakeFrontend(running(), done("value"))
+    assert finish(make_job(frontend)) == "value"
+
+
+def test_finish_returns_the_job_without_waiting():
+    frontend = FakeFrontend(running())
+    job = make_job(frontend)
+    assert finish(job, wait=False) is job
+    assert frontend.requests == 0
+
+
+def test_finish_passes_the_timeout(sleeps):
+    frontend = FakeFrontend(running())
+    with pytest.raises(CartaTimeout):
+        finish(make_job(frontend), timeout=2)

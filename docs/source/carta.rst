@@ -18,9 +18,10 @@ the same objects as in the submodules, and are documented there:
   ``ContourDashMode``, ``CoordinateSystem``, ``FileType``, ``NumberFormat``,
   ``PaletteColor``, ``PanelMode``, ``Polarization``, ``RegionType``,
   ``Scaling``, ``SmoothingMode``, ``SpectralSystem``, ``SpectralType``,
-  ``SpectralUnit`` and ``VersionMismatchAction``
+  ``SpectralUnit``, ``JobStatus`` and ``VersionMismatchAction``
 * :obj:`carta.units.WorldValue`, :obj:`carta.units.set_strict_units` and
   :obj:`carta.units.strict_units`
+* :obj:`carta.jobs.Job` and :obj:`carta.constants.JobStatus`
 
 .. py:data:: __version__
    :type: str
@@ -80,6 +81,14 @@ carta.image module
    :show-inheritance:
    :inherited-members: BasePathMixin, ABC, object
    :exclude-members: CUSTOM_CLASS, view_class
+
+carta.jobs module
+-----------------
+
+.. automodule:: carta.jobs
+   :members:
+   :undoc-members:
+   :show-inheritance:
 
 carta.view module
 -----------------

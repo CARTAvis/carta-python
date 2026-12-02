@@ -1,0 +1,234 @@
+"""This module provides one model for work which runs in the frontend and can take a long time, such as making moment images, computing the statistics of a large cube or saving a file.
+
+A method which starts such work returns a :obj:`carta.jobs.Job`, or waits for it and returns its result. The job is created by the method; it should not be instantiated directly in scripts.
+"""
+
+import time
+
+from .constants import JobStatus
+from .util import CartaBadResponse, CartaJobCancelled, CartaJobFailed, CartaTimeout
+from .validation import validate, Callable, Number, NoneOr
+
+
+class Job:
+    """Work which runs in the frontend, such as making moment images.
+
+    A script can read the status and progress of the job, wait for it, or cancel it. Each request to the frontend is short, so waiting for a long job does not keep one HTTP request open.
+
+    Jobs are created by the methods which start them. Each kind of work supplies how its state is read and how it is cancelled, so that every kind of job behaves in the same way.
+
+    Parameters
+    ----------
+    job_id : integer
+        The ID of the job in the frontend.
+    fetch_state : callable
+        A function without parameters which returns the current state of the job as a dictionary with the keys ``"status"`` (a :obj:`carta.constants.JobStatus` value), ``"progress"`` (a number from 0 to 1), ``"error"`` (a string or ``None``) and ``"result"`` (the raw result once the job is done).
+    cancel : callable
+        A function without parameters which asks the frontend to cancel the job.
+    convert_result : callable, optional
+        A function which converts the raw result into the value returned by :obj:`carta.jobs.Job.wait`, for example into image objects. By default the raw result is returned.
+    kind : string, optional
+        A short description of the work, such as ``"moment images"``, used in messages.
+
+    Attributes
+    ----------
+    job_id : integer
+        The ID of the job in the frontend.
+    kind : string
+        A short description of the work.
+    """
+
+    POLL_START = 0.2
+    """The first interval between two status requests while waiting, in seconds."""
+    POLL_MAX = 2.0
+    """The longest interval between two status requests while waiting, in seconds."""
+
+    def __init__(self, job_id, fetch_state, cancel, convert_result=None, kind="job"):
+        self.job_id = job_id
+        self.kind = kind
+        self._fetch_state = fetch_state
+        self._cancel = cancel
+        self._convert_result = convert_result
+
+    def __repr__(self):
+        """A representation which shows the kind and the ID of the job."""
+        return f"Job(kind={self.kind!r}, job_id={self.job_id!r})"
+
+    def state(self):
+        """The current state of the job, as reported by the frontend.
+
+        Returns
+        -------
+        dict
+            A dictionary with the keys ``"status"``, ``"progress"``, ``"error"`` and ``"result"``.
+
+        Raises
+        ------
+        CartaBadResponse
+            If the state does not have a known status.
+        """
+        state = self._fetch_state()
+        try:
+            state["status"] = JobStatus(state["status"])
+        except (KeyError, TypeError, ValueError) as e:
+            raise CartaBadResponse(f"The {self.kind} job {self.job_id} has an unknown status: {state!r}.") from e
+        return state
+
+    @property
+    def status(self):
+        """The status of the job.
+
+        Returns
+        -------
+        :obj:`carta.constants.JobStatus`
+            The status.
+        """
+        return self.state()["status"]
+
+    @property
+    def progress(self):
+        """The progress of the job, from 0 to 1.
+
+        Returns
+        -------
+        float
+            The progress.
+        """
+        return self.state().get("progress", 0)
+
+    @property
+    def error(self):
+        """The reason why the job failed.
+
+        Returns
+        -------
+        string or None
+            The reason given by the frontend, or ``None`` if the job did not fail.
+        """
+        return self.state().get("error")
+
+    @property
+    def done(self):
+        """Whether the job has ended, successfully or not.
+
+        Returns
+        -------
+        boolean
+            Whether the job is no longer running.
+        """
+        return self.status != JobStatus.RUNNING
+
+    def cancel(self):
+        """Ask the frontend to cancel the job.
+
+        Nothing happens if the job has already ended. :obj:`carta.jobs.Job.wait` raises :obj:`carta.util.CartaJobCancelled` for a cancelled job.
+        """
+        self._cancel()
+
+    @validate(NoneOr(Number.POSITIVE), NoneOr(Number.POSITIVE), NoneOr(Callable()))
+    def wait(self, timeout=None, poll_interval=None, on_progress=None):
+        """Wait until the job ends, and return its result.
+
+        The status is read with short requests: first every 0.2 seconds, then less often, up to every 2 seconds, unless *poll_interval* is given.
+
+        Parameters
+        ----------
+        timeout : {0}
+            The longest time to wait, in seconds. By default there is no limit.
+        poll_interval : {1}
+            A fixed interval between two status requests, in seconds.
+        on_progress : {2}
+            A function which is called with the progress, a number from 0 to 1, whenever it changes, for example ``print``.
+
+        Returns
+        -------
+        object
+            The result of the job. Its form depends on the kind of job.
+
+        Raises
+        ------
+        CartaTimeout
+            If the job is still running after *timeout* seconds. The job is not cancelled; call :obj:`carta.jobs.Job.wait` again, or :obj:`carta.jobs.Job.cancel`.
+        CartaJobCancelled
+            If the job was cancelled.
+        CartaJobFailed
+            If the job failed. The exception has the frontend's reason as ``frontend_message``.
+        CartaBadResponse
+            If the frontend reports a state which cannot be read.
+        """
+        end = None if timeout is None else time.monotonic() + timeout
+        interval = poll_interval or self.POLL_START
+        last_progress = None
+        state = self.state()
+
+        while state["status"] == JobStatus.RUNNING:
+            progress = state.get("progress")
+            if on_progress is not None and progress is not None and progress != last_progress:
+                on_progress(progress)
+                last_progress = progress
+            if end is not None and time.monotonic() >= end:
+                raise CartaTimeout(
+                    f"The {self.kind} job {self.job_id} is still running after {timeout} seconds. "
+                    "It was not cancelled: call wait() again to keep waiting, or cancel() to stop it."
+                )
+            delay = interval if end is None else max(0, min(interval, end - time.monotonic()))
+            time.sleep(delay)
+            if poll_interval is None:
+                interval = min(interval * 2, self.POLL_MAX)
+            state = self.state()
+
+        if state["status"] == JobStatus.CANCELLED:
+            raise CartaJobCancelled(f"The {self.kind} job {self.job_id} was cancelled.", job=self)
+        if state["status"] == JobStatus.FAILED:
+            reason = state.get("error")
+            raise CartaJobFailed(
+                f"The {self.kind} job {self.job_id} failed: {reason or 'no reason was given'}.",
+                job=self,
+                frontend_message=reason,
+            )
+
+        if on_progress is not None and last_progress != 1:
+            on_progress(1)
+        result = state.get("result")
+        return result if self._convert_result is None else self._convert_result(result)
+
+    def result(self, timeout=None):
+        """Wait until the job ends, and return its result.
+
+        This is the same as :obj:`carta.jobs.Job.wait` with only a timeout.
+
+        Parameters
+        ----------
+        timeout : number, optional
+            The longest time to wait, in seconds. By default there is no limit.
+
+        Returns
+        -------
+        object
+            The result of the job.
+        """
+        return self.wait(timeout=timeout)
+
+
+def finish(job, wait=True, timeout=None):
+    """Return a job, or wait for it and return its result.
+
+    Methods which start a job use this, so that they all wait by default and accept the same ``wait`` and ``timeout`` parameters.
+
+    Parameters
+    ----------
+    job : :obj:`carta.jobs.Job`
+        The job.
+    wait : boolean
+        Whether to wait for the job. The default is ``True``.
+    timeout : number, optional
+        The longest time to wait, in seconds, if *wait* is ``True``.
+
+    Returns
+    -------
+    object
+        The result of the job if *wait* is ``True``, and otherwise the job.
+    """
+    if not wait:
+        return job
+    return job.wait(timeout=timeout)

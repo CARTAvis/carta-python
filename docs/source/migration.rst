@@ -87,6 +87,13 @@ What's new in 2.0
   checkers can see them.
 * ``Image.set_channel`` and ``Image.set_polarization`` use the frontend's
   ``setChannel`` and ``setStokes`` actions.
+* Work which runs in the frontend and can take long, such as making moment
+  images, is represented by :obj:`carta.jobs.Job`. Methods which start such
+  work wait for it by default and return its result; with ``wait=False``
+  they return the job, which has ``status``, ``progress``, ``wait()`` and
+  ``cancel()``. A job which fails raises :obj:`carta.util.CartaJobFailed`,
+  a cancelled job :obj:`carta.util.CartaJobCancelled`, and a wait which
+  runs out of time :obj:`carta.util.CartaTimeout`.
 
 The sections below explain how to update a 1.x script.
 
