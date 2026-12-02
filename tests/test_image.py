@@ -843,3 +843,33 @@ def test_set_spectral_coordinate_rejects_contract_only_units(image, property_, c
         image.set_spectral_coordinate(ST.WAVE, spectral_unit)
     assert spectral_unit.name in str(e.value)
     call_action.assert_not_called()
+
+
+def test_set_center_raises_when_the_frontend_rejects_world_coordinates(image, property_, world_settings, call_action):
+    property_("valid_wcs", True)
+    world_settings()
+    call_action.return_value = False
+    with pytest.raises(CartaActionFailed, match="could not set the center") as e:
+        image.set_center("123deg", "12deg")
+    assert e.value.path.endswith(".setCenterWcs")
+    assert e.value.parameters == ("123", "12")
+
+
+@pytest.mark.parametrize("accepted", [True, None])
+def test_set_center_accepts_true_or_no_response(image, property_, world_settings, call_action, accepted):
+    property_("valid_wcs", True)
+    world_settings()
+    call_action.return_value = accepted
+    image.set_center("123deg", "12deg")
+
+
+@pytest.mark.parametrize(
+    "size,action",
+    [(100, "zoomToSizeX"), ("2arcsec", "zoomToSizeXWcs")],
+)
+def test_zoom_to_size_raises_when_the_frontend_rejects_it(image, property_, call_action, size, action):
+    property_("valid_wcs", True)
+    call_action.return_value = False
+    with pytest.raises(CartaActionFailed, match="could not zoom") as e:
+        image.zoom_to_size(size, SA.X)
+    assert e.value.path.endswith(f".{action}")
