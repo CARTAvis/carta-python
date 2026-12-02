@@ -621,7 +621,9 @@ class IterableOf(Parameter):
 
         if iter_is_self(value):
             # Checking a generator or iterator would use it up, and the method would receive nothing.
-            raise ValueError(f"{value!r} is an iterator, which can only be read once. Pass a list or a tuple instead.")
+            raise _ParameterError(
+                f"{value!r} is an iterator.", "An iterator can only be read once. Pass a list or a tuple instead."
+            )
         try:
             for v in value:
                 self.param.validate(v, parent)

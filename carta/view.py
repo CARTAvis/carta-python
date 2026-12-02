@@ -138,8 +138,7 @@ class View(ABC):
 
         if is_pixel:
             # Image coordinates
-            image.call_action("setCenter", x, y)
-
+            center_x, center_y = x, y
         else:
             if not image.valid_wcs:
                 raise CartaValidationFailed(
@@ -149,7 +148,15 @@ class View(ABC):
             # The frontend's setCenterWcs accepts positions which AST cannot place, and moves the view far away;
             # converting first refuses them.
             [(center_x, center_y)] = image.from_world_coordinate_points([point])
-            image.call_action("setCenter", center_x, center_y)
+
+        accepted = image.call_action("setCenter", center_x, center_y)
+        _check_accepted(
+            accepted,
+            image,
+            "setCenter",
+            (center_x, center_y),
+            f"The frontend did not accept the center ({center_x}, {center_y}). The image coordinates must be finite numbers.",
+        )
 
     @validate(Size(), Constant(SpatialAxis))
     def zoom_to_size(self, size, axis):

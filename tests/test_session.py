@@ -304,7 +304,13 @@ def fail_action(session, mocker, error, version="7.0.0"):
 
 
 def test_call_action_adds_compatibility_suggestion_to_frontend_failure(session, mocker):
-    original_error = fail_action(session, mocker, CartaActionFailed("Error: Missing action function: newAction"))
+    original_error = fail_action(
+        session,
+        mocker,
+        CartaActionFailed(
+            "Error: Missing action function: newAction", frontend_message="Missing action function: newAction"
+        ),
+    )
 
     with pytest.raises(CartaActionFailed) as error:
         session.call_action("newAction")
@@ -318,7 +324,13 @@ def test_call_action_adds_compatibility_suggestion_to_frontend_failure(session, 
 
 
 def test_call_action_does_not_duplicate_compatibility_suggestions(session, mocker):
-    original_error = fail_action(session, mocker, CartaActionFailed("Error: Missing action function: newAction"))
+    original_error = fail_action(
+        session,
+        mocker,
+        CartaActionFailed(
+            "Error: Missing action function: newAction", frontend_message="Missing action function: newAction"
+        ),
+    )
 
     with pytest.raises(CartaActionFailed):
         session.call_action("newAction")
@@ -332,7 +344,7 @@ def test_call_action_does_not_duplicate_compatibility_suggestions(session, mocke
 
 
 def test_call_action_does_not_add_suggestions_to_ordinary_failure(session, mocker):
-    fail_action(session, mocker, CartaActionFailed("Error: File not found"))
+    fail_action(session, mocker, CartaActionFailed("Error: File not found", frontend_message="File not found"))
 
     with pytest.raises(CartaActionFailed) as error:
         session.call_action("openFile", "missing.fits")
@@ -343,7 +355,12 @@ def test_call_action_does_not_add_suggestions_to_ordinary_failure(session, mocke
 @pytest.mark.parametrize(
     "error, version",
     [
-        (CartaActionFailed("Error: Missing action function: newAction"), None),
+        (
+            CartaActionFailed(
+                "Error: Missing action function: newAction", frontend_message="Missing action function: newAction"
+            ),
+            None,
+        ),
         (CartaRequestFailed("session is unavailable"), "7.0.0"),
     ],
 )
@@ -1922,6 +1939,20 @@ def test_ls_with_path(session, method, call_action, path, expected_directory):
     call_action.return_value = {"files": [{"name": "b.fits"}], "subdirectories": [{"name": "a"}]}
     assert session.ls(path) == ["a/", "b.fits"]
     call_action.assert_called_with("backendService.getFileList", expected_directory, 2)
+
+
+def test_call_action_does_not_match_suggestions_against_parameters_without_a_frontend_message(session, mocker):
+    fail_action(
+        session,
+        mocker,
+        CartaActionFailed(
+            "CARTA scripting action openFile called with parameters ('Missing action function: x',) failed: "
+            "No error message received."
+        ),
+    )
+    with pytest.raises(CartaActionFailed) as error:
+        session.call_action("openFile", "Missing action function: x")
+    assert "Compatibility suggestions" not in str(error.value)
 
 
 def test_call_action_matches_suggestions_against_the_frontend_message(session, mocker):

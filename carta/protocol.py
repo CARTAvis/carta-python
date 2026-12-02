@@ -437,6 +437,8 @@ class Protocol:
 
         if not response_data["success"]:
             frontend_message = response_data.get("message")
+            if frontend_message is not None and not isinstance(frontend_message, str):
+                frontend_message = str(frontend_message)
             raise CartaActionFailed(
                 f"{carta_action_description} failed: {frontend_message or 'No error message received.'}",
                 path=action_path,

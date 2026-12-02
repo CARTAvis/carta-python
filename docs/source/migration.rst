@@ -429,15 +429,20 @@ raise ``CartaValidationFailed`` instead of using the previous sky system.
 
 Other changes to the accepted values:
 
-* values with colons need all three fields: ``"12:30:00"``. ``"12:30"``,
-  ``"12:30:"`` and ``"::30"`` were accepted in 1.x and are refused now;
+* values with colons need all three fields: ``"12:30:00"``. ``"12:30:"``
+  and ``"::30"`` were accepted in 1.x when the number format was H:M:S or
+  D:M:S, and are refused now;
 * a negative longitude, such as ``"-10deg"`` or ``"-1h"``, is wrapped into
-  the range 0 to 360 degrees. It was refused in 1.x. A longitude of 360
+  the range 0 to 360 degrees. In 1.x, ``"-10deg"`` lost its sign and was
+  read as 10 degrees when the number format was degrees. A longitude of 360
   degrees or more is refused;
 * a :obj:`carta.units.WorldValue` must be given for its own axis and in the
   session's coordinate system;
 * an astropy ``SkyCoord`` is converted to the session's system with the
-  equinox which CARTA uses: J2000 for FK5 and B1950 for FK4;
+  equinox which CARTA uses. For the system given in the image header, this
+  is the header's equinox (and, for FK4, its epoch). Otherwise it is J2000
+  for FK5 and B1950 for FK4. ``SkyCoord`` objects returned with
+  ``output="skycoord"`` use the same frame;
 * the strings returned with ``output="strings"`` have no unit when the number
   format is degrees, so pass the default ``WorldValue`` objects to other
   methods instead;
