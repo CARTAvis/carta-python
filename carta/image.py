@@ -549,7 +549,9 @@ class Image(View, BasePathMixin):
             raise CartaValidationFailed(
                 "The session has no world coordinate settings, although this image has WCS information. "
                 "This happens after an image without WCS information is opened, or when the image's coordinate system is not one carta-python supports. "
-                "Close the image without WCS information, or open it before the images with WCS information."
+                "Open images without WCS information before the images with WCS information, or close them and then open an image with WCS information again; "
+                "closing them alone does not always restore the settings. Image coordinates in pixels still work. "
+                "See https://github.com/CARTAvis/carta-frontend/issues/3108."
             )
         return format_x, format_y, system
 
