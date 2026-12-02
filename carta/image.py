@@ -667,6 +667,29 @@ class Image(View, BasePathMixin):
             )
         return format_x, format_y, system
 
+    def _sky_frame(self, system):
+        """The astropy frame which matches the frontend's conversions in a coordinate system.
+
+        The frontend uses the equinox and epoch from the image header when the system is the one the header gives, and J2000 for FK5 and B1950 for FK4 otherwise. The header values are taken from the session's WCS settings, which the frontend sets when an image is loaded.
+
+        Parameters
+        ----------
+        system : a member of :obj:`carta.constants.CoordinateSystem`
+            The coordinate system.
+
+        Returns
+        -------
+        astropy frame object or ``None``
+            The frame, or ``None`` if the system has no astropy equivalent.
+        """
+        name = _ASTROPY_FRAMES.get(_system_name(system))
+        if name not in ("fk5", "fk4"):
+            return None if name is None else _astropy_frame(name)
+        header_system, equinox, epoch = self.session.wcs.global_._header_sky_system()
+        if _system_name(header_system) != _system_name(system):
+            return _astropy_frame(name)
+        return _astropy_frame(name, equinox, epoch)
+
     def _world_strings(self, points):
         """Convert world coordinate points in any accepted form to strings in the frontend's current number format.
 
@@ -687,10 +710,13 @@ class Image(View, BasePathMixin):
         """
         format_x, format_y, system = self._world_settings()
         converted = []
+        sky_frame = None
         try:
             for point in points:
                 if is_skycoord(point):
-                    x, y = skycoord_degrees(point, system)
+                    if sky_frame is None:
+                        sky_frame = self._sky_frame(system)
+                    x, y = skycoord_degrees(point, system, sky_frame)
                 else:
                     x_value, y_value = point
                     x = world_value_degrees(x_value, SpatialAxis.X, format_x, system)
@@ -709,7 +735,7 @@ class Image(View, BasePathMixin):
     def from_world_coordinate_points(self, points):
         """Convert world coordinate points to image coordinate points.
 
-        World coordinates do not depend on the session's number format. They can be strings with a unit (``"187.5deg"``, ``"12h30m00s"``, ``"-30d00m00s"``), values with colons (``"12:30:00"``, read in the session's number format for the axis if it is H:M:S or D:M:S, and otherwise as hours for the right ascension of an equatorial system and as degrees for everything else), :obj:`carta.units.WorldValue` objects returned by :obj:`carta.image.Image.to_world_coordinate_points`, or astropy angle quantities. A point can also be a single astropy ``SkyCoord``, which is converted to the session's coordinate system.
+        World coordinates do not depend on the session's number format. They can be strings with a unit (``"187.5deg"``, ``"12h30m00s"``, ``"-30d00m00s"``), values with colons (``"12:30:00"``, read in the session's number format for the axis if it is H:M:S or D:M:S, and otherwise as hours for the right ascension of an equatorial system and as degrees for everything else), :obj:`carta.units.WorldValue` objects returned by :obj:`carta.image.Image.to_world_coordinate_points`, or astropy angle quantities. A point can also be a single astropy ``SkyCoord``, which is converted to the session's coordinate system with the equinox which CARTA uses: the equinox in the image header for the header's own system, and otherwise J2000 for FK5 and B1950 for FK4.
 
         Parameters
         ----------
@@ -767,6 +793,8 @@ class Image(View, BasePathMixin):
         """
         if not points:
             return []
+        # Check the settings first, because the frontend formats the strings with them.
+        format_x, format_y, system = self._world_settings()
         converted_points = self.call_action("getWCSFromImagePos", [Pt(*p) for p in points])
         if len(converted_points) != len(points):
             raise CartaValidationFailed(
@@ -781,7 +809,6 @@ class Image(View, BasePathMixin):
         if output == "strings":
             return string_points
 
-        format_x, format_y, system = self._world_settings()
         try:
             degrees = [
                 (
@@ -794,13 +821,13 @@ class Image(View, BasePathMixin):
             raise CartaValidationFailed(str(e)) from e
 
         if output == "skycoord":
-            frame = _ASTROPY_FRAMES.get(_system_name(system))
+            frame = self._sky_frame(system)
             if frame is None:
                 raise CartaValidationFailed(f"The {system} coordinate system has no astropy SkyCoord equivalent.")
             from astropy.coordinates import SkyCoord
             import astropy.units as u
 
-            return [SkyCoord(x * u.deg, y * u.deg, frame=_astropy_frame(frame)) for x, y in degrees]
+            return [SkyCoord(x * u.deg, y * u.deg, frame=frame) for x, y in degrees]
 
         coordinate_system = CoordinateSystem(system) if system is not None else None
         return [

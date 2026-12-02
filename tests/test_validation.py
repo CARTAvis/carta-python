@@ -357,3 +357,10 @@ def test_iterable_of_refuses_iterators():
     with pytest.raises(ValueError, match="can only be read once"):
         IterableOf(Number()).validate((x for x in [1, 2]), None)
     IterableOf(Number()).validate([1, 2], None)
+
+
+def test_iterator_advice_is_kept_inside_none_or():
+    from carta.validation import IterableOf
+
+    with pytest.raises(ValueError, match="Pass a list or a tuple instead"):
+        NoneOr(IterableOf(Number())).validate((x for x in [1, 2]), None)

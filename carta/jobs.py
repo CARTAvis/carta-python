@@ -55,6 +55,7 @@ class Job:
         # The state is kept once the job has ended, because it cannot change any more.
         self._final_state = None
         self._converted = _NOT_CONVERTED
+        self._completion_reported = False
         self._name = f"job {job_id}" if kind == "job" else f"{kind} job {job_id}"
 
     def __repr__(self):
@@ -162,7 +163,7 @@ class Job:
         poll_interval : {1}
             A fixed interval between two status requests, in seconds.
         on_progress : {2}
-            A function which is called with the progress, a number from 0 to 1, whenever the frontend reports a new value during this call, for example ``print``. It is called with 1 once the job is done and its result is converted; a later call for the same job does not call it.
+            A function which is called with the progress, a number from 0 to 1, whenever the frontend reports a new value during this call, for example ``print``. It is called with 1 once the job is done and its result is converted. After that has returned, a later call for the same job does not call it again.
 
         Returns
         -------
@@ -219,8 +220,11 @@ class Job:
             # A conversion which raises is not kept, so the next call tries again.
             result = state.get("result")
             self._converted = result if self._convert_result is None else self._convert_result(result)
-            if on_progress is not None and last_progress != 1:
+        if on_progress is not None and not self._completion_reported:
+            if last_progress != 1:
                 on_progress(1)
+            # Set after the call, so that a later call reports completion again if on_progress raised.
+            self._completion_reported = True
         return self._converted
 
     @validate(NoneOr(Number.POSITIVE))

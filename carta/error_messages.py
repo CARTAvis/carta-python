@@ -115,6 +115,7 @@ def format_session_validation_error(session_id, uri, timeout, error, controller=
 
 
 _TOKEN_KEYS = {"token", "access_token"}
+_USER_INFO = re.compile(r"(://)[^/?#@\s]*@")
 _TOKEN_PARAMETER = re.compile(r"(^|[&;?#\s])((?:access_)?token)=[^&;#\s]*", re.IGNORECASE)
 
 
@@ -153,8 +154,8 @@ def _redact_parameters(value):
             try:
                 value = _redact_url(value)
             except ValueError:
-                # urlsplit refuses some strings, such as an unclosed IPv6 address; the text redaction still applies.
-                pass
+                # urlsplit refuses some strings, such as an unclosed IPv6 address; remove user information with a pattern instead.
+                value = _USER_INFO.sub(r"\1<redacted>@", value)
         return _redact_text(value)
     if isinstance(value, tuple):
         return tuple(_redact_parameters(v) for v in value)

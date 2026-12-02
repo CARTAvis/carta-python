@@ -317,3 +317,26 @@ def test_finish_passes_its_timeout(sleeps):
 def test_messages_name_the_job_without_repeating_job():
     with pytest.raises(CartaBadResponse, match=r"^The job 7 has an unknown status"):
         Job(7, lambda: {"status": "x"}, lambda: None).status
+
+
+def test_state_has_every_key_while_running():
+    job = Job(1, lambda: {"status": "running"}, lambda: None)
+    assert job.state() == {"status": JobStatus.RUNNING, "progress": None, "error": None, "result": None}
+
+
+def test_completion_is_reported_again_if_on_progress_raised(sleeps):
+    job = make_job(FakeFrontend(running(), done("value")))
+    calls = []
+
+    def failing(progress):
+        calls.append(progress)
+        raise RuntimeError("callback")
+
+    with pytest.raises(RuntimeError):
+        job.wait(on_progress=failing)
+    reported = []
+    assert job.wait(on_progress=reported.append) == "value"
+    assert reported == [1]
+    later = []
+    assert job.wait(on_progress=later.append) == "value"
+    assert later == []
