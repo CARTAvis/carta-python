@@ -116,3 +116,21 @@ def _redact_url(uri):
         return _TOKEN_PARAMETER.sub(lambda m: f"{m.group(1)}{m.group(2)}=<redacted>", part)
 
     return urlunsplit(parsed._replace(netloc=netloc, query=redact(parsed.query), fragment=redact(parsed.fragment)))
+
+
+def _redact_parameters(value):
+    """Remove authentication tokens from action parameters before they are logged or shown in an error.
+
+    Strings which look like URLs are redacted with :obj:`_redact_url`, and ``token=`` and ``access_token=`` values in other strings are replaced with ``<redacted>``. Lists, tuples and dictionaries are processed recursively; other values are returned unchanged.
+    """
+    if isinstance(value, str):
+        if "://" in value:
+            return _redact_url(value)
+        return _TOKEN_PARAMETER.sub(lambda m: f"{m.group(1)}{m.group(2)}=<redacted>", value)
+    if isinstance(value, tuple):
+        return tuple(_redact_parameters(v) for v in value)
+    if isinstance(value, list):
+        return [_redact_parameters(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _redact_parameters(v) for k, v in value.items()}
+    return value

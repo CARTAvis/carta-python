@@ -2,7 +2,17 @@
 
 from .util import BasePathMixin
 from .constants import Colormap, SmoothingMode, ContourDashMode
-from .validation import validate, Number, Color, Constant, Boolean, IterableOf, all_optional, vargs
+from .validation import (
+    validate,
+    Number,
+    Color,
+    Constant,
+    Boolean,
+    IterableOf,
+    all_optional,
+    requires_any_argument,
+    vargs,
+)
 
 
 class Contours(BasePathMixin):
@@ -26,6 +36,7 @@ class Contours(BasePathMixin):
         self.session = image.session
         self._base_path = f"{image._base_path}.contourConfig"
 
+    @requires_any_argument()
     @validate(*all_optional(IterableOf(Number()), Constant(SmoothingMode), Number()))
     def configure(self, levels=None, smoothing_mode=None, smoothing_factor=None):
         """Configure contours.
@@ -99,6 +110,7 @@ class Contours(BasePathMixin):
         self.call_action("setColormapEnabled", True)
 
     # The same ranges as the GUI.
+    @requires_any_argument()
     @validate(*all_optional(Number(-1, 1), Number(0, 3)))
     def set_bias_and_contrast(self, bias=None, contrast=None):
         """Set the contour bias and contrast.
@@ -119,6 +131,7 @@ class Contours(BasePathMixin):
         """Apply the contour configuration."""
         self.image.call_action("applyContours")
 
+    @requires_any_argument()
     @validate(
         *all_optional(*vargs(configure, set_dash_mode, set_thickness, set_color, set_colormap, set_bias_and_contrast))
     )

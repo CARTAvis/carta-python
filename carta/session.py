@@ -128,10 +128,15 @@ class Session:
         Sub-object with functions related to the WCS overlay.
     raster : :obj:`carta.raster.SessionRaster`
         Sub-object with functions related to the global raster image settings.
+    default_timeout : number
+        The time in seconds that a request to the frontend may take when no ``timeout`` is given to the call. The default is 10 seconds.
     """
+
+    DEFAULT_TIMEOUT = 10
 
     def __init__(self, session_id, protocol, browser=None, backend=None):
         self.session_id = session_id
+        self._default_timeout = self.DEFAULT_TIMEOUT
         self._protocol = protocol
         self._browser = browser
         self._backend = backend
@@ -509,6 +514,25 @@ class Session:
             logger.warning(message)
         return version
 
+    @property
+    def default_timeout(self):
+        """The time in seconds that a request to the frontend may take when no ``timeout`` is given.
+
+        Requests which take longer raise :obj:`carta.util.CartaTimeout`. Set this to a larger value if actions on large images take longer than the default of 10 seconds.
+
+        Returns
+        -------
+        number
+            The default timeout in seconds.
+        """
+        return self._default_timeout
+
+    @default_timeout.setter
+    def default_timeout(self, value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
+            raise CartaValidationFailed(f"default_timeout must be a positive number of seconds, not {value!r}.")
+        self._default_timeout = value
+
     def call_action(self, path, *args, **kwargs):
         """Call an action on the frontend through the backend's scripting interface.
 
@@ -521,7 +545,7 @@ class Session:
         *args
             A variable-length list of parameters to pass to the action. :obj:`carta.util.Macro` objects may be used to refer to frontend objects which will be evaluated dynamically. This parameter list will be serialized into a JSON string with :obj:`carta.util.CartaEncoder`.
         **kwargs
-            Arbitrary keyword arguments. At present only three are used: *async* (boolean) is passed to indicate that the request should return a response as soon as the action is called, without waiting for the action to complete. *response_expected* (boolean) indicates that the action should return a JSON object. This is set automatically if *return_path* is set. *return_path* specifies a subobject of the action's response which should be returned instead of the whole response. It may be a string path, a list of paths to select from each returned object, or a mapping of output names to paths. *timeout* (boolean) is the maximum time in seconds to wait for an action request to complete (the default is 10).
+            Arbitrary keyword arguments. At present only three are used: *async* (boolean) is passed to indicate that the request should return a response as soon as the action is called, without waiting for the action to complete. *response_expected* (boolean) indicates that the action should return a JSON object. This is set automatically if *return_path* is set. *return_path* specifies a subobject of the action's response which should be returned instead of the whole response. It may be a string path, a list of paths to select from each returned object, or a mapping of output names to paths. *timeout* (number) is the maximum time in seconds to wait for an action request to complete (the default is :obj:`carta.session.Session.default_timeout`).
 
         Returns
         -------
@@ -531,14 +555,19 @@ class Session:
         Raises
         ------
         CartaBadRequest
-            If the request was invalid.
+            If the request could not be built or sent.
+        CartaTimeout
+            If the request did not finish before the timeout.
+        CartaConnectionError
+            If the backend or controller could not be reached.
         CartaRequestFailed
             If the backend could not send the request to the frontend.
         CartaActionFailed
-            If the action failed. If the session was created with a CARTA version older than the supported minimum, the error message includes suggestions for upgrading. If the version is supported and the frontend reports a missing action, target or response path, it includes suggestions for resolving an API mismatch.
+            If the action failed. The exception has the action path, the parameters and the frontend's message as attributes. If the session was created with a CARTA version older than the supported minimum, the error message includes suggestions for upgrading. If the version is supported and the frontend reports a missing action, target or response path, it includes suggestions for resolving an API mismatch.
         CartaBadResponse
             If a request which was expected to have a JSON response did not have one, or if a JSON response could not be decoded.
         """
+        kwargs.setdefault("timeout", self._default_timeout)
         try:
             return self._protocol.request_scripting_action(self.session_id, path, *args, **kwargs)
         except CartaActionFailed as error:

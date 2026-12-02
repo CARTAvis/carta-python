@@ -2,8 +2,8 @@ import pytest
 
 from carta.util import CartaValidationFailed
 
-from carta.constants import FileType, Polarization
-from carta.validation import Size, Coordinate, Point, validate, Number, Boolean, OneOf, Union, Constant
+from carta.constants import Colormap, CoordinateSystem, FileType, Polarization
+from carta.validation import Size, Coordinate, Point, validate, Number, Boolean, OneOf, Union, Constant, NoneOr
 
 
 @pytest.mark.parametrize(
@@ -240,7 +240,56 @@ class MarkupExample:
 def test_validate_strips_each_markup_span_from_errors(method, message):
     with pytest.raises(CartaValidationFailed) as e:
         getattr(MarkupExample(), method)("bad")
-    assert str(e.value) == f"Invalid function parameter passed to {method}: {message}"
+    assert str(e.value).startswith(f"Invalid function parameter passed to {method}: {message}")
+    assert "``" not in str(e.value)
+
+
+class ConstantExample:
+    @validate(Constant(Polarization, exclude=(Polarization.PANGLE,)))
+    def constant(self, value):
+        pass
+
+    @validate(NoneOr(Constant(CoordinateSystem)))
+    def optional(self, value=None):
+        pass
+
+
+def test_constant_error_lists_accepted_values():
+    with pytest.raises(CartaValidationFailed) as e:
+        ConstantExample().constant("bad")
+    message = str(e.value)
+    assert "Accepted values: Polarization." in message
+    assert "Polarization.I," in message
+    assert "Polarization.PANGLE" not in message.split("Accepted values:")[1]
+
+
+def test_constant_error_suggests_member_with_different_case():
+    with pytest.raises(CartaValidationFailed, match=r"Did you mean CoordinateSystem\.ICRS\?"):
+        ConstantExample().optional("icrs")
+
+
+def test_constant_error_suggests_similar_name():
+    with pytest.raises(CartaValidationFailed, match=r"Did you mean Polarization\.PLINEAR"):
+        ConstantExample().constant("plinaer")
+
+
+def test_constant_error_without_close_match_has_no_suggestion():
+    with pytest.raises(CartaValidationFailed) as e:
+        ConstantExample().optional("nothing like it")
+    assert "Did you mean" not in str(e.value)
+    assert "Accepted values: CoordinateSystem." in str(e.value)
+
+
+class ColormapExample:
+    @validate(Constant(Colormap))
+    def method(self, value):
+        pass
+
+
+def test_constant_error_shortens_long_lists():
+    with pytest.raises(CartaValidationFailed) as e:
+        ColormapExample().method("not a colormap")
+    assert str(e.value).endswith(f"and {len(Colormap) - 30} more.")
 
 
 class DocstringExample:

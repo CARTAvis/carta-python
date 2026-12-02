@@ -1799,3 +1799,31 @@ def test_garbage_collecting_after_failed_init_reports_no_error(monkeypatch):
     gc.collect()
 
     assert unraisable == []
+
+
+def test_call_action_uses_default_timeout(mocker):
+    protocol = mocker.Mock()
+    session = Session(1, protocol)
+
+    session.call_action("doSomething", 1)
+    protocol.request_scripting_action.assert_called_with(1, "doSomething", 1, timeout=10)
+
+    session.default_timeout = 60
+    session.call_action("doSomething", 1)
+    protocol.request_scripting_action.assert_called_with(1, "doSomething", 1, timeout=60)
+
+
+def test_call_action_timeout_overrides_default_timeout(mocker):
+    protocol = mocker.Mock()
+    session = Session(1, protocol)
+    session.default_timeout = 60
+
+    session.call_action("doSomething", timeout=5)
+    protocol.request_scripting_action.assert_called_with(1, "doSomething", timeout=5)
+
+
+@pytest.mark.parametrize("value", [0, -1, "10", None, True])
+def test_default_timeout_rejects_invalid_values(session, value):
+    with pytest.raises(CartaValidationFailed, match="default_timeout must be a positive number"):
+        session.default_timeout = value
+    assert session.default_timeout == 10

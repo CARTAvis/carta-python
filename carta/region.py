@@ -40,6 +40,7 @@ from .validation import (
     MapOf,
     Color,
     all_optional,
+    requires_any_argument,
     Union,
     Size,
 )
@@ -997,6 +998,7 @@ class HasSizeMixin:
         w, h = self.size
         self.set_size((factor * w, factor * h))
 
+    @requires_any_argument()
     @validate(*all_optional(Number(), Number()))
     def set_line_style(self, line_width=None, dash_length=None):
         """Set the line style.
@@ -1263,6 +1265,7 @@ class HasEndpointsMixin:
 
     # SET PROPERTIES
 
+    @requires_any_argument()
     @validate(*all_optional(Point.CoordinatePoint(), Point.CoordinatePoint()))
     def set_endpoints(self, start=None, end=None):
         """Update the endpoints.
@@ -1344,6 +1347,7 @@ class HasFontMixin:
 
     # SET PROPERTIES
 
+    @requires_any_argument()
     @validate(*all_optional(Constant(AnnotationFont), Number(), Constant(AnnotationFontStyle)))
     def set_font(self, font=None, font_size=None, font_style=None):
         """Set the font properties.
@@ -1359,11 +1363,11 @@ class HasFontMixin:
         font_style : {2}
             The font style.
         """
-        if font:
+        if font is not None:
             self.call_action("setFont", font)
         if font_size is not None:
             self.call_action("setFontSize", font_size)
-        if font_style:
+        if font_style is not None:
             self.call_action("setFontStyle", font_style)
 
 
@@ -1396,6 +1400,7 @@ class HasPointerMixin:
 
     # SET PROPERTIES
 
+    @requires_any_argument()
     @validate(*all_optional(Number(), Number()))
     def set_pointer_style(self, pointer_width=None, pointer_length=None):
         """Set the pointer style.
@@ -1574,6 +1579,7 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
 
     # SET PROPERTIES
 
+    @requires_any_argument()
     @validate(*all_optional(Point.CoordinatePoint(), Point.CoordinatePoint()))
     def set_corners(self, bottom_left=None, top_right=None):
         """Update the corner positions.
@@ -1591,8 +1597,6 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
         top_right : {1}
             The new top-right corner position, in image or world coordinates.
         """
-        if bottom_left is None and top_right is None:
-            return
 
         if bottom_left is None or top_right is None:
             current_bottom_left, current_top_right = self.corners
@@ -1931,6 +1935,7 @@ class PointAnnotation(Region):
 
     # SET PROPERTIES
 
+    @requires_any_argument()
     @validate(*all_optional(Constant(PointShape), Number()))
     def set_point_style(self, point_shape=None, point_width=None):
         """Set the point style.
@@ -2093,6 +2098,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
         [(w, h)] = self.region_set._from_angular_sizes([size])
         self.call_action("setLength", min(abs(w), abs(h)))
 
+    @requires_any_argument()
     @validate(*all_optional(String(), String()))
     def set_label(self, north_label=None, east_label=None):
         """Set the north and east labels.
@@ -2137,6 +2143,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
             length = self.region_set.image.from_angular_size(length, spatial_axis)
         self.call_action("setLength", length)
 
+    @requires_any_argument()
     @validate(*all_optional(Point.NumericPoint(), Point.NumericPoint()))
     def set_label_offset(self, north_offset=None, east_offset=None):
         """Set the north and east label offsets.
@@ -2159,6 +2166,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
             self.call_action("setEastTextOffset", east_offset.x, True)
             self.call_action("setEastTextOffset", east_offset.y, False)
 
+    @requires_any_argument()
     @validate(*all_optional(Boolean(), Boolean()))
     def set_arrowhead_visible(self, north=None, east=None):
         """Set the north and east arrowhead visibility.
@@ -2224,6 +2232,7 @@ class RulerAnnotation(HasFontMixin, HasEndpointsMixin, HasRotationMixin, HasSize
 
     # SET PROPERTIES
 
+    @requires_any_argument()
     @validate(*all_optional(Boolean(), Number()))
     def set_auxiliary_lines_style(self, visible=None, dash_length=None):
         """Set the auxiliary line style.
@@ -2242,6 +2251,7 @@ class RulerAnnotation(HasFontMixin, HasEndpointsMixin, HasRotationMixin, HasSize
         if dash_length is not None:
             self.call_action("setAuxiliaryLineDashLength", dash_length)
 
+    @requires_any_argument()
     @validate(*all_optional(Number(), Number()))
     def set_text_offset(self, offset_x=None, offset_y=None):
         """Set the text offset.

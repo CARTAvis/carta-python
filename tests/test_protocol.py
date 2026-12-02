@@ -1,6 +1,7 @@
 import base64
 import http.server
 import json
+import logging
 import threading
 import time
 
@@ -9,7 +10,16 @@ import requests
 
 from carta.protocol import Protocol
 from carta.token import BackendToken, ControllerToken
-from carta.util import CartaBadResponse, CartaBadToken, CartaBadUrl
+from carta.util import (
+    CartaActionFailed,
+    CartaBadRequest,
+    CartaBadResponse,
+    CartaBadToken,
+    CartaBadUrl,
+    CartaConnectionError,
+    CartaRequestFailed,
+    CartaTimeout,
+)
 
 FRONTEND_URL = "http://localhost:3000"
 
@@ -214,3 +224,131 @@ def test_action_response_not_json(requests_session):
         protocol.request_scripting_action(1, "some.action")
 
     assert "CARTA scripting action some.action called with parameters () received a response" in str(e.value)
+
+
+@pytest.mark.parametrize(
+    "error,exception_class,builtin_class",
+    [
+        (requests.exceptions.ReadTimeout("read timed out"), CartaTimeout, TimeoutError),
+        (requests.exceptions.ConnectTimeout("connect timed out"), CartaTimeout, TimeoutError),
+        (requests.exceptions.ConnectionError("refused"), CartaConnectionError, ConnectionError),
+        (requests.exceptions.InvalidURL("bad url"), CartaBadRequest, None),
+    ],
+)
+def test_action_request_errors_are_classified(requests_session, error, exception_class, builtin_class):
+    requests_session.post.side_effect = error
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    with pytest.raises(exception_class) as e:
+        protocol.request_scripting_action(1, "some.action", timeout=3)
+
+    if builtin_class is not None:
+        assert isinstance(e.value, builtin_class)
+    assert e.value.__cause__ is error
+
+
+def test_action_timeout_message_names_the_timeout(requests_session):
+    requests_session.post.side_effect = requests.exceptions.ReadTimeout("read timed out")
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    with pytest.raises(CartaTimeout) as e:
+        protocol.request_scripting_action(1, "some.action", 5, timeout=3)
+
+    message = str(e.value)
+    assert message.startswith(
+        "CARTA scripting action some.action called with parameters (5,) did not finish within 3 seconds."
+    )
+    assert "session.default_timeout" in message
+
+
+def test_scripting_token_request_timeout(requests_session):
+    requests_session.post.side_effect = requests.exceptions.ReadTimeout("read timed out")
+
+    with pytest.raises(CartaTimeout, match="Request for scripting token did not finish"):
+        Protocol(FRONTEND_URL, controller_token(refresh=True))
+
+
+def test_refresh_token_request_connection_error(mocker, requests_post):
+    mocker.patch("carta.protocol.getpass.getpass", return_value="password")
+    requests_post.side_effect = requests.exceptions.ConnectionError("refused")
+
+    with pytest.raises(CartaConnectionError, match="Request for refresh token failed: could not connect"):
+        Protocol.request_refresh_token(FRONTEND_URL, "user")
+
+
+def test_action_failure_has_structured_fields(requests_session):
+    requests_session.post.return_value = json_response({"success": False, "message": "Missing target object"})
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    with pytest.raises(CartaActionFailed) as e:
+        protocol.request_scripting_action(1, "activeFrame.setZoom", 2, True)
+
+    assert e.value.path == "activeFrame.setZoom"
+    assert e.value.parameters == (2, True)
+    assert e.value.frontend_message == "Missing target object"
+    assert e.value.code is None
+    assert str(e.value) == (
+        "CARTA scripting action activeFrame.setZoom called with parameters (2, True) failed: Missing target object"
+    )
+
+
+def test_action_failure_keeps_frontend_code(requests_session):
+    requests_session.post.return_value = json_response(
+        {"success": False, "message": "Busy", "code": "ANIMATION_RUNNING"}
+    )
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    with pytest.raises(CartaActionFailed) as e:
+        protocol.request_scripting_action(1, "doSomething")
+
+    assert e.value.path == "doSomething"
+    assert e.value.code == "ANIMATION_RUNNING"
+
+
+def test_action_failure_without_message(requests_session):
+    requests_session.post.return_value = json_response({"success": False})
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    with pytest.raises(CartaActionFailed) as e:
+        protocol.request_scripting_action(1, "doSomething")
+
+    assert e.value.frontend_message is None
+    assert str(e.value).endswith("failed: No error message received.")
+
+
+def test_scripting_disabled_suggests_option_for_backend(requests_session):
+    requests_session.post.return_value = text_response("", status_code=501)
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    with pytest.raises(CartaRequestFailed) as e:
+        protocol.request_scripting_action(1, "doSomething")
+
+    assert e.value.status_code == 501
+    assert "Scripting is not enabled in the backend." in str(e.value)
+    assert "--enable_scripting" in str(e.value)
+
+
+def test_scripting_disabled_suggests_administrator_for_controller(requests_session):
+    scripting_token = controller_token(scripting=True)
+    requests_session.post.side_effect = [
+        json_response({"access_token": scripting_token.string}),
+        text_response("", status_code=501),
+    ]
+    protocol = Protocol(FRONTEND_URL, controller_token(refresh=True))
+
+    with pytest.raises(CartaRequestFailed) as e:
+        protocol.request_scripting_action(1, "doSomething")
+
+    assert "Ask the administrator of the CARTA controller to enable scripting" in str(e.value)
+    assert "--enable_scripting" not in str(e.value)
+
+
+def test_action_calls_are_logged_at_info_without_tokens(requests_session, caplog):
+    requests_session.post.return_value = json_response({"success": True})
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    with caplog.at_level(logging.INFO, logger="carta_scripting"):
+        protocol.request_scripting_action(1, "openFile", "http://host/?token=secret", "token=other")
+
+    messages = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
+    assert messages == ["Calling openFile with parameters ('http://host/?token=<redacted>', 'token=<redacted>')"]

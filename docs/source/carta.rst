@@ -11,8 +11,14 @@ the same objects as in the submodules, and are documented there:
 * :obj:`carta.browser.Chrome`
 * :obj:`carta.token.BackendToken`
 * :obj:`carta.token.ControllerToken`
-* :obj:`carta.constants.VersionMismatchAction`
-* :obj:`carta.util.CartaScriptingException`
+* every exception class in :obj:`carta.util`, such as
+  :obj:`carta.util.CartaScriptingException`,
+  :obj:`carta.util.CartaValidationFailed` and :obj:`carta.util.CartaTimeout`
+* the most used enums in :obj:`carta.constants`: ``Auto``, ``Colormap``,
+  ``ContourDashMode``, ``CoordinateSystem``, ``FileType``, ``NumberFormat``,
+  ``PaletteColor``, ``PanelMode``, ``Polarization``, ``RegionType``,
+  ``Scaling``, ``SmoothingMode``, ``SpectralSystem``, ``SpectralType``,
+  ``SpectralUnit`` and ``VersionMismatchAction``
 
 .. py:data:: __version__
    :type: str

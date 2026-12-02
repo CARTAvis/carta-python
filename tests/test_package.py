@@ -16,6 +16,43 @@ from carta.token import BackendToken, ControllerToken
 from carta.util import CartaScriptingException
 
 
+TOP_LEVEL_EXCEPTIONS = [
+    "CartaActionFailed",
+    "CartaBadID",
+    "CartaBadRequest",
+    "CartaBadResponse",
+    "CartaBadSession",
+    "CartaBadToken",
+    "CartaBadUrl",
+    "CartaConnectionError",
+    "CartaMissingResponse",
+    "CartaRequestFailed",
+    "CartaScriptingException",
+    "CartaTimeout",
+    "CartaUnsupportedVersion",
+    "CartaValidationFailed",
+]
+
+TOP_LEVEL_ENUMS = [
+    "Auto",
+    "Colormap",
+    "ContourDashMode",
+    "CoordinateSystem",
+    "FileType",
+    "NumberFormat",
+    "PaletteColor",
+    "PanelMode",
+    "Polarization",
+    "RegionType",
+    "Scaling",
+    "SmoothingMode",
+    "SpectralSystem",
+    "SpectralType",
+    "SpectralUnit",
+    "VersionMismatchAction",
+]
+
+
 def test_top_level_exports():
     assert carta.Session is Session
     assert carta.Chrome is Chrome
@@ -25,12 +62,31 @@ def test_top_level_exports():
     assert carta.CartaScriptingException is CartaScriptingException
     assert set(carta.__all__) == {
         "BackendToken",
-        "CartaScriptingException",
         "Chrome",
         "ControllerToken",
         "Session",
-        "VersionMismatchAction",
+        *TOP_LEVEL_EXCEPTIONS,
+        *TOP_LEVEL_ENUMS,
     }
+
+
+@pytest.mark.parametrize("name", TOP_LEVEL_EXCEPTIONS)
+def test_top_level_exceptions_are_the_util_classes(name):
+    assert getattr(carta, name) is getattr(carta.util, name)
+
+
+def test_every_util_exception_is_exported():
+    exceptions = {
+        name
+        for name, value in vars(carta.util).items()
+        if isinstance(value, type) and issubclass(value, CartaScriptingException)
+    }
+    assert exceptions == set(TOP_LEVEL_EXCEPTIONS)
+
+
+@pytest.mark.parametrize("name", TOP_LEVEL_ENUMS)
+def test_top_level_enums_are_the_constants(name):
+    assert getattr(carta, name) is getattr(carta.constants, name)
 
 
 def test_version_comes_from_package_metadata():

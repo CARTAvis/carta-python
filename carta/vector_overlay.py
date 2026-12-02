@@ -2,7 +2,18 @@
 
 from .util import logger, Macro, BasePathMixin
 from .constants import Colormap, VectorOverlaySource, Polarization, Auto
-from .validation import validate, Number, Color, Constant, Boolean, OneOf, all_optional, Union, vargs
+from .validation import (
+    validate,
+    Number,
+    Color,
+    Constant,
+    Boolean,
+    OneOf,
+    all_optional,
+    requires_any_argument,
+    Union,
+    vargs,
+)
 
 
 class VectorOverlay(BasePathMixin):
@@ -26,6 +37,7 @@ class VectorOverlay(BasePathMixin):
         self.session = image.session
         self._base_path = f"{image._base_path}.vectorOverlayConfig"
 
+    @requires_any_argument()
     @validate(
         *all_optional(
             Constant(VectorOverlaySource),
@@ -145,6 +157,7 @@ class VectorOverlay(BasePathMixin):
         """
         self.call_action("setThickness", thickness)
 
+    @requires_any_argument()
     @validate(*all_optional(Union(Number(), Constant(Auto)), Union(Number(), Constant(Auto))))
     def set_intensity_range(self, intensity_min=None, intensity_max=None):
         """Set the vector overlay intensity range.
@@ -222,6 +235,7 @@ class VectorOverlay(BasePathMixin):
         self.call_action("setColormapEnabled", True)
 
     # The same ranges as the GUI.
+    @requires_any_argument()
     @validate(*all_optional(Number(-1, 1), Number(0, 3)))
     def set_bias_and_contrast(self, bias=None, contrast=None):
         """Set the vector overlay bias and contrast.
@@ -242,6 +256,7 @@ class VectorOverlay(BasePathMixin):
         """Apply the vector overlay configuration."""
         self.image.call_action("applyVectorOverlay")
 
+    @requires_any_argument()
     @validate(
         *all_optional(
             *configure.VARGS,
