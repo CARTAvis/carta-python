@@ -1827,3 +1827,17 @@ def test_default_timeout_rejects_invalid_values(session, value):
     with pytest.raises(CartaValidationFailed, match="default_timeout must be a positive number"):
         session.default_timeout = value
     assert session.default_timeout == 10
+
+
+def test_call_action_matches_suggestions_against_the_frontend_message(session, mocker):
+    fail_action(
+        session,
+        mocker,
+        CartaActionFailed(
+            "CARTA scripting action openFile called with parameters ('Missing action function: x',) failed: File not found",
+            frontend_message="File not found",
+        ),
+    )
+    with pytest.raises(CartaActionFailed) as error:
+        session.call_action("openFile", "Missing action function: x")
+    assert "Compatibility suggestions" not in str(error.value)

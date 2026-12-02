@@ -63,7 +63,16 @@ What's new in 2.0
 * Validation errors for enum parameters list the accepted values and suggest
   a member for a misspelled name, such as ``Scaling.LOG`` for ``"log"``.
 * Each frontend call is logged at ``INFO`` level on the
-  ``carta_scripting`` logger, with tokens removed.
+  ``carta_scripting`` logger, with tokens removed. The logger is set to
+  ``WARNING`` by default; use
+  ``logging.getLogger("carta_scripting").setLevel(logging.INFO)`` to see the
+  calls.
+* ``CartaTimeout`` and ``CartaConnectionError`` are also subclasses of the
+  built-in ``TimeoutError`` and ``ConnectionError``, which are subclasses of
+  ``OSError``. An ``except OSError:`` around carta-python calls now catches
+  them too.
+* Parameters which take a list refuse generators and other iterators, because
+  checking them would use them up. Pass a list or a tuple.
 * **Breaking:** world coordinates no longer depend on the session's number
   format, strings without a unit are refused, and
   ``Image.to_world_coordinate_points`` returns
