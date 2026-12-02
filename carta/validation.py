@@ -5,6 +5,7 @@ import re
 import functools
 import inspect
 import itertools
+import os
 from enum import Enum
 
 from .util import CartaValidationFailed
@@ -473,6 +474,28 @@ class Union(Parameter):
             The description.
         """
         return self._description or " or ".join(o.description for o in self.options)
+
+
+class LocalPath(Union):
+    """A path on the computer where Python runs: a string, or a path object such as :obj:`pathlib.Path`."""
+
+    def __init__(self):
+        super().__init__(
+            String(), InstanceOf(os.PathLike), description="a string or a path object such as ``pathlib.Path``"
+        )
+
+    def validate(self, value, parent):
+        """Check that the value is a string or a path object which gives a string.
+
+        See :obj:`carta.validation.Parameter.validate` for general information about this method.
+        """
+        super().validate(value, parent)
+        if not isinstance(os.fspath(value), str):
+            # The advice is kept when this descriptor is wrapped, for example in NoneOr.
+            raise _ParameterError(
+                f"{value!r} is a path in bytes.",
+                "A path object which gives a path in bytes is not accepted; give the path as a string or a path object with a text path.",
+            )
 
 
 class Constant(OneOf):

@@ -105,6 +105,25 @@ What's new in 2.0
   :obj:`carta.util.CartaJobCancelled`, and a wait which runs out of time
   :obj:`carta.util.CartaJobTimeout`, which has the job as ``job``. The job
   keeps running after a timeout or an interrupted wait.
+* ``Session.export_png`` exports the active view with a resolution scale
+  (as the GUI's 2x and 4x export), a size in pixels or centimetres, and a
+  DPI written into the file. ``Image.export_channels`` exports one file per
+  channel. ``Session.set_view_size``, ``Session.view_size`` and
+  ``Session.device_pixel_ratio`` set and read the size of the view.
+  With ``width`` or ``height`` the zoom is scaled with the view, so the file
+  shows the same field as the screen.
+* ``Chrome`` accepts path objects, such as ``pathlib.Path``, for
+  ``browser_path`` and ``driver_path``. ``options`` must be a list or a
+  tuple; a generator is refused.
+* **Breaking:** a headless ``Chrome()`` has a fixed window size
+  (1920 x 1080), a device pixel ratio of 1, hidden scroll bars, the sRGB
+  color profile, ANGLE for WebGL and the light color scheme, so that exported
+  images have the same size and colors on every computer with the same CARTA
+  preferences. A theme set in the CARTA preferences of the user who runs the
+  backend, for example a dark theme, still applies. On a computer with
+  a high-resolution screen, exported images are half as wide and high as in
+  1.x; use ``device_scale_factor=2`` or ``export_png(..., scale=2)`` for the
+  old size. Use ``software_rendering=True`` on a server without a GPU.
 
 The sections below explain how to update a 1.x script.
 
@@ -261,6 +280,10 @@ be removed in 3.0.
      - ``session.active_view()``
    * - ``session.open_LEL_image(...)``
      - ``session.open_lel_image(...)``, with the same parameters
+   * - ``session.save_rendered_view(file_name, background_color)``
+     - ``session.export_png(file_name, background=background_color)``
+   * - ``session.wcs.set_view_area(width, height)``
+     - ``session.set_view_size(width, height)``
 
 Before:
 
@@ -664,3 +687,11 @@ raises an error instead of giving a wrong result.
   them and then open an image with WCS information again. Closing them alone
   does not always restore the settings. Image coordinates in pixels still
   work.
+* The frontend draws a blank or empty image without an error when the
+  canvas is larger than the browser can draw (`CARTAvis/carta-frontend#3109
+  <https://github.com/CARTAvis/carta-frontend/issues/3109>`_).
+  ``Session.export_png`` checks the WebGL limit of a browser which
+  carta-python started before it changes the view, and raises an error for an
+  empty image. For a high resolution, use ``scale`` rather than a very large
+  ``width`` or ``height``, and pass ``strict=True`` to raise an error instead
+  of a warning when the frontend lowers the scale.

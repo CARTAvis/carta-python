@@ -130,7 +130,8 @@ def test_palette_to_rgb(overlay, session_get_value, theme_is_dark, expected_rgb)
 
 
 def test_set_view_area(overlay, session_call_action):
-    overlay.set_view_area(100, 200)
+    with pytest.warns(DeprecationWarning, match="use session.set_view_size"):
+        overlay.set_view_area(100, 200)
     session_call_action.assert_called_with("setImageViewDimensions", 100, 200)
 
 

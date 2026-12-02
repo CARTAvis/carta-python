@@ -3,7 +3,9 @@
 Image objects should not be instantiated directly, and should only be created through methods on the :obj:`carta.session.Session` object.
 """
 
+import logging
 import math
+import os
 
 from .constants import (
     CoordinateSystem,
@@ -15,6 +17,7 @@ from .constants import (
     SpectralUnit,
 )
 from .view import View
+from .export import _check_output_directory
 from .util import Macro, cached, BasePathMixin, CartaScriptingException, CartaValidationFailed, Point as Pt
 from .units import (
     WorldValue,
@@ -29,7 +32,9 @@ from .units import (
     world_value_degrees,
 )
 from .validation import (
+    LocalPath,
     validate,
+    Color,
     Number,
     Constant,
     Boolean,
@@ -48,6 +53,8 @@ from .contours import Contours
 from .vector_overlay import VectorOverlay
 from .wcs_overlay import ImageWCSOverlay
 from .region import RegionSet
+
+logger = logging.getLogger(__name__)
 
 
 # These members exist to match the frontend contract, but setting them through
@@ -506,6 +513,118 @@ class Image(View, BasePathMixin):
 
         spectral_coordinate_string = description if spectral_unit is None else f"{description} ({spectral_unit})"
         self.call_action("setSpectralCoordinate", spectral_coordinate_string)
+
+    # EXPORT
+
+    @validate(
+        LocalPath(),
+        NoneOr(IterableOf(Number.ID)),
+        Number(min=1, max=10, step=1),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(Number.POSITIVE),
+        NoneOr(Number.POSITIVE),
+        NoneOr(Number.POSITIVE),
+        NoneOr(Color()),
+        Boolean(),
+    )
+    def export_channels(
+        self,
+        path_pattern,
+        channels=None,
+        *,
+        scale=1,
+        width=None,
+        height=None,
+        width_cm=None,
+        height_cm=None,
+        dpi=None,
+        background=None,
+        strict=False,
+    ):
+        """Export one PNG file per channel, for example for an animation or a figure with one panel per channel.
+
+        The image is made the active view, and each channel is exported with :obj:`carta.session.Session.export_png`. The channel which was shown before is shown again at the end, also when an export fails.
+
+        Parameters
+        ----------
+        path_pattern : {0}
+            The path of each file, as a string or a path object, with ``{{channel}}`` where the channel number goes, for example ``"frames/channel_{{channel:03d}}.png"``.
+        channels : {1}
+            The channels to export. By default every channel is exported.
+        scale : {2}
+            The resolution scale, as in :obj:`carta.session.Session.export_png`.
+        width : {3}
+            The width of each image, in pixels, as in :obj:`carta.session.Session.export_png`.
+        height : {4}
+            The height of each image, in pixels, as in :obj:`carta.session.Session.export_png`.
+        width_cm : {5}
+            The physical width of each image, in centimetres, as in :obj:`carta.session.Session.export_png`. This needs *dpi*.
+        height_cm : {6}
+            The physical height of each image, in centimetres, as in :obj:`carta.session.Session.export_png`. This needs *dpi*.
+        dpi : {7}
+            The resolution to write into each file, in dots per inch.
+        background : {8}
+            The background color. By default the background is transparent.
+        strict : {9}
+            Raise an error, instead of giving a warning, if the frontend lowers the scale, as in :obj:`carta.session.Session.export_png`.
+
+        Returns
+        -------
+        list of :obj:`carta.export.ExportResult`
+            The result of each export, in the order of *channels*.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If *path_pattern* does not contain ``{{channel}}``, if a channel is outside the image, or if the directory of an output file does not exist or an output path is a directory.
+        """
+        path_pattern = os.fspath(path_pattern)
+        try:
+            distinct = path_pattern.format(channel=0) != path_pattern.format(channel=1)
+        except (KeyError, IndexError, ValueError, AttributeError, TypeError) as e:
+            raise CartaValidationFailed(f"path_pattern can only contain the {{channel}} field: {e}") from e
+        if not distinct:
+            raise CartaValidationFailed(
+                "path_pattern must contain {channel}, so that each channel is written to its own file."
+            )
+        channels = list(range(self.depth)) if channels is None else [int(channel) for channel in channels]
+        if any(channel >= self.depth for channel in channels):
+            raise CartaValidationFailed(
+                f"The image has {self.depth} channels; channel numbers must be smaller than that."
+            )
+        for channel in channels or [0]:
+            # The pattern can put channels in different directories, so each file is checked.
+            _check_output_directory(path_pattern.format(channel=channel))
+
+        original_channel = self.get_value("requiredChannel")
+        self.make_active()
+        results = []
+        try:
+            for channel in channels:
+                self.set_channel(channel)
+                results.append(
+                    self.session.export_png(
+                        path_pattern.format(channel=channel),
+                        scale=scale,
+                        width=width,
+                        height=height,
+                        width_cm=width_cm,
+                        height_cm=height_cm,
+                        dpi=dpi,
+                        background=background,
+                        strict=strict,
+                    )
+                )
+        except BaseException:
+            # Restoring the channel must not hide the error which stopped the export.
+            try:
+                self.set_channel(original_channel)
+            except CartaScriptingException as e:
+                logger.warning(f"Could not show channel {original_channel} again after the export failed: {e}")
+            raise
+        self.set_channel(original_channel)
+        return results
 
     # COORDINATE AND SIZE CONVERSIONS
 

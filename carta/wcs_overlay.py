@@ -3,7 +3,7 @@
 import re
 from operator import attrgetter
 
-from .util import BasePathMixin, CartaValidationFailed
+from .util import BasePathMixin, CartaValidationFailed, deprecated
 from .constants import (
     CoordinateSystem,
     LabelType,
@@ -141,9 +141,12 @@ class SessionWCSOverlay(BasePathMixin):
             return color.rgb_dark
         return color.rgb_light
 
+    @deprecated("session.wcs.set_view_area() is deprecated; use session.set_view_size() instead.")
     @validate(Number(), Number())
     def set_view_area(self, width, height):
         """Set the dimensions of the view area.
+
+        This method is deprecated and will be removed in 3.0. Use :obj:`carta.session.Session.set_view_size`.
 
         Parameters
         ----------

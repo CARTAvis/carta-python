@@ -433,8 +433,8 @@ Properties which affect the whole session can be set through the session object:
 
     from carta.constants import CoordinateSystem, PaletteColor
 
-    # change some WCS overlay properties
-    session.wcs.set_view_area(1000, 1000)
+    # set the size of the image view, then change some WCS overlay properties
+    session.set_view_size(1000, 1000)
     session.wcs.global_.set_coordinate_system(CoordinateSystem.FK5)
     session.wcs.global_.set_color(PaletteColor.RED)
     session.wcs.ticks.set_color(PaletteColor.VIOLET)
@@ -580,12 +580,27 @@ The image data can be displayed in a Jupyter notebook:
     picture = Image(data=session.rendered_view_data("white"))
     display(picture)
 
-Or an image can be saved to a PNG:
+Or an image can be saved to a PNG with :obj:`carta.session.Session.export_png`. It can set the resolution scale, the size in pixels or centimetres, and the DPI written into the file:
 
 .. code-block:: python
 
-    session.save_rendered_view("my_img.png", "white")
-    
+    session.export_png("my_img.png", background="white")
+
+    # Twice the resolution of the view
+    session.export_png("my_img_2x.png", scale=2)
+
+    # 8.5 cm wide at 300 dpi, for one journal column
+    result = session.export_png("figure.png", width_cm=8.5, dpi=300, scale=2)
+    print(result.width, result.height)
+
+The size of the image does not depend on the computer: a headless :obj:`carta.browser.Chrome` browser has a fixed window size and a device pixel ratio of 1, and uses the light color scheme. In a session attached to your own browser, the view is not resized, so use ``scale`` instead of a size.
+
+To export one image per channel, for example for an animation:
+
+.. code-block:: python
+
+    image.export_channels("frames/channel_{channel:03d}.png", channels=range(10, 20))
+
 .. warning::
     A current known limitation of interactive sessions is that if an image has not finished rendering in the browser when the data is retrieved, you may see a partially rendered image in the scripting interface. We recommend that you use a headless browser for non-interactive scripts, or that you verify that the image has rendered before saving or loading it from an interactive scripting session.
     

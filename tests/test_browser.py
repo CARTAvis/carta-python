@@ -494,3 +494,88 @@ def test_browser_close_twice_quits_the_driver_once(browser_module, mocker):
     browser.close()
 
     quit.assert_called_once_with()
+
+
+def chrome_arguments(chrome_driver):
+    return chrome_driver.call_args.kwargs["options"].arguments
+
+
+def test_chrome_headless_defaults(browser_module, chrome_driver):
+    chrome = browser_module.Chrome()
+
+    assert chrome_arguments(chrome_driver) == [
+        "--headless",
+        "--window-size=1920,1080",
+        "--force-device-scale-factor=1",
+        "--hide-scrollbars",
+        "--force-color-profile=srgb",
+        "--use-gl=angle",
+    ]
+    chrome.driver.execute_cdp_cmd.assert_called_once_with(
+        "Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": "light"}]}
+    )
+
+
+def test_chrome_headless_options(browser_module, chrome_driver):
+    chrome = browser_module.Chrome(
+        window_size=(800, 600),
+        device_scale_factor=2,
+        color_scheme="dark",
+        software_rendering=True,
+        options=["--lang=en"],
+    )
+
+    arguments = chrome_arguments(chrome_driver)
+    assert "--window-size=800,600" in arguments
+    assert "--force-device-scale-factor=2" in arguments
+    assert arguments[-3:] == ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--lang=en"]
+    chrome.driver.execute_cdp_cmd.assert_called_once_with(
+        "Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": "dark"}]}
+    )
+
+
+def test_chrome_without_color_scheme(browser_module, chrome_driver):
+    chrome = browser_module.Chrome(color_scheme=None)
+    chrome.driver.execute_cdp_cmd.assert_not_called()
+
+
+def test_chrome_not_headless_keeps_the_screen_settings(browser_module, chrome_driver):
+    chrome = browser_module.Chrome(headless=False)
+    assert chrome_arguments(chrome_driver) == []
+    chrome.driver.execute_cdp_cmd.assert_not_called()
+
+
+def test_chrome_not_headless_with_software_rendering(browser_module, chrome_driver):
+    browser_module.Chrome(headless=False, software_rendering=True)
+    assert chrome_arguments(chrome_driver) == [
+        "--use-gl=angle",
+        "--use-angle=swiftshader",
+        "--enable-unsafe-swiftshader",
+    ]
+
+
+def test_chrome_closes_the_driver_when_the_color_scheme_cannot_be_set(browser_module, chrome_driver):
+    chrome_driver.return_value.execute_cdp_cmd.side_effect = RuntimeError("no CDP")
+    with pytest.raises(RuntimeError, match="no CDP"):
+        browser_module.Chrome()
+    chrome_driver.return_value.quit.assert_called_once_with()
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"window_size": (800,)}, {"window_size": (0, 600)}, {"device_scale_factor": 0}, {"color_scheme": "blue"}],
+)
+def test_chrome_rejects_invalid_settings(browser_module, chrome_driver, kwargs):
+    from carta.util import CartaValidationFailed
+
+    with pytest.raises(CartaValidationFailed):
+        browser_module.Chrome(**kwargs)
+    chrome_driver.assert_not_called()
+
+
+def test_chrome_accepts_path_objects(browser_module, chrome_driver, mocker):
+    from pathlib import Path
+
+    service = mocker.patch.object(browser_module, "Service")
+    browser_module.Chrome(driver_path=Path("/opt/chromedriver"), browser_path=Path("/opt/chrome"))
+    service.assert_called_once_with(executable_path="/opt/chromedriver")
