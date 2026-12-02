@@ -109,7 +109,7 @@ class CartaActionFailed(CartaScriptingException):
     path : str, optional
         The full path of the frontend action, for example ``"activeFrame.setZoom"``.
     parameters : tuple, optional
-        The parameters which were passed to the action.
+        The parameters which were passed to the action, with authentication tokens removed.
     frontend_message : str, optional
         The error message returned by the frontend, if any.
     code : str, optional
@@ -120,7 +120,7 @@ class CartaActionFailed(CartaScriptingException):
     path : str or None
         The full path of the frontend action.
     parameters : tuple or None
-        The parameters which were passed to the action.
+        The parameters which were passed to the action, with authentication tokens removed.
     frontend_message : str or None
         The error message returned by the frontend.
     code : str or None

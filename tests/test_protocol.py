@@ -352,3 +352,14 @@ def test_action_calls_are_logged_at_info_without_tokens(requests_session, caplog
 
     messages = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
     assert messages == ["Calling openFile with parameters ('http://host/?token=<redacted>', 'token=<redacted>')"]
+
+
+def test_action_failure_parameters_have_tokens_removed(requests_session):
+    requests_session.post.return_value = json_response({"success": False, "message": "failed"})
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    with pytest.raises(CartaActionFailed) as e:
+        protocol.request_scripting_action(1, "openFile", "http://host/?token=secret", "x token=other")
+
+    assert e.value.parameters == ("http://host/?token=<redacted>", "x token=<redacted>")
+    assert "secret" not in str(e.value) and "other" not in str(e.value)
