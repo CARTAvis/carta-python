@@ -264,8 +264,9 @@ def test_action_timeout_message_names_the_timeout(requests_session):
 def test_scripting_token_request_timeout(requests_session):
     requests_session.post.side_effect = requests.exceptions.ReadTimeout("read timed out")
 
-    with pytest.raises(CartaTimeout, match="Request for scripting token did not finish"):
+    with pytest.raises(CartaTimeout, match="Request for scripting token did not finish") as e:
         Protocol(FRONTEND_URL, controller_token(refresh=True))
+    assert "default_timeout" not in str(e.value)
 
 
 def test_refresh_token_request_connection_error(mocker, requests_post):

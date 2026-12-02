@@ -7,7 +7,7 @@ import requests
 import urllib.parse
 import json
 
-from .error_messages import _STATUS_SUGGESTIONS, _redact_parameters, _redact_url
+from .error_messages import _redact_parameters, _redact_url, status_suggestion
 from .token import BackendToken, ControllerToken
 from .util import (
     logger,
@@ -44,14 +44,16 @@ def _request_error(description, error, timeout=None):
     """
     # A connection timeout is both a timeout and a connection error; it is reported as a timeout.
     if isinstance(error, requests.exceptions.Timeout):
-        limit = f" within {timeout} seconds" if timeout is not None else ""
+        if timeout is None:
+            return CartaTimeout(f"{description} did not finish: the server did not answer in time.")
         return CartaTimeout(
-            f"{description} did not finish{limit}. The frontend may still be working on it. "
+            f"{description} did not finish within {timeout} seconds. The frontend may still be working on it. "
             "Use a longer `timeout`, or set `session.default_timeout`, if the action is expected to take longer."
         )
+    reason = _redact_parameters(str(error))
     if isinstance(error, requests.exceptions.ConnectionError):
-        return CartaConnectionError(f"{description} failed: could not connect to the server: {error}")
-    return CartaBadRequest(f"{description} failed: {error}")
+        return CartaConnectionError(f"{description} failed: could not connect to the server: {reason}")
+    return CartaBadRequest(f"{description} failed: {reason}")
 
 
 class AuthType:
@@ -161,6 +163,8 @@ class Protocol:
         ------
         CartaBadRequest
             If the request was invalid.
+        CartaConnectionError
+            If the controller could not be reached.
         CartaRequestFailed
             If the request failed.
         CartaBadResponse
@@ -289,6 +293,8 @@ class Protocol:
         ------
         CartaBadRequest
             If the request was invalid.
+        CartaConnectionError
+            If the controller could not be reached.
         CartaRequestFailed
             If the request failed.
         CartaBadResponse
@@ -375,10 +381,10 @@ class Protocol:
         request_data = json.dumps(request_kwargs, cls=CartaEncoder)
 
         action_path = f"{path}.{action}" if path else action
-        logged_parameters = _redact_parameters(args)
-        carta_action_description = f"CARTA scripting action {action_path} called with parameters {logged_parameters}"
+        redacted_parameters = _redact_parameters(args)
+        carta_action_description = f"CARTA scripting action {action_path} called with parameters {redacted_parameters}"
 
-        logger.info(f"Calling {action_path} with parameters {logged_parameters}")
+        logger.info(f"Calling {action_path} with parameters {redacted_parameters}")
         logger.debug(f"Request options: {kwargs}")
 
         headers = {
@@ -410,12 +416,7 @@ class Protocol:
 
         if response.status_code != 200:
             backend_message = known_errors.get(response.status_code, "Unknown error.")
-            if response.status_code == 501 and self.controller_auth:
-                suggestion = (
-                    "Ask the administrator of the CARTA controller to enable scripting in the backends it starts."
-                )
-            else:
-                suggestion = _STATUS_SUGGESTIONS.get(response.status_code)
+            suggestion = status_suggestion(response.status_code, self.controller_auth)
             message = f"{carta_action_description} failed with status {response.status_code}. {backend_message}"
             if suggestion:
                 message += f" {suggestion}"
@@ -439,7 +440,7 @@ class Protocol:
             raise CartaActionFailed(
                 f"{carta_action_description} failed: {frontend_message or 'No error message received.'}",
                 path=action_path,
-                parameters=logged_parameters,
+                parameters=redacted_parameters,
                 frontend_message=frontend_message,
                 code=response_data.get("code"),
             )
