@@ -674,7 +674,7 @@ class Image(View, BasePathMixin):
     def _sky_frame(self, system):
         """The astropy frame which matches the frontend's conversions in a coordinate system.
 
-        The frontend keeps one header system, equinox and epoch for the session, from the header of the image with WCS information which was loaded last, and uses them for every image. When the system is that header system, it uses the header's equinox and epoch; otherwise J2000 for FK5 and B1950 for FK4.
+        The frontend keeps one header system, equinox and epoch for the session, usually from the header of the image with WCS information which was loaded last, and uses them for every image. When the system is that header system, it uses the header's equinox, and for FK4 also its epoch; otherwise J2000 for FK5 and B1950 for FK4.
 
         Parameters
         ----------
@@ -739,7 +739,7 @@ class Image(View, BasePathMixin):
     def from_world_coordinate_points(self, points):
         """Convert world coordinate points to image coordinate points.
 
-        World coordinates do not depend on the session's number format. They can be strings with a unit (``"187.5deg"``, ``"12h30m00s"``, ``"-30d00m00s"``), values with colons (``"12:30:00"``, read in the session's number format for the axis if it is H:M:S or D:M:S, and otherwise as hours for the right ascension of an equatorial system and as degrees for everything else), :obj:`carta.units.WorldValue` objects returned by :obj:`carta.image.Image.to_world_coordinate_points`, or astropy angle quantities. A point can also be a single astropy ``SkyCoord``, which is converted to the session's coordinate system with the equinox which CARTA uses. CARTA takes it from the header of the image with WCS information which was loaded last, which can be another image, when the session's system is that header's system, and otherwise uses J2000 for FK5 and B1950 for FK4.
+        World coordinates do not depend on the session's number format. They can be strings with a unit (``"187.5deg"``, ``"12h30m00s"``, ``"-30d00m00s"``), values with colons (``"12:30:00"``, read in the session's number format for the axis if it is H:M:S or D:M:S, and otherwise as hours for the right ascension of an equatorial system and as degrees for everything else), :obj:`carta.units.WorldValue` objects returned by :obj:`carta.image.Image.to_world_coordinate_points`, or astropy angle quantities. A point can also be a single astropy ``SkyCoord``, which is converted to the session's coordinate system with the equinox which CARTA uses. CARTA takes it from the header which gives the session's WCS settings, usually that of the image with WCS information which was loaded last, which can be another image, when the session's system is that header's system, and otherwise uses J2000 for FK5 and B1950 for FK4.
 
         Parameters
         ----------
