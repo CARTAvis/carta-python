@@ -63,7 +63,16 @@ What's new in 2.0
 * Validation errors for enum parameters list the accepted values and suggest
   a member for a misspelled name, such as ``Scaling.LOG`` for ``"log"``.
 * Each frontend call is logged at ``INFO`` level on the
-  ``carta_scripting`` logger, with tokens removed.
+  ``carta_scripting`` logger, with tokens removed. The logger is set to
+  ``WARNING`` by default; use
+  ``logging.getLogger("carta_scripting").setLevel(logging.INFO)`` to see the
+  calls.
+* ``CartaTimeout`` and ``CartaConnectionError`` are also subclasses of the
+  built-in ``TimeoutError`` and ``ConnectionError``, which are subclasses of
+  ``OSError``. An ``except OSError:`` around carta-python calls now catches
+  them too.
+* Parameters which take a list refuse generators and other iterators, because
+  checking them would use them up. Pass a list or a tuple.
 * **Breaking:** world coordinates no longer depend on the session's number
   format, strings without a unit are refused, and
   ``Image.to_world_coordinate_points`` returns
@@ -406,8 +415,26 @@ coordinate and arcseconds for a size. Numbers are still pixels.
 
 World coordinates need an image with valid WCS information and a sky
 coordinate system. If the session's coordinate system is set to image
-coordinates, the conversion methods raise ``CartaValidationFailed`` instead of
-returning values in the previous sky system.
+coordinates, the conversion methods, ``set_center`` and the region methods
+raise ``CartaValidationFailed`` instead of using the previous sky system.
+
+Other changes to the accepted values:
+
+* values with colons need all three fields: ``"12:30:00"``. ``"12:30"``,
+  ``"12:30:"`` and ``"::30"`` were accepted in 1.x and are refused now;
+* a negative longitude, such as ``"-10deg"`` or ``"-1h"``, is wrapped into
+  the range 0 to 360 degrees. It was refused in 1.x. A longitude of 360
+  degrees or more is refused;
+* a :obj:`carta.units.WorldValue` must be given for its own axis and in the
+  session's coordinate system;
+* an astropy ``SkyCoord`` is converted to the session's system with the
+  equinox which CARTA uses: J2000 for FK5 and B1950 for FK4;
+* the strings returned with ``output="strings"`` have no unit when the number
+  format is degrees, so pass the default ``WorldValue`` objects to other
+  methods instead;
+* ``carta.util.WorldCoordinate`` can no longer be imported from
+  ``carta.util``. It was only an import of ``carta.units.WorldCoordinate``,
+  which still exists.
 
 ``set_center`` raises ``CartaValidationFailed`` for a world position which has
 no position in the image, for example one on the far side of the sky in a SIN

@@ -1922,3 +1922,17 @@ def test_ls_with_path(session, method, call_action, path, expected_directory):
     call_action.return_value = {"files": [{"name": "b.fits"}], "subdirectories": [{"name": "a"}]}
     assert session.ls(path) == ["a/", "b.fits"]
     call_action.assert_called_with("backendService.getFileList", expected_directory, 2)
+
+
+def test_call_action_matches_suggestions_against_the_frontend_message(session, mocker):
+    fail_action(
+        session,
+        mocker,
+        CartaActionFailed(
+            "CARTA scripting action openFile called with parameters ('Missing action function: x',) failed: File not found",
+            frontend_message="File not found",
+        ),
+    )
+    with pytest.raises(CartaActionFailed) as error:
+        session.call_action("openFile", "Missing action function: x")
+    assert "Compatibility suggestions" not in str(error.value)
