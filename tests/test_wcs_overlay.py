@@ -980,3 +980,10 @@ def test_global_settings_is_global_component(overlay):
 
     assert isinstance(overlay.global_settings, Global)
     assert overlay.global_settings is overlay.global_
+
+
+def test_header_sky_system_reads_the_frontend_defaults(session, mocker):
+    values = {"defaultSystem": "FK5", "defaultEquinox": "1975.0007435379207", "defaultEpoch": "1975.0"}
+    get_value = mocker.patch.object(session.wcs.global_, "get_value", side_effect=values.__getitem__)
+    assert session.wcs.global_._header_sky_system() == ("FK5", "1975.0007435379207", "1975.0")
+    assert get_value.call_count == 3

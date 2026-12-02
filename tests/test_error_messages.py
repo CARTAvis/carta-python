@@ -88,3 +88,4 @@ def test_redact_parameters_removes_user_information_from_urls_which_cannot_be_pa
     redacted = _redact_parameters("http://user:secret@[2001:db8::1/data")
     assert "secret" not in redacted
     assert redacted == "http://<redacted>@[2001:db8::1/data"
+    assert _redact_parameters("http://user:p@ss@[2001:db8::1/data") == "http://<redacted>@[2001:db8::1/data"
