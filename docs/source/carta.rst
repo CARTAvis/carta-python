@@ -15,13 +15,13 @@ the same objects as in the submodules, and are documented there:
   :obj:`carta.util.CartaScriptingException`,
   :obj:`carta.util.CartaValidationFailed` and :obj:`carta.util.CartaTimeout`
 * the most used enums in :obj:`carta.constants`: ``Auto``, ``Colormap``,
-  ``ContourDashMode``, ``CoordinateSystem``, ``FileType``, ``NumberFormat``,
-  ``PaletteColor``, ``PanelMode``, ``Polarization``, ``RegionType``,
-  ``Scaling``, ``SmoothingMode``, ``SpectralSystem``, ``SpectralType``,
-  ``SpectralUnit``, ``JobStatus`` and ``VersionMismatchAction``
+  ``ContourDashMode``, ``CoordinateSystem``, ``FileType``, ``JobStatus``,
+  ``NumberFormat``, ``PaletteColor``, ``PanelMode``, ``Polarization``,
+  ``RegionType``, ``Scaling``, ``SmoothingMode``, ``SpectralSystem``,
+  ``SpectralType``, ``SpectralUnit`` and ``VersionMismatchAction``
 * :obj:`carta.units.WorldValue`, :obj:`carta.units.set_strict_units` and
   :obj:`carta.units.strict_units`
-* :obj:`carta.jobs.Job` and :obj:`carta.constants.JobStatus`
+* :obj:`carta.jobs.Job`
 
 .. py:data:: __version__
    :type: str
@@ -55,6 +55,10 @@ subclasses of a built-in exception, given in brackets:
 
     * :obj:`carta.util.CartaMissingResponse`: an expected response was
       missing.
+
+  * :obj:`carta.util.CartaJobFailed`: a job which runs in the frontend failed.
+
+    * :obj:`carta.util.CartaJobCancelled`: the job was cancelled.
 
   * :obj:`carta.util.CartaBadSession`, :obj:`carta.util.CartaBadID`,
     :obj:`carta.util.CartaBadToken`, :obj:`carta.util.CartaBadUrl` and
