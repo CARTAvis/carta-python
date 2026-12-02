@@ -162,3 +162,8 @@ def test_finish_passes_the_timeout(sleeps):
     frontend = FakeFrontend(running())
     with pytest.raises(CartaTimeout):
         finish(make_job(frontend), timeout=2)
+
+
+@pytest.mark.parametrize("state", [{"status": "running"}, {"status": "running", "progress": None}])
+def test_progress_without_a_value_is_zero(state):
+    assert make_job(FakeFrontend(state)).progress == 0

@@ -698,29 +698,6 @@ ANGLE = QuantityKind(
 )
 """Angles, such as rotations, in degrees."""
 
-FLUX_DENSITY_PER_PIXEL = QuantityKind(
-    "flux density",
-    "Jy/pixel",
-    "Jy / pix",
-    {
-        f"{prefix}Jy/{pixel}": factor
-        for prefix, factor in (("", 1), ("m", 1e-3), ("u", 1e-6), ("µ", 1e-6))
-        for pixel in ("pixel", "pix")
-    },
-    "0.1Jy/pixel",
-)
-"""Flux densities per pixel, in Jy/pixel."""
-
-FLUX_DENSITY_PER_BEAM = QuantityKind(
-    "flux density",
-    "Jy/beam",
-    "Jy / beam",
-    {f"{prefix}Jy/beam": factor for prefix, factor in (("", 1), ("m", 1e-3), ("u", 1e-6), ("µ", 1e-6))},
-    "0.1mJy/beam",
-)
-"""Flux densities per beam, in Jy/beam."""
-
-
 # WORLD COORDINATES
 
 
@@ -825,8 +802,10 @@ def _sexagesimal(sign, a, b, c):
 def _check_range(degrees, axis, original):
     if axis == SpatialAxis.Y and not -90 <= degrees <= 90:
         raise ValueError(f"{original!r} is outside the permitted latitude range [-90, 90] degrees.")
-    if axis == SpatialAxis.X and not -360 < degrees < 720:
-        raise ValueError(f"{original!r} is outside the permitted longitude range.")
+    if axis == SpatialAxis.X and not -360 < degrees < 360:
+        raise ValueError(
+            f"{original!r} is outside the permitted longitude range: it must be less than 360 degrees (24 hours) in size."
+        )
     return degrees % 360 if axis == SpatialAxis.X else degrees
 
 
@@ -837,7 +816,7 @@ def world_string_degrees(value, axis, colon_hours):
 
     * degrees with a unit, for example ``"187.5deg"`` or ``"-30.2 degrees"``;
     * hours, minutes and seconds with letters, for example ``"12h30m00.5s"``;
-    * degrees, minutes and seconds with letters, for example ``"-30d12m00s"``;
+    * degrees, minutes and seconds with letters, for example ``"-30d12m00s"``. A value with only minutes or seconds and no ``h``, such as ``"30m"``, is in arcminutes or arcseconds of angle, also for a right ascension;
     * sexagesimal values with colons, for example ``"12:30:00.5"``.
 
     Strings without a unit, such as ``"187.5"``, are refused, because they are ambiguous.
@@ -1053,7 +1032,9 @@ def format_world_degrees(degrees, number_format, axis):
         The formatted value.
     """
     if number_format == NumberFormat.DEGREES:
-        return f"{degrees:.12g}"
+        # Fixed-point notation, because the frontend does not accept exponents such as "5e-05".
+        text = f"{degrees:.10f}".rstrip("0").rstrip(".")
+        return "0" if text in ("", "-0") else text
     value = degrees / 15 if number_format == NumberFormat.HMS else degrees
     sign = "-" if value < 0 else ""
     value = abs(value)

@@ -439,7 +439,7 @@ class Protocol:
             raise CartaActionFailed(
                 f"{carta_action_description} failed: {frontend_message or 'No error message received.'}",
                 path=action_path,
-                parameters=args,
+                parameters=logged_parameters,
                 frontend_message=frontend_message,
                 code=response_data.get("code"),
             )

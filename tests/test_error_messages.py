@@ -28,3 +28,21 @@ def test_session_validation_error_redacts_endpoint():
 
     assert "secret" not in message
     assert "Endpoint: 'http://h:3002/?token=<redacted>'" in message
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("token=abc", "token=<redacted>"),
+        ("?token=abc", "?token=<redacted>"),
+        ("x token=abc y", "x token=<redacted> y"),
+        ("a=1&access_token=abc", "a=1&access_token=<redacted>"),
+        ("mytoken=abc", "mytoken=abc"),
+        (["token=abc", {"k": "token=def"}], ["token=<redacted>", {"k": "token=<redacted>"}]),
+        (5, 5),
+    ],
+)
+def test_redact_parameters(value, expected):
+    from carta.error_messages import _redact_parameters
+
+    assert _redact_parameters(value) == expected

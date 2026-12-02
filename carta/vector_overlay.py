@@ -1,6 +1,6 @@
 """This module contains functionality for interacting with the vector overlay of an image. The class in this module should not be instantiated directly. When an image object is created, a vector overlay object is automatically created as a property."""
 
-from .units import ANGLE, FLUX_DENSITY_PER_BEAM, FLUX_DENSITY_PER_PIXEL
+from .units import ANGLE
 from .util import logger, Macro, BasePathMixin
 from .constants import Colormap, VectorOverlaySource, Polarization, Auto
 from .validation import (
@@ -47,11 +47,11 @@ class VectorOverlay(BasePathMixin):
             Number(min=1, step=1),
             Boolean(),
             Boolean(),
-            PhysicalQuantity(FLUX_DENSITY_PER_PIXEL),
+            Number(),
             OneOf(Polarization.I, Polarization.PLINEAR),
             Boolean(),
-            PhysicalQuantity(FLUX_DENSITY_PER_BEAM),
-            PhysicalQuantity(FLUX_DENSITY_PER_BEAM),
+            Number(),
+            Number(),
         )
     )
     def configure(
@@ -89,15 +89,15 @@ class VectorOverlay(BasePathMixin):
         threshold_enabled : {4}
             Enable threshold. Initially the threshold is disabled.
         threshold : {5}
-            The threshold in Jy/pixels. The initial value is zero.
+            The threshold, in the unit of the image. The initial value is zero.
         threshold_option : {6}
             Select whether the threshold applies to Stokes I or computed linear polarization. If omitted, the current frontend setting is preserved.
         debiasing : {7}
             Enable debiasing. This is initially disabled.
         q_error : {8}
-            The Stokes Q error in Jy/beam. Set both this and ``u_error`` to enable debiasing. Initially set to zero.
+            The Stokes Q error, in the unit of the image. Set both this and ``u_error`` to enable debiasing. Initially set to zero.
         u_error : {9}
-            The Stokes U error in Jy/beam. Set both this and ``q_error`` to enable debiasing. Initially set to zero.
+            The Stokes U error, in the unit of the image. Set both this and ``q_error`` to enable debiasing. Initially set to zero.
         """
 
         # Avoid doing a lot of needless work for a no-op
@@ -114,12 +114,6 @@ class VectorOverlay(BasePathMixin):
             u_error,
         )
         if any(a is not None for a in args):
-            if threshold is not None:
-                threshold = FLUX_DENSITY_PER_PIXEL.value_in_unit(threshold)
-            if q_error is not None:
-                q_error = FLUX_DENSITY_PER_BEAM.value_in_unit(q_error)
-            if u_error is not None:
-                u_error = FLUX_DENSITY_PER_BEAM.value_in_unit(u_error)
             # Boolean() also accepts 0 and 1, so send real booleans to the frontend.
             fractional_intensity, threshold_enabled, debiasing = (
                 None if value is None else bool(value) for value in (fractional_intensity, threshold_enabled, debiasing)
@@ -166,36 +160,27 @@ class VectorOverlay(BasePathMixin):
         self.call_action("setThickness", thickness)
 
     @requires_any_argument()
-    @validate(
-        *all_optional(
-            Union(Constant(Auto), PhysicalQuantity(FLUX_DENSITY_PER_PIXEL)),
-            Union(Constant(Auto), PhysicalQuantity(FLUX_DENSITY_PER_PIXEL)),
-        )
-    )
+    @validate(*all_optional(Union(Number(), Constant(Auto)), Union(Number(), Constant(Auto))))
     def set_intensity_range(self, intensity_min=None, intensity_max=None):
         """Set the vector overlay intensity range.
 
         Parameters
         ----------
         intensity_min : {0}
-            The minimum value of intensity in Jy/pixel. Use :obj:`carta.constants.Auto.AUTO` to clear the custom value and calculate it automatically.
+            The minimum intensity, in the unit of the image (or in percent with fractional intensity). Use :obj:`carta.constants.Auto.AUTO` to clear the custom value and calculate it automatically.
         intensity_max : {1}
-            The maximum value of intensity in Jy/pixel. Use :obj:`carta.constants.Auto.AUTO` to clear the custom value and calculate it automatically.
+            The maximum intensity, in the unit of the image (or in percent with fractional intensity). Use :obj:`carta.constants.Auto.AUTO` to clear the custom value and calculate it automatically.
         """
         if intensity_min is not None or intensity_max is not None:
             if intensity_min is None:
                 intensity_min = self.macro("", "intensityMin")
             elif intensity_min is Auto.AUTO:
                 intensity_min = Macro.UNDEFINED
-            else:
-                intensity_min = FLUX_DENSITY_PER_PIXEL.value_in_unit(intensity_min)
 
             if intensity_max is None:
                 intensity_max = self.macro("", "intensityMax")
             elif intensity_max is Auto.AUTO:
                 intensity_max = Macro.UNDEFINED
-            else:
-                intensity_max = FLUX_DENSITY_PER_PIXEL.value_in_unit(intensity_max)
 
             self.call_action("setIntensityRange", intensity_min, intensity_max)
 
@@ -329,21 +314,21 @@ class VectorOverlay(BasePathMixin):
         threshold_enabled : {4}
             Enable threshold. Initially the threshold is disabled.
         threshold : {5}
-            The threshold in Jy/pixels. The initial value is zero.
+            The threshold, in the unit of the image. The initial value is zero.
         threshold_option : {6}
             Select whether the threshold applies to Stokes I or computed linear polarization. If omitted, the current frontend setting is preserved.
         debiasing : {7}
             Enable debiasing. This is initially disabled.
         q_error : {8}
-            The Stokes Q error in Jy/beam. Set both this and ``u_error`` to enable debiasing. Initially set to zero.
+            The Stokes Q error, in the unit of the image. Set both this and ``u_error`` to enable debiasing. Initially set to zero.
         u_error : {9}
-            The Stokes U error in Jy/beam. Set both this and ``q_error`` to enable debiasing. Initially set to zero.
+            The Stokes U error, in the unit of the image. Set both this and ``q_error`` to enable debiasing. Initially set to zero.
         thickness : {10}
             The line thickness in pixels. The initial value is ``1``.
         intensity_min : {11}
-            The minimum value of intensity in Jy/pixel. Use :obj:`carta.constants.Auto.AUTO` to clear the custom value and calculate it automatically.
+            The minimum intensity, in the unit of the image (or in percent with fractional intensity). Use :obj:`carta.constants.Auto.AUTO` to clear the custom value and calculate it automatically.
         intensity_max : {12}
-            The maximum value of intensity in Jy/pixel. Use :obj:`carta.constants.Auto.AUTO` to clear the custom value and calculate it automatically.
+            The maximum intensity, in the unit of the image (or in percent with fractional intensity). Use :obj:`carta.constants.Auto.AUTO` to clear the custom value and calculate it automatically.
         length_min : {13}
             The minimum value of line length in pixels. The initial value is ``0``.
         length_max : {14}
