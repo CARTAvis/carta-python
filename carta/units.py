@@ -809,19 +809,64 @@ _ASTROPY_FRAMES = {"ICRS": "icrs", "FK5": "fk5", "FK4": "fk4", "GALACTIC": "gala
 _EQUATORIAL_SYSTEMS = {"ICRS", "FK5", "FK4"}
 
 
-def _astropy_frame(name):
-    """An astropy frame object for a frame name, with the equinox which CARTA assumes.
+def _article(axis):
+    """The indefinite article for the name of a spatial axis: "an X" but "a Y"."""
+    return "an" if axis == SpatialAxis.X else "a"
 
-    A frame given only by name keeps the equinox and obstime of the SkyCoord being transformed, so an FK5 SkyCoord with ``equinox="J1975"`` would not be precessed. CARTA uses J2000 for FK5 and B1950 for FK4.
+
+_AST_EPOCH = re.compile(r"^\s*([BJ])?\s*(\d+(?:\.\d*)?)\s*$", re.IGNORECASE)
+
+
+def _ast_epoch(value, besselian):
+    """Convert an equinox or epoch string from AST, such as ``"1975.0"`` or ``"B1950"``, to the form astropy reads.
+
+    Parameters
+    ----------
+    value : string or ``None``
+        The value from AST.
+    besselian : boolean or ``None``
+        Whether a value without a prefix is a Besselian epoch. If this is ``None``, a value before 1984 is Besselian and a later value is Julian, as in AST.
+
+    Returns
+    -------
+    string or ``None``
+        The value with a ``B`` or ``J`` prefix, such as ``"J1975.0"``, or ``None`` if the value cannot be read.
+    """
+    match = _AST_EPOCH.match(value) if isinstance(value, str) else None
+    if match is None:
+        return None
+    prefix, year = match.groups()
+    if prefix is None:
+        if besselian is None:
+            besselian = float(year) < 1984
+        prefix = "B" if besselian else "J"
+    return f"{prefix.upper()}{year}"
+
+
+def _astropy_frame(name, equinox=None, epoch=None):
+    """An astropy frame object for a frame name, with the equinox and epoch which CARTA uses.
+
+    A frame given only by name keeps the equinox and obstime of the SkyCoord being transformed, so an FK5 SkyCoord with ``equinox="J1975"`` would not be precessed. By default CARTA uses J2000 for FK5 and B1950 for FK4. For the image's own system it uses the equinox and epoch from the image header, which are passed as *equinox* and *epoch* in the form AST reports them.
+
+    Parameters
+    ----------
+    name : string
+        The astropy name of the frame: ``"icrs"``, ``"fk5"``, ``"fk4"`` or ``"galactic"``.
+    equinox : string, optional
+        The equinox from the image header, as AST reports it. Used for FK5 and FK4.
+    epoch : string, optional
+        The epoch from the image header, as AST reports it. Used for FK4.
     """
     from astropy.coordinates import FK4, FK5, ICRS, Galactic
 
-    return {
-        "icrs": ICRS(),
-        "fk5": FK5(equinox="J2000"),
-        "fk4": FK4(equinox="B1950", obstime="B1950"),
-        "galactic": Galactic(),
-    }[name]
+    if name == "fk5":
+        return FK5(equinox=_ast_epoch(equinox, besselian=False) or "J2000")
+    if name == "fk4":
+        return FK4(
+            equinox=_ast_epoch(equinox, besselian=True) or "B1950",
+            obstime=_ast_epoch(epoch, besselian=None) or "B1950",
+        )
+    return {"icrs": ICRS(), "galactic": Galactic()}[name]
 
 
 def _system_name(system):
@@ -1019,7 +1064,7 @@ def world_value_degrees(value, axis, number_format=None, system=None):
     if isinstance(value, WorldValue):
         if value.axis is not None and SpatialAxis(value.axis) != SpatialAxis(axis):
             raise ValueError(
-                f"{value!r} is a {SpatialAxis(value.axis).value.upper()} coordinate, but it was given for the {SpatialAxis(axis).value.upper()} axis. "
+                f"{value!r} is {_article(SpatialAxis(value.axis))} {SpatialAxis(value.axis).value.upper()} coordinate, but it was given for the {SpatialAxis(axis).value.upper()} axis. "
                 "Check the order of the coordinates."
             )
         if value.system is not None and system is not None and _system_name(value.system) != _system_name(system):
@@ -1035,7 +1080,7 @@ def world_value_degrees(value, axis, number_format=None, system=None):
     raise ValueError(f"{value!r} is not a world coordinate.")
 
 
-def skycoord_degrees(value, system):
+def skycoord_degrees(value, system, frame=None):
     """Convert an :obj:`astropy.coordinates.SkyCoord` to longitude and latitude in degrees in the session's coordinate system.
 
     Parameters
@@ -1044,6 +1089,8 @@ def skycoord_degrees(value, system):
         The position.
     system : string or ``None``
         The coordinate system used by the frontend.
+    frame : astropy frame object, optional
+        The frame to convert to. The default is the frame for *system* with the equinox which CARTA uses by default.
 
     Returns
     -------
@@ -1057,13 +1104,15 @@ def skycoord_degrees(value, system):
     ValueError
         If the session's coordinate system has no astropy equivalent.
     """
-    frame = _ASTROPY_FRAMES.get(_system_name(system))
     if frame is None:
-        raise ValueError(
-            f"A SkyCoord cannot be converted to the {_system_name(system)} coordinate system. "
-            "Set an ICRS, FK5, FK4 or galactic system with session.wcs.global_.set_coordinate_system, or give the coordinates as strings."
-        )
-    converted = value.transform_to(_astropy_frame(frame)).spherical
+        name = _ASTROPY_FRAMES.get(_system_name(system))
+        if name is None:
+            raise ValueError(
+                f"A SkyCoord cannot be converted to the {_system_name(system)} coordinate system. "
+                "Set an ICRS, FK5, FK4 or galactic system with session.wcs.global_.set_coordinate_system, or give the coordinates as strings."
+            )
+        frame = _astropy_frame(name)
+    converted = value.transform_to(frame).spherical
     return float(converted.lon.to_value("deg")) % 360, float(converted.lat.to_value("deg"))
 
 

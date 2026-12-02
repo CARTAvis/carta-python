@@ -518,6 +518,22 @@ class Global(HasColor, OverlayComponent):
         except ValueError:
             return None
 
+    def _header_sky_system(self):
+        """The sky coordinate system, equinox and epoch from the header of the last image loaded.
+
+        The frontend uses this equinox and epoch for conversions in the header's own system.
+
+        Returns
+        -------
+        string or ``None``
+            The coordinate system, such as ``"FK5"``.
+        string or ``None``
+            The equinox, as AST reports it.
+        string or ``None``
+            The epoch, as AST reports it.
+        """
+        return self.get_value("defaultSystem"), self.get_value("defaultEquinox"), self.get_value("defaultEpoch")
+
     @property
     def labelling(self):
         """The labelling (internal or external).
