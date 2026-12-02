@@ -817,15 +817,15 @@ def _article(axis):
 _AST_EPOCH = re.compile(r"^\s*([BJ])?\s*(\d+(?:\.\d*)?)\s*$", re.IGNORECASE)
 
 
-def _ast_epoch(value, besselian):
-    """Convert an equinox or epoch string from AST, such as ``"1975.0"`` or ``"B1950"``, to the form astropy reads.
+def _ast_epoch(value):
+    """Convert an equinox or epoch string from AST, such as ``"1950.0"`` or ``"J2010"``, to the form astropy reads.
+
+    AST reports a value before 1984 as a Besselian epoch and a later value as a Julian epoch, without a prefix. For example, the equinox J1975 of an FK5 header is reported as ``"1975.0007435379207"``, which is B1975.00074.
 
     Parameters
     ----------
     value : string or ``None``
         The value from AST.
-    besselian : boolean or ``None``
-        Whether a value without a prefix is a Besselian epoch. If this is ``None``, a value before 1984 is Besselian and a later value is Julian, as in AST.
 
     Returns
     -------
@@ -837,9 +837,7 @@ def _ast_epoch(value, besselian):
         return None
     prefix, year = match.groups()
     if prefix is None:
-        if besselian is None:
-            besselian = float(year) < 1984
-        prefix = "B" if besselian else "J"
+        prefix = "B" if float(year) < 1984 else "J"
     return f"{prefix.upper()}{year}"
 
 
@@ -860,11 +858,11 @@ def _astropy_frame(name, equinox=None, epoch=None):
     from astropy.coordinates import FK4, FK5, ICRS, Galactic
 
     if name == "fk5":
-        return FK5(equinox=_ast_epoch(equinox, besselian=False) or "J2000")
+        return FK5(equinox=_ast_epoch(equinox) or "J2000")
     if name == "fk4":
         return FK4(
-            equinox=_ast_epoch(equinox, besselian=True) or "B1950",
-            obstime=_ast_epoch(epoch, besselian=None) or "B1950",
+            equinox=_ast_epoch(equinox) or "B1950",
+            obstime=_ast_epoch(epoch) or "B1950",
         )
     return {"icrs": ICRS(), "galactic": Galactic()}[name]
 
