@@ -395,6 +395,10 @@ coordinate system. If the session's coordinate system is set to image
 coordinates, the conversion methods raise ``CartaValidationFailed`` instead of
 returning values in the previous sky system.
 
+``set_center`` and ``zoom_to_size`` raise ``CartaActionFailed`` when the
+frontend does not accept the position or size, for example a position outside
+the coordinate range of the image. In 1.x the call did nothing.
+
 Before:
 
 .. code-block:: python
