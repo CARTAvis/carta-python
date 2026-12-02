@@ -83,8 +83,10 @@ class FakeFrontend:
         if path == "frameNames":
             return list(self.frames)
         if path.startswith("frameMap["):
-            frame = self.frames[int(path[9 : path.index("]")])]
-            return frame[0] if path.endswith(".zoomLevel") else frame[1]
+            image_id = int(path[9 : path.index("]")])
+            if path.endswith(".zoomLevel"):
+                return self.frames[image_id][0]
+            return [i for i, (_, reference) in self.frames.items() if reference == image_id]
         return self.values[path]
 
     def call_action(self, path, *args, **kwargs):

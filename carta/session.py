@@ -1587,11 +1587,12 @@ class Session:
             # The frontend keeps the zoom when the view is resized, which would crop or widen the field of view.
             # Scale the zoom of every image which is not spatially matched to another, so that the field stays the same.
             zoom_ratio = min(new_width / view_width, new_height / view_height)
-            zooms = [
-                (image, image.get_value("zoomLevel"))
-                for image in self.images()
-                if image.get_value("spatialReference", return_path="frameInfo.fileId") is None
-            ]
+            images = self.images()
+            matched = set()
+            for image in images:
+                # The IDs of the images which are spatially matched to this one and follow its zoom.
+                matched.update(image.get_value("secondarySpatialImages", return_path="frameInfo.fileId"))
+            zooms = [(image, image.get_value("zoomLevel")) for image in images if image.image_id not in matched]
         else:
             zooms = []
 
