@@ -3,6 +3,8 @@
 Image objects should not be instantiated directly, and should only be created through methods on the :obj:`carta.session.Session` object.
 """
 
+import math
+
 from .constants import (
     CoordinateSystem,
     ImageType,
@@ -57,6 +59,10 @@ UNSUPPORTED_SPECTRAL_UNITS = (
     SpectralUnit.NM_SQUARE,
     SpectralUnit.ANGSTROM_SQUARE,
 )
+
+
+_AST_BAD_LIMIT = 1e300
+"""Coordinates at least this large are AST's marker for an undefined position."""
 
 
 class Image(View, BasePathMixin):
@@ -601,7 +607,13 @@ class Image(View, BasePathMixin):
             raise CartaValidationFailed(
                 "Could not convert all world coordinate points to image coordinates. Check that the image has valid WCS information and that the points are inside the coordinate range."
             )
-        return [Pt(**p).as_tuple() for p in converted_points]
+        pixels = [Pt(**p).as_tuple() for p in converted_points]
+        # AST marks a position which has no image coordinates with -DBL_MAX instead of NaN.
+        if any(not math.isfinite(v) or abs(v) >= _AST_BAD_LIMIT for p in pixels for v in p):
+            raise CartaValidationFailed(
+                "A world coordinate point has no position in this image, because it is outside the range of its projection."
+            )
+        return pixels
 
     @validate(IterableOf(Point.NumericPoint()), OneOf("values", "strings", "skycoord"))
     def to_world_coordinate_points(self, points, output="values"):
