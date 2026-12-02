@@ -7,8 +7,6 @@ from astropy.coordinates import Angle, SkyCoord
 from carta.constants import CoordinateSystem as CS, NumberFormat as NF, SpatialAxis as SA
 from carta.units import (
     ANGLE,
-    FLUX_DENSITY_PER_BEAM,
-    FLUX_DENSITY_PER_PIXEL,
     WorldValue,
     angular_size_arcsec,
     colon_is_hours,
@@ -174,10 +172,6 @@ def test_angular_size_arcsec():
         (ANGLE, "60arcmin", 1),
         (ANGLE, f"{math.pi}rad", 180),
         (ANGLE, math.pi * u.rad, 180),
-        (FLUX_DENSITY_PER_PIXEL, "2mJy/pixel", 0.002),
-        (FLUX_DENSITY_PER_PIXEL, 2 * u.mJy / u.pix, 0.002),
-        (FLUX_DENSITY_PER_BEAM, "3uJy/beam", 3e-6),
-        (FLUX_DENSITY_PER_BEAM, 3 * u.uJy / u.beam, 3e-6),
     ],
 )
 def test_quantity_kind_value_in_unit(kind, value, expected):
@@ -192,7 +186,6 @@ def test_quantity_kind_value_in_unit(kind, value, expected):
         (ANGLE, 30 * u.Jy),
         (ANGLE, True),
         (ANGLE, None),
-        (FLUX_DENSITY_PER_BEAM, "1Jy/pixel"),
     ],
 )
 def test_quantity_kind_rejects(kind, value):
@@ -216,3 +209,16 @@ def test_strict_units_off_by_default():
     finally:
         set_strict_units(False)
     assert not strict_units()
+
+
+@pytest.mark.parametrize(
+    "degrees,expected", [(0.00005, "0.00005"), (-0.00003, "-0.00003"), (1e-12, "0"), (187.5, "187.5"), (-0.0, "0")]
+)
+def test_format_world_degrees_uses_fixed_point(degrees, expected):
+    assert format_world_degrees(degrees, NF.DEGREES, SA.X) == expected
+
+
+@pytest.mark.parametrize("value", ["36:00:00", "25h", "400d", "360deg", "-360deg"])
+def test_longitudes_of_a_full_turn_or_more_are_refused(value):
+    with pytest.raises(ValueError, match="outside the permitted longitude range"):
+        world_string_degrees(value, SA.X, True)

@@ -3,6 +3,7 @@ import pytest
 import math
 
 from carta.region import Region, HasSizeMixin
+from carta.units import WorldValue
 from carta.constants import (
     RegionType as RT,
     FileType as FT,
@@ -12,6 +13,8 @@ from carta.constants import (
     PointShape as PS,
     TextPosition as TP,
     SpatialAxis as SA,
+    NumberFormat as NF,
+    CoordinateSystem as CS,
 )
 from carta.util import Point as Pt, Macro, CartaActionFailed, CartaBadID, CartaBadResponse, CartaValidationFailed
 
@@ -1688,3 +1691,37 @@ def test_add_region_converts_rotation(mocker, image):
     mock_new = mocker.patch.object(Region, "new")
     image.regions.add_region(RT.RECTANGLE, [(10, 10), (100, 100)], "90deg", "name")
     mock_new.assert_called_with(image.regions, RT.RECTANGLE, [(10, 10), (100, 100)], 90.0, "name")
+
+
+@pytest.mark.parametrize(
+    "points,error",
+    [
+        ([("100deg", "95deg")], "outside the permitted latitude range"),
+        ([(WorldValue(1, SA.X, CS.ICRS), WorldValue(2, SA.Y, CS.ICRS))], "is in the ICRS system"),
+    ],
+)
+def test_from_world_coordinates_raises_conversion_errors(mocker, image, points, error):
+    mocker.patch.object(image, "_world_settings", return_value=(NF.DEGREES, NF.DEGREES, CS.GALACTIC))
+    with pytest.raises(CartaValidationFailed, match=error):
+        image.regions._from_world_coordinates(points)
+
+
+def test_from_world_coordinates_returns_pixels_unchanged(image, mocker):
+    convert = mocker.patch.object(image, "from_world_coordinate_points")
+    assert image.regions._from_world_coordinates([(1, 2), (3.5, 4)]) == [(1, 2), (3.5, 4)]
+    convert.assert_not_called()
+
+
+def test_from_angular_sizes_returns_pixels_unchanged(image, mocker):
+    convert = mocker.patch.object(image, "from_angular_size_points")
+    assert image.regions._from_angular_sizes([(1, 2)]) == [(1, 2)]
+    convert.assert_not_called()
+
+
+def test_point_set_center_reports_a_latitude_out_of_range(region, call_action, mocker, image):
+    mocker.patch.object(image, "_world_settings", return_value=(NF.DEGREES, NF.DEGREES, CS.ICRS))
+    reg = region(RT.POINT)
+    mock_call_action = call_action(reg)
+    with pytest.raises(CartaValidationFailed, match="latitude"):
+        reg.set_center(("100deg", "95deg"))
+    mock_call_action.assert_not_called()

@@ -52,6 +52,15 @@ from .units import ANGLE, AngularSize, angular_size_arcsec
 UNSUPPORTED_REGION_TYPES = (RegionType.ANNULUS,)
 
 
+def _is_number_pair(point):
+    """Whether a point is a pair of numbers, which are pixel values."""
+    try:
+        x, y = point
+    except (TypeError, ValueError):
+        return False
+    return all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x, y))
+
+
 class RegionSet(BasePathMixin):
     """Utility object for collecting region-related image functions.
 
@@ -195,9 +204,7 @@ class RegionSet(BasePathMixin):
 
         The points provided must either all be world coordinates or all be image coordinates. This can be enforced with the appropriate validation on the calling method.
 
-        If the points provided are world coordinates, the method on the image object is called successfully and returns the points transformed into image coordinates, which this method returns.
-
-        If the points provided are image coordinates, the type validation on the image method fails. This exception is caught silently by this method, and the unmodified points are returned.
+        If all the points are image coordinates (pairs of numbers), they are returned unchanged. Otherwise they are converted with :obj:`carta.image.Image.from_world_coordinate_points`, and any error, such as a world coordinate outside the permitted range, is raised.
 
         See also :obj:`carta.region.RegionSet._from_angular_sizes`.
 
@@ -211,20 +218,17 @@ class RegionSet(BasePathMixin):
         iterable of points which are image coordinates
             The output points.
         """
-        try:
-            points = self.image.from_world_coordinate_points(points)
-        except CartaValidationFailed:
-            pass
-        return points
+        points = list(points)
+        if all(_is_number_pair(p) for p in points):
+            return points
+        return self.image.from_world_coordinate_points(points)
 
     def _from_angular_sizes(self, points):
         """Internal utility function for coercing angular or pixel sizes to pixel sizes. This is used in various region functions to simplify accepting both angular and pixel sizes.
 
         The points provided must either all be angular sizes or all be pixel sizes. This can be enforced with the appropriate validation on the calling method.
 
-        If the points provided are angular sizes, the method on the image object is called successfully and returns the points transformed into pixel sizes.
-
-        If the points provided are in pixel sizes, the type validation on the image method fails. This exception is caught silently by this method, and the unmodified points are returned.
+        If all the points are pixel sizes (pairs of numbers), they are returned unchanged. Otherwise they are converted with :obj:`carta.image.Image.from_angular_size_points`, and any error is raised.
 
         See also :obj:`carta.region.RegionSet._from_world_coordinates`.
 
@@ -238,11 +242,10 @@ class RegionSet(BasePathMixin):
         iterable of points which are pixel sizes
             The output points.
         """
-        try:
-            points = self.image.from_angular_size_points(points)
-        except CartaValidationFailed:
-            pass
-        return points
+        points = list(points)
+        if all(_is_number_pair(p) for p in points):
+            return points
+        return self.image.from_angular_size_points(points)
 
     @validate(Point.CoordinatePoint(), Boolean(), String())
     def add_point(self, center, annotation=False, name=""):

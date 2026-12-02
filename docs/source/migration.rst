@@ -72,9 +72,9 @@ What's new in 2.0
 * World coordinates and angular sizes accept astropy ``SkyCoord``,
   ``Angle`` and ``Quantity`` objects. Install ``carta-python[astropy]``
   to use them; astropy is not required otherwise.
-* Rotations and the vector overlay intensities accept values with units, for
-  example ``"30deg"`` or ``"2mJy/pixel"``. ``carta.set_strict_units()``
-  makes a unit mandatory for these values.
+* Rotations accept values with units, for example ``"30deg"`` or
+  ``"0.5rad"``. ``carta.set_strict_units()`` makes a unit mandatory for
+  them.
 
 The sections below explain how to update a 1.x script.
 
@@ -439,11 +439,11 @@ a unit, which meant arcseconds in 1.x, is refused.
 
 **Physical quantities.** Parameters with one documented unit accept a plain
 number in that unit, a string with a unit or an astropy quantity. These are
-region rotations (degrees), the vector overlay rotation offset (degrees), the
-vector overlay threshold and intensity range (Jy/pixel), and the Stokes Q
-and U errors (Jy/beam). With ``carta.set_strict_units()``, a plain number
-other than zero is refused for these parameters, so that a value in the
-wrong unit is not used by mistake.
+the region rotations and the vector overlay rotation offset, in degrees. With
+``carta.set_strict_units()``, a plain number other than zero is refused for
+these parameters, so that a value in the wrong unit is not used by mistake.
+Values in the unit of the image, such as contour levels, the clip range and
+the vector overlay intensities, are plain numbers.
 
 .. code-block:: python
 
@@ -451,7 +451,7 @@ wrong unit is not used by mistake.
 
     carta.set_strict_units()
     region.set_rotation("30deg")
-    image.vectors.set_intensity_range("0.1mJy/pixel", "2mJy/pixel")
+    image.vectors.set_rotation_offset("90deg")
 
 Using a session in a ``with`` statement
 ---------------------------------------
