@@ -502,6 +502,7 @@ class Session:
                     uri=self._protocol.frontend_url if self._protocol else None,
                     timeout=timeout,
                     error=e,
+                    controller=bool(self._protocol and self._protocol.controller_auth),
                 )
             ) from e
 
