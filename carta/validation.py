@@ -360,7 +360,7 @@ class NoneParameter(Parameter):
 
 def _enum_member_name(member):
     """The name of an enum member, such as ``Polarization.I``, formatted as code for docstrings."""
-    # Not str(member): from Python 3.11, str() of an IntEnum member is only its number.
+    # Not str(member): str() of an IntEnum member is only its number.
     return f"``{type(member).__name__}.{member.name}``"
 
 

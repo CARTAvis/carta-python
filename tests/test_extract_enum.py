@@ -155,10 +155,7 @@ def test_every_constants_enum_is_registered_once():
     enums = [
         value
         for value in vars(constants).values()
-        if isinstance(value, type)
-        and issubclass(value, Enum)
-        and value.__module__ == constants.__name__
-        and value is not constants.StrEnum
+        if isinstance(value, type) and issubclass(value, Enum) and value.__module__ == constants.__name__
     ]
     registries = (constants.FrontendEnum, constants.ProtobufEnum, constants.CartaPythonEnum)
 
