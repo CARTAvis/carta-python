@@ -92,6 +92,27 @@ class _BrowserInstance(Parameter):
         return "an instance of :obj:`carta.browser.Browser`"
 
 
+def _get_zoom(image):
+    """The zoom of an image: one number, or a pair of numbers for an image with separate zooms for the two axes, such as a PV image."""
+    if image.get_value("isAxisZoomable"):
+        zoom = image.get_value("axisZoomLevel")
+        return (zoom["x"], zoom["y"])
+    return image.get_value("zoomLevel")
+
+
+def _set_zoom(image, zoom, ratio=1):
+    """Set a zoom returned by :obj:`_get_zoom`, multiplied by *ratio*."""
+    if isinstance(zoom, tuple):
+        image.call_action("setAxisZoom", zoom[0] * ratio, zoom[1] * ratio)
+    else:
+        image.call_action("setZoom", zoom * ratio, True)
+
+
+def _render_size(image):
+    """The size of the area in which an image is drawn, inside the margins for the labels and the colorbar, in browser pixels."""
+    return image.get_value("renderWidth"), image.get_value("renderHeight")
+
+
 class Session:
     """This object corresponds to a CARTA frontend session.
 
@@ -1585,22 +1606,25 @@ class Session:
                 )
             self._check_canvas_limit(max(new_width, new_height) * device_pixel_ratio)
             # The frontend keeps the zoom when the view is resized, which would crop or widen the field of view.
-            # Scale the zoom of every image which is not spatially matched to another, so that the field stays the same.
-            zoom_ratio = min(new_width / view_width, new_height / view_height)
+            # The zoom of every image which is not spatially matched to another is scaled, so that the field stays the same.
             images = self.images()
             matched = set()
             for image in images:
                 # The IDs of the images which are spatially matched to this one and follow its zoom.
                 matched.update(image.get_value("secondarySpatialImages", return_path="frameInfo.fileId"))
-            zooms = [(image, image.get_value("zoomLevel")) for image in images if image.image_id not in matched]
+            zooms = [(image, _get_zoom(image)) for image in images if image.image_id not in matched]
+            render_sizes = [_render_size(image) for image, _ in zooms]
         else:
             zooms = []
 
         try:
             if resize:
                 self.call_action("setImageViewDimensions", new_width, new_height)
-                for image, zoom in zooms:
-                    image.call_action("setZoom", zoom * zoom_ratio, True)
+                for (image, zoom), (render_width, render_height) in zip(zooms, render_sizes):
+                    # The image is drawn inside the margins for the labels and the colorbar, which do not change with the view size.
+                    new_render_width, new_render_height = _render_size(image)
+                    ratio = min(new_render_width / render_width, new_render_height / render_height)
+                    _set_zoom(image, zoom, ratio)
 
             self.call_action("setIsExportingImage", True)
             self.call_action("setImageRatio", scale)
@@ -1675,7 +1699,7 @@ class Session:
             errors.append(e)
         for image, zoom in zooms:
             try:
-                image.call_action("setZoom", zoom, True)
+                _set_zoom(image, zoom)
             except CartaScriptingException as e:
                 errors.append(e)
         if view_size is not None:

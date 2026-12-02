@@ -190,9 +190,11 @@ def png_dpi(data):
 
 
 def _check_output_directory(path):
-    """Raise :obj:`carta.util.CartaValidationFailed` if the directory of an output file does not exist."""
+    """Raise :obj:`carta.util.CartaValidationFailed` if an output file cannot be written because its directory does not exist or the path is a directory."""
     if not path:
         raise CartaValidationFailed("The output path is empty.")
+    if os.path.isdir(path):
+        raise CartaValidationFailed(f"The output path {path!r} is a directory. Give the path of a file.")
     directory = os.path.dirname(os.path.abspath(path))
     if not os.path.isdir(directory):
         raise CartaValidationFailed(f"The directory {directory!r} does not exist. Create it before exporting.")

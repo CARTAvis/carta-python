@@ -589,7 +589,9 @@ class Image(View, BasePathMixin):
                 "path_pattern must contain {channel}, so that each channel is written to its own file."
             )
         channels = list(range(self.depth)) if channels is None else [int(channel) for channel in channels]
-        _check_output_directory(path_pattern.format(channel=channels[0] if channels else 0))
+        for channel in channels or [0]:
+            # The pattern can put channels in different directories, so each file is checked.
+            _check_output_directory(path_pattern.format(channel=channel))
         if any(channel >= self.depth for channel in channels):
             raise CartaValidationFailed(
                 f"The image has {self.depth} channels; channel numbers must be smaller than that."

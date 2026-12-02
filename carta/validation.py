@@ -484,6 +484,15 @@ class LocalPath(Union):
             String(), InstanceOf(os.PathLike), description="a string or a path object such as ``pathlib.Path``"
         )
 
+    def validate(self, value, parent):
+        """Check that the value is a string or a path object which gives a string.
+
+        See :obj:`carta.validation.Parameter.validate` for general information about this method.
+        """
+        super().validate(value, parent)
+        if not isinstance(os.fspath(value), str):
+            raise ValueError(f"{value!r} is a path in bytes, but {self.description} with a text path was expected.")
+
 
 class Constant(OneOf):
     """A parameter which must be a member of the given enum class. For consistency and compatibility, a parameter will be accepted if it evaluates as equal to a member of the enum. Intended for use with the string and integer constants defined in :obj:`carta.constants`.

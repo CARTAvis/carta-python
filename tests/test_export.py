@@ -65,10 +65,14 @@ def test_export_result_size_cm():
 class FakeFrontend:
     """Pretends to be the frontend for export calls."""
 
-    def __init__(self, png, pixel_ratio=1, image_ratio=1, view=(500, 400), lowered_ratio=None, zooms=None):
+    def __init__(
+        self, png, pixel_ratio=1, image_ratio=1, view=(500, 400), lowered_ratio=None, zooms=None, padding=(0, 0)
+    ):
         self.png = png
-        # Image ID -> [zoom, ID of the spatial reference or None]
+        # Image ID -> [zoom, ID of the spatial reference or None], and the zoom of each axis for an image with axis zoom
         self.frames = {0: [2.0, None]} if zooms is None else zooms
+        # The total width and height of the margins around the drawn image
+        self.padding = padding
         self.values = {
             "pixelRatio": pixel_ratio * image_ratio,
             "imageRatio": image_ratio,
@@ -84,14 +88,26 @@ class FakeFrontend:
             return list(self.frames)
         if path.startswith("frameMap["):
             image_id = int(path[9 : path.index("]")])
+            frame = self.frames[image_id]
             if path.endswith(".zoomLevel"):
-                return self.frames[image_id][0]
-            return [i for i, (_, reference) in self.frames.items() if reference == image_id]
+                return frame[0]
+            if path.endswith(".isAxisZoomable"):
+                return len(frame) > 2
+            if path.endswith(".axisZoomLevel"):
+                return {"x": frame[2][0], "y": frame[2][1]}
+            if path.endswith(".renderWidth"):
+                return max(self.values["fullViewWidth"] - self.padding[0], 1)
+            if path.endswith(".renderHeight"):
+                return max(self.values["fullViewHeight"] - self.padding[1], 1)
+            return [i for i, (_, reference, *_) in self.frames.items() if reference == image_id]
         return self.values[path]
 
     def call_action(self, path, *args, **kwargs):
         if path.endswith(".setZoom"):
             self.frames[int(path[9 : path.index("]")])][0] = args[0]
+        if path.endswith(".setAxisZoom"):
+            frame = self.frames[int(path[9 : path.index("]")])]
+            frame[0], frame[2] = max(args), tuple(args)
         self.calls.append((path, *args))
         if path == "setImageRatio":
             ratio = args[0]
@@ -326,6 +342,8 @@ def test_export_channels_restores_the_channel_after_a_failure(mocker, channel_im
         ("same.png", None, "must contain {channel}"),
         ("c{channel}_{other}.png", None, "can only contain the {channel} field"),
         ("c{channel}.png", [5], "has 5 channels"),
+        ("c{channel.missing}.png", None, "can only contain the {channel} field"),
+        ("c{channel[0]}.png", None, "can only contain the {channel} field"),
     ],
 )
 def test_export_channels_invalid(channel_image, pattern, channels, error):
@@ -460,3 +478,67 @@ def test_lowered_scale_warning_points_at_the_caller(session, frontend, tmp_path)
     with pytest.warns(UserWarning) as record:
         session.export_png(str(tmp_path / "out.png"), scale=2)
     assert record[0].filename == __file__
+
+
+def test_export_png_keeps_the_field_inside_the_margins(session, frontend, tmp_path):
+    # The image is drawn in 400 x 300 browser pixels of a 500 x 400 view; in a 250 x 200 view it has 150 x 100.
+    fake = frontend(make_png(250, 200), view=(500, 400), padding=(100, 100))
+    session.export_png(str(tmp_path / "out.png"), width=250)
+    zoom_calls = [c for c in fake.calls if c[0].endswith(".setZoom")]
+    assert zoom_calls[0][1] == pytest.approx(2.0 * 100 / 300)
+    assert zoom_calls[-1] == ("frameMap[0].setZoom", 2.0, True)
+
+
+def test_export_png_keeps_the_whole_field_visible_for_a_new_aspect_ratio(session, frontend, tmp_path):
+    fake = frontend(make_png(250, 400), view=(500, 400))
+    session.export_png(str(tmp_path / "out.png"), width=250, height=400)
+    zoom_calls = [c for c in fake.calls if c[0].endswith(".setZoom")]
+    assert zoom_calls[0] == ("frameMap[0].setZoom", 1.0, True)
+
+
+def test_export_png_scales_both_axis_zooms(session, frontend, tmp_path):
+    fake = frontend(make_png(250, 200), view=(500, 400), zooms={0: [3.0, None, (3.0, 1.5)]})
+    session.export_png(str(tmp_path / "out.png"), width=250)
+    axis_calls = [c for c in fake.calls if c[0].endswith(".setAxisZoom")]
+    assert axis_calls == [("frameMap[0].setAxisZoom", 1.5, 0.75), ("frameMap[0].setAxisZoom", 3.0, 1.5)]
+    assert not any(c[0].endswith(".setZoom") for c in fake.calls)
+
+
+def test_export_png_canvas_limit_uses_the_device_pixel_ratio(session, frontend, tmp_path):
+    # 10000 pixels at scale 2 is a view of 2500 browser pixels, which is 5000 device pixels.
+    frontend(make_png(1, 1), pixel_ratio=2, view=(500, 400))
+    session._browser.driver.execute_script.return_value = 4096
+    with pytest.raises(CartaValidationFailed, match="5000 device pixels"):
+        session.export_png(str(tmp_path / "out.png"), width=10000, scale=2)
+
+
+def test_export_png_refuses_a_directory(session, frontend, tmp_path):
+    fake = frontend(make_png(1, 1))
+    with pytest.raises(CartaValidationFailed, match="is a directory"):
+        session.export_png(tmp_path)
+    assert fake.calls == []
+
+
+def test_export_png_refuses_a_path_in_bytes(session, frontend, tmp_path):
+    class BytesPath:
+        def __fspath__(self):
+            return bytes(tmp_path / "out.png")
+
+    frontend(make_png(1, 1))
+    with pytest.raises(CartaValidationFailed, match="path in bytes"):
+        session.export_png(BytesPath())
+
+
+def test_export_channels_checks_the_directory_of_every_channel(channel_image, tmp_path):
+    image, _, set_channel, export_png = channel_image
+    (tmp_path / "c0").mkdir()
+    with pytest.raises(CartaValidationFailed, match="c1.*does not exist"):
+        image.export_channels(str(tmp_path / "c{channel}" / "out.png"), [0, 1])
+    export_png.assert_not_called()
+    set_channel.assert_not_called()
+
+
+def test_export_channels_formats_whole_channel_numbers(channel_image, tmp_path):
+    image, _, _, export_png = channel_image
+    image.export_channels(str(tmp_path / "c{channel:02d}.png"), [1.0])
+    assert export_png.call_args.args[0] == str(tmp_path / "c01.png")
