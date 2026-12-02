@@ -533,7 +533,7 @@ class Global(HasColor, OverlayComponent):
     def effective_coordinate_system(self):
         """The coordinate system which the frontend uses for world coordinates.
 
-        This is the same as :obj:`carta.wcs_overlay.Global.coordinate_system`, except that :obj:`carta.constants.CoordinateSystem.AUTO` is replaced by the system chosen for the active image, for example :obj:`carta.constants.CoordinateSystem.ICRS`.
+        This is the same as :obj:`carta.wcs_overlay.Global.coordinate_system`, except that :obj:`carta.constants.CoordinateSystem.AUTO` is replaced by a system such as :obj:`carta.constants.CoordinateSystem.ICRS`. In AUTO, the frontend uses the system from the header of the image with WCS information which was loaded last, not of the active image.
 
         Returns
         -------
