@@ -94,6 +94,18 @@ What's new in 2.0
   ``cancel()``. A job which fails raises :obj:`carta.util.CartaJobFailed`,
   a cancelled job :obj:`carta.util.CartaJobCancelled`, and a wait which
   runs out of time :obj:`carta.util.CartaTimeout`.
+* ``Session.export_png`` exports the active view with a resolution scale
+  (as the GUI's 2x and 4x export), a size in pixels or centimetres, and a
+  DPI written into the file. ``Image.export_channels`` exports one file per
+  channel. ``Session.set_view_size``, ``Session.view_size`` and
+  ``Session.device_pixel_ratio`` set and read the size of the view.
+* **Breaking:** a headless ``Chrome()`` has a fixed window size
+  (1920 x 1080), a device pixel ratio of 1, hidden scroll bars, the sRGB
+  color profile, ANGLE for WebGL and the light color scheme, so that exported
+  images have the same size and colors on every computer. On a computer with
+  a high-resolution screen, exported images are half as wide and high as in
+  1.x; use ``device_scale_factor=2`` or ``export_png(..., scale=2)`` for the
+  old size. Use ``software_rendering=True`` on a server without a GPU.
 
 The sections below explain how to update a 1.x script.
 
@@ -250,6 +262,10 @@ be removed in 3.0.
      - ``session.active_view()``
    * - ``session.open_LEL_image(...)``
      - ``session.open_lel_image(...)``, with the same parameters
+   * - ``session.save_rendered_view(file_name, background_color)``
+     - ``session.export_png(file_name, background=background_color)``
+   * - ``session.wcs.set_view_area(width, height)``
+     - ``session.set_view_size(width, height)``
 
 Before:
 

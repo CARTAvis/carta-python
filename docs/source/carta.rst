@@ -72,6 +72,14 @@ carta.contours module
    :undoc-members:
    :show-inheritance:
 
+carta.export module
+-------------------
+
+.. automodule:: carta.export
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 carta.image module
 ------------------
 

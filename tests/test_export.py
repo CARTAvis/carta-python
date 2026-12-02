@@ -1,0 +1,289 @@
+import base64
+import struct
+import zlib
+
+import pytest
+
+from carta.export import ExportResult, png_dpi, png_size, png_with_dpi, pixels_from_cm
+from carta.util import CartaValidationFailed
+
+
+def make_png(width, height):
+    """A minimal valid PNG with one grey pixel per row."""
+
+    def chunk(kind, payload):
+        return (
+            struct.pack(">I", len(payload))
+            + kind
+            + payload
+            + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
+        )
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    raw = b"".join(b"\x00" + b"\x80" * width for _ in range(height))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+
+
+def data_url(png):
+    return "data:image/png;base64," + base64.b64encode(png).decode()
+
+
+def test_png_size():
+    assert png_size(make_png(30, 20)) == (30, 20)
+
+
+def test_png_with_dpi_round_trip():
+    png = make_png(3, 2)
+    with_dpi = png_with_dpi(png, 300)
+    assert png_dpi(with_dpi) == pytest.approx(300, rel=1e-3)
+    assert png_size(with_dpi) == (3, 2)
+    # A second resolution replaces the first one.
+    again = png_with_dpi(with_dpi, 72)
+    assert png_dpi(again) == pytest.approx(72, rel=1e-3)
+    assert again.count(b"pHYs") == 1
+
+
+def test_png_without_dpi():
+    assert png_dpi(make_png(1, 1)) is None
+
+
+def test_not_a_png():
+    with pytest.raises(ValueError, match="not a PNG"):
+        png_size(b"GIF89a")
+
+
+def test_pixels_from_cm():
+    assert pixels_from_cm(8.5, 300) == 1004
+    assert pixels_from_cm(2.54, 100) == 100
+
+
+def test_export_result_size_cm():
+    assert ExportResult("a.png", 1004, 502, 1, 2, 300).size_cm == pytest.approx((8.5, 4.25), rel=1e-2)
+    assert ExportResult("a.png", 10, 10, 1, 1).size_cm is None
+
+
+class FakeFrontend:
+    """Pretends to be the frontend for export calls."""
+
+    def __init__(self, png, pixel_ratio=1, image_ratio=1, view=(500, 400), lowered_ratio=None):
+        self.png = png
+        self.values = {
+            "pixelRatio": pixel_ratio * image_ratio,
+            "imageRatio": image_ratio,
+            "fullViewWidth": view[0],
+            "fullViewHeight": view[1],
+        }
+        self.device_pixel_ratio = pixel_ratio
+        self.lowered_ratio = lowered_ratio
+        self.calls = []
+
+    def get_value(self, path, return_path=None):
+        return self.values[path]
+
+    def call_action(self, path, *args, **kwargs):
+        self.calls.append((path, *args))
+        if path == "setImageRatio":
+            ratio = args[0]
+            if self.lowered_ratio is not None and ratio > self.lowered_ratio:
+                ratio = self.lowered_ratio
+            self.values["imageRatio"] = ratio
+            self.values["pixelRatio"] = self.device_pixel_ratio * ratio
+        elif path == "setImageViewDimensions":
+            self.values["fullViewWidth"], self.values["fullViewHeight"] = args
+        elif path == "getImageDataUrl":
+            return data_url(self.png)
+        return None
+
+
+@pytest.fixture
+def frontend(mocker, session):
+    def func(*args, headless=True, **kwargs):
+        fake = FakeFrontend(*args, **kwargs)
+        mocker.patch.object(session, "get_value", side_effect=fake.get_value)
+        mocker.patch.object(session, "call_action", side_effect=fake.call_action)
+        if headless:
+            session._browser = mocker.Mock()
+        return fake
+
+    return func
+
+
+def test_export_png_with_scale(session, frontend, tmp_path):
+    fake = frontend(make_png(1000, 800))
+    path = tmp_path / "out.png"
+
+    result = session.export_png(str(path), scale=2, background="white")
+
+    assert path.read_bytes() == fake.png
+    assert result == ExportResult(str(path), 1000, 800, 1, 2, None)
+    assert fake.calls == [
+        ("setIsExportingImage", True),
+        ("setImageRatio", 2),
+        ("waitForImageData",),
+        ("getImageDataUrl", "white"),
+        ("setImageRatio", 1),
+        ("setIsExportingImage", False),
+    ]
+
+
+def test_export_png_with_width_and_height(session, frontend, tmp_path):
+    fake = frontend(make_png(1004, 600), pixel_ratio=2, view=(500, 400))
+
+    session.export_png(str(tmp_path / "out.png"), width=1004, height=600)
+
+    assert ("setImageViewDimensions", 502, 300) in fake.calls
+    assert fake.calls[-1] == ("setImageViewDimensions", 500, 400)
+
+
+def test_export_png_with_width_keeps_aspect_ratio(session, frontend, tmp_path):
+    fake = frontend(make_png(1000, 800), view=(500, 400))
+    session.export_png(str(tmp_path / "out.png"), width=1000, scale=2)
+    assert ("setImageViewDimensions", 500, 400) in fake.calls[:1]
+
+
+def test_export_png_with_physical_size_and_dpi(session, frontend, tmp_path):
+    fake = frontend(make_png(1004, 803), view=(500, 400))
+    path = tmp_path / "out.png"
+
+    result = session.export_png(str(path), width_cm=8.5, dpi=300, scale=2)
+
+    assert ("setImageViewDimensions", 502, 401.6) in fake.calls
+    assert png_dpi(path.read_bytes()) == pytest.approx(300, rel=1e-3)
+    assert result.dpi == 300
+    assert result.size_cm[0] == pytest.approx(8.5, rel=1e-3)
+
+
+@pytest.mark.parametrize(
+    "kwargs,error",
+    [
+        ({"width_cm": 8.5}, "need dpi"),
+        ({"width_cm": 8.5, "width": 100, "dpi": 300}, "either in pixels or in centimetres"),
+        ({"scale": 0}, "Invalid function parameter"),
+        ({"scale": 1.5}, "Invalid function parameter"),
+    ],
+)
+def test_export_png_invalid(session, frontend, tmp_path, kwargs, error):
+    fake = frontend(make_png(1, 1))
+    with pytest.raises(CartaValidationFailed, match=error):
+        session.export_png(str(tmp_path / "out.png"), **kwargs)
+    assert fake.calls == []
+
+
+def test_export_png_refuses_size_in_attached_session(session, frontend, tmp_path):
+    fake = frontend(make_png(1, 1), headless=False)
+    with pytest.raises(CartaValidationFailed, match="use scale"):
+        session.export_png(str(tmp_path / "out.png"), width=100)
+    assert fake.calls == []
+
+
+def test_export_png_uses_scale_in_attached_session(session, frontend, tmp_path):
+    frontend(make_png(2, 2), headless=False)
+    result = session.export_png(str(tmp_path / "out.png"), scale=2)
+    assert result.scale == 2
+
+
+def test_export_png_warns_when_the_frontend_lowers_the_scale(session, frontend, tmp_path):
+    frontend(make_png(10, 10), lowered_ratio=2)
+    with pytest.warns(UserWarning, match="lowered the resolution scale from 4 to 2"):
+        result = session.export_png(str(tmp_path / "out.png"), scale=4)
+    assert result.scale == 2
+
+
+def test_export_png_strict_raises_when_the_frontend_lowers_the_scale(session, frontend, tmp_path):
+    frontend(make_png(10, 10), lowered_ratio=2)
+    path = tmp_path / "out.png"
+    with pytest.raises(CartaValidationFailed, match="lowered the resolution scale"):
+        session.export_png(str(path), scale=4, strict=True)
+    assert not path.exists()
+
+
+def test_export_png_restores_settings_when_export_fails(mocker, session, frontend, tmp_path):
+    fake = frontend(make_png(10, 10), view=(500, 400))
+    original = fake.call_action
+
+    def failing(path, *args, **kwargs):
+        if path == "waitForImageData":
+            original(path, *args, **kwargs)
+            raise CartaValidationFailed("boom")
+        return original(path, *args, **kwargs)
+
+    mocker.patch.object(session, "call_action", side_effect=failing)
+
+    with pytest.raises(CartaValidationFailed, match="boom"):
+        session.export_png(str(tmp_path / "out.png"), width=100, scale=2)
+
+    assert fake.calls[-3:] == [
+        ("setImageRatio", 1),
+        ("setIsExportingImage", False),
+        ("setImageViewDimensions", 500, 400),
+    ]
+
+
+def test_view_size_and_device_pixel_ratio(session, frontend):
+    frontend(make_png(1, 1), pixel_ratio=2, image_ratio=3, view=(640, 480))
+    assert session.view_size == (640, 480)
+    assert session.device_pixel_ratio == 2
+
+
+def test_set_view_size(session, mocker):
+    call_action = mocker.patch.object(session, "call_action")
+    session.set_view_size(800, 600)
+    call_action.assert_called_once_with("setImageViewDimensions", 800, 600)
+
+
+def test_save_rendered_view_is_deprecated(session, mocker, tmp_path):
+    mocker.patch.object(session, "rendered_view_data", return_value=b"data")
+    path = tmp_path / "out.png"
+    with pytest.warns(DeprecationWarning, match="use Session.export_png"):
+        session.save_rendered_view(str(path))
+    assert path.read_bytes() == b"data"
+
+
+@pytest.fixture
+def channel_image(mocker, image):
+    mocker.patch("carta.image.Image.depth", new_callable=mocker.PropertyMock, return_value=5)
+    mocker.patch.object(image, "get_value", return_value=2)
+    make_active = mocker.patch.object(image, "make_active")
+    set_channel = mocker.patch.object(image, "set_channel")
+    export_png = mocker.patch.object(image.session, "export_png", side_effect=lambda path, **kwargs: path)
+    return image, make_active, set_channel, export_png
+
+
+def test_export_channels(mocker, channel_image):
+    image, make_active, set_channel, export_png = channel_image
+
+    results = image.export_channels("out/c{channel:02d}.png", [0, 3], scale=2, dpi=300)
+
+    assert results == ["out/c00.png", "out/c03.png"]
+    make_active.assert_called_once_with()
+    assert set_channel.call_args_list == [mocker.call(0), mocker.call(3), mocker.call(2)]
+    export_png.assert_called_with("out/c03.png", scale=2, width=None, height=None, dpi=300, background=None)
+
+
+def test_export_channels_defaults_to_every_channel(channel_image):
+    image, _, _, export_png = channel_image
+    assert len(image.export_channels("c{channel}.png")) == 5
+
+
+def test_export_channels_restores_the_channel_after_a_failure(mocker, channel_image):
+    image, _, set_channel, export_png = channel_image
+    export_png.side_effect = RuntimeError("export failed")
+    with pytest.raises(RuntimeError):
+        image.export_channels("c{channel}.png", [1])
+    assert set_channel.call_args_list[-1] == mocker.call(2)
+
+
+@pytest.mark.parametrize(
+    "pattern,channels,error",
+    [
+        ("same.png", None, "must contain {channel}"),
+        ("c{channel}_{other}.png", None, "can only contain the {channel} field"),
+        ("c{channel}.png", [5], "has 5 channels"),
+    ],
+)
+def test_export_channels_invalid(channel_image, pattern, channels, error):
+    image, _, set_channel, export_png = channel_image
+    with pytest.raises(CartaValidationFailed, match=error):
+        image.export_channels(pattern, channels)
+    export_png.assert_not_called()
+    set_channel.assert_not_called()

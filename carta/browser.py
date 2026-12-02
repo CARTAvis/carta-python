@@ -27,7 +27,7 @@ from .constants import VersionMismatchAction
 from .util import CartaBadSession
 from .session import Session
 from .token import _ANY_TOKEN, _BACKEND_TOKEN
-from .validation import validate, String, Number, Constant, Boolean, NoneOr, InstanceOf
+from .validation import validate, String, Number, Constant, Boolean, NoneOr, InstanceOf, IterableOf, OneOf
 
 
 def _require_selenium():
@@ -285,6 +285,8 @@ class Browser:
 class Chrome(Browser):
     """Chrome or Chromium, optionally headless.
 
+    In headless mode the browser is set up so that exported images are the same on every computer: the window size and the device pixel ratio are fixed, scroll bars are hidden, colors use the sRGB profile, WebGL uses ANGLE, and the page uses the light color scheme. These settings are not applied to a browser which is not headless, which keeps the size of the user's screen.
+
     Parameters
     ----------
     headless : boolean, optional
@@ -294,14 +296,42 @@ class Chrome(Browser):
     driver_path : string, optional
         A path to a custom chromedriver executable.
     options : iterable, optional
-        Additional options. A list of strings, one per option (``--option`` or ``--option=argument``).
+        Additional options. A list of strings, one per option (``--option`` or ``--option=argument``). They are added after the options set by this class, so they can override them.
+    window_size : tuple of two integers, optional
+        The size of the headless browser window, in pixels. The default is ``(1920, 1080)``.
+    device_scale_factor : number, optional
+        The device pixel ratio of the headless browser. The default is ``1``, so that an exported image has the same size on a laptop with a high-resolution screen as on a server.
+    color_scheme : string, optional
+        The color scheme reported to the page in headless mode: ``"light"`` (the default) or ``"dark"``, or ``None`` to use the system setting. CARTA follows it unless a theme is set in its preferences.
+    software_rendering : boolean, optional
+        Use the SwiftShader software renderer for WebGL. Use this on a server without a GPU, where WebGL may not work otherwise. The default is ``False``.
     """
 
-    def __init__(self, headless=True, browser_path=None, driver_path=None, options=tuple()):
+    @validate(
+        Boolean(),
+        NoneOr(String()),
+        NoneOr(String()),
+        IterableOf(String()),
+        IterableOf(Number(min=1, step=1), min_size=2, max_size=2),
+        Number(min=0, interval=Number.EXCLUDE),
+        NoneOr(OneOf("light", "dark")),
+        Boolean(),
+    )
+    def __init__(
+        self,
+        headless=True,
+        browser_path=None,
+        driver_path=None,
+        options=tuple(),
+        window_size=(1920, 1080),
+        device_scale_factor=1,
+        color_scheme="light",
+        software_rendering=False,
+    ):
         _require_selenium()
         chrome_options = Options()
-        if headless:
-            chrome_options.add_argument("--headless")
+        for opt in self._options(headless, window_size, device_scale_factor, software_rendering):
+            chrome_options.add_argument(opt)
         if browser_path:
             chrome_options.binary_location = browser_path
         for opt in options:
@@ -317,3 +347,32 @@ class Chrome(Browser):
             kwargs["service"] = Service(executable_path=driver_path)
 
         super().__init__(webdriver.Chrome, **kwargs)
+
+        self.color_scheme = color_scheme if headless else None
+        if self.color_scheme is not None:
+            try:
+                self.driver.execute_cdp_cmd(
+                    "Emulation.setEmulatedMedia",
+                    {"features": [{"name": "prefers-color-scheme", "value": self.color_scheme}]},
+                )
+            except BaseException:
+                self.close()
+                raise
+
+    @staticmethod
+    def _options(headless, window_size, device_scale_factor, software_rendering):
+        """The command line options for the given settings."""
+        if not headless:
+            return ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] if software_rendering else []
+        width, height = window_size
+        options = [
+            "--headless",
+            f"--window-size={int(width)},{int(height)}",
+            f"--force-device-scale-factor={device_scale_factor:g}",
+            "--hide-scrollbars",
+            "--force-color-profile=srgb",
+            "--use-gl=angle",
+        ]
+        if software_rendering:
+            options += ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+        return options

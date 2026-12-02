@@ -27,6 +27,8 @@ from .units import (
 )
 from .validation import (
     validate,
+    Color,
+    String,
     Number,
     Constant,
     Boolean,
@@ -499,6 +501,85 @@ class Image(View, BasePathMixin):
 
         spectral_coordinate_string = description if spectral_unit is None else f"{description} ({spectral_unit})"
         self.call_action("setSpectralCoordinate", spectral_coordinate_string)
+
+    # EXPORT
+
+    @validate(
+        String(),
+        NoneOr(IterableOf(Number.ID)),
+        Number(min=1, max=10, step=1),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(Number.POSITIVE),
+        NoneOr(Color()),
+    )
+    def export_channels(
+        self, path_pattern, channels=None, *, scale=1, width=None, height=None, dpi=None, background=None
+    ):
+        """Export one PNG file per channel, for example for an animation or a figure with one panel per channel.
+
+        The image is made the active view, and each channel is exported with :obj:`carta.session.Session.export_png`. The channel which was shown before is shown again at the end, also when an export fails.
+
+        Parameters
+        ----------
+        path_pattern : {0}
+            The path of each file, with ``{{channel}}`` where the channel number goes, for example ``"frames/channel_{{channel:03d}}.png"``.
+        channels : {1}
+            The channels to export. By default every channel is exported.
+        scale : {2}
+            The resolution scale, as in :obj:`carta.session.Session.export_png`.
+        width : {3}
+            The width of each image, in pixels, as in :obj:`carta.session.Session.export_png`.
+        height : {4}
+            The height of each image, in pixels, as in :obj:`carta.session.Session.export_png`.
+        dpi : {5}
+            The resolution to write into each file, in dots per inch.
+        background : {6}
+            The background color. By default the background is transparent.
+
+        Returns
+        -------
+        list of :obj:`carta.export.ExportResult`
+            The result of each export, in the order of *channels*.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If *path_pattern* does not contain ``{{channel}}``, or a channel is outside the image.
+        """
+        try:
+            distinct = path_pattern.format(channel=0) != path_pattern.format(channel=1)
+        except (KeyError, IndexError, ValueError) as e:
+            raise CartaValidationFailed(f"path_pattern can only contain the {{channel}} field: {e}") from e
+        if not distinct:
+            raise CartaValidationFailed(
+                "path_pattern must contain {channel}, so that each channel is written to its own file."
+            )
+        channels = list(range(self.depth)) if channels is None else list(channels)
+        if any(channel >= self.depth for channel in channels):
+            raise CartaValidationFailed(
+                f"The image has {self.depth} channels; channel numbers must be smaller than that."
+            )
+
+        original_channel = self.get_value("requiredChannel")
+        self.make_active()
+        results = []
+        try:
+            for channel in channels:
+                self.set_channel(channel)
+                results.append(
+                    self.session.export_png(
+                        path_pattern.format(channel=channel),
+                        scale=scale,
+                        width=width,
+                        height=height,
+                        dpi=dpi,
+                        background=background,
+                    )
+                )
+        finally:
+            self.set_channel(original_channel)
+        return results
 
     # COORDINATE AND SIZE CONVERSIONS
 

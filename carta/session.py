@@ -9,6 +9,7 @@ Alternatively, the user can create a new session which runs in a headless browse
 import base64
 import posixpath
 import sys
+import warnings
 
 from .image import Image
 from .view import View
@@ -68,6 +69,7 @@ from .version import (
 )
 
 from .wcs_overlay import SessionWCSOverlay
+from .export import ExportResult, pixels_from_cm, png_size, png_with_dpi
 from .raster import SessionRaster
 from .preferences import Preferences
 
@@ -1415,9 +1417,12 @@ class Session:
         data = uri.split(",")[1]
         return base64.b64decode(data)
 
+    @deprecated("Session.save_rendered_view() is deprecated; use Session.export_png() instead.")
     @validate(String(), NoneOr(Color()))
     def save_rendered_view(self, file_name, background_color=None):
         """Save the decoded data of the rendered active view to a file.
+
+        This method is deprecated and will be removed in 3.0. Use :obj:`carta.session.Session.export_png`, which also sets the size, the resolution scale and the DPI of the image.
 
         Parameters
         ----------
@@ -1428,6 +1433,197 @@ class Session:
         """
         with open(file_name, "wb") as f:
             f.write(self.rendered_view_data(background_color))
+
+    @property
+    def view_size(self):
+        """The size of the image view, in browser pixels (CSS pixels).
+
+        The exported image is this size multiplied by the device pixel ratio and the resolution scale.
+
+        Returns
+        -------
+        float
+            The width.
+        float
+            The height.
+        """
+        return self.get_value("fullViewWidth"), self.get_value("fullViewHeight")
+
+    @validate(Number.POSITIVE, Number.POSITIVE)
+    def set_view_size(self, width, height):
+        """Set the size of the image view.
+
+        This replaces ``session.wcs.set_view_area``. In a session attached to the user's browser, the size is overwritten when the browser window is resized.
+
+        Parameters
+        ----------
+        width : {0}
+            The width, in browser pixels (CSS pixels): output pixels divided by the device pixel ratio.
+        height : {1}
+            The height, in browser pixels (CSS pixels).
+        """
+        self.call_action("setImageViewDimensions", width, height)
+
+    @property
+    def device_pixel_ratio(self):
+        """The device pixel ratio of the browser.
+
+        In a headless :obj:`carta.browser.Chrome` browser this is ``1`` by default. On a high-resolution screen it is usually ``2``.
+
+        Returns
+        -------
+        float
+            The device pixel ratio.
+        """
+        return self.get_value("pixelRatio") / self.get_value("imageRatio")
+
+    @validate(
+        String(),
+        Number(min=1, max=10, step=1),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(Number.POSITIVE),
+        NoneOr(Number.POSITIVE),
+        NoneOr(Number.POSITIVE),
+        NoneOr(Color()),
+        Boolean(),
+    )
+    def export_png(
+        self,
+        path,
+        *,
+        scale=1,
+        width=None,
+        height=None,
+        width_cm=None,
+        height_cm=None,
+        dpi=None,
+        background=None,
+        strict=False,
+    ):
+        """Export the active view as a PNG file.
+
+        The image has the size of the image view times the device pixel ratio times *scale*. *scale* works like the resolution options of the GUI's export: the frontend draws the view again at a higher resolution, so text and lines stay sharp. Give *width* and *height* (or *width_cm* and *height_cm* with *dpi*) to set the size of the image instead; the view size is then chosen for the requested size.
+
+        Text and line widths are fixed in browser pixels, so they look smaller in a larger view. For example, 8.5 cm at 300 dpi is 1004 pixels wide. With ``scale=1`` the view is 1004 browser pixels wide and the text is small in print; with ``scale=2`` the view is 502 browser pixels wide and the text is twice as large relative to the figure. Choose *scale* for the text size you want.
+
+        The view size, the resolution scale and the export state of the frontend are restored afterwards, also when the export fails.
+
+        Parameters
+        ----------
+        path : {0}
+            The file to write, on the computer where Python runs.
+        scale : {1}
+            The resolution scale. The default is ``1``.
+        width : {2}
+            The width of the image, in pixels. If only one of *width* and *height* is given, the other follows the current aspect ratio of the view. In a session attached to the user's browser or the desktop app, the view is not resized, so *width* and *height* are refused; use *scale*.
+        height : {3}
+            The height of the image, in pixels.
+        width_cm : {4}
+            The physical width of the image, in centimetres. This needs *dpi*, and cannot be combined with *width*.
+        height_cm : {5}
+            The physical height of the image, in centimetres. This needs *dpi*, and cannot be combined with *height*.
+        dpi : {6}
+            The resolution to write into the file, in dots per inch, so that journals and other programs show the image at the intended physical size.
+        background : {7}
+            The background color. By default the background is transparent.
+        strict : {8}
+            Raise an error, instead of giving a warning, if the frontend lowers the scale because the canvas would be too large.
+
+        Returns
+        -------
+        :obj:`carta.export.ExportResult`
+            The path, the size in pixels, the device pixel ratio, the scale which was used, and the DPI.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the size parameters cannot be combined, if *width* or *height* is given in an attached session, or if *strict* is set and the frontend lowered the scale.
+        """
+        if width_cm is not None or height_cm is not None:
+            if dpi is None:
+                raise CartaValidationFailed("width_cm and height_cm need dpi, to convert centimetres to pixels.")
+            if (width_cm is not None and width is not None) or (height_cm is not None and height is not None):
+                raise CartaValidationFailed(
+                    "Give the width (or the height) either in pixels or in centimetres, not both."
+                )
+            if width_cm is not None:
+                width = pixels_from_cm(width_cm, dpi)
+            if height_cm is not None:
+                height = pixels_from_cm(height_cm, dpi)
+
+        resize = width is not None or height is not None
+        if resize and self._browser is None:
+            raise CartaValidationFailed(
+                "This session is attached to a browser or desktop app which carta-python did not start, so the view is not resized. "
+                "Leave out width and height, and use scale to change the resolution."
+            )
+
+        original_ratio = self.get_value("imageRatio")
+        device_pixel_ratio = self.get_value("pixelRatio") / original_ratio
+        original_size = self.view_size if resize else None
+
+        try:
+            if resize:
+                view_width, view_height = original_size
+                if width is not None:
+                    new_width = width / (device_pixel_ratio * scale)
+                if height is not None:
+                    new_height = height / (device_pixel_ratio * scale)
+                if width is None:
+                    new_width = view_width * new_height / view_height
+                if height is None:
+                    new_height = view_height * new_width / view_width
+                self.call_action("setImageViewDimensions", new_width, new_height)
+
+            self.call_action("setIsExportingImage", True)
+            self.call_action("setImageRatio", scale)
+            self.call_action("waitForImageData")
+            used_scale = self.get_value("imageRatio")
+            args = ["getImageDataUrl"]
+            if background:
+                args.append(background)
+            uri = self.call_action(*args, response_expected=True)
+        finally:
+            self._restore_export_state(original_ratio, original_size)
+
+        data = base64.b64decode(uri.split(",")[1])
+        if dpi is not None:
+            data = png_with_dpi(data, dpi)
+        image_width, image_height = png_size(data)
+
+        if used_scale != scale:
+            message = (
+                f"The frontend lowered the resolution scale from {scale} to {used_scale}, because the canvas would have been too large. "
+                f"The image is {image_width} x {image_height} pixels. Use a smaller scale or size."
+            )
+            if strict:
+                raise CartaValidationFailed(message)
+            warnings.warn(message, stacklevel=2)
+
+        with open(path, "wb") as f:
+            f.write(data)
+
+        return ExportResult(path, image_width, image_height, device_pixel_ratio, used_scale, dpi)
+
+    def _restore_export_state(self, image_ratio, view_size):
+        """Restore the settings which an export changed. Every step is tried, even if an earlier one fails."""
+        errors = []
+        try:
+            self.call_action("setImageRatio", image_ratio)
+        except CartaScriptingException as e:
+            errors.append(e)
+        try:
+            self.call_action("setIsExportingImage", False)
+        except CartaScriptingException as e:
+            errors.append(e)
+        if view_size is not None:
+            try:
+                self.call_action("setImageViewDimensions", *view_size)
+            except CartaScriptingException as e:
+                errors.append(e)
+        if errors:
+            logger.warning(f"Could not restore all settings after the export: {errors}")
 
     def close(self):
         """Close any browser sessions and backend processes controlled by this session object.
