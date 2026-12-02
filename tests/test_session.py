@@ -49,6 +49,13 @@ def call_action(session, mock_call_action):
 
 
 @pytest.fixture
+def headless(session, mocker):
+    """Make the session look like one whose browser carta-python started."""
+    session._browser = mocker.Mock()
+    return session
+
+
+@pytest.fixture
 def method(session, mock_method):
     return mock_method(session)
 
@@ -1031,15 +1038,20 @@ def test_open_as_color_blending_opens_files_sets_matching_and_creates_blending(s
         return_value=fake_cb,
     )
 
+    mocker.patch.object(session, "get_value", return_value=[])
+
     result = session.open_as_color_blending(files)
     open_images.assert_called_once_with(files, append=False)
-    images[0].make_spatial_reference.assert_called_once_with()
-    images[0].set_spatial_matching.assert_not_called()
-    for image in images[1:]:
-        image.set_spatial_matching.assert_called_once_with(True)
-        image.make_spatial_reference.assert_not_called()
-    create_color_blending.assert_called_once_with()
+    create_color_blending.assert_called_once_with(images)
     assert result is fake_cb
+
+
+@pytest.mark.parametrize("append", [True, False])
+def test_open_as_color_blending_passes_append(session, mocker, append):
+    open_images = mocker.patch.object(session, "open_images", return_value=["image"])
+    mocker.patch.object(session, "create_color_blending")
+    session.open_as_color_blending(["a.fits"], append=append)
+    open_images.assert_called_once_with(["a.fits"], append=append)
 
 
 def test_open_as_color_blending_rejects_empty_file_list(session, mocker):
@@ -1227,7 +1239,7 @@ def test_set_cursor(session, call_action):
         ),
     ],
 )
-def test_open_image(mocker, session, args, kwargs, expected_args, expected_kwargs):
+def test_open_image(mocker, session, headless, args, kwargs, expected_args, expected_kwargs):
     mock_image_new = mocker.patch.object(Image, "new")
     session.open_image(*args, **kwargs)
     mock_image_new.assert_called_with(session, *expected_args, **expected_kwargs)
@@ -1273,7 +1285,7 @@ def test_open_image(mocker, session, args, kwargs, expected_args, expected_kwarg
         ),
     ],
 )
-def test_open_complex_image(mocker, session, args, kwargs, expected_args, expected_kwargs):
+def test_open_complex_image(mocker, session, headless, args, kwargs, expected_args, expected_kwargs):
     mock_image_new = mocker.patch.object(Image, "new")
     session.open_complex_image(*args, **kwargs)
     mock_image_new.assert_called_with(session, *expected_args, **expected_kwargs)
@@ -1312,10 +1324,19 @@ def test_open_complex_image(mocker, session, args, kwargs, expected_args, expect
         ),
     ],
 )
-def test_open_LEL_image(mocker, session, args, kwargs, expected_args, expected_kwargs):
+def test_open_lel_image(mocker, session, headless, args, kwargs, expected_args, expected_kwargs):
     mock_image_new = mocker.patch.object(Image, "new")
-    session.open_LEL_image(*args, **kwargs)
+    session.open_lel_image(*args, **kwargs)
     mock_image_new.assert_called_with(session, *expected_args, **expected_kwargs)
+
+
+def test_open_LEL_image_is_deprecated(mocker, session, headless):
+    mock_image_new = mocker.patch.object(Image, "new")
+    with pytest.warns(DeprecationWarning, match="use Session.open_lel_image"):
+        session.open_LEL_image("2*image.fits", append=True)
+    mock_image_new.assert_called_with(
+        session, ".", "2*image.fits", "", True, True, make_active=True, update_directory=False
+    )
 
 
 @pytest.mark.parametrize("append", [True, False])
@@ -1407,7 +1428,7 @@ def test_open_hypercube_guess_polarization(
     ],
 )
 def test_open_hypercube_guess_polarization_bad(
-    mocker, session, call_action, method, paths, expected_calls, mocked_side_effect, expected_error
+    mocker, session, headless, call_action, method, paths, expected_calls, mocked_side_effect, expected_error
 ):
     method("pwd", ["/current/dir"])
     method("resolve_file_path", ["/resolved/path"] * 3)
@@ -1844,6 +1865,80 @@ def test_default_timeout_rejects_invalid_values(session, value):
     with pytest.raises(CartaValidationFailed, match="default_timeout must be a positive number"):
         session.default_timeout = value
     assert session.default_timeout == 10
+
+
+@pytest.mark.parametrize(
+    "method_name,args",
+    [
+        ("open_image", ["image.fits"]),
+        ("open_complex_image", ["image.fits"]),
+        ("open_lel_image", ["2*image.fits"]),
+        ("open_images", [["a.fits", "b.fits"]]),
+        ("open_hypercube", [["a.fits", "b.fits"]]),
+    ],
+)
+def test_open_without_append_in_attached_session_with_open_images_raises(mocker, session, get_value, method_name, args):
+    get_value.return_value = ["a.fits", "b.fits"]
+    mock_image_new = mocker.patch.object(Image, "new")
+
+    with pytest.raises(CartaValidationFailed) as e:
+        getattr(session, method_name)(*args)
+
+    assert "already has 2 open images" in str(e.value)
+    assert f"{method_name}(..., append=True)" in str(e.value)
+    get_value.assert_called_once_with("frameNames", return_path="value")
+    mock_image_new.assert_not_called()
+
+
+def test_open_without_append_in_attached_session_without_images(mocker, session, get_value):
+    get_value.return_value = []
+    mock_image_new = mocker.patch.object(Image, "new")
+    session.open_image("image.fits")
+    mock_image_new.assert_called_with(
+        session, "", "image.fits", "", False, False, make_active=True, update_directory=False
+    )
+
+
+@pytest.mark.parametrize("append", [True, False])
+def test_open_with_explicit_append_in_attached_session(mocker, session, get_value, append):
+    mock_image_new = mocker.patch.object(Image, "new")
+    session.open_image("image.fits", append=append)
+    get_value.assert_not_called()
+    mock_image_new.assert_called_with(
+        session, "", "image.fits", "", append, False, make_active=True, update_directory=False
+    )
+
+
+def test_open_without_append_in_headless_session_closes_images(mocker, session, headless, get_value):
+    mock_image_new = mocker.patch.object(Image, "new")
+    session.open_image("image.fits")
+    get_value.assert_not_called()
+    mock_image_new.assert_called_with(
+        session, "", "image.fits", "", False, False, make_active=True, update_directory=False
+    )
+
+
+def test_open_as_color_blending_protects_images_in_attached_session(mocker, session, get_value):
+    get_value.return_value = ["user.fits"]
+    mock_image_new = mocker.patch.object(Image, "new")
+    with pytest.raises(CartaValidationFailed, match="open_as_color_blending\\(..., append=True\\)"):
+        session.open_as_color_blending(["a.fits", "b.fits"])
+    mock_image_new.assert_not_called()
+
+
+def test_open_no_images_in_attached_session_does_nothing(mocker, session, get_value):
+    mock_image_new = mocker.patch.object(Image, "new")
+    assert session.open_images([]) == []
+    get_value.assert_not_called()
+    mock_image_new.assert_not_called()
+
+
+@pytest.mark.parametrize("path,expected_directory", [(None, "/current"), ("sub", "/current/sub"), ("/data", "/data")])
+def test_ls_with_path(session, method, call_action, path, expected_directory):
+    method("pwd", lambda: "/current")
+    call_action.return_value = {"files": [{"name": "b.fits"}], "subdirectories": [{"name": "a"}]}
+    assert session.ls(path) == ["a/", "b.fits"]
+    call_action.assert_called_with("backendService.getFileList", expected_directory, 2)
 
 
 def test_call_action_does_not_match_suggestions_against_parameters_without_a_frontend_message(session, mocker):

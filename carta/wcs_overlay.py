@@ -41,7 +41,7 @@ class SessionWCSOverlay(BasePathMixin):
     session : :obj:`carta.session.Session` object
         The session object associated with this overlay object.
     global\\_ : :obj:`carta.wcs_overlay.Global` object
-        The global settings subcomponent.
+        The global settings subcomponent. It is also available as ``global_settings``.
     title : :obj:`carta.wcs_overlay.Title` object
         The title settings subcomponent.
     grid : :obj:`carta.wcs_overlay.Grid` object
@@ -66,15 +66,43 @@ class SessionWCSOverlay(BasePathMixin):
         self.session = session
         self._base_path = "overlaySettings"
 
-        self._components = {}
-        for component in Overlay:
-            comp = OverlayComponent.CLASS[component](self)
-            self._components[component] = comp
-            name = component.name.lower()
-            # This is a reserved word.
-            if name == "global":
-                name += "_"
-            setattr(self, f"{name}", comp)
+        # The components are assigned one by one, so that editors, type checkers and readers of the source can see them.
+        self.global_ = Global(self)
+        self.title = Title(self)
+        self.grid = Grid(self)
+        self.border = Border(self)
+        self.ticks = Ticks(self)
+        self.axes = Axes(self)
+        self.numbers = Numbers(self)
+        self.labels = Labels(self)
+        self.colorbar = Colorbar(self)
+        self.beam = Beam(self)
+
+        self._components = {
+            Overlay.GLOBAL: self.global_,
+            Overlay.TITLE: self.title,
+            Overlay.GRID: self.grid,
+            Overlay.BORDER: self.border,
+            Overlay.TICKS: self.ticks,
+            Overlay.AXES: self.axes,
+            Overlay.NUMBERS: self.numbers,
+            Overlay.LABELS: self.labels,
+            Overlay.COLORBAR: self.colorbar,
+            Overlay.BEAM: self.beam,
+        }
+
+    @property
+    def global_settings(self):
+        """The global settings subcomponent.
+
+        This is the same object as ``global_``, under a name which is easier to find. (``global`` is a reserved word in Python.)
+
+        Returns
+        -------
+        :obj:`carta.wcs_overlay.Global`
+            The global settings subcomponent.
+        """
+        return self.global_
 
     @validate(Constant(Overlay))
     def get(self, component):
@@ -1649,13 +1677,12 @@ class ImageWCSOverlay(BasePathMixin):
             self.call_action("setType", beam_type)
 
     def __init__(self, image):
-        self._components = {}
-        for component, clazz in {
-            Overlay.TITLE: self.ImageTitle,
-            Overlay.COLORBAR: self.ImageColorbar,
-            Overlay.BEAM: self.ImageBeam,
-        }.items():
-            comp = clazz(image)
-            self._components[component] = comp
-            name = component.name.lower()
-            setattr(self, f"{name}", comp)
+        self.title = self.ImageTitle(image)
+        self.colorbar = self.ImageColorbar(image)
+        self.beam = self.ImageBeam(image)
+
+        self._components = {
+            Overlay.TITLE: self.title,
+            Overlay.COLORBAR: self.colorbar,
+            Overlay.BEAM: self.beam,
+        }

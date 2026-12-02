@@ -974,6 +974,13 @@ def test_global_effective_coordinate_system(overlay, component_get_value, value,
     mock_get_value.assert_called_with("explicitSystem")
 
 
+def test_global_settings_is_global_component(overlay):
+    from carta.wcs_overlay import Global
+
+    assert isinstance(overlay.global_settings, Global)
+    assert overlay.global_settings is overlay.global_
+
+
 def test_header_sky_system_reads_the_frontend_defaults(session, mocker):
     values = {"defaultSystem": "FK5", "defaultEquinox": "1975.0007435379207", "defaultEpoch": "1975.0"}
     get_value = mocker.patch.object(session.wcs.global_, "get_value", side_effect=values.__getitem__)

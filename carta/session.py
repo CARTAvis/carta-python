@@ -642,15 +642,22 @@ class Session:
         directory = self.get_value("fileBrowserStore.fileList.directory")
         return f"/{directory}".rstrip("/")
 
-    def ls(self):
-        """The current directory listing.
+    @validate(NoneOr(String()))
+    def ls(self, path=None):
+        """List a directory.
+
+        Parameters
+        ----------
+        path : {0}
+            The directory to list, either relative to the session's current directory or an absolute path relative to the CARTA backend's root directory. By default, the current directory is listed. The current directory is not changed.
 
         Returns
         -------
         list
-            The list of files and subdirectories in the frontend file browser's current starting directory.
+            The names of the files and subdirectories in the directory. Subdirectory names end with ``/``.
         """
-        file_list = self.call_action("backendService.getFileList", self.pwd(), 2)
+        directory = self.pwd() if path is None else self.resolve_file_path(path)
+        file_list = self.call_action("backendService.getFileList", directory, 2)
         items = []
         if "files" in file_list:
             items.extend([f["name"] for f in file_list["files"]])
@@ -673,8 +680,42 @@ class Session:
 
     # IMAGES
 
-    @validate(String(), String(r"\d*"), Boolean(), Boolean(), Boolean())
-    def open_image(self, path, hdu="", append=False, make_active=True, update_directory=False):
+    def _resolve_append(self, append, method_name):
+        """Choose whether a new image is appended, protecting the images of a user's session.
+
+        Parameters
+        ----------
+        append : boolean or ``None``
+            The value given by the caller.
+        method_name : string
+            The name of the calling method, for the error message.
+
+        Returns
+        -------
+        boolean
+            Whether to append the new image.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If *append* was not given, the session is attached to the user's browser or the desktop app, and images are already open.
+        """
+        if append is not None:
+            return append
+        if self._browser is not None:
+            # carta-python started this browser, so the open images belong to the script.
+            return False
+        open_images = self.get_value("frameNames", return_path="value")
+        if open_images:
+            count = len(open_images)
+            raise CartaValidationFailed(
+                f"This session is attached to a CARTA window which already has {count} open image{'s' if count != 1 else ''}. "
+                f"Call {method_name}(..., append=True) to add the new image, or {method_name}(..., append=False) to close the open images first."
+            )
+        return False
+
+    @validate(String(), String(r"\d*"), NoneOr(Boolean()), Boolean(), Boolean())
+    def open_image(self, path, hdu="", append=None, make_active=True, update_directory=False):
         """Open or append a new image.
 
         Parameters
@@ -684,7 +725,7 @@ class Session:
         hdu : {1}
             The HDU to select inside the file.
         append : {2}
-            Whether the image should be appended to existing images. By default this is ``False`` and any existing open images are closed.
+            Whether the image should be appended to existing images. If this is ``False``, any open images are closed. If it is omitted, it is ``False`` in a session whose browser carta-python started; in a session attached to the user's browser or the desktop app it must be given when images are already open, so that the user's images are not closed by mistake.
         make_active : {3}
             Whether the image should be made active in the frontend. This only applies if an image is being appended. The default is ``True``.
         update_directory : {4}
@@ -695,14 +736,15 @@ class Session:
         :obj:`carta.image.Image`
             The opened image.
         """
+        append = self._resolve_append(append, "open_image")
         directory, file_name = posixpath.split(path)
         return Image.new(
             self, directory, file_name, hdu, append, False, make_active=make_active, update_directory=update_directory
         )
 
-    @validate(String(), Constant(ComplexComponent), Boolean(), Boolean(), Boolean())
+    @validate(String(), Constant(ComplexComponent), NoneOr(Boolean()), Boolean(), Boolean())
     def open_complex_image(
-        self, path, component=ComplexComponent.AMPLITUDE, append=False, make_active=True, update_directory=False
+        self, path, component=ComplexComponent.AMPLITUDE, append=None, make_active=True, update_directory=False
     ):
         """Open or append a new complex-valued image.
 
@@ -713,7 +755,7 @@ class Session:
         component : {1}
             The complex component to select when opening the image. The default is :obj:`carta.constants.ComplexComponent.AMPLITUDE`.
         append : {2}
-            Whether the image should be appended to existing images. By default this is ``False`` and any existing open images are closed.
+            Whether the image should be appended to existing images. If this is ``False``, any open images are closed. If it is omitted, it is ``False`` in a session whose browser carta-python started; in a session attached to the user's browser or the desktop app it must be given when images are already open, so that the user's images are not closed by mistake.
         make_active : {3}
             Whether the image should be made active in the frontend. This only applies if an image is being appended. The default is ``True``.
         update_directory : {4}
@@ -724,14 +766,15 @@ class Session:
         :obj:`carta.image.Image`
             The opened image.
         """
+        append = self._resolve_append(append, "open_complex_image")
         directory, file_name = posixpath.split(path)
         expression = f'{component}("{file_name}")'
         return Image.new(
             self, directory, expression, "", append, True, make_active=make_active, update_directory=update_directory
         )
 
-    @validate(String(), String(), Boolean(), Boolean(), Boolean())
-    def open_LEL_image(self, expression, directory=".", append=False, make_active=True, update_directory=False):
+    @validate(String(), String(), NoneOr(Boolean()), Boolean(), Boolean())
+    def open_lel_image(self, expression, directory=".", append=None, make_active=True, update_directory=False):
         """Open or append a new image via the Lattice Expression Language (LEL) interface.
 
         Parameters
@@ -741,7 +784,7 @@ class Session:
         directory : {1}
             The base directory for the LEL expression, either relative to the session's current directory or an absolute path relative to the CARTA backend's root directory. Defaults to the session's current directory.
         append : {2}
-            Whether the image should be appended to existing images. By default this is ``False`` and any existing open images are closed.
+            Whether the image should be appended to existing images. If this is ``False``, any open images are closed. If it is omitted, it is ``False`` in a session whose browser carta-python started; in a session attached to the user's browser or the desktop app it must be given when images are already open, so that the user's images are not closed by mistake.
         make_active : {3}
             Whether the image should be made active in the frontend. This only applies if an image is being appended. The default is ``True``.
         update_directory : {4}
@@ -752,12 +795,28 @@ class Session:
         :obj:`carta.image.Image`
             The opened image.
         """
+        append = self._resolve_append(append, "open_lel_image")
         return Image.new(
             self, directory, expression, "", append, True, make_active=make_active, update_directory=update_directory
         )
 
-    @validate(IterableOf(String()), Boolean())
-    def open_images(self, image_paths, append=False):
+    @deprecated("Session.open_LEL_image() is deprecated; use Session.open_lel_image() instead.")
+    def open_LEL_image(self, expression, directory=".", append=None, make_active=True, update_directory=False):
+        """Open or append a new image via the Lattice Expression Language (LEL) interface.
+
+        This method is deprecated and will be removed in 3.0. Use :obj:`carta.session.Session.open_lel_image`, which takes the same parameters.
+
+        Returns
+        -------
+        :obj:`carta.image.Image`
+            The opened image.
+        """
+        return self.open_lel_image(
+            expression, directory, append=append, make_active=make_active, update_directory=update_directory
+        )
+
+    @validate(IterableOf(String()), NoneOr(Boolean()))
+    def open_images(self, image_paths, append=None):
         """Open multiple images
 
         This is a utility function for adding multiple images in a single command. It assumes that the images are not complex-valued or LEL expressions, and that the default HDU can be used for each image. For more complicated use cases, the methods for opening individual images should be used.
@@ -767,13 +826,16 @@ class Session:
         image_paths : {0}
             The image paths, either relative to the session's current directory or absolute paths relative to the CARTA backend's root directory.
         append : {1}
-            Whether the images should be appended to existing images. By default this is ``False`` and any existing open images are closed.
+            Whether the images should be appended to existing images. See ``append`` in :obj:`carta.session.Session.open_image` for the default.
 
         Returns
         -------
         list of :obj:`carta.image.Image` objects
             The list of opened images.
         """
+        if not image_paths:
+            return []
+        append = self._resolve_append(append, "open_images")
         images = []
         for path in image_paths[:1]:
             images.append(self.open_image(path, append=append))
@@ -781,8 +843,10 @@ class Session:
             images.append(self.open_image(path, append=True))
         return images
 
-    @validate(Union(IterableOf(String(), min_size=2), MapOf(Constant(Polarization), String(), min_size=2)), Boolean())
-    def open_hypercube(self, image_paths, append=False):
+    @validate(
+        Union(IterableOf(String(), min_size=2), MapOf(Constant(Polarization), String(), min_size=2)), NoneOr(Boolean())
+    )
+    def open_hypercube(self, image_paths, append=None):
         """Open multiple images merged into a polarization hypercube.
 
         Parameters
@@ -790,7 +854,7 @@ class Session:
         image_paths : {0}
             The image paths, either relative to the session's current directory or absolute paths relative to the CARTA backend's root directory. If this is a list of paths, the polarizations will be deduced from the image headers or names. If this is a dictionary, the polarizations must be used as keys.
         append : {1}
-            Whether the hypercube should be appended to existing images. By default this is ``False`` and any existing open images are closed.
+            Whether the hypercube should be appended to existing images. See ``append`` in :obj:`carta.session.Session.open_image` for the default.
 
         Returns
         -------
@@ -802,6 +866,7 @@ class Session:
         CartaValidationFailed
             If explicit polarizations are not provided, and cannot be deduced from the image headers or names, or if the same polarization is deduced for more than one image.
         """
+        append = self._resolve_append(append, "open_hypercube")
         stokes_images = []
 
         if isinstance(image_paths, dict):
@@ -839,32 +904,26 @@ class Session:
         image_id = self.call_action(command, stokes_images, output_directory, output_hdu)
         return Image(self, image_id)
 
-    @validate(IterableOf(String(), min_size=1))
-    def open_as_color_blending(self, files):
+    @validate(IterableOf(String(), min_size=1), NoneOr(Boolean()))
+    def open_as_color_blending(self, files, append=None):
         """Open files and combine them into a new color blending image.
 
-        This helper always opens the files with ``append=False``, which
-        closes any currently open images before opening ``files``. It
-        then makes the first opened image the spatial reference, enables
-        spatial matching for the remaining opened images, and calls
-        :obj:`create_color_blending`.
+        The files are opened with :obj:`carta.session.Session.open_images`, and the new images are combined with :obj:`carta.session.Session.create_color_blending`. The first image becomes the base layer and the spatial reference.
 
         Parameters
         ----------
         files : {0}
             The files to be blended.
+        append : {1}
+            Whether the files are opened in addition to the open images. If this is ``False``, the open images are closed first. If it is omitted, it is ``False`` in a session whose browser carta-python started; in a session attached to the user's browser or the desktop app it must be given when images are already open, as for :obj:`carta.session.Session.open_image`.
 
         Returns
         -------
         :obj:`carta.color_blending.ColorBlending`
             The new color blending object.
         """
-        images = self.open_images(files, append=False)
-        images[0].make_spatial_reference()
-        for image in images[1:]:
-            image.set_spatial_matching(True)
-        cb = self.create_color_blending()
-        return cb
+        images = self.open_images(files, append=self._resolve_append(append, "open_as_color_blending"))
+        return self.create_color_blending(images)
 
     # VIEWS
 

@@ -336,12 +336,17 @@ Helper methods on the session object open images in the frontend and return imag
     img1 = session.open_image("data/fits/second_file.fits", append=True)
     img2 = session.open_image("data/fits/third_file.fits", append=True)
 
-    # Open multiple images in one call
-    img0, img1, img2 = session.open_images([
-        "data/hdf5/first_file.hdf5",
-        "data/fits/second_file.fits",
-        "data/fits/third_file.fits",
-    ])
+    # Open multiple images in one call, closing the images above
+    img0, img1, img2 = session.open_images(
+        [
+            "data/hdf5/first_file.hdf5",
+            "data/fits/second_file.fits",
+            "data/fits/third_file.fits",
+        ],
+        append=False,
+    )
+
+Without ``append=True``, opening an image closes the images which are already open. In a session attached to your own browser or the desktop app (``Session.interact`` or ``Session.start_and_interact``), the images may be ones you opened yourself, so ``append`` must be given when images are open: ``append=True`` adds the new image and ``append=False`` closes the others. Otherwise the method raises :obj:`carta.util.CartaValidationFailed`.
 
 Inspecting the list of open images
 ----------------------------------
@@ -449,10 +454,10 @@ The session object provides two convenience methods which create a color blendin
     ]
 
     # Open the files and combine them into a new color blending image.
-    # This closes any currently open images, makes the first opened
-    # image the spatial reference, and spatially matches the remaining
-    # opened images to it.
-    cb = session.open_as_color_blending(files)
+    # append=False closes any currently open images first. The first
+    # opened image becomes the spatial reference, and the remaining
+    # opened images are spatially matched to it.
+    cb = session.open_as_color_blending(files, append=False)
 
     # Create a new color blending from the current spatial reference
     # and its currently spatially matched images.
@@ -470,9 +475,11 @@ The session object provides two convenience methods which create a color blendin
     )
 
 .. note::
-    ``session.open_as_color_blending(files)`` always closes any currently
-    open images before opening ``files``. It then makes the first opened
-    image the spatial reference and spatially matches the remaining
+    ``session.open_as_color_blending(files)`` follows the same ``append``
+    rule as ``session.open_image``: with ``append=False`` it closes any
+    currently open images before opening ``files``, and with ``append=True``
+    it keeps them. Only the new images are combined. It makes the first
+    opened image the spatial reference and spatially matches the remaining
     opened images to it before creating the color blending.
 
 Manipulate properties of the color blending object and the underlying layers:

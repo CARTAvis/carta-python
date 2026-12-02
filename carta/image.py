@@ -126,7 +126,7 @@ class Image(View, BasePathMixin):
     ):
         """Open or append a new image in the session and return an image object associated with it.
 
-        This method should not be used directly. It is wrapped by :obj:`carta.session.Session.open_image`, :obj:`carta.session.Session.open_complex_image` and :obj:`carta.session.Session.open_LEL_image`.
+        This method should not be used directly. It is wrapped by :obj:`carta.session.Session.open_image`, :obj:`carta.session.Session.open_complex_image` and :obj:`carta.session.Session.open_lel_image`.
 
         Parameters
         ----------
@@ -379,7 +379,7 @@ class Image(View, BasePathMixin):
         recursive : {1}
             Whether to perform the same change on all spectrally matched images. Defaults to True.
         """
-        self.call_action("setChannels", channel, self.macro("", "requiredStokes"), recursive)
+        self.call_action("setChannel", channel, recursive)
 
     @validate(Evaluate(OneOf, Attrs("polarizations")), Boolean())
     def set_polarization(self, polarization, recursive=True):
@@ -392,10 +392,7 @@ class Image(View, BasePathMixin):
         recursive : {1}
             Whether to perform the same change on all spectrally matched images. Defaults to True.
         """
-        if polarization < Polarization.PTOTAL:
-            polarization = self.polarizations.index(polarization)
-
-        self.call_action("setChannels", self.macro("", "requiredChannel"), polarization, recursive)
+        self.call_action("setStokes", polarization, recursive)
 
     @property
     @cached

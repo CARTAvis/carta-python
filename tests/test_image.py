@@ -10,6 +10,7 @@ from carta.util import CartaActionFailed, CartaBadID, CartaValidationFailed, Poi
 from carta.constants import (
     CoordinateSystem as CS,
     ImageType,
+    Polarization as Pol,
     NumberFormat as NF,
     SpatialAxis as SA,
     PaletteColor as PC,
@@ -269,7 +270,24 @@ def test_set_channel_valid(image, channel, call_action, property_):
     property_("depth", 20)
 
     image.set_channel(channel)
-    call_action.assert_called_with("setChannels", channel, image.macro("", "requiredStokes"), True)
+    call_action.assert_called_with("setChannel", channel, True)
+
+
+@pytest.mark.parametrize("polarization", [Pol.I, Pol.PLINEAR])
+@pytest.mark.parametrize("recursive", [True, False])
+def test_set_polarization(image, call_action, property_, polarization, recursive):
+    property_("polarizations", [Pol.I, Pol.Q, Pol.U, Pol.V, Pol.PLINEAR])
+
+    image.set_polarization(polarization, recursive)
+    call_action.assert_called_with("setStokes", polarization, recursive)
+
+
+def test_set_polarization_invalid(image, call_action, property_):
+    property_("polarizations", [Pol.I])
+
+    with pytest.raises(CartaValidationFailed):
+        image.set_polarization(Pol.Q)
+    call_action.assert_not_called()
 
 
 @pytest.mark.parametrize(
