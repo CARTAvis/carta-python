@@ -9,8 +9,17 @@ from abc import ABC, abstractmethod
 
 from .constants import ImageType, SpatialAxis
 from .units import AngularSize, angular_size_arcsec, is_skycoord
-from .util import CartaValidationFailed
+from .util import CartaActionFailed, CartaValidationFailed
 from .validation import Boolean, Constant, Coordinate, NoneOr, Number, Size, SkyCoordParameter, Union, validate
+
+
+def _check_accepted(accepted, image, action, parameters, message):
+    """Raise :obj:`carta.util.CartaActionFailed` if a frontend action which reports success returned ``False``.
+
+    ``None`` is accepted, so that a frontend which returns nothing is not treated as a failure.
+    """
+    if accepted is False:
+        raise CartaActionFailed(message, path=f"{image._base_path}.{action}", parameters=parameters)
 
 
 class View(ABC):
@@ -109,6 +118,8 @@ class View(ABC):
         ------
         CartaValidationFailed
             If a mix of image and world coordinates is provided, if *y* is missing or given with a ``SkyCoord``, if world coordinates are provided and the image has no valid WCS information, or if a world coordinate cannot be converted.
+        CartaActionFailed
+            If the frontend could not set the center to the world coordinates, for example because they are outside the coordinate range of the image.
         """
         if is_skycoord(x):
             if y is not None:
@@ -138,7 +149,14 @@ class View(ABC):
                 )
 
             [center] = image._world_strings([point])
-            image.call_action("setCenterWcs", center.x, center.y)
+            accepted = image.call_action("setCenterWcs", center.x, center.y)
+            _check_accepted(
+                accepted,
+                image,
+                "setCenterWcs",
+                (center.x, center.y),
+                "The frontend could not set the center to these world coordinates. Check that they are inside the coordinate range of the image.",
+            )
 
     @validate(Size(), Constant(SpatialAxis))
     def zoom_to_size(self, size, axis):
@@ -159,10 +177,15 @@ class View(ABC):
         ------
         CartaValidationFailed
             If an angular size is provided and the image has no valid WCS information.
+        CartaActionFailed
+            If the frontend could not zoom to the size.
         """
         image = self._navigation_image
         if isinstance(size, (int, float)):
-            image.call_action(f"zoomToSize{axis.upper()}", size)
+            accepted = image.call_action(f"zoomToSize{axis.upper()}", size)
+            _check_accepted(
+                accepted, image, f"zoomToSize{axis.upper()}", (size,), "The frontend could not zoom to this size."
+            )
         else:
             if not image.valid_wcs:
                 raise CartaValidationFailed(
@@ -172,7 +195,14 @@ class View(ABC):
                 angular_size = AngularSize.from_string(size)
             else:
                 angular_size = AngularSize.from_arcsec(angular_size_arcsec(size))
-            image.call_action(f"zoomToSize{axis.upper()}Wcs", str(angular_size))
+            accepted = image.call_action(f"zoomToSize{axis.upper()}Wcs", str(angular_size))
+            _check_accepted(
+                accepted,
+                image,
+                f"zoomToSize{axis.upper()}Wcs",
+                (str(angular_size),),
+                "The frontend could not zoom to this angular size.",
+            )
 
     @validate(Number(), Boolean())
     def set_zoom_level(self, zoom, absolute=True):
