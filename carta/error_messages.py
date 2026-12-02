@@ -45,7 +45,27 @@ def format_version_mismatch_error(mismatches, suggestions, include_warn_suggesti
     return message
 
 
-def format_session_validation_error(session_id, uri, timeout, error):
+def status_suggestion(status_code, controller=False):
+    """The suggested action for an HTTP status returned by a scripting request.
+
+    Parameters
+    ----------
+    status_code : integer
+        The HTTP status code.
+    controller : boolean
+        Whether the backend was started by a CARTA controller. Only its administrator can enable scripting then.
+
+    Returns
+    -------
+    string or None
+        The suggested action, or ``None`` if there is none for this status.
+    """
+    if status_code == 501 and controller:
+        return "Ask the administrator of the CARTA controller to enable scripting in the backends it starts."
+    return _STATUS_SUGGESTIONS.get(status_code)
+
+
+def format_session_validation_error(session_id, uri, timeout, error, controller=False):
     """Format the error raised when a CARTA session cannot be validated."""
     safe_uri = _redact_url(uri)
 
@@ -79,7 +99,7 @@ def format_session_validation_error(session_id, uri, timeout, error):
             "Action: fetchParameter(frontendVersion)\n"
             f"Reason: {backend_message}\n"
         )
-        suggested_action = _STATUS_SUGGESTIONS.get(status_code)
+        suggested_action = status_suggestion(status_code, controller)
         if suggested_action:
             message += f"\nSuggested action:\n- {suggested_action}"
     else:
@@ -94,6 +114,7 @@ def format_session_validation_error(session_id, uri, timeout, error):
     return message.rstrip()
 
 
+_TOKEN_KEYS = {"token", "access_token"}
 _TOKEN_PARAMETER = re.compile(r"(^|[&;?#\s])((?:access_)?token)=[^&;#\s]*", re.IGNORECASE)
 
 
@@ -112,25 +133,32 @@ def _redact_url(uri):
     if "@" in netloc:
         netloc = "<redacted>@" + netloc.rsplit("@", 1)[1]
 
-    def redact(part):
-        return _TOKEN_PARAMETER.sub(lambda m: f"{m.group(1)}{m.group(2)}=<redacted>", part)
+    return urlunsplit(
+        parsed._replace(netloc=netloc, query=_redact_text(parsed.query), fragment=_redact_text(parsed.fragment))
+    )
 
-    return urlunsplit(parsed._replace(netloc=netloc, query=redact(parsed.query), fragment=redact(parsed.fragment)))
+
+def _redact_text(text):
+    """Replace ``token=`` and ``access_token=`` values in a string with ``<redacted>``."""
+    return _TOKEN_PARAMETER.sub(lambda m: f"{m.group(1)}{m.group(2)}=<redacted>", text)
 
 
 def _redact_parameters(value):
     """Remove authentication tokens from action parameters before they are logged or shown in an error.
 
-    Strings which look like URLs are redacted with :obj:`_redact_url`, and ``token=`` and ``access_token=`` values in other strings are replaced with ``<redacted>``. Lists, tuples and dictionaries are processed recursively; other values are returned unchanged.
+    Strings which look like URLs are redacted with :obj:`_redact_url`, and ``token=`` and ``access_token=`` values in all strings are replaced with ``<redacted>``. Lists, tuples and dictionaries are processed recursively, and the values of dictionary keys named ``token`` or ``access_token`` are replaced; other values are returned unchanged.
     """
     if isinstance(value, str):
         if "://" in value:
-            return _redact_url(value)
-        return _TOKEN_PARAMETER.sub(lambda m: f"{m.group(1)}{m.group(2)}=<redacted>", value)
+            value = _redact_url(value)
+        return _redact_text(value)
     if isinstance(value, tuple):
         return tuple(_redact_parameters(v) for v in value)
     if isinstance(value, list):
         return [_redact_parameters(v) for v in value]
     if isinstance(value, dict):
-        return {k: _redact_parameters(v) for k, v in value.items()}
+        return {
+            k: "<redacted>" if isinstance(k, str) and k.lower() in _TOKEN_KEYS else _redact_parameters(v)
+            for k, v in value.items()
+        }
     return value

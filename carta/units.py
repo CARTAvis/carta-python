@@ -2,8 +2,18 @@
 
 import re
 import math
+from decimal import Decimal
 
 from .constants import NumberFormat, SpatialAxis
+
+
+def _fixed_point(value):
+    """Format a number without an exponent, because the frontend does not accept strings such as ``"5e-05"``."""
+    # Twelve significant digits hide the rounding errors of unit conversions.
+    text = format(Decimal(f"{float(value):.12g}"), "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return "0" if text in ("", "-0") else text
 
 
 class AngularSize:
@@ -42,7 +52,8 @@ class AngularSize:
         symbols = {u for u in units if len(u) <= 1}
         words = units - symbols
 
-        cls.SYMBOL_UNIT_REGEX = rf"^(-?\d+(?:\.\d+)?)({'|'.join(symbols)})$"
+        # A class without symbol units must not match a number without a unit.
+        cls.SYMBOL_UNIT_REGEX = rf"^(-?\d+(?:\.\d+)?)({'|'.join(symbols)})$" if symbols else r"(?!)"
         cls.WORD_UNIT_REGEX = rf"^(-?\d+(?:\.\d+)?)\s*({'|'.join(words)})$"
 
     @classmethod
@@ -136,7 +147,7 @@ class AngularSize:
         if type(self) is AngularSize:
             raise NotImplementedError()
         value = self.value * self.FACTOR
-        return f"{value:g}{self.OUTPUT_UNIT}"
+        return f"{_fixed_point(value)}{self.OUTPUT_UNIT}"
 
     @property
     def arcsec(self):
@@ -561,6 +572,28 @@ def is_skycoord(value):
     if isinstance(value, (str, bytes)) or not all(hasattr(value, a) for a in ("frame", "spherical", "transform_to")):
         return False
     return getattr(value, "isscalar", True)
+
+
+def is_angle_quantity(value):
+    """Whether a value looks like an astropy quantity with an angle unit.
+
+    Parameters
+    ----------
+    value : object
+        The value to check.
+
+    Returns
+    -------
+    boolean
+        Whether the value is a quantity which can be converted to degrees.
+    """
+    if not is_quantity(value):
+        return False
+    try:
+        value.to_value("deg")
+    except Exception:
+        return False
+    return True
 
 
 def _quantity_value(value, unit):

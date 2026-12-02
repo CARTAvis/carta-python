@@ -29,6 +29,7 @@ from carta.constants import NumberFormat as NF, SpatialAxis as SA
         ("123cm", False),
         ("abc", False),
         ("123px", False),
+        ("123", False),
     ],
 )
 def test_degrees_size_valid(size, valid):
@@ -508,3 +509,21 @@ def test_dms_coordinate_from_string(coord, axis, norm, error):
 )
 def test_world_coordinate_with_format(fmt, expected_child):
     assert WorldCoordinate.with_format(fmt) == expected_child
+
+
+@pytest.mark.parametrize(
+    "size,expected",
+    [
+        (ArcsecSize(0.00005), '0.00005"'),
+        (ArcsecSize(-0.00005), '-0.00005"'),
+        (ArcsecSize(1234567.5), '1234567.5"'),
+        (ArcsecSize(0), '0"'),
+    ],
+)
+def test_angular_size_string_has_no_exponent(size, expected):
+    assert str(size) == expected
+
+
+@pytest.mark.parametrize("cls", [DegreesSize, MilliarcsecSize, MicroarcsecSize])
+def test_angular_size_without_symbol_units_rejects_unitless_strings(cls):
+    assert not cls.valid("123")

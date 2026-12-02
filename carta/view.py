@@ -92,7 +92,7 @@ class View(ABC):
     def set_center(self, x, y=None):
         """Set the center position, in image or world coordinates.
 
-        Numbers are image coordinates, in pixels. World coordinates do not depend on the session's number format: they can be strings with a unit (``"187.5deg"``, ``"12h30m00s"``, ``"-30d00m00s"``), values with colons (``"12:30:00"``, read as hours for the right ascension of an equatorial system, and otherwise in the session's number format), :obj:`carta.units.WorldValue` objects returned by :obj:`carta.image.Image.to_world_coordinate_points`, or astropy angle quantities. They are in the session's coordinate system, which can be changed with :obj:`carta.wcs_overlay.Global.set_coordinate_system`. Strings without a unit are not accepted.
+        Numbers are image coordinates, in pixels. World coordinates do not depend on the session's number format: they can be strings with a unit (``"187.5deg"``, ``"12h30m00s"``, ``"-30d00m00s"``), values with colons (``"12:30:00"``, read in the session's number format for the axis if it is H:M:S or D:M:S, and otherwise as hours for the right ascension of an equatorial system and as degrees for everything else), :obj:`carta.units.WorldValue` objects returned by :obj:`carta.image.Image.to_world_coordinate_points`, or astropy angle quantities. They are in the session's coordinate system, which can be changed with :obj:`carta.wcs_overlay.Global.set_coordinate_system`. Strings without a unit are not accepted.
 
         Instead of *x* and *y*, a single astropy ``SkyCoord`` can be given as *x*. It is converted to the session's coordinate system.
 

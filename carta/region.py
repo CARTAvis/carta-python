@@ -380,7 +380,7 @@ class RegionSet(BasePathMixin):
         semi_axes = height / 2, width / 2
         return self.add_ellipse(center, semi_axes, rotation, annotation, name)
 
-    @validate(Point.CoordinatePoint(), Point.SizePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
+    @validate(Point.CoordinatePoint(), Point.CoordinatePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
     def add_ellipse_from_corners(self, bottom_left, top_right, rotation=0, annotation=False, name=""):
         """Add a new elliptical region or elliptical annotation to this image with the bottom-left and top-right corners provided.
 

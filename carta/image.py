@@ -119,7 +119,7 @@ class Image(View, BasePathMixin):
     ):
         """Open or append a new image in the session and return an image object associated with it.
 
-        This method should not be used directly. It is wrapped by :obj:`carta.session.Session.open_image`, :obj:`carta.session.Session.open_complex_image` and :obj:`carta.session.Session.open_LEL_image`.
+        This method should not be used directly. It is wrapped by :obj:`carta.session.Session.open_image`, :obj:`carta.session.Session.open_complex_image` and :obj:`carta.session.Session.open_lel_image`.
 
         Parameters
         ----------
@@ -513,9 +513,25 @@ class Image(View, BasePathMixin):
             The Y number format.
         a member of :obj:`carta.constants.CoordinateSystem` or ``None``
             The coordinate system, or ``None`` if the frontend has none.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the image has no valid WCS information, or the session uses image coordinates as its coordinate system.
         """
+        if not self.valid_wcs:
+            raise CartaValidationFailed(
+                "This image has no valid WCS information, so world coordinates cannot be used. Use image coordinates in pixels instead."
+            )
+        system = self.session.wcs.global_.effective_coordinate_system
+        if system == CoordinateSystem.IMAGE:
+            # The frontend keeps converting with the previous sky system, so the values could not be labelled correctly.
+            raise CartaValidationFailed(
+                "The session's coordinate system is image coordinates, so world coordinates cannot be used. "
+                "Set a sky coordinate system with session.wcs.global_.set_coordinate_system(), or use image coordinates in pixels."
+            )
         format_x, format_y = self.session.wcs.numbers.format
-        return format_x, format_y, self.session.wcs.global_.effective_coordinate_system
+        return format_x, format_y, system
 
     def _world_strings(self, points):
         """Convert world coordinate points in any accepted form to strings in the frontend's current number format.
@@ -559,7 +575,7 @@ class Image(View, BasePathMixin):
     def from_world_coordinate_points(self, points):
         """Convert world coordinate points to image coordinate points.
 
-        World coordinates do not depend on the session's number format. They can be strings with a unit (``"187.5deg"``, ``"12h30m00s"``, ``"-30d00m00s"``), values with colons (``"12:30:00"``, read as hours for the right ascension of an equatorial system, and otherwise in the session's number format), :obj:`carta.units.WorldValue` objects returned by :obj:`carta.image.Image.to_world_coordinate_points`, or astropy angle quantities. A point can also be a single astropy ``SkyCoord``, which is converted to the session's coordinate system.
+        World coordinates do not depend on the session's number format. They can be strings with a unit (``"187.5deg"``, ``"12h30m00s"``, ``"-30d00m00s"``), values with colons (``"12:30:00"``, read in the session's number format for the axis if it is H:M:S or D:M:S, and otherwise as hours for the right ascension of an equatorial system and as degrees for everything else), :obj:`carta.units.WorldValue` objects returned by :obj:`carta.image.Image.to_world_coordinate_points`, or astropy angle quantities. A point can also be a single astropy ``SkyCoord``, which is converted to the session's coordinate system.
 
         Parameters
         ----------
@@ -574,8 +590,11 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If a world coordinate cannot be converted, or the frontend cannot convert a point to image coordinates.
+            If a world coordinate cannot be converted, the image has no valid WCS information, the session uses image coordinates as its coordinate system, or the frontend cannot convert a point to image coordinates.
         """
+        points = list(points)
+        if not points:
+            return []
         world_points = self._world_strings(points)
         converted_points = self.call_action("getImagePosFromWCS", world_points)
         if len(converted_points) != len(world_points):
@@ -603,8 +622,10 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the frontend cannot convert a point, or if *output* is ``"skycoord"`` and the session's coordinate system has no astropy equivalent.
+            If the frontend cannot convert a point, if the image has no valid WCS information, if the session uses image coordinates as its coordinate system, or if *output* is ``"skycoord"`` and the session's coordinate system has no astropy equivalent.
         """
+        if not points:
+            return []
         converted_points = self.call_action("getWCSFromImagePos", [Pt(*p) for p in points])
         if len(converted_points) != len(points):
             raise CartaValidationFailed(

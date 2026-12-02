@@ -1021,8 +1021,10 @@ def test_open_as_color_blending_opens_files_sets_matching_and_creates_blending(s
         return_value=fake_cb,
     )
 
+    mocker.patch.object(session, "get_value", return_value=[])
+
     result = session.open_as_color_blending(files)
-    open_images.assert_called_once_with(files, append=None)
+    open_images.assert_called_once_with(files, append=False)
     create_color_blending.assert_called_once_with(images)
     assert result is fake_cb
 
@@ -1902,8 +1904,15 @@ def test_open_without_append_in_headless_session_closes_images(mocker, session, 
 def test_open_as_color_blending_protects_images_in_attached_session(mocker, session, get_value):
     get_value.return_value = ["user.fits"]
     mock_image_new = mocker.patch.object(Image, "new")
-    with pytest.raises(CartaValidationFailed, match="open_images\\(..., append=True\\)"):
+    with pytest.raises(CartaValidationFailed, match="open_as_color_blending\\(..., append=True\\)"):
         session.open_as_color_blending(["a.fits", "b.fits"])
+    mock_image_new.assert_not_called()
+
+
+def test_open_no_images_in_attached_session_does_nothing(mocker, session, get_value):
+    mock_image_new = mocker.patch.object(Image, "new")
+    assert session.open_images([]) == []
+    get_value.assert_not_called()
     mock_image_new.assert_not_called()
 
 
