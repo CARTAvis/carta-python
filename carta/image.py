@@ -4,6 +4,7 @@ Image objects should not be instantiated directly, and should only be created th
 """
 
 import logging
+import os
 
 from .constants import (
     CoordinateSystem,
@@ -28,9 +29,9 @@ from .units import (
     world_value_degrees,
 )
 from .validation import (
+    LocalPath,
     validate,
     Color,
-    String,
     Number,
     Constant,
     Boolean,
@@ -509,7 +510,7 @@ class Image(View, BasePathMixin):
     # EXPORT
 
     @validate(
-        String(),
+        LocalPath(),
         NoneOr(IterableOf(Number.ID)),
         Number(min=1, max=10, step=1),
         NoneOr(Number(min=1, step=1)),
@@ -541,7 +542,7 @@ class Image(View, BasePathMixin):
         Parameters
         ----------
         path_pattern : {0}
-            The path of each file, with ``{{channel}}`` where the channel number goes, for example ``"frames/channel_{{channel:03d}}.png"``.
+            The path of each file, as a string or a path object, with ``{{channel}}`` where the channel number goes, for example ``"frames/channel_{{channel:03d}}.png"``.
         channels : {1}
             The channels to export. By default every channel is exported.
         scale : {2}
@@ -571,6 +572,7 @@ class Image(View, BasePathMixin):
         CartaValidationFailed
             If *path_pattern* does not contain ``{{channel}}``, or a channel is outside the image.
         """
+        path_pattern = os.fspath(path_pattern)
         try:
             distinct = path_pattern.format(channel=0) != path_pattern.format(channel=1)
         except (KeyError, IndexError, ValueError) as e:

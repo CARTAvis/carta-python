@@ -361,3 +361,17 @@ def test_export_png_without_an_image(session, frontend, mocker, tmp_path):
         session.export_png(str(path))
     assert not path.exists()
     assert fake.calls[-2:] == [("setImageRatio", 1), ("setIsExportingImage", False)]
+
+
+def test_export_png_accepts_a_path_object(session, frontend, tmp_path):
+    frontend(make_png(4, 3))
+    path = tmp_path / "out.png"
+    result = session.export_png(path)
+    assert path.exists()
+    assert result.path == str(path)
+
+
+def test_export_channels_accepts_a_path_object(channel_image, tmp_path):
+    image, _, _, export_png = channel_image
+    image.export_channels(tmp_path / "c{channel}.png", [1])
+    assert export_png.call_args.args[0] == str(tmp_path / "c1.png")

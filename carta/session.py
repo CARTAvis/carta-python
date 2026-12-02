@@ -7,6 +7,7 @@ Alternatively, the user can create a new session which runs in a headless browse
 """
 
 import base64
+import os
 import posixpath
 import sys
 import warnings
@@ -49,6 +50,7 @@ from .util import (
     Point as Pt,
 )
 from .validation import (
+    LocalPath,
     validate,
     String,
     Number,
@@ -1475,7 +1477,7 @@ class Session:
         return self.get_value("pixelRatio") / self.get_value("imageRatio")
 
     @validate(
-        String(),
+        LocalPath(),
         Number(min=1, max=10, step=1),
         NoneOr(Number(min=1, step=1)),
         NoneOr(Number(min=1, step=1)),
@@ -1509,7 +1511,7 @@ class Session:
         Parameters
         ----------
         path : {0}
-            The file to write, on the computer where Python runs.
+            The file to write, on the computer where Python runs, as a string or a path object.
         scale : {1}
             The resolution scale. The default is ``1``.
         width : {2}
@@ -1537,6 +1539,7 @@ class Session:
         CartaValidationFailed
             If the size parameters cannot be combined, if the view would be smaller than one browser pixel, if *width* or *height* is given in an attached session, or if *strict* is set and the frontend lowered the scale.
         """
+        path = os.fspath(path)
         if width_cm is not None or height_cm is not None:
             if dpi is None:
                 raise CartaValidationFailed("width_cm and height_cm need dpi, to convert centimetres to pixels.")

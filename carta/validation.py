@@ -5,6 +5,7 @@ import re
 import functools
 import inspect
 import itertools
+import os
 from enum import Enum
 
 from .util import CartaValidationFailed
@@ -465,6 +466,15 @@ class Union(Parameter):
             The description.
         """
         return self._description or " or ".join(o.description for o in self.options)
+
+
+class LocalPath(Union):
+    """A path on the computer where Python runs: a string, or a path object such as :obj:`pathlib.Path`."""
+
+    def __init__(self):
+        super().__init__(
+            String(), InstanceOf(os.PathLike), description="a string or a path object such as ``pathlib.Path``"
+        )
 
 
 class Constant(OneOf):
