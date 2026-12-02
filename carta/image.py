@@ -750,7 +750,7 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the frontend cannot convert a point, if the image has no valid WCS information, if the session uses image coordinates as its coordinate system, or if *output* is ``"skycoord"`` and the session's coordinate system has no astropy equivalent.
+            If the frontend cannot convert a point or a point has no world position, if the image has no valid WCS information, if the session uses image coordinates as its coordinate system, or if *output* is ``"skycoord"`` and the session's coordinate system has no astropy equivalent.
         """
         if not points:
             return []
@@ -760,6 +760,11 @@ class Image(View, BasePathMixin):
                 "Could not convert all image coordinate points to world coordinates. Check that the image has valid WCS information."
             )
         string_points = [Pt(**p).as_tuple() for p in converted_points]
+        # A pixel without a world position comes back as null (NaN in the frontend), or as "<bad>" from older frontends.
+        if any(not isinstance(v, str) or "bad" in v for p in string_points for v in p):
+            raise CartaValidationFailed(
+                "An image coordinate point has no world position, because it is outside the range of the image's projection."
+            )
         if output == "strings":
             return string_points
 
