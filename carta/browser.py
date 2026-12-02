@@ -285,7 +285,7 @@ class Browser:
 class Chrome(Browser):
     """Chrome or Chromium, optionally headless.
 
-    In headless mode the browser is set up so that exported images are the same on every computer: the window size and the device pixel ratio are fixed, scroll bars are hidden, colors use the sRGB profile, WebGL uses ANGLE, and the page uses the light color scheme. These settings are not applied to a browser which is not headless, which keeps the size of the user's screen.
+    In headless mode the browser is set up so that exported images are the same on every computer with the same CARTA preferences: the window size and the device pixel ratio are fixed, scroll bars are hidden, colors use the sRGB profile, WebGL uses ANGLE, and the page uses the light color scheme. A theme set in the CARTA preferences, such as a dark theme, takes precedence over the color scheme; the backend reads the preferences of the user who runs it. These settings are not applied to a browser which is not headless, which keeps the size of the user's screen.
 
     Parameters
     ----------

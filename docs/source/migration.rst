@@ -102,7 +102,9 @@ What's new in 2.0
 * **Breaking:** a headless ``Chrome()`` has a fixed window size
   (1920 x 1080), a device pixel ratio of 1, hidden scroll bars, the sRGB
   color profile, ANGLE for WebGL and the light color scheme, so that exported
-  images have the same size and colors on every computer. On a computer with
+  images have the same size and colors on every computer with the same CARTA
+  preferences. A theme set in the CARTA preferences of the user who runs the
+  backend, for example a dark theme, still applies. On a computer with
   a high-resolution screen, exported images are half as wide and high as in
   1.x; use ``device_scale_factor=2`` or ``export_png(..., scale=2)`` for the
   old size. Use ``software_rendering=True`` on a server without a GPU.
