@@ -541,11 +541,33 @@ def test_to_world_coordinate_points_invalid(image):
 
 
 def test_world_settings(image, mocker):
+    mocker.patch("carta.image.Image.valid_wcs", new_callable=mocker.PropertyMock, return_value=True)
     mocker.patch("carta.wcs_overlay.Numbers.format", new_callable=mocker.PropertyMock, return_value=(NF.HMS, NF.DMS))
     mocker.patch(
         "carta.wcs_overlay.Global.effective_coordinate_system", new_callable=mocker.PropertyMock, return_value=CS.FK5
     )
     assert image._world_settings() == (NF.HMS, NF.DMS, CS.FK5)
+
+
+def test_world_settings_without_wcs(image, mocker):
+    mocker.patch("carta.image.Image.valid_wcs", new_callable=mocker.PropertyMock, return_value=False)
+    with pytest.raises(CartaValidationFailed, match="no valid WCS information"):
+        image._world_settings()
+
+
+def test_world_settings_with_image_coordinate_system(image, mocker):
+    mocker.patch("carta.image.Image.valid_wcs", new_callable=mocker.PropertyMock, return_value=True)
+    mocker.patch(
+        "carta.wcs_overlay.Global.effective_coordinate_system", new_callable=mocker.PropertyMock, return_value=CS.IMAGE
+    )
+    with pytest.raises(CartaValidationFailed, match="coordinate system is image coordinates"):
+        image._world_settings()
+
+
+def test_world_coordinate_conversions_of_no_points(image, call_action):
+    assert image.from_world_coordinate_points([]) == []
+    assert image.to_world_coordinate_points([]) == []
+    call_action.assert_not_called()
 
 
 @pytest.mark.parametrize(

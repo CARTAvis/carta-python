@@ -504,6 +504,7 @@ class Session:
                     uri=self._protocol.frontend_url if self._protocol else None,
                     timeout=timeout,
                     error=e,
+                    controller=bool(self._protocol and self._protocol.controller_auth),
                 )
             ) from e
 
@@ -832,6 +833,8 @@ class Session:
         list of :obj:`carta.image.Image` objects
             The list of opened images.
         """
+        if not image_paths:
+            return []
         append = self._resolve_append(append, "open_images")
         images = []
         for path in image_paths[:1]:
@@ -919,7 +922,7 @@ class Session:
         :obj:`carta.color_blending.ColorBlending`
             The new color blending object.
         """
-        images = self.open_images(files, append=append)
+        images = self.open_images(files, append=self._resolve_append(append, "open_as_color_blending"))
         return self.create_color_blending(images)
 
     # VIEWS

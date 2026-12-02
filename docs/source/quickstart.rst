@@ -451,10 +451,10 @@ The session object provides two convenience methods which create a color blendin
     ]
 
     # Open the files and combine them into a new color blending image.
-    # This closes any currently open images, makes the first opened
-    # image the spatial reference, and spatially matches the remaining
-    # opened images to it.
-    cb = session.open_as_color_blending(files)
+    # append=False closes any currently open images first. The first
+    # opened image becomes the spatial reference, and the remaining
+    # opened images are spatially matched to it.
+    cb = session.open_as_color_blending(files, append=False)
 
     # Create a new color blending from the current spatial reference
     # and its currently spatially matched images.
@@ -472,9 +472,11 @@ The session object provides two convenience methods which create a color blendin
     )
 
 .. note::
-    ``session.open_as_color_blending(files)`` always closes any currently
-    open images before opening ``files``. It then makes the first opened
-    image the spatial reference and spatially matches the remaining
+    ``session.open_as_color_blending(files)`` follows the same ``append``
+    rule as ``session.open_image``: with ``append=False`` it closes any
+    currently open images before opening ``files``, and with ``append=True``
+    it keeps them. Only the new images are combined. It makes the first
+    opened image the spatial reference and spatially matches the remaining
     opened images to it before creating the color blending.
 
 Manipulate properties of the color blending object and the underlying layers:

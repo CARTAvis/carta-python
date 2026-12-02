@@ -674,8 +674,9 @@ class Grid(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
         """
         return self.get_value("hasCustomGap")
 
+    @requires_any_argument()
     @validate(*all_optional(Number.POSITIVE, Number.POSITIVE))
-    def set_gap(self, gap_x, gap_y):
+    def set_gap(self, gap_x=None, gap_y=None):
         """Set the gap.
 
         This also automatically enables the custom gap.

@@ -167,3 +167,70 @@ def test_finish_passes_the_timeout(sleeps):
 @pytest.mark.parametrize("state", [{"status": "running"}, {"status": "running", "progress": None}])
 def test_progress_without_a_value_is_zero(state):
     assert make_job(FakeFrontend(state)).progress == 0
+
+
+def test_ended_job_is_not_asked_again(sleeps):
+    converted = []
+    frontend = FakeFrontend(running(), done("value"))
+    job = make_job(frontend, convert_result=lambda r: converted.append(r) or f"converted {r}")
+    assert job.wait() == "converted value"
+    requests = frontend.requests
+    assert job.result() == "converted value"
+    assert job.status is JobStatus.DONE
+    assert job.progress == 1
+    assert job.done
+    assert frontend.requests == requests
+    assert converted == ["value"]
+
+
+def test_failed_job_error_is_kept():
+    frontend = FakeFrontend({"status": "failed", "error": "no memory"})
+    job = make_job(frontend)
+    assert job.error == "no memory"
+    assert job.error == "no memory"
+    assert frontend.requests == 1
+
+
+def test_empty_error_is_none():
+    assert make_job(FakeFrontend({"status": "failed", "error": ""})).error is None
+
+
+def test_done_without_progress_is_complete():
+    assert make_job(FakeFrontend({"status": "done", "result": 1})).progress == 1
+
+
+def test_cancel_after_the_job_ended_does_nothing():
+    frontend = FakeFrontend(done())
+    job = make_job(frontend)
+    assert job.done
+    job.cancel()
+    assert frontend.cancelled == 0
+
+
+def test_cancelled_job_keeps_the_frontend_message():
+    frontend = FakeFrontend({"status": "cancelled", "error": "closed by the user"})
+    with pytest.raises(CartaJobCancelled) as e:
+        make_job(frontend).wait()
+    assert e.value.frontend_message == "closed by the user"
+
+
+def test_state_does_not_change_the_fetched_dictionary():
+    raw = {"status": "running", "progress": 0.5}
+    job = Job(1, lambda: raw, lambda: None)
+    assert job.state()["status"] is JobStatus.RUNNING
+    assert raw["status"] == "running"
+
+
+def test_result_validates_timeout():
+    frontend = FakeFrontend(running())
+    with pytest.raises(CartaValidationFailed, match="result"):
+        make_job(frontend).result(timeout=0)
+    assert frontend.requests == 0
+
+
+def test_wait_does_not_poll_after_the_timeout(sleeps):
+    frontend = FakeFrontend(running())
+    with pytest.raises(CartaTimeout):
+        make_job(frontend).wait(timeout=1, poll_interval=1)
+    assert sleeps == [1]
+    assert frontend.requests == 2

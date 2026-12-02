@@ -973,3 +973,10 @@ def test_global_effective_coordinate_system(overlay, component_get_value, value,
     mock_get_value = component_get_value(O.GLOBAL, value)
     assert overlay.global_.effective_coordinate_system == expected
     mock_get_value.assert_called_with("explicitSystem")
+
+
+def test_global_settings_is_global_component(overlay):
+    from carta.wcs_overlay import Global
+
+    assert isinstance(overlay.global_settings, Global)
+    assert overlay.global_settings is overlay.global_

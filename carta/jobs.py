@@ -10,6 +10,9 @@ from .util import CartaBadResponse, CartaJobCancelled, CartaJobFailed, CartaTime
 from .validation import validate, Callable, Number, NoneOr
 
 
+_NOT_CONVERTED = object()
+
+
 class Job:
     """Work which runs in the frontend, such as making moment images.
 
@@ -49,6 +52,9 @@ class Job:
         self._fetch_state = fetch_state
         self._cancel = cancel
         self._convert_result = convert_result
+        # The state is kept once the job has ended, because it cannot change any more.
+        self._final_state = None
+        self._converted = _NOT_CONVERTED
 
     def __repr__(self):
         """A representation which shows the kind and the ID of the job."""
@@ -56,6 +62,8 @@ class Job:
 
     def state(self):
         """The current state of the job, as reported by the frontend.
+
+        Once the job has ended, its last state is kept, and the frontend is not asked again.
 
         Returns
         -------
@@ -67,12 +75,20 @@ class Job:
         CartaBadResponse
             If the state does not have a known status.
         """
-        state = self._fetch_state()
+        if self._final_state is not None:
+            return dict(self._final_state)
+        raw = self._fetch_state()
         try:
+            state = dict(raw)
             state["status"] = JobStatus(state["status"])
         except (KeyError, TypeError, ValueError) as e:
-            raise CartaBadResponse(f"The {self.kind} job {self.job_id} has an unknown status: {state!r}.") from e
-        return state
+            raise CartaBadResponse(f"The {self.kind} job {self.job_id} has an unknown status: {raw!r}.") from e
+        state["error"] = state.get("error") or None
+        if state["status"] != JobStatus.RUNNING:
+            if state["status"] == JobStatus.DONE:
+                state["progress"] = 1
+            self._final_state = state
+        return dict(state)
 
     @property
     def status(self):
@@ -89,6 +105,8 @@ class Job:
     def progress(self):
         """The progress of the job, from 0 to 1.
 
+        This is 0 if the frontend has not reported any progress yet, and 1 once the job is done.
+
         Returns
         -------
         float
@@ -103,9 +121,9 @@ class Job:
         Returns
         -------
         string or None
-            The reason given by the frontend, or ``None`` if the job did not fail.
+            The reason given by the frontend, or ``None`` if the job did not fail or no reason was given.
         """
-        return self.state().get("error")
+        return self.state()["error"]
 
     @property
     def done(self):
@@ -121,15 +139,16 @@ class Job:
     def cancel(self):
         """Ask the frontend to cancel the job.
 
-        Nothing happens if the job has already ended. :obj:`carta.jobs.Job.wait` raises :obj:`carta.util.CartaJobCancelled` for a cancelled job.
+        Nothing happens if the job is already known to have ended. :obj:`carta.jobs.Job.wait` raises :obj:`carta.util.CartaJobCancelled` for a cancelled job.
         """
-        self._cancel()
+        if self._final_state is None:
+            self._cancel()
 
     @validate(NoneOr(Number.POSITIVE), NoneOr(Number.POSITIVE), NoneOr(Callable()))
     def wait(self, timeout=None, poll_interval=None, on_progress=None):
         """Wait until the job ends, and return its result.
 
-        The status is read with short requests: first every 0.2 seconds, then less often, up to every 2 seconds, unless *poll_interval* is given.
+        The status is read with short requests: first every 0.2 seconds, then less often, up to every 2 seconds, unless *poll_interval* is given. The result is converted once; later calls return the same value.
 
         Parameters
         ----------
@@ -138,7 +157,7 @@ class Job:
         poll_interval : {1}
             A fixed interval between two status requests, in seconds.
         on_progress : {2}
-            A function which is called with the progress, a number from 0 to 1, whenever it changes, for example ``print``.
+            A function which is called with the progress, a number from 0 to 1, whenever the frontend reports a new value, for example ``print``. It is called with 1 when the job is done.
 
         Returns
         -------
@@ -160,38 +179,43 @@ class Job:
         interval = poll_interval or self.POLL_START
         last_progress = None
         state = self.state()
-
         while state["status"] == JobStatus.RUNNING:
             progress = state.get("progress")
             if on_progress is not None and progress is not None and progress != last_progress:
                 on_progress(progress)
                 last_progress = progress
-            if end is not None and time.monotonic() >= end:
-                raise CartaTimeout(
-                    f"The {self.kind} job {self.job_id} is still running after {timeout} seconds. "
-                    "It was not cancelled: call wait() again to keep waiting, or cancel() to stop it."
-                )
-            delay = interval if end is None else max(0, min(interval, end - time.monotonic()))
+            delay = interval
+            if end is not None:
+                remaining = end - time.monotonic()
+                if remaining <= 0:
+                    raise CartaTimeout(
+                        f"The {self.kind} job {self.job_id} is still running after {timeout} seconds. "
+                        "It was not cancelled: call wait() again to keep waiting, or cancel() to stop it."
+                    )
+                delay = min(interval, remaining)
             time.sleep(delay)
             if poll_interval is None:
                 interval = min(interval * 2, self.POLL_MAX)
             state = self.state()
-
         if state["status"] == JobStatus.CANCELLED:
-            raise CartaJobCancelled(f"The {self.kind} job {self.job_id} was cancelled.", job=self)
+            raise CartaJobCancelled(
+                f"The {self.kind} job {self.job_id} was cancelled.", job=self, frontend_message=state["error"]
+            )
         if state["status"] == JobStatus.FAILED:
-            reason = state.get("error")
+            reason = state["error"]
             raise CartaJobFailed(
                 f"The {self.kind} job {self.job_id} failed: {reason or 'no reason was given'}.",
                 job=self,
                 frontend_message=reason,
             )
-
         if on_progress is not None and last_progress != 1:
             on_progress(1)
-        result = state.get("result")
-        return result if self._convert_result is None else self._convert_result(result)
+        if self._converted is _NOT_CONVERTED:
+            result = state.get("result")
+            self._converted = result if self._convert_result is None else self._convert_result(result)
+        return self._converted
 
+    @validate(NoneOr(Number.POSITIVE))
     def result(self, timeout=None):
         """Wait until the job ends, and return its result.
 
@@ -199,7 +223,7 @@ class Job:
 
         Parameters
         ----------
-        timeout : number, optional
+        timeout : {0}
             The longest time to wait, in seconds. By default there is no limit.
 
         Returns
