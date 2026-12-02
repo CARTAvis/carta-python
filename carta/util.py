@@ -6,7 +6,7 @@ import functools
 import re
 import warnings
 
-from .units import AngularSize, WorldCoordinate
+from .units import AngularSize, is_angle_quantity, is_world_value
 
 logger = logging.getLogger("carta_scripting")
 logger.setLevel(logging.WARNING)
@@ -385,9 +385,9 @@ class Point:
         Returns
         -------
         boolean
-            Whether both values are strings and can be parsed as valid world coordinates.
+            Whether both values are world coordinates: strings with a unit, :obj:`carta.units.WorldValue` objects or angle quantities.
         """
-        return isinstance(x, str) and isinstance(y, str) and WorldCoordinate.valid(x) and WorldCoordinate.valid(y)
+        return is_world_value(x) and is_world_value(y)
 
     @classmethod
     def is_angular_size(cls, x, y):
@@ -396,9 +396,9 @@ class Point:
         Returns
         -------
         boolean
-            Whether both values are strings and can be parsed as valid angular sizes.
+            Whether both values are angular sizes: strings with a unit, or angle quantities.
         """
-        return isinstance(x, str) and isinstance(y, str) and AngularSize.valid(x) and AngularSize.valid(y)
+        return all((isinstance(v, str) and AngularSize.valid(v)) or is_angle_quantity(v) for v in (x, y))
 
     def json(self):
         """The JSON serialization of this object.

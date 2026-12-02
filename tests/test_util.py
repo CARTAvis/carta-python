@@ -61,15 +61,23 @@ def test_point_is_pixel():
 
 
 def test_point_is_wcs():
-    assert Pt.is_wcs_coordinate("123", "123")
+    assert Pt.is_wcs_coordinate("123deg", "12deg")
+    assert not Pt.is_wcs_coordinate("123", "12")
     assert Pt.is_wcs_coordinate("12:34:56", "12:34:56")
     assert not Pt.is_wcs_coordinate(1, 2)
 
 
 def test_point_is_angular():
-    assert Pt.is_angular_size("123", "123")
+    assert not Pt.is_angular_size("123", "123")
+    assert Pt.is_angular_size("123arcsec", "123arcsec")
     assert Pt.is_angular_size("123'", "123'")
     assert not Pt.is_angular_size(1, 2)
+
+
+def test_point_is_angular_size_checks_quantity_units():
+    u = pytest.importorskip("astropy.units")
+    assert Pt.is_angular_size(2 * u.arcsec, 3 * u.deg)
+    assert not Pt.is_angular_size(2 * u.Jy, 3 * u.m)
 
 
 def test_point_json():

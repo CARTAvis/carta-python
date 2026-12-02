@@ -502,6 +502,39 @@ class Global(HasColor, OverlayComponent):
         return CoordinateSystem(self.get_value("system"))
 
     @property
+    def effective_coordinate_system(self):
+        """The coordinate system which the frontend uses for world coordinates.
+
+        This is the same as :obj:`carta.wcs_overlay.Global.coordinate_system`, except that :obj:`carta.constants.CoordinateSystem.AUTO` is replaced by a system such as :obj:`carta.constants.CoordinateSystem.ICRS`. In AUTO, the frontend uses the system from the header which gives the session's WCS settings, usually that of the image with WCS information which was loaded last, not of the active image. This is ``None`` when the session has no WCS settings, for example after an image without WCS information is loaded (see `CARTAvis/carta-frontend#3108 <https://github.com/CARTAvis/carta-frontend/issues/3108>`_).
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.CoordinateSystem` or ``None``
+            The coordinate system, or ``None`` if the frontend has none, for example when no image is open.
+        """
+        system = self.get_value("explicitSystem")
+        try:
+            return CoordinateSystem(system)
+        except ValueError:
+            return None
+
+    def _header_sky_system(self):
+        """The sky coordinate system, equinox and epoch from the header of the last image loaded.
+
+        The frontend uses this equinox and epoch for conversions in the header's own system.
+
+        Returns
+        -------
+        string or ``None``
+            The coordinate system, such as ``"FK5"``.
+        string or ``None``
+            The equinox, as AST reports it.
+        string or ``None``
+            The epoch, as AST reports it.
+        """
+        return self.get_value("defaultSystem"), self.get_value("defaultEquinox"), self.get_value("defaultEpoch")
+
+    @property
     def labelling(self):
         """The labelling (internal or external).
 

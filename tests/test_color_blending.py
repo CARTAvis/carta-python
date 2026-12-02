@@ -533,12 +533,18 @@ def test_color_blending_set_center(color_blending, cb_call_action, base_call_act
     cb_call_action.assert_not_called()
 
 
-def test_color_blending_set_center_wcs(color_blending, cb_call_action, base_call_action, image_property, mock_property):
+def test_color_blending_set_center_wcs(color_blending, cb_call_action, base_call_action, image_property, mocker):
     image_property("valid_wcs", True)
-    mock_property("carta.wcs_overlay.Numbers")("format", (NF.HMS, NF.DMS))
+    mocker.patch("carta.image.Image._world_settings", return_value=(NF.HMS, NF.DMS, "ICRS"))
+
+    base_call_action.side_effect = lambda action, *a, **k: (
+        [{"x": 5, "y": 6}] if action == "getImagePosFromWCS" else None
+    )
 
     color_blending.set_center("12h34m56.789s", "12d34m56.789s")
-    base_call_action.assert_called_once_with("setCenterWcs", "12:34:56.789", "12:34:56.789")
+    (action, [point]), _ = base_call_action.call_args_list[0]
+    assert (action, point.x, point.y) == ("getImagePosFromWCS", "12:34:56.789", "12:34:56.789")
+    base_call_action.assert_called_with("setCenter", 5, 6)
     cb_call_action.assert_not_called()
 
 
@@ -546,8 +552,8 @@ def test_color_blending_set_center_wcs(color_blending, cb_call_action, base_call
     "x,y,wcs,error_contains",
     [
         ("abc", "def", True, "Invalid function parameter"),
-        ("123", "123", False, "does not contain valid WCS information"),
-        (123, "123", True, "Cannot mix image and world coordinates"),
+        ("123deg", "12deg", False, "does not contain valid WCS information"),
+        (123, "12deg", True, "Cannot mix image and world coordinates"),
     ],
 )
 def test_color_blending_set_center_invalid(
@@ -563,7 +569,7 @@ def test_color_blending_set_center_invalid(
     cb_call_action.assert_not_called()
 
 
-@pytest.mark.parametrize("x,y", [(123, "123"), ("123", 123)])
+@pytest.mark.parametrize("x,y", [(123, "12deg"), ("123deg", 12)])
 def test_color_blending_set_center_mixed_coordinates_does_not_read_base_frame(color_blending, cb_get_value, x, y):
     with pytest.raises(CartaValidationFailed, match="Cannot mix image and world coordinates"):
         color_blending.set_center(x, y)

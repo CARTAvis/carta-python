@@ -3,10 +3,31 @@
 Image objects should not be instantiated directly, and should only be created through methods on the :obj:`carta.session.Session` object.
 """
 
-from .constants import ImageType, Polarization, SpatialAxis, SpectralSystem, SpectralType, SpectralUnit
+import math
+
+from .constants import (
+    CoordinateSystem,
+    ImageType,
+    Polarization,
+    SpatialAxis,
+    SpectralSystem,
+    SpectralType,
+    SpectralUnit,
+)
 from .view import View
 from .util import Macro, cached, BasePathMixin, CartaScriptingException, CartaValidationFailed, Point as Pt
-from .units import AngularSize
+from .units import (
+    WorldValue,
+    _ASTROPY_FRAMES,
+    _astropy_frame,
+    _system_name,
+    angular_size_arcsec,
+    format_world_degrees,
+    frontend_world_degrees,
+    is_skycoord,
+    skycoord_degrees,
+    world_value_degrees,
+)
 from .validation import (
     validate,
     Number,
@@ -39,6 +60,10 @@ UNSUPPORTED_SPECTRAL_UNITS = (
     SpectralUnit.NM_SQUARE,
     SpectralUnit.ANGSTROM_SQUARE,
 )
+
+
+_AST_BAD_LIMIT = 1e300
+"""Coordinates at least this large are AST's marker for an undefined position."""
 
 
 class Image(View, BasePathMixin):
@@ -487,45 +512,216 @@ class Image(View, BasePathMixin):
 
     # COORDINATE AND SIZE CONVERSIONS
 
+    def _world_settings(self):
+        """The number formats and the coordinate system which the frontend uses for world coordinates.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.NumberFormat`
+            The X number format.
+        a member of :obj:`carta.constants.NumberFormat`
+            The Y number format.
+        a member of :obj:`carta.constants.CoordinateSystem` or ``None``
+            The coordinate system, or ``None`` if the frontend has none.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the image has no valid WCS information, or the session uses image coordinates as its coordinate system.
+        """
+        if not self.valid_wcs:
+            raise CartaValidationFailed(
+                "This image has no valid WCS information, so world coordinates cannot be used. Use image coordinates in pixels instead."
+            )
+        system = self.session.wcs.global_.effective_coordinate_system
+        if system == CoordinateSystem.IMAGE:
+            # The frontend keeps converting with the previous sky system, so the values could not be labelled correctly.
+            raise CartaValidationFailed(
+                "The session's coordinate system is image coordinates, so world coordinates cannot be used. "
+                "Set a sky coordinate system with session.wcs.global_.set_coordinate_system(), or use image coordinates in pixels."
+            )
+        try:
+            format_x, format_y = self.session.wcs.numbers.format
+        except ValueError:
+            format_x = format_y = None
+        if system is None or format_x is None or format_y is None:
+            # The frontend keeps one set of WCS settings for the session, and clears it when an image without WCS is loaded.
+            raise CartaValidationFailed(
+                "The session has no world coordinate settings, although this image has WCS information. "
+                "This happens after an image without WCS information is opened, or when the image's coordinate system is not one carta-python supports. "
+                "Open images without WCS information before the images with WCS information, or close them and then open an image with WCS information again; "
+                "closing them alone does not always restore the settings. Image coordinates in pixels still work. "
+                "See https://github.com/CARTAvis/carta-frontend/issues/3108."
+            )
+        return format_x, format_y, system
+
+    def _sky_frame(self, system):
+        """The astropy frame which matches the frontend's conversions in a coordinate system.
+
+        The frontend keeps one header system, equinox and epoch for the session, usually from the header of the image with WCS information which was loaded last, and uses them for every image. When the system is that header system, it uses the header's equinox, and for FK4 also its epoch; otherwise J2000 for FK5 and B1950 for FK4.
+
+        Parameters
+        ----------
+        system : a member of :obj:`carta.constants.CoordinateSystem`
+            The coordinate system.
+
+        Returns
+        -------
+        astropy frame object or ``None``
+            The frame, or ``None`` if the system has no astropy equivalent.
+        """
+        name = _ASTROPY_FRAMES.get(_system_name(system))
+        if name not in ("fk5", "fk4"):
+            return None if name is None else _astropy_frame(name)
+        header_system, equinox, epoch = self.session.wcs.global_._header_sky_system()
+        if _system_name(header_system) != _system_name(system):
+            return _astropy_frame(name)
+        return _astropy_frame(name, equinox, epoch)
+
+    def _world_strings(self, points):
+        """Convert world coordinate points in any accepted form to strings in the frontend's current number format.
+
+        Parameters
+        ----------
+        points : iterable of world coordinate points
+            Pairs of world coordinates, or astropy ``SkyCoord`` objects.
+
+        Returns
+        -------
+        list of :obj:`carta.util.Point` objects
+            Points with string values which the frontend can parse.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If a value cannot be converted.
+        """
+        format_x, format_y, system = self._world_settings()
+        converted = []
+        sky_frame = None
+        try:
+            for point in points:
+                if is_skycoord(point):
+                    if sky_frame is None:
+                        sky_frame = self._sky_frame(system)
+                    x, y = skycoord_degrees(point, system, sky_frame)
+                else:
+                    x_value, y_value = point
+                    x = world_value_degrees(x_value, SpatialAxis.X, format_x, system)
+                    y = world_value_degrees(y_value, SpatialAxis.Y, format_y, system)
+                converted.append(
+                    Pt(
+                        format_world_degrees(x, format_x, SpatialAxis.X),
+                        format_world_degrees(y, format_y, SpatialAxis.Y),
+                    )
+                )
+        except ValueError as e:
+            raise CartaValidationFailed(str(e)) from e
+        return converted
+
     @validate(IterableOf(Point.WorldCoordinatePoint()))
     def from_world_coordinate_points(self, points):
         """Convert world coordinate points to image coordinate points.
 
-        The points must have string values which can be parsed as world coordinates using the current globally set coordinate system (and any custom number formats).
+        World coordinates do not depend on the session's number format. They can be strings with a unit (``"187.5deg"``, ``"12h30m00s"``, ``"-30d00m00s"``), values with colons (``"12:30:00"``, read in the session's number format for the axis if it is H:M:S or D:M:S, and otherwise as hours for the right ascension of an equatorial system and as degrees for everything else), :obj:`carta.units.WorldValue` objects returned by :obj:`carta.image.Image.to_world_coordinate_points`, or astropy angle quantities. A point can also be a single astropy ``SkyCoord``, which is converted to the session's coordinate system with the equinox which CARTA uses. CARTA takes it from the header which gives the session's WCS settings, usually that of the image with WCS information which was loaded last, which can be another image, when the session's system is that header's system, and otherwise uses J2000 for FK5 and B1950 for FK4.
 
         Parameters
         ----------
         points : {0}
-            Points with string values which are valid world coordinates.
+            The world coordinate points.
 
         Returns
         -------
-        iterable of numeric points
-            Points with numeric values which are image coordinates.
-        """
-        points = [Pt(*p) for p in points]
-        converted_points = self.call_action("getImagePosFromWCS", points)
-        return [Pt(**p).as_tuple() for p in converted_points]
+        list of tuples of two floats
+            The image coordinates of the points, in pixels.
 
-    @validate(IterableOf(Point.NumericPoint()))
-    def to_world_coordinate_points(self, points):
+        Raises
+        ------
+        CartaValidationFailed
+            If a world coordinate cannot be converted, the image has no valid WCS information, the session uses image coordinates as its coordinate system, or the frontend cannot convert a point to image coordinates.
+        """
+        points = list(points)
+        if not points:
+            return []
+        world_points = self._world_strings(points)
+        converted_points = self.call_action("getImagePosFromWCS", world_points)
+        if len(converted_points) != len(world_points):
+            raise CartaValidationFailed(
+                "Could not convert all world coordinate points to image coordinates. Check that the image has valid WCS information and that the points are inside the coordinate range."
+            )
+        pixels = [Pt(**p).as_tuple() for p in converted_points]
+        # A frontend with CARTAvis/carta-frontend#3106 fixed returns NaN for such a point, which arrives as None;
+        # older frontends return AST's marker, -DBL_MAX.
+        if any(v is None or not math.isfinite(v) or abs(v) >= _AST_BAD_LIMIT for p in pixels for v in p):
+            raise CartaValidationFailed(
+                "A world coordinate point has no position in this image, because it is outside the range of its projection."
+            )
+        return pixels
+
+    @validate(IterableOf(Point.NumericPoint()), OneOf("values", "strings", "skycoord"))
+    def to_world_coordinate_points(self, points, output="values"):
         """Convert image coordinate points to world coordinate points.
 
-        The points must be numeric.
-
         Parameters
         ----------
         points : {0}
-            Points with numeric values which are valid image coordinates.
+            Points with numeric values which are image coordinates, in pixels.
+        output : {1}
+            The form of the result. ``"values"`` (the default) returns pairs of :obj:`carta.units.WorldValue` objects in degrees, which can be passed to any method that accepts world coordinates. ``"strings"`` returns the strings formatted by the frontend in the session's number format. ``"skycoord"`` returns astropy ``SkyCoord`` objects, and needs astropy.
 
         Returns
         -------
-        iterable of string coordinate points
-            Points with string values which are world coordinates.
+        list
+            The world coordinates of the points, in the form selected by *output*.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the frontend cannot convert a point or a point has no world position, if the image has no valid WCS information, if the session uses image coordinates as its coordinate system, or if *output* is ``"skycoord"`` and the session's coordinate system has no astropy equivalent.
         """
-        points = [Pt(*p) for p in points]
-        converted_points = self.call_action("getWCSFromImagePos", points)
-        return [Pt(**p).as_tuple() for p in converted_points]
+        if not points:
+            return []
+        # Check the settings first, because the frontend formats the strings with them.
+        format_x, format_y, system = self._world_settings()
+        converted_points = self.call_action("getWCSFromImagePos", [Pt(*p) for p in points])
+        if len(converted_points) != len(points):
+            raise CartaValidationFailed(
+                "Could not convert all image coordinate points to world coordinates. Check that the image has valid WCS information."
+            )
+        string_points = [Pt(**p).as_tuple() for p in converted_points]
+        # A pixel without a world position comes back as null (NaN in the frontend), or as "<bad>" from older frontends.
+        if any(not isinstance(v, str) or "bad" in v for p in string_points for v in p):
+            raise CartaValidationFailed(
+                "An image coordinate point has no world position, because it is outside the range of the image's projection."
+            )
+        if output == "strings":
+            return string_points
+
+        try:
+            degrees = [
+                (
+                    frontend_world_degrees(x, format_x, SpatialAxis.X),
+                    frontend_world_degrees(y, format_y, SpatialAxis.Y),
+                )
+                for x, y in string_points
+            ]
+        except ValueError as e:
+            raise CartaValidationFailed(str(e)) from e
+
+        if output == "skycoord":
+            frame = self._sky_frame(system)
+            if frame is None:
+                raise CartaValidationFailed(f"The {system} coordinate system has no astropy SkyCoord equivalent.")
+            from astropy.coordinates import SkyCoord
+            import astropy.units as u
+
+            return [SkyCoord(x * u.deg, y * u.deg, frame=frame) for x, y in degrees]
+
+        coordinate_system = CoordinateSystem(system) if system is not None else None
+        return [
+            (WorldValue(x, SpatialAxis.X, coordinate_system), WorldValue(y, SpatialAxis.Y, coordinate_system))
+            for x, y in degrees
+        ]
 
     @validate(Size.AngularSize(), Constant(SpatialAxis))
     def from_angular_size(self, size, axis):
@@ -543,7 +739,7 @@ class Image(View, BasePathMixin):
         float
             The pixel size.
         """
-        arcsec = AngularSize.from_string(size).arcsec
+        arcsec = angular_size_arcsec(size)
         if axis == SpatialAxis.X:
             return self.call_action("getImageXValueFromArcsec", arcsec)
         if axis == SpatialAxis.Y:
@@ -553,12 +749,12 @@ class Image(View, BasePathMixin):
     def from_angular_size_points(self, points):
         """Convert angular size points to pixel size points.
 
-        The points must have string values which can be parsed as angular sizes.
+        The points must be angular sizes: strings with a unit, or astropy angle quantities.
 
         Parameters
         ----------
         points : {0}
-            Points with string values which are valid angular sizes.
+            Points with angular sizes.
 
         Returns
         -------

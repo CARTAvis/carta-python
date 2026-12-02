@@ -19,6 +19,8 @@ the same objects as in the submodules, and are documented there:
   ``PaletteColor``, ``PanelMode``, ``Polarization``, ``RegionType``,
   ``Scaling``, ``SmoothingMode``, ``SpectralSystem``, ``SpectralType``,
   ``SpectralUnit`` and ``VersionMismatchAction``
+* :obj:`carta.units.WorldValue`, :obj:`carta.units.set_strict_units` and
+  :obj:`carta.units.strict_units`
 
 .. py:data:: __version__
    :type: str

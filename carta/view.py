@@ -5,12 +5,22 @@ that :obj:`carta.image.Image` and :obj:`carta.color_blending.ColorBlending`
 can share a common protocol without one having to import the other.
 """
 
+import math
 from abc import ABC, abstractmethod
 
 from .constants import ImageType, SpatialAxis
-from .units import AngularSize, WorldCoordinate
-from .util import CartaValidationFailed
-from .validation import Boolean, Constant, Coordinate, Number, Size, validate
+from .units import AngularSize, angular_size_arcsec, is_skycoord
+from .util import CartaActionFailed, CartaValidationFailed
+from .validation import Boolean, Constant, Coordinate, NoneOr, Number, Size, SkyCoordParameter, Union, validate
+
+
+def _check_accepted(accepted, image, action, parameters, message):
+    """Raise :obj:`carta.util.CartaActionFailed` if a frontend action which reports success returned ``False``.
+
+    ``None`` is accepted, so that a frontend which returns nothing is not treated as a failure.
+    """
+    if accepted is False:
+        raise CartaActionFailed(message, path=f"{image._base_path}.{action}", parameters=parameters)
 
 
 class View(ABC):
@@ -88,59 +98,76 @@ class View(ABC):
 
     # NAVIGATION
 
-    @validate(Coordinate(), Coordinate())
-    def set_center(self, x, y):
+    @validate(Union(Coordinate(), SkyCoordParameter()), NoneOr(Coordinate()))
+    def set_center(self, x, y=None):
         """Set the center position, in image or world coordinates.
 
-        World coordinates are interpreted according to the session's globally set coordinate system and any custom number formats. These can be changed using :obj:`carta.session.wcs.global_.set_coordinate_system` and :obj:`carta.session.wcs.numbers.set_format`.
+        Numbers are image coordinates, in pixels. World coordinates do not depend on the session's number format: they can be strings with a unit (``"187.5deg"``, ``"12h30m00s"``, ``"-30d00m00s"``), values with colons (``"12:30:00"``, read in the session's number format for the axis if it is H:M:S or D:M:S, and otherwise as hours for the right ascension of an equatorial system and as degrees for everything else), :obj:`carta.units.WorldValue` objects returned by :obj:`carta.image.Image.to_world_coordinate_points`, or astropy angle quantities. They are in the session's coordinate system, which can be changed with :obj:`carta.wcs_overlay.Global.set_coordinate_system`. Strings without a unit are not accepted.
 
-        Coordinates must either both be image coordinates or match the current number formats. Numbers are interpreted as image coordinates, and numeric strings with no units are interpreted as degrees.
+        Instead of *x* and *y*, a single astropy ``SkyCoord`` can be given as *x*. It is converted to the session's coordinate system.
 
         For a color blending, the center is set on its base image.
 
         Parameters
         ----------
         x : {0}
-            The X position.
+            The X position, or a ``SkyCoord``.
         y : {1}
-            The Y position.
+            The Y position. Omit it if *x* is a ``SkyCoord``.
 
         Raises
         ------
         CartaValidationFailed
-            If a mix of image and world coordinates is provided, if world coordinates are provided and the image has no valid WCS information, or if world coordinates do not match the session-wide number formats.
+            If a mix of image and world coordinates is provided, if *y* is missing or given with a ``SkyCoord``, if image coordinates are not finite numbers, if world coordinates are provided and the image has no valid WCS information, or if a world coordinate cannot be converted or has no position in the image.
+        CartaActionFailed
+            If the frontend does not accept the center.
         """
-        x_is_pixel = isinstance(x, (int, float))
-        y_is_pixel = isinstance(y, (int, float))
-
-        if x_is_pixel != y_is_pixel:
-            raise CartaValidationFailed("Cannot mix image and world coordinates.")
+        if is_skycoord(x):
+            if y is not None:
+                raise CartaValidationFailed("Give either a SkyCoord as x, or both x and y, but not a SkyCoord and y.")
+            point = x
+            is_pixel = False
+        else:
+            if y is None:
+                raise CartaValidationFailed("set_center needs both x and y, unless x is a SkyCoord.")
+            x_is_pixel = isinstance(x, (int, float))
+            y_is_pixel = isinstance(y, (int, float))
+            if x_is_pixel != y_is_pixel:
+                raise CartaValidationFailed("Cannot mix image and world coordinates.")
+            point = (x, y)
+            is_pixel = x_is_pixel
 
         image = self._navigation_image
 
-        if x_is_pixel:
+        if is_pixel:
             # Image coordinates
-            image.call_action("setCenter", x, y)
-
+            if not (math.isfinite(x) and math.isfinite(y)):
+                raise CartaValidationFailed(f"The center ({x}, {y}) is not a finite position in image coordinates.")
+            center_x, center_y = x, y
         else:
             if not image.valid_wcs:
                 raise CartaValidationFailed(
                     "Cannot parse world coordinates. This image does not contain valid WCS information. Please use image coordinates (in pixels) instead."
                 )
 
-            number_format_x, number_format_y = self.session.wcs.numbers.format
-            try:
-                x_value = WorldCoordinate.with_format(number_format_x).from_string(x, SpatialAxis.X)
-                y_value = WorldCoordinate.with_format(number_format_y).from_string(y, SpatialAxis.Y)
-            except ValueError as e:
-                raise CartaValidationFailed(str(e)) from e
-            image.call_action("setCenterWcs", str(x_value), str(y_value))
+            # The frontend's setCenterWcs accepts positions which AST cannot place, and moves the view far away;
+            # converting first refuses them.
+            [(center_x, center_y)] = image.from_world_coordinate_points([point])
+
+        accepted = image.call_action("setCenter", center_x, center_y)
+        _check_accepted(
+            accepted,
+            image,
+            "setCenter",
+            (center_x, center_y),
+            f"The frontend did not accept the center ({center_x}, {center_y}). The image coordinates must be finite numbers.",
+        )
 
     @validate(Size(), Constant(SpatialAxis))
     def zoom_to_size(self, size, axis):
         """Zoom to the given size along the specified axis.
 
-        Numbers are interpreted as pixel sizes. Numeric strings with no units are interpreted as arcseconds.
+        Numbers are interpreted as pixel sizes. Angular sizes are strings with a unit, such as ``"2arcmin"``, or astropy angle quantities; strings without a unit are not accepted.
 
         For a color blending, the zoom is set on its base image.
 
@@ -155,16 +182,32 @@ class View(ABC):
         ------
         CartaValidationFailed
             If an angular size is provided and the image has no valid WCS information.
+        CartaActionFailed
+            If the frontend could not zoom to the size.
         """
         image = self._navigation_image
         if isinstance(size, (int, float)):
-            image.call_action(f"zoomToSize{axis.upper()}", size)
+            accepted = image.call_action(f"zoomToSize{axis.upper()}", size)
+            _check_accepted(
+                accepted, image, f"zoomToSize{axis.upper()}", (size,), "The frontend could not zoom to this size."
+            )
         else:
             if not image.valid_wcs:
                 raise CartaValidationFailed(
                     "Cannot parse angular size. This image does not contain valid WCS information. Please use a pixel size instead."
                 )
-            image.call_action(f"zoomToSize{axis.upper()}Wcs", str(AngularSize.from_string(size)))
+            if isinstance(size, str):
+                angular_size = AngularSize.from_string(size)
+            else:
+                angular_size = AngularSize.from_arcsec(angular_size_arcsec(size))
+            accepted = image.call_action(f"zoomToSize{axis.upper()}Wcs", str(angular_size))
+            _check_accepted(
+                accepted,
+                image,
+                f"zoomToSize{axis.upper()}Wcs",
+                (str(angular_size),),
+                "The frontend could not zoom to this angular size.",
+            )
 
     @validate(Number(), Boolean())
     def set_zoom_level(self, zoom, absolute=True):

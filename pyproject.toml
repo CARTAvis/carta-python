@@ -37,6 +37,9 @@ Documentation = "https://carta-python.readthedocs.io"
 browser = [
     "selenium>=4.10",
 ]
+astropy = [
+    "astropy>=6.0",
+]
 
 [dependency-groups]
 lint = [

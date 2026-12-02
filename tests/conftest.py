@@ -54,3 +54,13 @@ def mock_method(mocker):
         return func_inner
 
     return func_outer
+
+
+@pytest.fixture
+def strict_mode():
+    """Enable strict units for one test."""
+    from carta.units import set_strict_units
+
+    set_strict_units(True)
+    yield
+    set_strict_units(False)

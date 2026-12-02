@@ -29,6 +29,7 @@ from carta.constants import NumberFormat as NF, SpatialAxis as SA
         ("123cm", False),
         ("abc", False),
         ("123px", False),
+        ("123", False),
     ],
 )
 def test_degrees_size_valid(size, valid):
@@ -74,10 +75,10 @@ def test_arcmin_size_valid(size, valid):
         ("123 arcsecond", True),
         ("123 arcsec", True),
         ("123 asec", True),
-        ("123", True),
+        ("123", False),
         ('123"', True),
         ("123″", True),
-        ("-123", True),
+        ("-123", False),
         ("123 degrees", False),
         ("123cm", False),
         ("abc", False),
@@ -172,10 +173,8 @@ def test_arcmin_size_from_string(size, norm):
         ("123 arcsecond", '123"'),
         ("123 arcsec", '123"'),
         ("123 asec", '123"'),
-        ("123", '123"'),
         ('123"', '123"'),
         ("123″", '123"'),
-        ("-123", '-123"'),
     ],
 )
 def test_arcsec_size_from_string(size, norm):
@@ -510,3 +509,21 @@ def test_dms_coordinate_from_string(coord, axis, norm, error):
 )
 def test_world_coordinate_with_format(fmt, expected_child):
     assert WorldCoordinate.with_format(fmt) == expected_child
+
+
+@pytest.mark.parametrize(
+    "size,expected",
+    [
+        (ArcsecSize(0.00005), '0.00005"'),
+        (ArcsecSize(-0.00005), '-0.00005"'),
+        (ArcsecSize(1234567.5), '1234567.5"'),
+        (ArcsecSize(0), '0"'),
+    ],
+)
+def test_angular_size_string_has_no_exponent(size, expected):
+    assert str(size) == expected
+
+
+@pytest.mark.parametrize("cls", [DegreesSize, MilliarcsecSize, MicroarcsecSize])
+def test_angular_size_without_symbol_units_rejects_unitless_strings(cls):
+    assert not cls.valid("123")

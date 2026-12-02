@@ -40,15 +40,25 @@ from .validation import (
     MapOf,
     Color,
     all_optional,
+    PhysicalQuantity,
     requires_any_argument,
     Union,
     Size,
 )
-from .units import AngularSize
+from .units import ANGLE, AngularSize, angular_size_arcsec
 
 # This member exists to match the frontend contract, but adding it through
 # the wrapper is not supported yet.
 UNSUPPORTED_REGION_TYPES = (RegionType.ANNULUS,)
+
+
+def _is_number_pair(point):
+    """Whether a point is a pair of numbers, which are pixel values."""
+    try:
+        x, y = point
+    except (TypeError, ValueError):
+        return False
+    return all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x, y))
 
 
 class RegionSet(BasePathMixin):
@@ -166,7 +176,10 @@ class RegionSet(BasePathMixin):
         )
 
     @validate(
-        Constant(RegionType, exclude=UNSUPPORTED_REGION_TYPES), IterableOf(Point.NumericPoint()), Number(), String()
+        Constant(RegionType, exclude=UNSUPPORTED_REGION_TYPES),
+        IterableOf(Point.NumericPoint()),
+        PhysicalQuantity(ANGLE),
+        String(),
     )
     def add_region(self, region_type, points, rotation=0, name=""):
         """Add a new region or annotation to this image.
@@ -184,16 +197,14 @@ class RegionSet(BasePathMixin):
         name : {3}
             The name of the region. Defaults to the empty string.
         """
-        return Region.new(self, region_type, points, rotation, name)
+        return Region.new(self, region_type, points, ANGLE.value_in_unit(rotation), name)
 
     def _from_world_coordinates(self, points):
         """Internal utility function for coercing world or image coordinates to image coordinates. This is used in various region functions to simplify accepting both world and image coordinates.
 
         The points provided must either all be world coordinates or all be image coordinates. This can be enforced with the appropriate validation on the calling method.
 
-        If the points provided are world coordinates, the method on the image object is called successfully and returns the points transformed into image coordinates, which this method returns.
-
-        If the points provided are image coordinates, the type validation on the image method fails. This exception is caught silently by this method, and the unmodified points are returned.
+        If all the points are image coordinates (pairs of numbers), they are returned unchanged. Otherwise they are converted with :obj:`carta.image.Image.from_world_coordinate_points`, and any error, such as a world coordinate outside the permitted range, is raised.
 
         See also :obj:`carta.region.RegionSet._from_angular_sizes`.
 
@@ -207,20 +218,17 @@ class RegionSet(BasePathMixin):
         iterable of points which are image coordinates
             The output points.
         """
-        try:
-            points = self.image.from_world_coordinate_points(points)
-        except CartaValidationFailed:
-            pass
-        return points
+        points = list(points)
+        if all(_is_number_pair(p) for p in points):
+            return points
+        return self.image.from_world_coordinate_points(points)
 
     def _from_angular_sizes(self, points):
         """Internal utility function for coercing angular or pixel sizes to pixel sizes. This is used in various region functions to simplify accepting both angular and pixel sizes.
 
         The points provided must either all be angular sizes or all be pixel sizes. This can be enforced with the appropriate validation on the calling method.
 
-        If the points provided are angular sizes, the method on the image object is called successfully and returns the points transformed into pixel sizes.
-
-        If the points provided are in pixel sizes, the type validation on the image method fails. This exception is caught silently by this method, and the unmodified points are returned.
+        If all the points are pixel sizes (pairs of numbers), they are returned unchanged. Otherwise they are converted with :obj:`carta.image.Image.from_angular_size_points`, and any error is raised.
 
         See also :obj:`carta.region.RegionSet._from_world_coordinates`.
 
@@ -234,11 +242,10 @@ class RegionSet(BasePathMixin):
         iterable of points which are pixel sizes
             The output points.
         """
-        try:
-            points = self.image.from_angular_size_points(points)
-        except CartaValidationFailed:
-            pass
-        return points
+        points = list(points)
+        if all(_is_number_pair(p) for p in points):
+            return points
+        return self.image.from_angular_size_points(points)
 
     @validate(Point.CoordinatePoint(), Boolean(), String())
     def add_point(self, center, annotation=False, name=""):
@@ -262,7 +269,7 @@ class RegionSet(BasePathMixin):
         region_type = RegionType.ANNPOINT if annotation else RegionType.POINT
         return self.add_region(region_type, [center], name=name)
 
-    @validate(Point.CoordinatePoint(), Point.SizePoint(), Number(), Boolean(), String())
+    @validate(Point.CoordinatePoint(), Point.SizePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
     def add_rectangle(self, center, size, rotation=0, annotation=False, name=""):
         """Add a new rectangular region or rectangular annotation to this image with the center point and size provided.
 
@@ -289,7 +296,7 @@ class RegionSet(BasePathMixin):
         region_type = RegionType.ANNRECTANGLE if annotation else RegionType.RECTANGLE
         return self.add_region(region_type, [center, size], rotation, name)
 
-    @validate(Point.CoordinatePoint(), Point.CoordinatePoint(), Number(), Boolean(), String())
+    @validate(Point.CoordinatePoint(), Point.CoordinatePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
     def add_rectangle_from_corners(self, bottom_left, top_right, rotation=0, annotation=False, name=""):
         """Add a new rectangular region or rectangular annotation to this image with the bottom-left and top-right corners provided.
 
@@ -316,7 +323,7 @@ class RegionSet(BasePathMixin):
         center, size = RectangularRegion._center_size_from_corners(bottom_left, top_right)
         return self.add_rectangle(center, size, rotation, annotation, name)
 
-    @validate(Point.CoordinatePoint(), Point.SizePoint(), Number(), Boolean(), String())
+    @validate(Point.CoordinatePoint(), Point.SizePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
     def add_ellipse(self, center, semi_axes, rotation=0, annotation=False, name=""):
         """Add a new elliptical region or elliptical annotation to this image with the center point and semi-axes provided.
 
@@ -344,7 +351,7 @@ class RegionSet(BasePathMixin):
         region_type = RegionType.ANNELLIPSE if annotation else RegionType.ELLIPSE
         return self.add_region(region_type, [center, semi_axes], rotation, name)
 
-    @validate(Point.CoordinatePoint(), Point.SizePoint(), Number(), Boolean(), String())
+    @validate(Point.CoordinatePoint(), Point.SizePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
     def add_ellipse_from_size(self, center, size, rotation=0, annotation=False, name=""):
         """Add a new elliptical region or elliptical annotation to this image with the center point and size provided.
 
@@ -373,7 +380,7 @@ class RegionSet(BasePathMixin):
         semi_axes = height / 2, width / 2
         return self.add_ellipse(center, semi_axes, rotation, annotation, name)
 
-    @validate(Point.CoordinatePoint(), Point.SizePoint(), Number(), Boolean(), String())
+    @validate(Point.CoordinatePoint(), Point.CoordinatePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
     def add_ellipse_from_corners(self, bottom_left, top_right, rotation=0, annotation=False, name=""):
         """Add a new elliptical region or elliptical annotation to this image with the bottom-left and top-right corners provided.
 
@@ -495,7 +502,7 @@ class RegionSet(BasePathMixin):
         [end] = self._from_world_coordinates([end])  # Parsed separately in case they are mismatched
         return self.add_region(RegionType.ANNVECTOR, [start, end], name=name)
 
-    @validate(Point.CoordinatePoint(), Point.SizePoint(), String(), Number(), String())
+    @validate(Point.CoordinatePoint(), Point.SizePoint(), String(), PhysicalQuantity(ANGLE), String())
     def add_text(self, center, size, text, rotation=0, name=""):
         """Add a new text annotation to this image.
 
@@ -756,9 +763,9 @@ class Region(BasePathMixin):
 
         Returns
         -------
-        string
+        :obj:`carta.units.WorldValue`
             The X coordinate of the center position.
-        string
+        :obj:`carta.units.WorldValue`
             The Y coordinate of the center position.
         """
         [center] = self.region_set.image.to_world_coordinate_points([self.center])
@@ -1038,7 +1045,7 @@ class HasRotationMixin:
 
     # SET PROPERTIES
 
-    @validate(Number())
+    @validate(PhysicalQuantity(ANGLE))
     def set_rotation(self, angle):
         """Set the rotation.
 
@@ -1047,9 +1054,9 @@ class HasRotationMixin:
         angle : {0}
             The new rotation, in degrees.
         """
-        self.call_action("setRotation", angle)
+        self.call_action("setRotation", ANGLE.value_in_unit(angle))
 
-    @validate(Number())
+    @validate(PhysicalQuantity(ANGLE))
     def rotate(self, rotation):
         """Rotate this region anticlockwise by the angle provided.
 
@@ -1060,7 +1067,7 @@ class HasRotationMixin:
         rotation : {0}
             The rotation to apply, in degrees.
         """
-        self.set_rotation(self.rotation + rotation)
+        self.call_action("setRotation", self.rotation + ANGLE.value_in_unit(rotation))
 
 
 class HasVerticesMixin:
@@ -1103,7 +1110,7 @@ class HasVerticesMixin:
 
         Returns
         -------
-        iterable of tuples of two strings
+        list of tuples of two :obj:`carta.units.WorldValue` objects
             The vertices.
         """
         return self.region_set.image.to_world_coordinate_points(self.control_points)
@@ -1184,7 +1191,7 @@ class HasVerticesMixin:
         new_vertices = [(vx + nx - cx, vy + ny - cy) for (vx, vy) in self.vertices]
         self.set_vertices(new_vertices)
 
-    @validate(Number())
+    @validate(PhysicalQuantity(ANGLE))
     def rotate(self, rotation):
         """Rotate this region anticlockwise by the angle provided.
 
@@ -1198,7 +1205,7 @@ class HasVerticesMixin:
         cx, cy = self.center
         deltas = [(x - cx, y - cy) for (x, y) in self.vertices]
 
-        rot = math.radians(rotation)
+        rot = math.radians(ANGLE.value_in_unit(rotation))
         sin_rot, cos_rot = math.sin(rot), math.cos(rot)
 
         new_vertices = []
@@ -1235,7 +1242,7 @@ class HasEndpointsMixin:
 
         Returns
         -------
-        iterable containing two tuples of two strings
+        list containing two tuples of two :obj:`carta.units.WorldValue` objects
             The endpoints.
         """
         return self.region_set.image.to_world_coordinate_points(self.control_points)
@@ -1297,10 +1304,8 @@ class HasEndpointsMixin:
         length : {0}
             The new length, in pixels or angular size units.
         """
-        if isinstance(length, str):
-            length = (
-                self.length * AngularSize.from_string(length).arcsec / AngularSize.from_string(self.wcs_length).arcsec
-            )
+        if not isinstance(length, (int, float)):
+            length = self.length * angular_size_arcsec(length) / AngularSize.from_string(self.wcs_length).arcsec
 
         rad = math.radians(self.rotation)
 
@@ -1572,7 +1577,7 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
 
         Returns
         -------
-        iterable containing two tuples of two strings
+        list containing two tuples of two :obj:`carta.units.WorldValue` objects
             The bottom-left and top-right corner positions, in world coordinates.
         """
         return self.region_set.image.to_world_coordinate_points(self.corners)
@@ -2135,7 +2140,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
         CartaValidationFailed
             If the length is in angular size units, but no spatial axis is provided.
         """
-        if isinstance(length, str):
+        if not isinstance(length, (int, float)):
             if spatial_axis is None:
                 raise CartaValidationFailed(
                     "Please specify a spatial axis to convert length from angular size units, or use pixels instead."
