@@ -123,6 +123,29 @@ class InstanceOf(Parameter):
         return f"an instance of {', '.join(names)}"
 
 
+class Callable(Parameter):
+    """A parameter which must be a function or another callable object."""
+
+    def validate(self, value, parent):
+        """Check if the value is callable.
+
+        See :obj:`carta.validation.Parameter.validate` for general information about this method.
+        """
+        if not callable(value):
+            raise TypeError(f"{value!r} is not callable.")
+
+    @property
+    def description(self):
+        """A human-readable description of this parameter descriptor.
+
+        Returns
+        -------
+        string
+            The description.
+        """
+        return "a function"
+
+
 class String(Parameter):
     """A string parameter.
 

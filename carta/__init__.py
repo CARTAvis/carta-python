@@ -3,12 +3,14 @@
 import importlib.metadata
 
 from .browser import Chrome
+from .jobs import Job
 from .constants import (
     Auto,
     Colormap,
     ContourDashMode,
     CoordinateSystem,
     FileType,
+    JobStatus,
     NumberFormat,
     PaletteColor,
     PanelMode,
@@ -33,6 +35,9 @@ from .util import (
     CartaBadToken,
     CartaBadUrl,
     CartaConnectionError,
+    CartaJobCancelled,
+    CartaJobFailed,
+    CartaJobTimeout,
     CartaMissingResponse,
     CartaRequestFailed,
     CartaScriptingException,
@@ -57,6 +62,9 @@ __all__ = [
     "CartaBadToken",
     "CartaBadUrl",
     "CartaConnectionError",
+    "CartaJobCancelled",
+    "CartaJobFailed",
+    "CartaJobTimeout",
     "CartaMissingResponse",
     "CartaRequestFailed",
     "CartaScriptingException",
@@ -69,6 +77,8 @@ __all__ = [
     "ControllerToken",
     "CoordinateSystem",
     "FileType",
+    "Job",
+    "JobStatus",
     "NumberFormat",
     "PaletteColor",
     "PanelMode",

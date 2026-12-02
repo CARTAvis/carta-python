@@ -15,12 +15,13 @@ the same objects as in the submodules, and are documented there:
   :obj:`carta.util.CartaScriptingException`,
   :obj:`carta.util.CartaValidationFailed` and :obj:`carta.util.CartaTimeout`
 * the most used enums in :obj:`carta.constants`: ``Auto``, ``Colormap``,
-  ``ContourDashMode``, ``CoordinateSystem``, ``FileType``, ``NumberFormat``,
-  ``PaletteColor``, ``PanelMode``, ``Polarization``, ``RegionType``,
-  ``Scaling``, ``SmoothingMode``, ``SpectralSystem``, ``SpectralType``,
-  ``SpectralUnit`` and ``VersionMismatchAction``
+  ``ContourDashMode``, ``CoordinateSystem``, ``FileType``, ``JobStatus``,
+  ``NumberFormat``, ``PaletteColor``, ``PanelMode``, ``Polarization``,
+  ``RegionType``, ``Scaling``, ``SmoothingMode``, ``SpectralSystem``,
+  ``SpectralType``, ``SpectralUnit`` and ``VersionMismatchAction``
 * :obj:`carta.units.WorldValue`, :obj:`carta.units.set_strict_units` and
   :obj:`carta.units.strict_units`
+* :obj:`carta.jobs.Job`
 
 .. py:data:: __version__
    :type: str
@@ -45,6 +46,9 @@ catches those two:
     is invalid, or a call would change nothing.
   * :obj:`carta.util.CartaTimeout` (:obj:`TimeoutError`): a request did not
     finish before its timeout.
+
+    * :obj:`carta.util.CartaJobTimeout`: a job was still running when the
+      time given to wait for it ran out. It has the job as ``job``.
   * :obj:`carta.util.CartaConnectionError` (:obj:`ConnectionError`): the
     backend or controller could not be reached.
   * :obj:`carta.util.CartaBadRequest`: a request could not be built or sent.
@@ -56,6 +60,10 @@ catches those two:
 
     * :obj:`carta.util.CartaMissingResponse`: an expected response was
       missing.
+
+  * :obj:`carta.util.CartaJobFailed`: a job which runs in the frontend failed.
+
+    * :obj:`carta.util.CartaJobCancelled`: the job was cancelled.
 
   * :obj:`carta.util.CartaBadSession`, :obj:`carta.util.CartaBadID`,
     :obj:`carta.util.CartaBadToken`, :obj:`carta.util.CartaBadUrl` and
@@ -113,6 +121,14 @@ carta.image module
    :show-inheritance:
    :inherited-members: BasePathMixin, ABC, object
    :exclude-members: CUSTOM_CLASS, view_class
+
+carta.jobs module
+-----------------
+
+.. automodule:: carta.jobs
+   :members:
+   :undoc-members:
+   :show-inheritance:
 
 carta.view module
 -----------------
