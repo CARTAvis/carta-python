@@ -684,3 +684,11 @@ raises an error instead of giving a wrong result.
   them and then open an image with WCS information again. Closing them alone
   does not always restore the settings. Image coordinates in pixels still
   work.
+* The frontend draws a blank or empty image without an error when the
+  canvas is larger than the browser can draw (`CARTAvis/carta-frontend#3109
+  <https://github.com/CARTAvis/carta-frontend/issues/3109>`_).
+  ``Session.export_png`` checks the WebGL limit of a browser which
+  carta-python started before it changes the view, and raises an error for an
+  empty image. For a high resolution, use ``scale`` rather than a very large
+  ``width`` or ``height``, and pass ``strict=True`` to raise an error instead
+  of a warning when the frontend lowers the scale.
