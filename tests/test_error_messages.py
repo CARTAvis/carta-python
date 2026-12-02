@@ -89,3 +89,11 @@ def test_redact_parameters_removes_user_information_from_urls_which_cannot_be_pa
     assert "secret" not in redacted
     assert redacted == "http://<redacted>@[2001:db8::1/data"
     assert _redact_parameters("http://user:p@ss@[2001:db8::1/data") == "http://<redacted>@[2001:db8::1/data"
+
+
+def test_redact_parameters_removes_user_information_from_urls_inside_text():
+    from carta.error_messages import _redact_parameters
+
+    assert _redact_parameters("see http://user:secret@example.org/x") == "see http://<redacted>@example.org/x"
+    assert _redact_parameters("see http://u:p@[::1/x") == "see http://<redacted>@[::1/x"
+    assert _redact_parameters("http://example.org/a@b?x=@y") == "http://example.org/a@b?x=@y"

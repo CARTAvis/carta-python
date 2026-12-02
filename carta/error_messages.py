@@ -155,8 +155,10 @@ def _redact_parameters(value):
             try:
                 value = _redact_url(value)
             except ValueError:
-                # urlsplit refuses some strings, such as an unclosed IPv6 address; remove user information with a pattern instead.
-                value = _USER_INFO.sub(r"\1<redacted>@", value)
+                # urlsplit refuses some strings, such as an unclosed IPv6 address.
+                pass
+            # The pattern also covers a URL inside other text, which urlsplit does not see as a URL.
+            value = _USER_INFO.sub(r"\1<redacted>@", value)
         return _redact_text(value)
     if isinstance(value, tuple):
         return tuple(_redact_parameters(v) for v in value)
