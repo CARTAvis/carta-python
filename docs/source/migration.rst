@@ -75,6 +75,18 @@ What's new in 2.0
 * Rotations and the vector overlay intensities accept values with units, for
   example ``"30deg"`` or ``"2mJy/pixel"``. ``carta.set_strict_units()``
   makes a unit mandatory for these values.
+* **Breaking:** in a session attached to the user's browser or the desktop
+  app (``Session.interact`` and ``Session.start_and_interact``),
+  ``open_image`` and the other methods which open images raise
+  :obj:`carta.util.CartaValidationFailed` if images are already open and
+  ``append`` is not given. See :ref:`opening-images` below.
+* ``Session.ls`` takes an optional path, so a script can list another
+  directory without changing the current one.
+* ``session.wcs.global_settings`` is another name for ``session.wcs.global_``.
+  The WCS overlay components are ordinary attributes, so editors and type
+  checkers can see them.
+* ``Image.set_channel`` and ``Image.set_polarization`` use the frontend's
+  ``setChannel`` and ``setStokes`` actions.
 
 The sections below explain how to update a 1.x script.
 
@@ -229,6 +241,8 @@ be removed in 3.0.
      - ``session.view_by_id(image_id=image_id)``
    * - ``session.active_frame()``
      - ``session.active_view()``
+   * - ``session.open_LEL_image(...)``
+     - ``session.open_lel_image(...)``, with the same parameters
 
 Before:
 
@@ -452,6 +466,39 @@ wrong unit is not used by mistake.
     carta.set_strict_units()
     region.set_rotation("30deg")
     image.vectors.set_intensity_range("0.1mJy/pixel", "2mJy/pixel")
+
+.. _opening-images:
+
+Opening images in a user's session
+----------------------------------
+
+``open_image``, ``open_complex_image``, ``open_lel_image``,
+``open_images`` and ``open_hypercube`` close the open images unless
+``append=True`` is given. In a session that carta-python started in its own
+browser (``Session.create`` or ``Session.start_and_create``), this is still
+the default. In a session attached to the user's browser or the desktop app,
+the images belong to the user, so a script which forgets ``append=True``
+would close the user's work. There, these methods now raise
+:obj:`carta.util.CartaValidationFailed` if images are already open and
+``append`` is not given. Give ``append=True`` to add the image, or
+``append=False`` to close the open images on purpose.
+
+Before:
+
+.. code-block:: python
+
+    session = Session.interact(url, session_id)
+    session.open_image("cube.fits")  # closed the user's images
+
+After:
+
+.. code-block:: python
+
+    session = Session.interact(url, session_id)
+    session.open_image("cube.fits", append=True)
+
+``Session.open_as_color_blending`` still closes the open images, as its
+documentation says.
 
 Using a session in a ``with`` statement
 ---------------------------------------

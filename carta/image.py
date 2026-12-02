@@ -372,7 +372,7 @@ class Image(View, BasePathMixin):
         recursive : {1}
             Whether to perform the same change on all spectrally matched images. Defaults to True.
         """
-        self.call_action("setChannels", channel, self.macro("", "requiredStokes"), recursive)
+        self.call_action("setChannel", channel, recursive)
 
     @validate(Evaluate(OneOf, Attrs("polarizations")), Boolean())
     def set_polarization(self, polarization, recursive=True):
@@ -385,10 +385,7 @@ class Image(View, BasePathMixin):
         recursive : {1}
             Whether to perform the same change on all spectrally matched images. Defaults to True.
         """
-        if polarization < Polarization.PTOTAL:
-            polarization = self.polarizations.index(polarization)
-
-        self.call_action("setChannels", self.macro("", "requiredChannel"), polarization, recursive)
+        self.call_action("setStokes", polarization, recursive)
 
     @property
     @cached

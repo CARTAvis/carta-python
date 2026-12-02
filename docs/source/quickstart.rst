@@ -343,6 +343,8 @@ Helper methods on the session object open images in the frontend and return imag
         "data/fits/third_file.fits",
     ])
 
+Without ``append=True``, opening an image closes the images which are already open. In a session attached to your own browser or the desktop app (``Session.interact`` or ``Session.start_and_interact``), the images may be ones you opened yourself, so ``append`` must be given when images are open: ``append=True`` adds the new image and ``append=False`` closes the others. Otherwise the method raises :obj:`carta.util.CartaValidationFailed`.
+
 Inspecting the list of open images
 ----------------------------------
 
