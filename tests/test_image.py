@@ -316,6 +316,11 @@ def test_set_center_valid_pixels(image, property_, call_action, x, y):
     call_action.assert_called_with("setCenter", x, y)
 
 
+def converted_center(action, *args, **kwargs):
+    """A frontend which converts every world point to the image position (5, 6)."""
+    return [{"x": 5, "y": 6}] if action == "getImagePosFromWCS" else None
+
+
 @pytest.fixture
 def world_settings(image, mocker):
     def func(x_fmt=NF.DEGREES, y_fmt=NF.DEGREES, system="ICRS"):
@@ -356,9 +361,12 @@ def test_set_center_valid_wcs(
 ):
     property_("valid_wcs", True)
     world_settings(x_fmt, y_fmt, system)
+    call_action.side_effect = converted_center
 
     image.set_center(x, y)
-    call_action.assert_called_with("setCenterWcs", x_norm, y_norm)
+    (action, [point]), _ = call_action.call_args_list[0]
+    assert (action, point.x, point.y) == ("getImagePosFromWCS", x_norm, y_norm)
+    call_action.assert_called_with("setCenter", 5, 6)
 
 
 @pytest.mark.parametrize("system,frame", [("ICRS", "icrs"), ("FK5", "fk5"), ("GALACTIC", "galactic")])
@@ -367,13 +375,15 @@ def test_set_center_skycoord(image, property_, world_settings, call_action, syst
     world_settings(NF.DEGREES, NF.DEGREES, system)
     coord = SkyCoord(187.5 * u.deg, -30.5 * u.deg, frame="icrs")
 
+    call_action.side_effect = converted_center
     image.set_center(coord)
 
     expected = coord.transform_to(frame).spherical
-    action, x, y = call_action.call_args.args
-    assert action == "setCenterWcs"
-    assert float(x) == pytest.approx(expected.lon.deg, abs=1e-9)
-    assert float(y) == pytest.approx(expected.lat.deg, abs=1e-9)
+    (action, [point]), _ = call_action.call_args_list[0]
+    assert action == "getImagePosFromWCS"
+    assert float(point.x) == pytest.approx(expected.lon.deg, abs=1e-9)
+    assert float(point.y) == pytest.approx(expected.lat.deg, abs=1e-9)
+    call_action.assert_called_with("setCenter", 5, 6)
 
 
 @pytest.mark.parametrize(
@@ -845,22 +855,13 @@ def test_set_spectral_coordinate_rejects_contract_only_units(image, property_, c
     call_action.assert_not_called()
 
 
-def test_set_center_raises_when_the_frontend_rejects_world_coordinates(image, property_, world_settings, call_action):
+def test_set_center_refuses_a_point_without_image_position(image, property_, world_settings, call_action):
     property_("valid_wcs", True)
     world_settings()
-    call_action.return_value = False
-    with pytest.raises(CartaActionFailed, match="could not set the center") as e:
-        image.set_center("123deg", "12deg")
-    assert e.value.path.endswith(".setCenterWcs")
-    assert e.value.parameters == ("123", "12")
-
-
-@pytest.mark.parametrize("accepted", [True, None])
-def test_set_center_accepts_true_or_no_response(image, property_, world_settings, call_action, accepted):
-    property_("valid_wcs", True)
-    world_settings()
-    call_action.return_value = accepted
-    image.set_center("123deg", "12deg")
+    call_action.return_value = [{"x": -1.7976931348623157e308, "y": -1.7976931348623157e308}]
+    with pytest.raises(CartaValidationFailed, match="outside the range of its projection"):
+        image.set_center("89deg", "22deg")
+    assert all(c.args[0] != "setCenter" for c in call_action.call_args_list)
 
 
 @pytest.mark.parametrize(
@@ -873,3 +874,10 @@ def test_zoom_to_size_raises_when_the_frontend_rejects_it(image, property_, call
     with pytest.raises(CartaActionFailed, match="could not zoom") as e:
         image.zoom_to_size(size, SA.X)
     assert e.value.path.endswith(f".{action}")
+
+
+def test_from_world_coordinate_points_refuses_ast_bad_points(image, world_settings, call_action):
+    world_settings()
+    call_action.return_value = [{"x": -1.7976931348623157e308, "y": -1.7976931348623157e308}]
+    with pytest.raises(CartaValidationFailed, match="outside the range of its projection"):
+        image.from_world_coordinate_points([("89deg", "22deg")])
