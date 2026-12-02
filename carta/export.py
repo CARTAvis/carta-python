@@ -80,13 +80,22 @@ def _chunks(data):
         raise ValueError("The data is not a PNG image.")
     position = len(_PNG_SIGNATURE)
     chunks = []
-    while position < len(data):
+    while True:
+        if position + 12 > len(data):
+            raise ValueError("The PNG image is truncated.")
         (length,) = struct.unpack(">I", data[position : position + 4])
         chunk_type = data[position + 4 : position + 8]
-        payload = data[position + 8 : position + 8 + length]
+        end = position + 8 + length
+        if end + 4 > len(data):
+            raise ValueError("The PNG image is truncated.")
+        payload = data[position + 8 : end]
+        (crc,) = struct.unpack(">I", data[end : end + 4])
+        if crc != zlib.crc32(chunk_type + payload) & 0xFFFFFFFF:
+            raise ValueError(f"The PNG image is damaged: the {chunk_type!r} chunk has a wrong checksum.")
         chunks.append((chunk_type, payload))
-        position += 12 + length
-    return chunks
+        position = end + 4
+        if chunk_type == b"IEND":
+            return chunks
 
 
 def _chunk(chunk_type, payload):

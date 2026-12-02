@@ -1510,7 +1510,7 @@ class Session:
         scale : {1}
             The resolution scale. The default is ``1``.
         width : {2}
-            The width of the image, in pixels. If only one of *width* and *height* is given, the other follows the current aspect ratio of the view. In a session attached to the user's browser or the desktop app, the view is not resized, so *width* and *height* are refused; use *scale*.
+            The width of the image, in pixels. If only one of *width* and *height* is given, the other follows the current aspect ratio of the view. The frontend rounds the size of the view, so the image can be a pixel smaller or larger when *width* is not a multiple of the device pixel ratio times *scale*; the result gives the size which was written. In a session attached to the user's browser or the desktop app, the view is not resized, so *width* and *height* are refused; use *scale*.
         height : {3}
             The height of the image, in pixels.
         width_cm : {4}
@@ -1545,6 +1545,8 @@ class Session:
                 width = pixels_from_cm(width_cm, dpi)
             if height_cm is not None:
                 height = pixels_from_cm(height_cm, dpi)
+            if (width is not None and width < 1) or (height is not None and height < 1):
+                raise CartaValidationFailed("The physical size is less than one pixel at this dpi.")
 
         resize = width is not None or height is not None
         if resize and self._browser is None:
@@ -1581,6 +1583,8 @@ class Session:
         finally:
             self._restore_export_state(original_ratio, original_size)
 
+        if not isinstance(uri, str) or "," not in uri:
+            raise CartaValidationFailed("Nothing was exported. Open an image and make it the active view first.")
         data = base64.b64decode(uri.split(",")[1])
         if dpi is not None:
             data = png_with_dpi(data, dpi)

@@ -287,3 +287,43 @@ def test_export_channels_invalid(channel_image, pattern, channels, error):
         image.export_channels(pattern, channels)
     export_png.assert_not_called()
     set_channel.assert_not_called()
+
+
+def test_png_parsing_stops_at_iend():
+    png = make_png(2, 2) + b"trailing data"
+    assert png_size(png) == (2, 2)
+
+
+@pytest.mark.parametrize("cut", [10, 20, 40])
+def test_truncated_png(cut):
+    with pytest.raises(ValueError, match="truncated"):
+        png_size(make_png(2, 2)[:cut])
+
+
+def test_damaged_png():
+    png = bytearray(make_png(2, 2))
+    png[20] ^= 0xFF
+    with pytest.raises(ValueError, match="wrong checksum"):
+        png_with_dpi(bytes(png), 300)
+
+
+def test_export_png_refuses_a_physical_size_below_one_pixel(session, frontend, tmp_path):
+    fake = frontend(make_png(1, 1))
+    with pytest.raises(CartaValidationFailed, match="less than one pixel"):
+        session.export_png(str(tmp_path / "out.png"), width_cm=0.01, dpi=1)
+    assert fake.calls == []
+
+
+def test_export_png_without_an_image(session, frontend, mocker, tmp_path):
+    fake = frontend(make_png(1, 1))
+    original = fake.call_action
+    mocker.patch.object(
+        session,
+        "call_action",
+        side_effect=lambda path, *a, **k: None if path == "getImageDataUrl" else original(path, *a, **k),
+    )
+    path = tmp_path / "out.png"
+    with pytest.raises(CartaValidationFailed, match="Open an image"):
+        session.export_png(str(path))
+    assert not path.exists()
+    assert fake.calls[-2:] == [("setImageRatio", 1), ("setIsExportingImage", False)]
