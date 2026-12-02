@@ -831,6 +831,8 @@ class Session:
         list of :obj:`carta.image.Image` objects
             The list of opened images.
         """
+        if not image_paths:
+            return []
         append = self._resolve_append(append, "open_images")
         images = []
         for path in image_paths[:1]:
@@ -918,7 +920,7 @@ class Session:
         :obj:`carta.color_blending.ColorBlending`
             The new color blending object.
         """
-        images = self.open_images(files, append=append)
+        images = self.open_images(files, append=self._resolve_append(append, "open_as_color_blending"))
         return self.create_color_blending(images)
 
     # VIEWS
