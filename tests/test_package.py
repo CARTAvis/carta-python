@@ -27,6 +27,7 @@ TOP_LEVEL_EXCEPTIONS = [
     "CartaConnectionError",
     "CartaJobCancelled",
     "CartaJobFailed",
+    "CartaJobTimeout",
     "CartaMissingResponse",
     "CartaRequestFailed",
     "CartaScriptingException",

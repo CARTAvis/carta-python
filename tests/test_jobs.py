@@ -55,7 +55,7 @@ def test_properties():
     assert job.status is JobStatus.RUNNING
     assert job.progress == 0.25
     assert job.error is None
-    assert not job.done
+    assert not job.finished
     assert repr(job) == "Job(kind='test', job_id=7)"
 
 
@@ -178,7 +178,7 @@ def test_ended_job_is_not_asked_again(sleeps):
     assert job.result() == "converted value"
     assert job.status is JobStatus.DONE
     assert job.progress == 1
-    assert job.done
+    assert job.finished
     assert frontend.requests == requests
     assert converted == ["value"]
 
@@ -202,7 +202,7 @@ def test_done_without_progress_is_complete():
 def test_cancel_after_the_job_ended_does_nothing():
     frontend = FakeFrontend(done())
     job = make_job(frontend)
-    assert job.done
+    assert job.finished
     job.cancel()
     assert frontend.cancelled == 0
 
@@ -234,3 +234,86 @@ def test_wait_does_not_poll_after_the_timeout(sleeps):
         make_job(frontend).wait(timeout=1, poll_interval=1)
     assert sleeps == [1]
     assert frontend.requests == 2
+
+
+def test_timeout_carries_the_job(sleeps):
+    from carta.util import CartaJobTimeout
+
+    frontend = FakeFrontend(running())
+    job = make_job(frontend)
+    with pytest.raises(CartaJobTimeout) as e:
+        finish(job, timeout=1)
+    assert e.value.job is job
+    assert isinstance(e.value, CartaTimeout)
+
+
+def test_a_request_timeout_is_not_a_job_timeout(sleeps):
+    from carta.util import CartaJobTimeout
+
+    def fetch():
+        raise CartaTimeout("getJob did not finish within 10 seconds.")
+
+    job = Job(7, fetch, lambda: None)
+    with pytest.raises(CartaTimeout) as e:
+        job.wait()
+    assert not isinstance(e.value, CartaJobTimeout)
+
+
+def test_on_progress_reports_completion_after_the_conversion(sleeps):
+    calls = []
+
+    def convert(result):
+        calls.append(("convert", result))
+        return result
+
+    frontend = FakeFrontend(running(0.5), done("value"))
+    job = make_job(frontend, convert_result=convert)
+    job.wait(on_progress=lambda p: calls.append(("progress", p)))
+    assert calls == [("progress", 0.5), ("convert", "value"), ("progress", 1)]
+    job.wait(on_progress=lambda p: calls.append(("progress", p)))
+    assert calls[-1] == ("progress", 1) and len(calls) == 3
+
+
+def test_a_failed_conversion_is_retried_and_does_not_report_completion(sleeps):
+    attempts = []
+    progress = []
+
+    def convert(result):
+        attempts.append(result)
+        if len(attempts) == 1:
+            raise CartaBadResponse("cannot convert")
+        return "converted"
+
+    job = make_job(FakeFrontend(done("raw")), convert_result=convert)
+    with pytest.raises(CartaBadResponse):
+        job.wait(on_progress=progress.append)
+    assert progress == []
+    assert job.wait(on_progress=progress.append) == "converted"
+    assert progress == [1] and attempts == ["raw", "raw"]
+
+
+def test_state_has_every_key_and_is_a_copy_once_ended():
+    job = make_job(FakeFrontend({"status": "done", "result": [1]}))
+    first = job.state()
+    assert set(first) == {"status", "progress", "error", "result"}
+    first["status"] = "changed"
+    assert job.state()["status"] is JobStatus.DONE
+
+
+def test_result_passes_its_timeout(sleeps):
+    from carta.util import CartaJobTimeout
+
+    frontend = FakeFrontend(running())
+    with pytest.raises(CartaJobTimeout, match="after 3 seconds"):
+        make_job(frontend).result(timeout=3)
+
+
+def test_finish_passes_its_timeout(sleeps):
+    frontend = FakeFrontend(running())
+    with pytest.raises(CartaTimeout, match="after 2 seconds"):
+        finish(make_job(frontend), timeout=2)
+
+
+def test_messages_name_the_job_without_repeating_job():
+    with pytest.raises(CartaBadResponse, match=r"^The job 7 has an unknown status"):
+        Job(7, lambda: {"status": "x"}, lambda: None).status
