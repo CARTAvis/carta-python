@@ -608,8 +608,9 @@ class Image(View, BasePathMixin):
                 "Could not convert all world coordinate points to image coordinates. Check that the image has valid WCS information and that the points are inside the coordinate range."
             )
         pixels = [Pt(**p).as_tuple() for p in converted_points]
-        # AST marks a position which has no image coordinates with -DBL_MAX instead of NaN.
-        if any(not math.isfinite(v) or abs(v) >= _AST_BAD_LIMIT for p in pixels for v in p):
+        # A frontend with CARTAvis/carta-frontend#3106 fixed returns NaN for such a point, which arrives as None;
+        # older frontends return AST's marker, -DBL_MAX.
+        if any(v is None or not math.isfinite(v) or abs(v) >= _AST_BAD_LIMIT for p in pixels for v in p):
             raise CartaValidationFailed(
                 "A world coordinate point has no position in this image, because it is outside the range of its projection."
             )

@@ -876,8 +876,16 @@ def test_zoom_to_size_raises_when_the_frontend_rejects_it(image, property_, call
     assert e.value.path.endswith(f".{action}")
 
 
-def test_from_world_coordinate_points_refuses_ast_bad_points(image, world_settings, call_action):
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"x": -1.7976931348623157e308, "y": -1.7976931348623157e308},
+        {"x": None, "y": None},
+        {"x": 10.0, "y": None},
+    ],
+)
+def test_from_world_coordinate_points_refuses_points_without_position(image, world_settings, call_action, bad):
     world_settings()
-    call_action.return_value = [{"x": -1.7976931348623157e308, "y": -1.7976931348623157e308}]
+    call_action.return_value = [{"x": 1.0, "y": 2.0}, bad]
     with pytest.raises(CartaValidationFailed, match="outside the range of its projection"):
-        image.from_world_coordinate_points([("89deg", "22deg")])
+        image.from_world_coordinate_points([("269deg", "-22deg"), ("89deg", "22deg")])
