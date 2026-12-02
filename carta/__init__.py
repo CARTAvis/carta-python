@@ -3,10 +3,42 @@
 import importlib.metadata
 
 from .browser import Chrome
-from .constants import VersionMismatchAction
+from .constants import (
+    Auto,
+    Colormap,
+    ContourDashMode,
+    CoordinateSystem,
+    FileType,
+    NumberFormat,
+    PaletteColor,
+    PanelMode,
+    Polarization,
+    RegionType,
+    Scaling,
+    SmoothingMode,
+    SpectralSystem,
+    SpectralType,
+    SpectralUnit,
+    VersionMismatchAction,
+)
 from .session import Session
 from .token import BackendToken, ControllerToken
-from .util import CartaScriptingException
+from .util import (
+    CartaActionFailed,
+    CartaBadID,
+    CartaBadRequest,
+    CartaBadResponse,
+    CartaBadSession,
+    CartaBadToken,
+    CartaBadUrl,
+    CartaConnectionError,
+    CartaMissingResponse,
+    CartaRequestFailed,
+    CartaScriptingException,
+    CartaTimeout,
+    CartaUnsupportedVersion,
+    CartaValidationFailed,
+)
 
 try:
     __version__ = importlib.metadata.version("carta-python")
@@ -14,10 +46,38 @@ except importlib.metadata.PackageNotFoundError:
     __version__ = "0+unknown"
 
 __all__ = [
+    "Auto",
     "BackendToken",
+    "CartaActionFailed",
+    "CartaBadID",
+    "CartaBadRequest",
+    "CartaBadResponse",
+    "CartaBadSession",
+    "CartaBadToken",
+    "CartaBadUrl",
+    "CartaConnectionError",
+    "CartaMissingResponse",
+    "CartaRequestFailed",
     "CartaScriptingException",
+    "CartaTimeout",
+    "CartaUnsupportedVersion",
+    "CartaValidationFailed",
     "Chrome",
+    "Colormap",
+    "ContourDashMode",
     "ControllerToken",
+    "CoordinateSystem",
+    "FileType",
+    "NumberFormat",
+    "PaletteColor",
+    "PanelMode",
+    "Polarization",
+    "RegionType",
+    "Scaling",
     "Session",
+    "SmoothingMode",
+    "SpectralSystem",
+    "SpectralType",
+    "SpectralUnit",
     "VersionMismatchAction",
 ]

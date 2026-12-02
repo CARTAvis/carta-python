@@ -59,8 +59,6 @@ def expected_configuration(**values):
 @pytest.mark.parametrize(
     "kwargs,expected",
     [
-        # Nothing
-        ({}, None),
         # Everything
         (
             {
@@ -206,7 +204,6 @@ def test_set_thickness(vector_overlay, call_action):
     "args,kwargs,expected_args",
     [
         # Nothing
-        ((), {}, None),
         # Everything
         ((2, 3), {}, ("setIntensityRange", 2, 3)),
         # No intensity min; auto intensity max
@@ -257,7 +254,6 @@ def test_set_colormap(mocker, vector_overlay, call_action):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([0.5, 1.5], {}, [("setColormapBias", 0.5), ("setColormapContrast", 1.5)]),
         ([], {"bias": 0.5}, [("setColormapBias", 0.5)]),
         ([], {"contrast": 1.5}, [("setColormapContrast", 1.5)]),
@@ -304,7 +300,6 @@ CONFIGURATION_NONE = {
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         (
             [],
             {

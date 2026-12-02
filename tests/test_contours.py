@@ -32,7 +32,6 @@ def image_call_action(image, mock_call_action):
 @pytest.mark.parametrize(
     "args,kwargs,expected_args",
     [
-        ([], {}, None),
         ([[1, 2, 3], SM.GAUSSIAN_BLUR, 4], {}, [[1, 2, 3], SM.GAUSSIAN_BLUR, 4]),
         ([], {"levels": [1, 2, 3]}, [[1, 2, 3], "M(smoothingMode)", "M(smoothingFactor)"]),
         ([], {"smoothing_mode": SM.GAUSSIAN_BLUR}, ["M(levels)", SM.GAUSSIAN_BLUR, "M(smoothingFactor)"]),
@@ -81,7 +80,6 @@ def test_set_colormap(mocker, contours, call_action):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([0.5, 1.5], {}, [("setColormapBias", 0.5), ("setColormapContrast", 1.5)]),
         ([], {"bias": 0.5}, [("setColormapBias", 0.5)]),
         ([], {"contrast": 1.5}, [("setColormapContrast", 1.5)]),
@@ -114,7 +112,6 @@ def test_clear(contours, image_call_action):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         (
             [[1, 2, 3], SM.GAUSSIAN_BLUR, 4, CDM.DASHED, 2, "blue", CM.VIRIDIS, 0.5, 1.5],
             {},

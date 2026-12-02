@@ -61,7 +61,6 @@ def test_set_colormap(mocker, raster, call_action, colormap, invert):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         (
             (SC.LINEAR, 5, 0.5),
             {},
@@ -105,12 +104,9 @@ def test_set_scaling_rejects_unsupported_scaling(raster, call_action, scaling):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ((99, 10, 1000), {}, [("setPercentileRank", 99)]),
         ([], {"rank": 98}, [("setPercentileRank", 98), ("setPercentileRank", -1)]),
         ([], {"min": 10, "max": 1000}, [("setCustomScale", 10, 1000)]),
-        ([], {"min": 10}, []),
-        ([], {"max": 1000}, []),
     ],
 )
 def test_set_clip_valid(mocker, raster, call_action, args, kwargs, expected_calls):
@@ -133,7 +129,6 @@ def test_set_clip_invalid(raster, kwargs):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([0.5, 0.5], {}, [("setBias", 0.5), ("setContrast", 0.5)]),
         ([], {"bias": Auto.AUTO, "contrast": Auto.AUTO}, [("resetBias",), ("resetContrast",)]),
     ],
@@ -218,7 +213,6 @@ def test_set_pixel_grid_color(session_raster, session_call_action):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         (
             [True, PC.BLUE],
             {},
@@ -234,3 +228,15 @@ def test_set_pixel_grid_color(session_raster, session_call_action):
 def test_set_pixel_grid(mocker, session_raster, session_call_action, args, kwargs, expected_calls):
     session_raster.set_pixel_grid(*args, **kwargs)
     session_call_action.assert_has_calls([mocker.call(*call) for call in expected_calls])
+
+
+@pytest.mark.parametrize("kwargs", [{"min": 10}, {"max": 1000}])
+def test_set_clip_with_only_one_bound_raises(raster, call_action, kwargs):
+    with pytest.raises(CartaValidationFailed, match="needs both min and max"):
+        raster.set_clip(**kwargs)
+    call_action.assert_not_called()
+
+
+def test_set_clip_with_rank_ignores_a_single_bound(mocker, raster, call_action):
+    raster.set_clip(rank=99, min=10)
+    call_action.assert_has_calls([mocker.call("setPercentileRank", 99)])

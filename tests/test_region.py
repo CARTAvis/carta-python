@@ -984,7 +984,6 @@ def test_set_color(region, call_action):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([2, 3], {}, [("setLineWidth", 2), ("setDashLength", 3)]),
         ([2], {"dash_length": 3}, [("setLineWidth", 2), ("setDashLength", 3)]),
         ([], {"line_width": 2}, [("setLineWidth", 2)]),
@@ -1200,7 +1199,6 @@ def test_wcs_length(region, property_, region_type):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([(10, 10), (20, 30)], {}, [(0, (10, 10)), (1, (20, 30))]),
         ([("10", "10"), ("20", "30")], {}, [(0, (10, 10)), (1, (20, 30))]),
         ([(10, 10), ("20", "30")], {}, [(0, (10, 10)), (1, (20, 30))]),
@@ -1254,7 +1252,6 @@ def test_font_properties(region, get_value, region_type, method_name, value_name
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([AF.COURIER, 20, AFS.BOLD], {}, [("setFont", AF.COURIER), ("setFontSize", 20), ("setFontStyle", AFS.BOLD)]),
         (
             [],
@@ -1292,7 +1289,6 @@ def test_pointer_properties(region, get_value, region_type, method_name, value_n
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([2, 20], {}, [("setPointerWidth", 2), ("setPointerLength", 20)]),
         ([], {"pointer_length": 20}, [("setPointerLength", 20)]),
     ],
@@ -1331,7 +1327,6 @@ def test_wcs_corners(region, property_, mock_to_world, region_type):
 @pytest.mark.parametrize(
     "args,kwargs,expected_args",
     [
-        ([], {}, None),
         ([(75, 170), (135, 240)], {}, [(105.0, 205.0), (60, 70)]),
         ([(75, 170)], {}, [(95.0, 195.0), (40, 50)]),
         ([], {"top_right": (135, 240)}, [(110.0, 210.0), (50, 60)]),
@@ -1399,7 +1394,6 @@ def test_point_properties(region, get_value, method_name, value_name, mocked_val
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([PS.CIRCLE, 5], {}, [("setPointShape", PS.CIRCLE), ("setPointWidth", 5)]),
         ([], {"point_shape": PS.CIRCLE}, [("setPointShape", PS.CIRCLE)]),
         ([], {"point_width": 5}, [("setPointWidth", 5)]),
@@ -1466,7 +1460,6 @@ def test_compass_properties(region, mocker, method_name, value_names, mocked_val
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         (
             ["N", "E"],
             {},
@@ -1512,7 +1505,6 @@ def test_set_point_length(mocker, region, call_action, image_method, args, kwarg
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         (
             [(1, 2), (3, 4)],
             {},
@@ -1537,7 +1529,6 @@ def test_set_label_offset(mocker, region, call_action, args, kwargs, expected_ca
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([True, False], {}, [("setNorthArrowhead", True), ("setEastArrowhead", False)]),
         ([True], {}, [("setNorthArrowhead", True)]),
         ([], {"east": False}, [("setEastArrowhead", False)]),
@@ -1569,7 +1560,6 @@ def test_ruler_properties(region, get_value, method_name, value_name, mocked_val
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([True, 5], {}, [("setAuxiliaryLineVisible", True), ("setAuxiliaryLineDashLength", 5)]),
         ([True], {}, [("setAuxiliaryLineVisible", True)]),
         ([], {"dash_length": 5}, [("setAuxiliaryLineDashLength", 5)]),
@@ -1585,7 +1575,6 @@ def test_set_auxiliary_lines_style(mocker, region, call_action, args, kwargs, ex
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([1, 2], {}, [("setTextOffset", 1, True), ("setTextOffset", 2, False)]),
         ([1], {}, [("setTextOffset", 1, True)]),
         ([], {"offset_y": 2}, [("setTextOffset", 2, False)]),

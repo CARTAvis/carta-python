@@ -15,7 +15,17 @@ from .constants import (
     FontStyle,
     ColorbarPosition,
 )
-from .validation import validate, String, Number, Constant, Boolean, NoneOr, IterableOf, all_optional
+from .validation import (
+    validate,
+    String,
+    Number,
+    Constant,
+    Boolean,
+    NoneOr,
+    IterableOf,
+    all_optional,
+    requires_any_argument,
+)
 
 
 class SessionWCSOverlay(BasePathMixin):
@@ -616,8 +626,9 @@ class Grid(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
         """
         return self.get_value("hasCustomGap")
 
+    @requires_any_argument()
     @validate(*all_optional(Number.POSITIVE, Number.POSITIVE))
-    def set_gap(self, gap_x, gap_y):
+    def set_gap(self, gap_x=None, gap_y=None):
         """Set the gap.
 
         This also automatically enables the custom gap.
@@ -716,6 +727,7 @@ class Numbers(HasCustomColor, HasFont, HasVisibility, HasCustomPrecision, Overla
         """
         return self.get_value("hasCustomFormat")
 
+    @requires_any_argument()
     @validate(*all_optional(Constant(NumberFormat), Constant(NumberFormat)))
     def set_format(self, format_x=None, format_y=None):
         """Set the X and/or Y number format.
@@ -775,6 +787,7 @@ class Labels(HasCustomColor, HasCustomText, HasFont, HasVisibility, OverlayCompo
         """
         return self.get_value("customLabelX"), self.get_value("customLabelY")
 
+    @requires_any_argument()
     @validate(*all_optional(String(), String()))
     def set_text(self, label_x=None, label_y=None):
         """Set the label text.
@@ -865,6 +878,7 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
         """
         return self.get_value("majorLength")
 
+    @requires_any_argument()
     @validate(*all_optional(Number.POSITIVE, Number.POSITIVE))
     def set_density(self, density_x=None, density_y=None):
         """Set the density.
@@ -1337,6 +1351,7 @@ class Beam(ImageWCSConnector, OverlayComponent):
         """
         return self._get_image_wcs_properties(image_ids, "beam.width")
 
+    @requires_any_argument(ignore=("image_ids",))
     @validate(*all_optional(Number(), Number(), ImageWCSConnector.ANY_IDS))
     def set_position(self, position_x=None, position_y=None, image_ids=None):
         """Set the beam position.
@@ -1572,6 +1587,7 @@ class ImageWCSOverlay(BasePathMixin):
             """
             return BeamType(self.get_value("type"))
 
+        @requires_any_argument()
         @validate(*all_optional(Number(), Number()))
         def set_position(self, position_x=None, position_y=None):
             """Set the beam position.

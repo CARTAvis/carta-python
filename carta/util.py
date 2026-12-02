@@ -54,7 +54,28 @@ class CartaValidationFailed(CartaScriptingException, ValueError):
 
 
 class CartaBadRequest(CartaScriptingException):
-    """A request sent to the CARTA backend was rejected."""
+    """A request to the CARTA backend or controller could not be built or sent.
+
+    Requests which time out raise :obj:`carta.util.CartaTimeout`, and requests which cannot reach the server raise :obj:`carta.util.CartaConnectionError`.
+    """
+
+    pass
+
+
+class CartaTimeout(CartaScriptingException, TimeoutError):
+    """A request to the CARTA backend or controller did not finish before its timeout.
+
+    The frontend may still be working on the request. This is also a subclass of :obj:`TimeoutError`, so code which catches :obj:`TimeoutError` also catches it.
+    """
+
+    pass
+
+
+class CartaConnectionError(CartaScriptingException, ConnectionError):
+    """The CARTA backend or controller could not be reached.
+
+    This is also a subclass of :obj:`ConnectionError`, so code which catches :obj:`ConnectionError` also catches it.
+    """
 
     pass
 
@@ -79,10 +100,39 @@ class CartaRequestFailed(CartaScriptingException):
 
 
 class CartaActionFailed(CartaScriptingException):
-    """An action request received a failure response from the CARTA frontend."""
+    """An action request received a failure response from the CARTA frontend.
 
-    def __init__(self, *args):
+    Parameters
+    ----------
+    *args
+        Positional arguments passed to :class:`Exception`.
+    path : str, optional
+        The full path of the frontend action, for example ``"activeFrame.setZoom"``.
+    parameters : tuple, optional
+        The parameters which were passed to the action, with authentication tokens removed.
+    frontend_message : str, optional
+        The error message returned by the frontend, if any.
+    code : str, optional
+        A machine-readable error code returned by the frontend, if any. Current CARTA versions do not return codes, so this is usually ``None``.
+
+    Attributes
+    ----------
+    path : str or None
+        The full path of the frontend action.
+    parameters : tuple or None
+        The parameters which were passed to the action, with authentication tokens removed.
+    frontend_message : str or None
+        The error message returned by the frontend.
+    code : str or None
+        The machine-readable error code returned by the frontend.
+    """
+
+    def __init__(self, *args, path=None, parameters=None, frontend_message=None, code=None):
         super().__init__(*args)
+        self.path = path
+        self.parameters = parameters
+        self.frontend_message = frontend_message
+        self.code = code
         self._compatibility_suggestions = None
 
     def _add_compatibility_suggestions(self, suggestions):

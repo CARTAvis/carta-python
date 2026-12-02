@@ -1,8 +1,8 @@
 """This module contains functionality for interacting with the raster component of an image. The class in this module should not be instantiated directly. When an image object is created, a raster object is automatically created as a property."""
 
-from .util import BasePathMixin
+from .util import BasePathMixin, CartaValidationFailed
 from .constants import Colormap, Scaling, Auto, PaletteColor
-from .validation import validate, Number, Constant, Boolean, all_optional, Union
+from .validation import validate, Number, Constant, Boolean, all_optional, requires_any_argument, Union
 
 # The frontend does not implement these scaling types; setScaling ignores them.
 UNSUPPORTED_SCALINGS = (Scaling.EXP, Scaling.CUSTOM)
@@ -43,6 +43,7 @@ class Raster(BasePathMixin):
         self.call_action("setColorMap", colormap)
         self.call_action("setInverted", invert)
 
+    @requires_any_argument()
     @validate(*all_optional(Constant(Scaling, exclude=UNSUPPORTED_SCALINGS), Number(0.1, 1000000), Number(0.1, 2)))
     def set_scaling(self, scaling=None, alpha=None, gamma=None):
         """Set the raster colormap scaling options.
@@ -65,6 +66,7 @@ class Raster(BasePathMixin):
         if gamma is not None:
             self.call_action("setGamma", gamma)
 
+    @requires_any_argument()
     @validate(*all_optional(Number(0, 100), Number(), Number()))
     def set_clip(self, rank=None, min=None, max=None):
         """Set the raster clip options.
@@ -74,10 +76,19 @@ class Raster(BasePathMixin):
         rank : {0}
             The clip percentile rank. If this is set, *min* and *max* are ignored, and will be calculated automatically.
         min : {1}
-            Custom clip minimum. Only used if both *min* and *max* are set. Ignored if *rank* is set.
+            Custom clip minimum. Must be given together with *max*. Ignored if *rank* is set.
         max : {2}
-            Custom clip maximum. Only used if both *min* and *max* are set. Ignored if *rank* is set.
+            Custom clip maximum. Must be given together with *min*. Ignored if *rank* is set.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If no parameter is given, or if only one of *min* and *max* is given without *rank*.
         """
+        if rank is None and (min is None) != (max is None):
+            raise CartaValidationFailed(
+                "Raster.set_clip() needs both min and max for a custom clip range; only one of them was given."
+            )
 
         preset_ranks = [90, 95, 99, 99.5, 99.9, 99.95, 99.99, 100]
 
@@ -89,6 +100,7 @@ class Raster(BasePathMixin):
         elif min is not None and max is not None:
             self.call_action("setCustomScale", min, max)
 
+    @requires_any_argument()
     @validate(*all_optional(Union(Number(-1, 1), Constant(Auto)), Union(Number(0, 2), Constant(Auto))))
     def set_bias_and_contrast(self, bias=None, contrast=None):
         """Set the raster bias and contrast.
@@ -199,6 +211,7 @@ class SessionRaster:
         """
         self.session._preferences.set("pixelGridColor", color)
 
+    @requires_any_argument()
     @validate(*all_optional(Boolean(), Constant(PaletteColor)))
     def set_pixel_grid(self, visible=None, color=None):
         """Set the pixel grid properties.

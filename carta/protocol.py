@@ -7,12 +7,14 @@ import requests
 import urllib.parse
 import json
 
-from .error_messages import _redact_url
+from .error_messages import _redact_parameters, _redact_url, status_suggestion
 from .token import BackendToken, ControllerToken
 from .util import (
     logger,
     CartaBadRequest,
+    CartaConnectionError,
     CartaRequestFailed,
+    CartaTimeout,
     CartaActionFailed,
     CartaBadResponse,
     CartaMissingResponse,
@@ -21,6 +23,37 @@ from .util import (
     CartaEncoder,
     split_action_path,
 )
+
+
+def _request_error(description, error, timeout=None):
+    """Convert an exception raised by ``requests`` into the matching carta-python exception.
+
+    Parameters
+    ----------
+    description : string
+        A description of the request, used at the start of the error message.
+    error : :obj:`requests.exceptions.RequestException`
+        The exception raised by ``requests``.
+    timeout : number, optional
+        The timeout of the request, in seconds, if it had one.
+
+    Returns
+    -------
+    :obj:`carta.util.CartaScriptingException`
+        A :obj:`carta.util.CartaTimeout` if the request timed out, a :obj:`carta.util.CartaConnectionError` if the server could not be reached, and a :obj:`carta.util.CartaBadRequest` otherwise.
+    """
+    # A connection timeout is both a timeout and a connection error; it is reported as a timeout.
+    if isinstance(error, requests.exceptions.Timeout):
+        if timeout is None:
+            return CartaTimeout(f"{description} did not finish: the server did not answer in time.")
+        return CartaTimeout(
+            f"{description} did not finish within {timeout} seconds. The frontend may still be working on it. "
+            "Use a longer `timeout`, or set `session.default_timeout`, if the action is expected to take longer."
+        )
+    reason = _redact_parameters(str(error))
+    if isinstance(error, requests.exceptions.ConnectionError):
+        return CartaConnectionError(f"{description} failed: could not connect to the server: {reason}")
+    return CartaBadRequest(f"{description} failed: {reason}")
 
 
 class AuthType:
@@ -130,6 +163,8 @@ class Protocol:
         ------
         CartaBadRequest
             If the request was invalid.
+        CartaConnectionError
+            If the controller could not be reached.
         CartaRequestFailed
             If the request failed.
         CartaBadResponse
@@ -147,7 +182,7 @@ class Protocol:
                 url=frontend_url.rstrip("/") + cls.REFRESH_TOKEN_PATH, headers=headers, data=payload
             )
         except requests.exceptions.RequestException as e:
-            raise CartaBadRequest(f"Request for refresh token was invalid: {e}") from e
+            raise _request_error("Request for refresh token", e) from e
 
         try:
             response_data = response.json()
@@ -258,6 +293,8 @@ class Protocol:
         ------
         CartaBadRequest
             If the request was invalid.
+        CartaConnectionError
+            If the controller could not be reached.
         CartaRequestFailed
             If the request failed.
         CartaBadResponse
@@ -277,7 +314,7 @@ class Protocol:
                 url=self.base_url + self.SCRIPTING_TOKEN_PATH, headers=headers, data=payload
             )
         except requests.exceptions.RequestException as e:
-            raise CartaBadRequest(f"Request for scripting token was invalid: {e}") from e
+            raise _request_error("Request for scripting token", e) from e
 
         try:
             response_data = response.json()
@@ -303,7 +340,7 @@ class Protocol:
         *args
             A variable-length list of parameters to pass to the action. :obj:`carta.util.Macro` objects may be used to refer to frontend objects which will be evaluated dynamically. This parameter list will be serialized into a JSON string with :obj:`carta.util.CartaEncoder`.
         **kwargs
-            Arbitrary keyword arguments. At present only three are used: *async* (boolean) is passed to indicate that the request should return a response as soon as the action is called, without waiting for the action to complete. *response_expected* (boolean) indicates that the action should return a JSON object. This is set automatically if *return_path* is set. *return_path* specifies a subobject of the action's response which should be returned instead of the whole response. It may be a string path, a list of paths to select from each returned object, or a mapping of output names to paths. *timeout* (boolean) is the maximum time in seconds to wait for an action request to complete (the default is 10).
+            Arbitrary keyword arguments. At present only three are used: *async* (boolean) is passed to indicate that the request should return a response as soon as the action is called, without waiting for the action to complete. *response_expected* (boolean) indicates that the action should return a JSON object. This is set automatically if *return_path* is set. *return_path* specifies a subobject of the action's response which should be returned instead of the whole response. It may be a string path, a list of paths to select from each returned object, or a mapping of output names to paths. *timeout* (number) is the maximum time in seconds to wait for an action request to complete (the default is 10).
 
         Returns
         -------
@@ -313,7 +350,11 @@ class Protocol:
         Raises
         ------
         CartaBadRequest
-            If the request was invalid.
+            If the request could not be built or sent.
+        CartaTimeout
+            If the request did not finish before the timeout.
+        CartaConnectionError
+            If the backend or controller could not be reached.
         CartaRequestFailed
             If the backend could not send the request to the frontend.
         CartaActionFailed
@@ -324,10 +365,6 @@ class Protocol:
         timeout = kwargs.pop("timeout", 10)
         response_expected = kwargs.pop("response_expected", False)
         path, action = split_action_path(path)
-
-        logger.debug(
-            f"Sending action request to backend; path: {path}; action: {action}; args: {args}, kwargs: {kwargs}"
-        )
 
         request_kwargs = {
             "session_id": session_id,
@@ -344,7 +381,11 @@ class Protocol:
         request_data = json.dumps(request_kwargs, cls=CartaEncoder)
 
         action_path = f"{path}.{action}" if path else action
-        carta_action_description = f"CARTA scripting action {action_path} called with parameters {args}"
+        redacted_parameters = _redact_parameters(args)
+        carta_action_description = f"CARTA scripting action {action_path} called with parameters {redacted_parameters}"
+
+        logger.info(f"Calling {action_path} with parameters {redacted_parameters}")
+        logger.debug(f"Request options: {kwargs}")
 
         headers = {
             "Content-Type": "application/json",
@@ -363,7 +404,7 @@ class Protocol:
                 url=self.base_url + self.ACTION_PATH, data=request_data, headers=headers, timeout=timeout
             )
         except requests.exceptions.RequestException as e:
-            raise CartaBadRequest(f"{carta_action_description} failed: {e}") from e
+            raise _request_error(carta_action_description, e, timeout) from e
 
         known_errors = {
             400: "The backend could not parse the request.",
@@ -375,8 +416,12 @@ class Protocol:
 
         if response.status_code != 200:
             backend_message = known_errors.get(response.status_code, "Unknown error.")
+            suggestion = status_suggestion(response.status_code, self.controller_auth)
+            message = f"{carta_action_description} failed with status {response.status_code}. {backend_message}"
+            if suggestion:
+                message += f" {suggestion}"
             raise CartaRequestFailed(
-                f"{carta_action_description} failed with status {response.status_code}. {backend_message}",
+                message,
                 status_code=response.status_code,
                 backend_message=backend_message,
             )
@@ -391,8 +436,15 @@ class Protocol:
         logger.debug(f"Got response: {response_data}")
 
         if not response_data["success"]:
+            frontend_message = response_data.get("message")
+            if frontend_message is not None and not isinstance(frontend_message, str):
+                frontend_message = str(frontend_message)
             raise CartaActionFailed(
-                f"{carta_action_description} failed: {response_data.get('message', 'No error message received.')}"
+                f"{carta_action_description} failed: {frontend_message or 'No error message received.'}",
+                path=action_path,
+                parameters=redacted_parameters,
+                frontend_message=frontend_message,
+                code=response_data.get("code"),
             )
 
         if "response" not in response_data:

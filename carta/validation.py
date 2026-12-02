@@ -1,5 +1,6 @@
 """This module provides a collection of descriptors of the permitted types and values of parameters passed to :obj:`carta.session.Session` and :obj:`carta.image.Image` methods. They are associated with methods through a decorator which performs the validation at runtime and also injects parameter descriptions into the methods' docstrings."""
 
+import difflib
 import re
 import functools
 import inspect
@@ -8,6 +9,14 @@ from enum import Enum
 
 from .util import CartaValidationFailed
 from .units import AngularSize, WorldCoordinate
+
+
+def iter_is_self(value):
+    """Whether a value is its own iterator, like a generator, so that iterating over it uses it up."""
+    try:
+        return iter(value) is value
+    except TypeError:
+        return False
 
 
 class Parameter:
@@ -331,6 +340,20 @@ def _enum_member_name(member):
     return f"``{type(member).__name__}.{member.name}``"
 
 
+class _ParameterError(ValueError):
+    """A validation error which carries extra advice, such as the accepted values.
+
+    :obj:`carta.validation.Union` appends the advice of its options to its own message, so that the advice is not lost when a descriptor is wrapped, for example in :obj:`carta.validation.NoneOr`.
+    """
+
+    def __init__(self, message, advice=None):
+        super().__init__(message if not advice else f"{message} {advice}")
+        self.advice = advice
+
+
+_MAX_LISTED_VALUES = 30
+
+
 class OneOf(Parameter):
     """A parameter which must be one of several discrete values.
 
@@ -402,18 +425,20 @@ class Union(Parameter):
         See :obj:`carta.validation.Parameter.validate` for general information about this method.
         """
         valid = False
+        advice = []
 
         for option in self.options:
             try:
                 option.validate(value, parent)
-            except (ValueError, TypeError):
-                pass
+            except (ValueError, TypeError) as e:
+                if getattr(e, "advice", None) and e.advice not in advice:
+                    advice.append(e.advice)
             else:
                 valid = True
                 break
 
         if not valid:
-            raise ValueError(f"{value} is not {self.description}.")
+            raise _ParameterError(f"{value} is not {self.description}.", " ".join(advice) or None)
 
     @property
     def description(self):
@@ -453,6 +478,43 @@ class Constant(OneOf):
         super().__init__(*options)
         self.clazz = clazz
         self.exclude = exclude
+
+    def validate(self, value, parent):
+        """Check if the value is equal to one of the permitted enum members.
+
+        If it is not, the error lists the accepted members, and suggests a member whose name or value differs from a given string only in case, for example ``Scaling.LOG`` for ``"log"``.
+
+        See :obj:`carta.validation.Parameter.validate` for general information about this method.
+        """
+        if value in self.options:
+            return
+
+        accepted = [member for member in self.clazz if member in self.options]
+        names = [f"{self.clazz.__name__}.{member.name}" for member in accepted]
+        if len(names) > _MAX_LISTED_VALUES:
+            listed = ", ".join(names[:_MAX_LISTED_VALUES]) + f", and {len(names) - _MAX_LISTED_VALUES} more"
+        else:
+            listed = ", ".join(names)
+        advice = f"Accepted values: {listed}."
+
+        if isinstance(value, str):
+            folded = value.casefold()
+            matches = [
+                member
+                for member in accepted
+                if member.name.casefold() == folded
+                or (isinstance(member.value, str) and member.value.casefold() == folded)
+            ]
+            if len(matches) != 1:
+                # Fall back to names which are spelled similarly, for example Colormap.VIRIDIS for "virdis".
+                by_name = {member.name.casefold(): member for member in accepted}
+                close = difflib.get_close_matches(folded, list(by_name), n=3, cutoff=0.75)
+                matches = [by_name[name] for name in close]
+            if matches:
+                suggestions = " or ".join(f"{self.clazz.__name__}.{member.name}" for member in matches)
+                advice = f"Did you mean {suggestions}? " + advice
+
+        raise _ParameterError(f"{value!r} is not {self.description}.", advice)
 
     @property
     def description(self):
@@ -534,6 +596,11 @@ class IterableOf(Parameter):
         See :obj:`carta.validation.Parameter.validate` for general information about this method.
         """
 
+        if iter_is_self(value):
+            # Checking a generator or iterator would use it up, and the method would receive nothing.
+            raise _ParameterError(
+                f"{value!r} is an iterator.", "An iterator can only be read once. Pass a list or a tuple instead."
+            )
         try:
             for v in value:
                 self.param.validate(v, parent)
@@ -1167,6 +1234,47 @@ def all_optional(*vargs):
         The same parameters in the same order, but with all non-optional parameters made optional (that is, wrapped in a obj:`carta.validation.NoneOr` parameter).
     """
     return tuple(NoneOr(param) if not isinstance(param, NoneOr) else param for param in vargs)
+
+
+def requires_any_argument(*, ignore=()):
+    """The function which returns a decorator for methods whose parameters are all optional.
+
+    A method which only changes the settings that it is given does nothing when it is called without any of them. The decorated method raises :obj:`carta.util.CartaValidationFailed` instead, so that a mistake in a script is reported instead of being ignored.
+
+    The decorator must be placed above :obj:`carta.validation.validate`, so that it sees the signature of the original function.
+
+    Parameters
+    ----------
+    ignore : iterable of strings, optional
+        Names of parameters which do not select a setting, such as ``image_ids``. They are not counted.
+
+    Returns
+    -------
+    function
+        The decorator function.
+    """
+
+    def decorator(func):
+        signature = inspect.signature(func)
+        names = [name for name in list(signature.parameters)[1:] if name not in ignore]
+
+        @functools.wraps(func)
+        def newfunc(self, *args, **kwargs):
+            try:
+                bound = signature.bind(self, *args, **kwargs)
+            except TypeError:
+                # Let the method report the wrong arguments in the usual way.
+                return func(self, *args, **kwargs)
+            if all(bound.arguments.get(name) is None for name in names):
+                raise CartaValidationFailed(
+                    f"{type(self).__name__}.{func.__name__}() was called without any of its parameters, so it would change nothing. "
+                    f"Pass at least one of: {', '.join(names)}."
+                )
+            return func(self, *args, **kwargs)
+
+        return newfunc
+
+    return decorator
 
 
 def vargs(*functions):

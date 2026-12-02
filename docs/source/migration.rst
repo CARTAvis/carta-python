@@ -16,8 +16,9 @@ What's new in 2.0
   warning instead.
 * Common names can be imported from the ``carta`` package:
   ``from carta import Session, Chrome, BackendToken, ControllerToken,
-  VersionMismatchAction, CartaScriptingException``. ``carta.__version__``
-  gives the installed version.
+  VersionMismatchAction, CartaScriptingException``, as well as every
+  exception class and the most used enums, such as ``Colormap`` and
+  ``Scaling``. ``carta.__version__`` gives the installed version.
 * Views: a session can contain images and color blending images.
   ``Session.views``, ``Session.images``, ``Session.color_blendings``,
   ``Session.active_view`` and ``Session.view_by_id`` replace the old image
@@ -46,7 +47,32 @@ What's new in 2.0
 * On macOS, sessions which start a local backend use the CARTA desktop app
   in ``/Applications`` by default, if it is installed.
 * When a frontend action fails, the error message can include suggestions
-  for fixing a version mismatch.
+  for fixing a version mismatch. :obj:`carta.util.CartaActionFailed` has
+  the action ``path``, its ``parameters`` and the ``frontend_message`` as
+  attributes.
+* **Breaking:** a request which times out raises
+  :obj:`carta.util.CartaTimeout`, and a request which cannot reach the
+  backend or controller raises :obj:`carta.util.CartaConnectionError`. Both
+  were ``CartaBadRequest``.
+* **Breaking:** setters whose parameters are all optional raise
+  :obj:`carta.util.CartaValidationFailed` when they are called without any
+  of them, instead of doing nothing. ``Raster.set_clip`` with only ``min``
+  or only ``max`` raises as well.
+* ``Session.default_timeout`` sets the timeout of frontend requests which
+  do not give one (10 seconds by default).
+* Validation errors for enum parameters list the accepted values and suggest
+  a member for a misspelled name, such as ``Scaling.LOG`` for ``"log"``.
+* Each frontend call is logged at ``INFO`` level on the
+  ``carta_scripting`` logger, with tokens removed. The logger is set to
+  ``WARNING`` by default; use
+  ``logging.getLogger("carta_scripting").setLevel(logging.INFO)`` to see the
+  calls.
+* ``CartaTimeout`` and ``CartaConnectionError`` are also subclasses of the
+  built-in ``TimeoutError`` and ``ConnectionError``, which are subclasses of
+  ``OSError``. An ``except OSError:`` around carta-python calls now catches
+  them too.
+* Parameters which take a list refuse generators and other iterators, because
+  checking them would use them up. Pass a list or a tuple.
 
 The sections below explain how to update a 1.x script.
 
@@ -291,6 +317,50 @@ After:
         session = Session.interact(url, "abc")
     except CartaValidationFailed:
         ...
+
+Timeouts and connection errors
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A request which does not finish before its timeout raises
+:obj:`carta.util.CartaTimeout`, which is also a :obj:`TimeoutError`. A
+request which cannot reach the backend or controller raises
+:obj:`carta.util.CartaConnectionError`, which is also a
+:obj:`ConnectionError`. In 1.x both raised ``CartaBadRequest``, which is now
+used only for requests that could not be built or sent for other reasons.
+
+Before:
+
+.. code-block:: python
+
+    from carta.util import CartaBadRequest
+
+    try:
+        image.set_channel(100)
+    except CartaBadRequest:
+        ...
+
+After:
+
+.. code-block:: python
+
+    from carta import CartaTimeout
+
+    session.default_timeout = 60  # for slow actions on large images
+
+    try:
+        image.set_channel(100)
+    except CartaTimeout:
+        ...
+
+Setters called without arguments
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Setters whose parameters are all optional, such as
+``Raster.set_scaling``, ``Contours.plot`` and ``Region.set_line_style``,
+did nothing in 1.x when they were called without any of them. They now raise
+:obj:`carta.util.CartaValidationFailed`, so that a mistake in a script is
+reported. ``Raster.set_clip`` also raises when only ``min`` or only ``max``
+is given without ``rank``; give both to set a custom range.
 
 Using a session in a ``with`` statement
 ---------------------------------------

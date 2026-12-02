@@ -28,3 +28,72 @@ def test_session_validation_error_redacts_endpoint():
 
     assert "secret" not in message
     assert "Endpoint: 'http://h:3002/?token=<redacted>'" in message
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("token=abc", "token=<redacted>"),
+        ("?token=abc", "?token=<redacted>"),
+        ("x token=abc y", "x token=<redacted> y"),
+        ("a=1&access_token=abc", "a=1&access_token=<redacted>"),
+        ("mytoken=abc", "mytoken=abc"),
+        (["token=abc", {"k": "token=def"}], ["token=<redacted>", {"k": "token=<redacted>"}]),
+        (
+            {"token": "abc", "Access_Token": "def", "k": 1},
+            {"token": "<redacted>", "Access_Token": "<redacted>", "k": 1},
+        ),
+        ("http://host/ token=abc", "http://host/ token=<redacted>"),
+        (5, 5),
+    ],
+)
+def test_redact_parameters(value, expected):
+    from carta.error_messages import _redact_parameters
+
+    assert _redact_parameters(value) == expected
+
+
+@pytest.mark.parametrize(
+    "controller,expected,unexpected",
+    [
+        (False, "--enable_scripting", "administrator"),
+        (True, "administrator", "--enable_scripting"),
+    ],
+)
+def test_session_validation_error_501_depends_on_controller(controller, expected, unexpected):
+    error = CartaRequestFailed("failed", status_code=501, backend_message="Scripting is not enabled in the backend.")
+
+    message = format_session_validation_error(
+        session_id=1, uri="http://h:3002/", timeout=10, error=error, controller=controller
+    )
+
+    assert expected in message
+    assert unexpected not in message
+
+
+@pytest.mark.parametrize(
+    "value", ["http://[2001:db8::1/data?token=abc", "see://[1] token=abc", "http://example.com／path token=abc"]
+)
+def test_redact_parameters_with_urls_which_cannot_be_parsed(value):
+    from carta.error_messages import _redact_parameters
+
+    redacted = _redact_parameters(value)
+    assert "abc" not in redacted
+    assert "token=<redacted>" in redacted
+
+
+def test_redact_parameters_removes_user_information_from_urls_which_cannot_be_parsed():
+    from carta.error_messages import _redact_parameters
+
+    redacted = _redact_parameters("http://user:secret@[2001:db8::1/data")
+    assert "secret" not in redacted
+    assert redacted == "http://<redacted>@[2001:db8::1/data"
+    assert _redact_parameters("http://user:p@ss@[2001:db8::1/data") == "http://<redacted>@[2001:db8::1/data"
+
+
+def test_redact_parameters_removes_user_information_from_urls_inside_text():
+    from carta.error_messages import _redact_parameters
+
+    assert _redact_parameters("see http://user:secret@example.org/x") == "see http://<redacted>@example.org/x"
+    assert _redact_parameters("see http://u:p@[::1/x") == "see http://<redacted>@[::1/x"
+    assert _redact_parameters("http://example.org/a@b?x=@y") == "http://example.org/a@b?x=@y"
