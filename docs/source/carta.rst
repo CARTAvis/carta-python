@@ -33,7 +33,9 @@ Exceptions
 Every exception which carta-python raises for a scripting error is a
 subclass of :obj:`carta.util.CartaScriptingException`, so
 ``except CartaScriptingException`` catches all of them. Three of them are also
-subclasses of a built-in exception, given in brackets:
+subclasses of a built-in exception, given in brackets. ``TimeoutError`` and
+``ConnectionError`` are subclasses of ``OSError``, so ``except OSError:`` also
+catches those two:
 
 * :obj:`carta.util.CartaScriptingException`
 

@@ -150,7 +150,11 @@ def _redact_parameters(value):
     """
     if isinstance(value, str):
         if "://" in value:
-            value = _redact_url(value)
+            try:
+                value = _redact_url(value)
+            except ValueError:
+                # urlsplit refuses some strings, such as an unclosed IPv6 address; the text redaction still applies.
+                pass
         return _redact_text(value)
     if isinstance(value, tuple):
         return tuple(_redact_parameters(v) for v in value)

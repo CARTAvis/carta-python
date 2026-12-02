@@ -11,6 +11,14 @@ from .util import CartaValidationFailed
 from .units import AngularSize, WorldCoordinate
 
 
+def iter_is_self(value):
+    """Whether a value is its own iterator, like a generator, so that iterating over it uses it up."""
+    try:
+        return iter(value) is value
+    except TypeError:
+        return False
+
+
 class Parameter:
     """The top-level class for parameter validation."""
 
@@ -588,6 +596,9 @@ class IterableOf(Parameter):
         See :obj:`carta.validation.Parameter.validate` for general information about this method.
         """
 
+        if iter_is_self(value):
+            # Checking a generator or iterator would use it up, and the method would receive nothing.
+            raise ValueError(f"{value!r} is an iterator, which can only be read once. Pass a list or a tuple instead.")
         try:
             for v in value:
                 self.param.validate(v, parent)

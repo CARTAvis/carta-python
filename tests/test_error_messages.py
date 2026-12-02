@@ -69,3 +69,14 @@ def test_session_validation_error_501_depends_on_controller(controller, expected
 
     assert expected in message
     assert unexpected not in message
+
+
+@pytest.mark.parametrize(
+    "value", ["http://[2001:db8::1/data?token=abc", "see://[1] token=abc", "http://example.com／path token=abc"]
+)
+def test_redact_parameters_with_urls_which_cannot_be_parsed(value):
+    from carta.error_messages import _redact_parameters
+
+    redacted = _redact_parameters(value)
+    assert "abc" not in redacted
+    assert "token=<redacted>" in redacted

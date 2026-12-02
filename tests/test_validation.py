@@ -327,3 +327,11 @@ def test_constant_names_excluded_members():
         == "a member of :obj:`carta.constants.Polarization` excluding ``Polarization.I``, ``Polarization.Q``"
     )
     assert "*excluding* ``Polarization.I``, ``Polarization.Q``\n" in ExcludeExample.method.__doc__
+
+
+def test_iterable_of_refuses_iterators():
+    from carta.validation import IterableOf, Number
+
+    with pytest.raises(ValueError, match="can only be read once"):
+        IterableOf(Number()).validate((x for x in [1, 2]), None)
+    IterableOf(Number()).validate([1, 2], None)
