@@ -117,9 +117,7 @@ class View(ABC):
         Raises
         ------
         CartaValidationFailed
-            If a mix of image and world coordinates is provided, if *y* is missing or given with a ``SkyCoord``, if world coordinates are provided and the image has no valid WCS information, or if a world coordinate cannot be converted.
-        CartaActionFailed
-            If the frontend could not set the center to the world coordinates, for example because they are outside the coordinate range of the image.
+            If a mix of image and world coordinates is provided, if *y* is missing or given with a ``SkyCoord``, if world coordinates are provided and the image has no valid WCS information, or if a world coordinate cannot be converted or has no position in the image.
         """
         if is_skycoord(x):
             if y is not None:
@@ -148,15 +146,10 @@ class View(ABC):
                     "Cannot parse world coordinates. This image does not contain valid WCS information. Please use image coordinates (in pixels) instead."
                 )
 
-            [center] = image._world_strings([point])
-            accepted = image.call_action("setCenterWcs", center.x, center.y)
-            _check_accepted(
-                accepted,
-                image,
-                "setCenterWcs",
-                (center.x, center.y),
-                "The frontend could not set the center to these world coordinates. Check that they are inside the coordinate range of the image.",
-            )
+            # The frontend's setCenterWcs accepts positions which AST cannot place, and moves the view far away;
+            # converting first refuses them.
+            [(center_x, center_y)] = image.from_world_coordinate_points([point])
+            image.call_action("setCenter", center_x, center_y)
 
     @validate(Size(), Constant(SpatialAxis))
     def zoom_to_size(self, size, axis):
