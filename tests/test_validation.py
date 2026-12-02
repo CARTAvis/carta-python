@@ -364,3 +364,11 @@ def test_iterator_advice_is_kept_inside_none_or():
 
     with pytest.raises(ValueError, match="Pass a list or a tuple instead"):
         NoneOr(IterableOf(Number())).validate((x for x in [1, 2]), None)
+
+
+def test_iterator_advice_is_given_once_by_a_union():
+    from carta.validation import IterableOf, String
+
+    with pytest.raises(ValueError) as e:
+        Union(IterableOf(Number()), IterableOf(String())).validate((x for x in [1, 2]), None)
+    assert str(e.value).count("Pass a list or a tuple instead") == 1

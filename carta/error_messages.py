@@ -115,7 +115,8 @@ def format_session_validation_error(session_id, uri, timeout, error, controller=
 
 
 _TOKEN_KEYS = {"token", "access_token"}
-_USER_INFO = re.compile(r"(://)[^/?#@\s]*@")
+# Up to the last "@" before the path, as in _redact_url, because a password can contain "@".
+_USER_INFO = re.compile(r"(://)[^/?#\s]*@")
 _TOKEN_PARAMETER = re.compile(r"(^|[&;?#\s])((?:access_)?token)=[^&;#\s]*", re.IGNORECASE)
 
 
