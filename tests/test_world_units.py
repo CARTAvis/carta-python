@@ -222,3 +222,34 @@ def test_format_world_degrees_uses_fixed_point(degrees, expected):
 def test_longitudes_of_a_full_turn_or_more_are_refused(value):
     with pytest.raises(ValueError, match="outside the permitted longitude range"):
         world_string_degrees(value, SA.X, True)
+
+
+@pytest.mark.parametrize(
+    "coord,system,frame",
+    [
+        ({"frame": "fk5", "equinox": "J1975"}, "FK5", "fk5"),
+        ({"frame": "fk4", "equinox": "B1900"}, "FK4", "fk4"),
+        ({"frame": "icrs", "obstime": "J2020"}, "FK4", "fk4"),
+    ],
+)
+def test_skycoord_is_precessed_to_the_equinox_carta_uses(coord, system, frame):
+    from astropy.coordinates import FK4, FK5, SkyCoord
+
+    from carta.units import skycoord_degrees
+
+    value = SkyCoord(83.8 * u.deg, -5.4 * u.deg, **coord)
+    target = FK5(equinox="J2000") if frame == "fk5" else FK4(equinox="B1950", obstime="B1950")
+    expected = value.transform_to(target)
+    x, y = skycoord_degrees(value, system)
+    assert x == pytest.approx(expected.ra.deg, abs=1e-9)
+    assert y == pytest.approx(expected.dec.deg, abs=1e-9)
+
+
+def test_world_value_on_the_wrong_axis_is_refused():
+    from carta.constants import CoordinateSystem, NumberFormat, SpatialAxis
+    from carta.units import WorldValue, world_value_degrees
+
+    with pytest.raises(ValueError, match="Y coordinate, but it was given for the X axis"):
+        world_value_degrees(
+            WorldValue(-30, SpatialAxis.Y, CoordinateSystem.ICRS), SpatialAxis.X, NumberFormat.DEGREES, "ICRS"
+        )

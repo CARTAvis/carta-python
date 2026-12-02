@@ -809,6 +809,21 @@ _ASTROPY_FRAMES = {"ICRS": "icrs", "FK5": "fk5", "FK4": "fk4", "GALACTIC": "gala
 _EQUATORIAL_SYSTEMS = {"ICRS", "FK5", "FK4"}
 
 
+def _astropy_frame(name):
+    """An astropy frame object for a frame name, with the equinox which CARTA assumes.
+
+    A frame given only by name keeps the equinox and obstime of the SkyCoord being transformed, so an FK5 SkyCoord with ``equinox="J1975"`` would not be precessed. CARTA uses J2000 for FK5 and B1950 for FK4.
+    """
+    from astropy.coordinates import FK4, FK5, ICRS, Galactic
+
+    return {
+        "icrs": ICRS(),
+        "fk5": FK5(equinox="J2000"),
+        "fk4": FK4(equinox="B1950", obstime="B1950"),
+        "galactic": Galactic(),
+    }[name]
+
+
 def _system_name(system):
     """The name of a coordinate system, such as ``"ICRS"``, for an enum member, a string or ``None``."""
     if system is None:
@@ -1002,6 +1017,11 @@ def world_value_degrees(value, axis, number_format=None, system=None):
         If the value cannot be converted.
     """
     if isinstance(value, WorldValue):
+        if value.axis is not None and SpatialAxis(value.axis) != SpatialAxis(axis):
+            raise ValueError(
+                f"{value!r} is a {SpatialAxis(value.axis).value.upper()} coordinate, but it was given for the {SpatialAxis(axis).value.upper()} axis. "
+                "Check the order of the coordinates."
+            )
         if value.system is not None and system is not None and _system_name(value.system) != _system_name(system):
             raise ValueError(
                 f"{value!r} is in the {_system_name(value.system)} system, but the session uses {_system_name(system)}. "
@@ -1043,7 +1063,7 @@ def skycoord_degrees(value, system):
             f"A SkyCoord cannot be converted to the {_system_name(system)} coordinate system. "
             "Set an ICRS, FK5, FK4 or galactic system with session.wcs.global_.set_coordinate_system, or give the coordinates as strings."
         )
-    converted = value.transform_to(frame).spherical
+    converted = value.transform_to(_astropy_frame(frame)).spherical
     return float(converted.lon.to_value("deg")) % 360, float(converted.lat.to_value("deg"))
 
 

@@ -19,6 +19,7 @@ from .util import Macro, cached, BasePathMixin, CartaScriptingException, CartaVa
 from .units import (
     WorldValue,
     _ASTROPY_FRAMES,
+    _astropy_frame,
     _system_name,
     angular_size_arcsec,
     format_world_degrees,
@@ -539,7 +540,17 @@ class Image(View, BasePathMixin):
                 "The session's coordinate system is image coordinates, so world coordinates cannot be used. "
                 "Set a sky coordinate system with session.wcs.global_.set_coordinate_system(), or use image coordinates in pixels."
             )
-        format_x, format_y = self.session.wcs.numbers.format
+        try:
+            format_x, format_y = self.session.wcs.numbers.format
+        except ValueError:
+            format_x = format_y = None
+        if system is None or format_x is None or format_y is None:
+            # The frontend keeps one set of WCS settings for the session, and clears it when an image without WCS is loaded.
+            raise CartaValidationFailed(
+                "The session has no world coordinate settings, although this image has WCS information. "
+                "This happens after an image without WCS information is opened, or when the image's coordinate system is not one carta-python supports. "
+                "Close the image without WCS information, or open it before the images with WCS information."
+            )
         return format_x, format_y, system
 
     def _world_strings(self, points):
@@ -675,7 +686,7 @@ class Image(View, BasePathMixin):
             from astropy.coordinates import SkyCoord
             import astropy.units as u
 
-            return [SkyCoord(x * u.deg, y * u.deg, frame=frame) for x, y in degrees]
+            return [SkyCoord(x * u.deg, y * u.deg, frame=_astropy_frame(frame)) for x, y in degrees]
 
         coordinate_system = CoordinateSystem(system) if system is not None else None
         return [
