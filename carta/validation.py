@@ -491,7 +491,10 @@ class LocalPath(Union):
         """
         super().validate(value, parent)
         if not isinstance(os.fspath(value), str):
-            raise ValueError(f"{value!r} is a path in bytes, but {self.description} with a text path was expected.")
+            # The advice is kept when this descriptor is wrapped, for example in NoneOr.
+            raise _ParameterError(
+                f"{value!r} is a path in bytes.", "Give the path as a string or a path object with a text path."
+            )
 
 
 class Constant(OneOf):

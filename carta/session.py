@@ -1560,7 +1560,7 @@ class Session:
         Raises
         ------
         CartaValidationFailed
-            If the size parameters cannot be combined, if the directory of *path* does not exist, if the view would be smaller than one browser pixel or larger than the browser can draw, if the browser could not create the image, if *width* or *height* is given in an attached session, or if *strict* is set and the frontend lowered the scale.
+            If the size parameters cannot be combined, if the directory of *path* does not exist, if the view would be smaller than one browser pixel or larger than the browser can draw, if the view has no room for the image inside the margins for the labels and the colorbar, if the browser could not create the image, if *width* or *height* is given in an attached session, or if *strict* is set and the frontend lowered the scale.
         """
         path = os.fspath(path)
         _check_output_directory(path)
@@ -1613,18 +1613,31 @@ class Session:
                 # The IDs of the images which are spatially matched to this one and follow its zoom.
                 matched.update(image.get_value("secondarySpatialImages", return_path="frameInfo.fileId"))
             zooms = [(image, _get_zoom(image)) for image in images if image.image_id not in matched]
-            render_sizes = [_render_size(image) for image, _ in zooms]
+            # The area in which images are drawn has the same size for every image.
+            render_size = _render_size(zooms[0][0]) if zooms else None
+            if render_size is not None and min(render_size) <= 1:
+                raise CartaValidationFailed(
+                    "The image view has no room for the image inside the margins for the labels and the colorbar, "
+                    "so its field cannot be kept. Make the view larger with set_view_size first."
+                )
         else:
             zooms = []
 
         try:
             if resize:
                 self.call_action("setImageViewDimensions", new_width, new_height)
-                for (image, zoom), (render_width, render_height) in zip(zooms, render_sizes):
-                    # The image is drawn inside the margins for the labels and the colorbar, which do not change with the view size.
-                    new_render_width, new_render_height = _render_size(image)
-                    ratio = min(new_render_width / render_width, new_render_height / render_height)
-                    _set_zoom(image, zoom, ratio)
+                if zooms:
+                    # The image is drawn inside the margins for the labels and the colorbar. The margins can change
+                    # with the view size, so the area is read again after the resize.
+                    new_render_size = _render_size(zooms[0][0])
+                    if min(new_render_size) <= 1:
+                        raise CartaValidationFailed(
+                            f"The view of {new_width} x {new_height} browser pixels has no room for the image inside the margins "
+                            "for the labels and the colorbar. Use a larger size or a smaller scale."
+                        )
+                    ratio = min(new / old for new, old in zip(new_render_size, render_size))
+                    for image, zoom in zooms:
+                        _set_zoom(image, zoom, ratio)
 
             self.call_action("setIsExportingImage", True)
             self.call_action("setImageRatio", scale)

@@ -193,7 +193,7 @@ def _check_output_directory(path):
     """Raise :obj:`carta.util.CartaValidationFailed` if an output file cannot be written because its directory does not exist or the path is a directory."""
     if not path:
         raise CartaValidationFailed("The output path is empty.")
-    if os.path.isdir(path):
+    if os.path.isdir(path) or path.endswith(tuple(sep for sep in (os.sep, os.altsep) if sep)):
         raise CartaValidationFailed(f"The output path {path!r} is a directory. Give the path of a file.")
     directory = os.path.dirname(os.path.abspath(path))
     if not os.path.isdir(directory):

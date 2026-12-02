@@ -1,3 +1,4 @@
+import os
 import base64
 import struct
 import zlib
@@ -542,3 +543,59 @@ def test_export_channels_formats_whole_channel_numbers(channel_image, tmp_path):
     image, _, _, export_png = channel_image
     image.export_channels(str(tmp_path / "c{channel:02d}.png"), [1.0])
     assert export_png.call_args.args[0] == str(tmp_path / "c01.png")
+
+
+def test_export_png_refuses_a_path_ending_with_a_separator(session, frontend, tmp_path):
+    fake = frontend(make_png(1, 1))
+    with pytest.raises(CartaValidationFailed, match="is a directory"):
+        session.export_png(str(tmp_path / "missing") + os.sep)
+    assert fake.calls == []
+
+
+def test_export_png_reads_the_render_size_once_before_and_once_after(session, frontend, tmp_path, mocker):
+    fake = frontend(make_png(250, 200), view=(500, 400), zooms={0: [2.0, None], 1: [3.0, None], 2: [4.0, None]})
+    requests = []
+    original = fake.get_value
+    mocker.patch.object(
+        session, "get_value", side_effect=lambda path, **kw: requests.append(path) or original(path, **kw)
+    )
+    session.export_png(str(tmp_path / "out.png"), width=250)
+    assert sum(path.endswith(".renderWidth") for path in requests) == 2
+    assert [c for c in fake.calls if c[0].endswith(".setZoom")][:3] == [
+        ("frameMap[0].setZoom", 1.0, True),
+        ("frameMap[1].setZoom", 1.5, True),
+        ("frameMap[2].setZoom", 2.0, True),
+    ]
+
+
+def test_export_png_refuses_a_view_without_room_inside_the_margins(session, frontend, tmp_path):
+    fake = frontend(make_png(1, 1), view=(500, 400), padding=(150, 150))
+    with pytest.raises(CartaValidationFailed, match="no room for the image"):
+        session.export_png(str(tmp_path / "out.png"), width=100)
+    assert fake.values["fullViewWidth"] == 500
+    assert fake.frames[0][0] == 2.0
+    assert ("setImageViewDimensions", 500, 400) in fake.calls
+
+
+def test_export_png_refuses_when_the_current_view_has_no_room_inside_the_margins(session, frontend, tmp_path):
+    fake = frontend(make_png(1, 1), view=(500, 400), padding=(600, 100))
+    with pytest.raises(CartaValidationFailed, match="Make the view larger"):
+        session.export_png(str(tmp_path / "out.png"), width=1000)
+    assert fake.calls == []
+
+
+def test_export_channels_checks_the_channels_before_the_directories(channel_image, tmp_path):
+    image, _, _, export_png = channel_image
+    with pytest.raises(CartaValidationFailed, match="has 5 channels"):
+        image.export_channels(str(tmp_path / "c{channel}" / "out.png"), [7])
+
+
+def test_bytes_path_advice_is_kept_inside_none_or():
+    from carta.validation import LocalPath, NoneOr
+
+    class BytesPath:
+        def __fspath__(self):
+            return b"/tmp/chromedriver"
+
+    with pytest.raises(ValueError, match="Give the path as a string"):
+        NoneOr(LocalPath()).validate(BytesPath(), None)

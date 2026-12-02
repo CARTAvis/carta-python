@@ -577,7 +577,7 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If *path_pattern* does not contain ``{{channel}}``, or a channel is outside the image.
+            If *path_pattern* does not contain ``{{channel}}``, if a channel is outside the image, or if the directory of an output file does not exist or an output path is a directory.
         """
         path_pattern = os.fspath(path_pattern)
         try:
@@ -589,13 +589,13 @@ class Image(View, BasePathMixin):
                 "path_pattern must contain {channel}, so that each channel is written to its own file."
             )
         channels = list(range(self.depth)) if channels is None else [int(channel) for channel in channels]
-        for channel in channels or [0]:
-            # The pattern can put channels in different directories, so each file is checked.
-            _check_output_directory(path_pattern.format(channel=channel))
         if any(channel >= self.depth for channel in channels):
             raise CartaValidationFailed(
                 f"The image has {self.depth} channels; channel numbers must be smaller than that."
             )
+        for channel in channels or [0]:
+            # The pattern can put channels in different directories, so each file is checked.
+            _check_output_directory(path_pattern.format(channel=channel))
 
         original_channel = self.get_value("requiredChannel")
         self.make_active()
