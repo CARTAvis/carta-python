@@ -80,3 +80,11 @@ def test_redact_parameters_with_urls_which_cannot_be_parsed(value):
     redacted = _redact_parameters(value)
     assert "abc" not in redacted
     assert "token=<redacted>" in redacted
+
+
+def test_redact_parameters_removes_user_information_from_urls_which_cannot_be_parsed():
+    from carta.error_messages import _redact_parameters
+
+    redacted = _redact_parameters("http://user:secret@[2001:db8::1/data")
+    assert "secret" not in redacted
+    assert redacted == "http://<redacted>@[2001:db8::1/data"
