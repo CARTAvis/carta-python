@@ -1725,3 +1725,15 @@ def test_point_set_center_reports_a_latitude_out_of_range(region, call_action, m
     with pytest.raises(CartaValidationFailed, match="latitude"):
         reg.set_center(("100deg", "95deg"))
     mock_call_action.assert_not_called()
+
+
+def test_add_ellipse_from_corners_accepts_sexagesimal_top_right(image, mocker):
+    from_world = mocker.patch.object(
+        image.regions,
+        "_from_world_coordinates",
+        side_effect=lambda points: [(0, 0)] if points[0][0] == 0 else [(20, 10)],
+    )
+    add_ellipse = mocker.patch.object(image.regions, "add_ellipse_from_size")
+    image.regions.add_ellipse_from_corners((0, 0), ("12h30m00s", "-30d00m00s"))
+    from_world.assert_called_with([("12h30m00s", "-30d00m00s")])
+    add_ellipse.assert_called_with((10, 5), (20, 10), 0, False, "")

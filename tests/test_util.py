@@ -74,6 +74,12 @@ def test_point_is_angular():
     assert not Pt.is_angular_size(1, 2)
 
 
+def test_point_is_angular_size_checks_quantity_units():
+    u = pytest.importorskip("astropy.units")
+    assert Pt.is_angular_size(2 * u.arcsec, 3 * u.deg)
+    assert not Pt.is_angular_size(2 * u.Jy, 3 * u.m)
+
+
 def test_point_json():
     assert Pt(1, 2).json() == {"x": 1, "y": 2}
     assert Pt("1", "2").json() == {"x": "1", "y": "2"}

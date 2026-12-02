@@ -390,6 +390,11 @@ number format. A world coordinate can be:
 Strings without a unit are refused. In 1.x, ``"187.5"`` meant degrees for a
 coordinate and arcseconds for a size. Numbers are still pixels.
 
+World coordinates need an image with valid WCS information and a sky
+coordinate system. If the session's coordinate system is set to image
+coordinates, the conversion methods raise ``CartaValidationFailed`` instead of
+returning values in the previous sky system.
+
 Before:
 
 .. code-block:: python

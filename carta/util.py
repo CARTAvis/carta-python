@@ -6,7 +6,7 @@ import functools
 import re
 import warnings
 
-from .units import AngularSize, is_quantity, is_world_value
+from .units import AngularSize, is_angle_quantity, is_world_value
 
 logger = logging.getLogger("carta_scripting")
 logger.setLevel(logging.WARNING)
@@ -398,7 +398,7 @@ class Point:
         boolean
             Whether both values are angular sizes: strings with a unit, or angle quantities.
         """
-        return all((isinstance(v, str) and AngularSize.valid(v)) or is_quantity(v) for v in (x, y))
+        return all((isinstance(v, str) and AngularSize.valid(v)) or is_angle_quantity(v) for v in (x, y))
 
     def json(self):
         """The JSON serialization of this object.
