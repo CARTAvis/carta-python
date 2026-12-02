@@ -1,6 +1,7 @@
 import astropy.units as u
 import pytest
-from astropy.coordinates import Angle, SkyCoord
+from astropy.coordinates import FK5, Angle, SkyCoord
+from astropy.time import Time
 
 from carta.image import Image
 from carta.view import View
@@ -323,7 +324,8 @@ def converted_center(action, *args, **kwargs):
 
 @pytest.fixture
 def world_settings(image, mocker):
-    def func(x_fmt=NF.DEGREES, y_fmt=NF.DEGREES, system="ICRS"):
+    def func(x_fmt=NF.DEGREES, y_fmt=NF.DEGREES, system="ICRS", header=(None, None, None)):
+        mocker.patch("carta.wcs_overlay.Global._header_sky_system", return_value=header)
         return mocker.patch.object(image, "_world_settings", return_value=(x_fmt, y_fmt, system))
 
     return func
@@ -526,7 +528,7 @@ def test_to_world_coordinate_points_strings(image, call_action, world_settings):
     call_action.return_value = [{"x": "1", "y": "2"}, {"x": "3", "y": "4"}]
     points = image.to_world_coordinate_points([(1, 2), (3, 4)], output="strings")
     assert points == [("1", "2"), ("3", "4")]
-    settings.assert_not_called()
+    settings.assert_called_once()
 
 
 def test_to_world_coordinate_points_skycoord(image, call_action, world_settings):
@@ -538,7 +540,8 @@ def test_to_world_coordinate_points_skycoord(image, call_action, world_settings)
     assert coord.dec.deg == pytest.approx(-30.5)
 
 
-def test_to_world_coordinate_points_reports_points_the_frontend_cannot_convert(image, call_action):
+def test_to_world_coordinate_points_reports_points_the_frontend_cannot_convert(image, call_action, world_settings):
+    world_settings()
     call_action.return_value = []
     with pytest.raises(CartaValidationFailed, match="Could not convert all image coordinate points"):
         image.to_world_coordinate_points([(1, 2)])
@@ -893,7 +896,10 @@ def test_from_world_coordinate_points_refuses_points_without_position(image, wor
 
 @pytest.mark.parametrize("bad", [{"x": None, "y": None}, {"x": "<bad>", "y": "<bad>"}, {"x": "12:00:00", "y": None}])
 @pytest.mark.parametrize("output", ["values", "strings"])
-def test_to_world_coordinate_points_refuses_points_without_world_position(image, call_action, bad, output):
+def test_to_world_coordinate_points_refuses_points_without_world_position(
+    image, call_action, world_settings, bad, output
+):
+    world_settings()
     call_action.return_value = [{"x": "12:00:00", "y": "-30:00:00"}, bad]
     with pytest.raises(CartaValidationFailed, match="has no world position"):
         image.to_world_coordinate_points([(1, 2), (3, 4)], output=output)
@@ -911,3 +917,67 @@ def test_world_settings_without_session_wcs_settings(image, mocker, system, form
     mocker.patch("carta.wcs_overlay.Numbers.format", new_callable=mocker.PropertyMock, **kwargs)
     with pytest.raises(CartaValidationFailed, match="no world coordinate settings"):
         image._world_settings()
+
+
+@pytest.mark.parametrize("output", ["values", "strings", "skycoord"])
+def test_to_world_coordinate_points_checks_the_settings_for_every_output(image, mocker, call_action, output):
+    mocker.patch.object(image, "_world_settings", side_effect=CartaValidationFailed("image coordinates"))
+    with pytest.raises(CartaValidationFailed, match="image coordinates"):
+        image.to_world_coordinate_points([(1, 2)], output=output)
+    call_action.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "system,header,expected_frame",
+    [
+        ("FK5", ("FK5", "1975.0", "1975.0"), {"frame": "fk5", "equinox": "J1975.0"}),
+        ("FK5", ("FK5", "J1975", None), {"frame": "fk5", "equinox": "J1975.0"}),
+        ("FK5", ("ICRS", "1975.0", "1975.0"), {"frame": "fk5", "equinox": "J2000.0"}),
+        ("FK5", ("FK5", None, None), {"frame": "fk5", "equinox": "J2000.0"}),
+        ("FK4", ("FK4", "1950.0", "1960.0"), {"frame": "fk4", "equinox": "B1950.0", "obstime": "B1960.0"}),
+        ("FK4", ("FK4", "B1900", "J2000"), {"frame": "fk4", "equinox": "B1900.0", "obstime": "J2000.0"}),
+        ("FK4", ("FK5", "1975.0", "1975.0"), {"frame": "fk4", "equinox": "B1950.0", "obstime": "B1950.0"}),
+    ],
+)
+def test_world_coordinates_use_the_header_equinox_for_the_header_system(
+    image, call_action, world_settings, system, header, expected_frame
+):
+    world_settings(NF.DEGREES, NF.DEGREES, system, header=header)
+    call_action.return_value = [{"x": "187.5", "y": "-30.5"}]
+    [coord] = image.to_world_coordinate_points([(1, 2)], output="skycoord")
+    assert coord.frame.name == expected_frame["frame"]
+    assert coord.frame.equinox == Time(expected_frame["equinox"])
+    if "obstime" in expected_frame:
+        assert coord.frame.obstime == Time(expected_frame["obstime"])
+
+    # A SkyCoord in that frame is converted back without precession.
+    call_action.reset_mock()
+    call_action.side_effect = converted_center
+    image.from_world_coordinate_points([coord])
+    (action, [point]), _ = call_action.call_args_list[0]
+    assert float(point.x) == pytest.approx(187.5, abs=1e-9)
+    assert float(point.y) == pytest.approx(-30.5, abs=1e-9)
+
+
+def test_header_equinox_moves_a_skycoord(image, call_action, world_settings):
+    world_settings(NF.DEGREES, NF.DEGREES, "FK5", header=("FK5", "1975.0", "1975.0"))
+    call_action.side_effect = converted_center
+    coord = SkyCoord(187.5 * u.deg, -30.5 * u.deg, frame="fk5", equinox="J2000")
+    image.from_world_coordinate_points([coord])
+    (action, [point]), _ = call_action.call_args_list[0]
+    expected = coord.transform_to(FK5(equinox="J1975")).spherical
+    assert float(point.x) == pytest.approx(expected.lon.deg, abs=1e-9)
+    assert float(point.y) == pytest.approx(expected.lat.deg, abs=1e-9)
+    assert abs(float(point.x) - 187.5) > 0.1
+
+
+def test_set_center_reports_a_center_the_frontend_refuses(image, call_action):
+    call_action.return_value = False
+    with pytest.raises(CartaActionFailed, match="did not accept the center"):
+        image.set_center(float("nan"), 2)
+
+
+def test_world_value_for_the_wrong_axis_uses_the_right_article(image, world_settings):
+    world_settings()
+    with pytest.raises(CartaValidationFailed, match="is an X coordinate"):
+        image.from_world_coordinate_points([("1deg", WorldValue(1, SA.X, CS.ICRS))])
