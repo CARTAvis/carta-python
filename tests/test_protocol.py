@@ -317,6 +317,16 @@ def test_action_failure_without_message(requests_session):
     assert str(e.value).endswith("failed: No error message received.")
 
 
+def test_action_failure_with_a_message_which_is_not_a_string(requests_session):
+    requests_session.post.return_value = json_response({"success": False, "message": {"error": "Busy"}})
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    with pytest.raises(CartaActionFailed) as e:
+        protocol.request_scripting_action(1, "doSomething")
+
+    assert e.value.frontend_message == "{'error': 'Busy'}"
+
+
 def test_scripting_disabled_suggests_option_for_backend(requests_session):
     requests_session.post.return_value = text_response("", status_code=501)
     protocol = Protocol(FRONTEND_URL, BackendToken("token"))
