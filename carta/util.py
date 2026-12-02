@@ -201,6 +201,29 @@ class CartaJobCancelled(CartaJobFailed):
     pass
 
 
+class CartaJobTimeout(CartaTimeout):
+    """A job which runs in the frontend was still running when the time given to wait for it ran out. See :obj:`carta.jobs.Job`.
+
+    The job is not cancelled. A timeout of a single request, for example while reading the status of the job, raises :obj:`carta.util.CartaTimeout` instead, so the two cases can be told apart.
+
+    Parameters
+    ----------
+    *args
+        Positional arguments passed to :class:`Exception`.
+    job : :obj:`carta.jobs.Job`, optional
+        The job which is still running.
+
+    Attributes
+    ----------
+    job : :obj:`carta.jobs.Job` or None
+        The job which is still running, so that a script can wait for it again or cancel it.
+    """
+
+    def __init__(self, *args, job=None):
+        super().__init__(*args)
+        self.job = job
+
+
 class Macro:
     """A placeholder for a target and a variable which will be evaluated dynamically by the frontend.
 

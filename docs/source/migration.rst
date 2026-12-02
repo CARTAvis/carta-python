@@ -99,10 +99,12 @@ What's new in 2.0
 * Work which runs in the frontend and can take long, such as making moment
   images, is represented by :obj:`carta.jobs.Job`. Methods which start such
   work wait for it by default and return its result; with ``wait=False``
-  they return the job, which has ``status``, ``progress``, ``wait()`` and
-  ``cancel()``. A job which fails raises :obj:`carta.util.CartaJobFailed`,
-  a cancelled job :obj:`carta.util.CartaJobCancelled`, and a wait which
-  runs out of time :obj:`carta.util.CartaTimeout`.
+  they return the job, which has ``status``, ``progress``, ``finished``,
+  ``wait()`` and ``cancel()``. A job which fails raises
+  :obj:`carta.util.CartaJobFailed`, a cancelled job
+  :obj:`carta.util.CartaJobCancelled`, and a wait which runs out of time
+  :obj:`carta.util.CartaJobTimeout`, which has the job as ``job``. The job
+  keeps running after a timeout or an interrupted wait.
 
 The sections below explain how to update a 1.x script.
 

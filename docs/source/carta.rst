@@ -46,6 +46,9 @@ catches those two:
     is invalid, or a call would change nothing.
   * :obj:`carta.util.CartaTimeout` (:obj:`TimeoutError`): a request did not
     finish before its timeout.
+
+    * :obj:`carta.util.CartaJobTimeout`: a job was still running when the
+      time given to wait for it ran out. It has the job as ``job``.
   * :obj:`carta.util.CartaConnectionError` (:obj:`ConnectionError`): the
     backend or controller could not be reached.
   * :obj:`carta.util.CartaBadRequest`: a request could not be built or sent.
