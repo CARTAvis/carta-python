@@ -454,7 +454,7 @@ class Union(Parameter):
             try:
                 option.validate(value, parent)
             except (ValueError, TypeError) as e:
-                if getattr(e, "advice", None):
+                if getattr(e, "advice", None) and e.advice not in advice:
                     advice.append(e.advice)
             else:
                 valid = True

@@ -439,10 +439,12 @@ Other changes to the accepted values:
 * a :obj:`carta.units.WorldValue` must be given for its own axis and in the
   session's coordinate system;
 * an astropy ``SkyCoord`` is converted to the session's system with the
-  equinox which CARTA uses. For the system given in the image header, this
-  is the header's equinox (and, for FK4, its epoch). Otherwise it is J2000
-  for FK5 and B1950 for FK4. ``SkyCoord`` objects returned with
-  ``output="skycoord"`` use the same frame;
+  equinox which CARTA uses. CARTA keeps the header system, equinox and epoch
+  of the image with WCS information which was loaded last, for every image.
+  When the session's system is that header system, it uses the header's
+  equinox (and, for FK4, its epoch); otherwise J2000 for FK5 and B1950 for
+  FK4. ``SkyCoord`` objects returned with ``output="skycoord"`` use the same
+  frame;
 * the strings returned with ``output="strings"`` have no unit when the number
   format is degrees, so pass the default ``WorldValue`` objects to other
   methods instead;
