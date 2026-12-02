@@ -889,3 +889,11 @@ def test_from_world_coordinate_points_refuses_points_without_position(image, wor
     call_action.return_value = [{"x": 1.0, "y": 2.0}, bad]
     with pytest.raises(CartaValidationFailed, match="outside the range of its projection"):
         image.from_world_coordinate_points([("269deg", "-22deg"), ("89deg", "22deg")])
+
+
+@pytest.mark.parametrize("bad", [{"x": None, "y": None}, {"x": "<bad>", "y": "<bad>"}, {"x": "12:00:00", "y": None}])
+@pytest.mark.parametrize("output", ["values", "strings"])
+def test_to_world_coordinate_points_refuses_points_without_world_position(image, call_action, bad, output):
+    call_action.return_value = [{"x": "12:00:00", "y": "-30:00:00"}, bad]
+    with pytest.raises(CartaValidationFailed, match="has no world position"):
+        image.to_world_coordinate_points([(1, 2), (3, 4)], output=output)
