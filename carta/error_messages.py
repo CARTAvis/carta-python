@@ -94,7 +94,7 @@ def format_session_validation_error(session_id, uri, timeout, error):
     return message.rstrip()
 
 
-_TOKEN_PARAMETER = re.compile(r"(^|[&;])((?:access_)?token)=[^&;]*", re.IGNORECASE)
+_TOKEN_PARAMETER = re.compile(r"(^|[&;?#\s])((?:access_)?token)=[^&;#\s]*", re.IGNORECASE)
 
 
 def _redact_url(uri):

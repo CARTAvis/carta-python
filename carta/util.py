@@ -6,7 +6,7 @@ import functools
 import re
 import warnings
 
-from .units import AngularSize, is_world_value
+from .units import AngularSize, is_quantity, is_world_value
 
 logger = logging.getLogger("carta_scripting")
 logger.setLevel(logging.WARNING)
@@ -109,7 +109,7 @@ class CartaActionFailed(CartaScriptingException):
     path : str, optional
         The full path of the frontend action, for example ``"activeFrame.setZoom"``.
     parameters : tuple, optional
-        The parameters which were passed to the action.
+        The parameters which were passed to the action, with authentication tokens removed.
     frontend_message : str, optional
         The error message returned by the frontend, if any.
     code : str, optional
@@ -120,7 +120,7 @@ class CartaActionFailed(CartaScriptingException):
     path : str or None
         The full path of the frontend action.
     parameters : tuple or None
-        The parameters which were passed to the action.
+        The parameters which were passed to the action, with authentication tokens removed.
     frontend_message : str or None
         The error message returned by the frontend.
     code : str or None
@@ -396,9 +396,9 @@ class Point:
         Returns
         -------
         boolean
-            Whether both values are strings and can be parsed as valid angular sizes.
+            Whether both values are angular sizes: strings with a unit, or angle quantities.
         """
-        return isinstance(x, str) and isinstance(y, str) and AngularSize.valid(x) and AngularSize.valid(y)
+        return all((isinstance(v, str) and AngularSize.valid(v)) or is_quantity(v) for v in (x, y))
 
     def json(self):
         """The JSON serialization of this object.
