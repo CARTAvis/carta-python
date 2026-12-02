@@ -336,12 +336,15 @@ Helper methods on the session object open images in the frontend and return imag
     img1 = session.open_image("data/fits/second_file.fits", append=True)
     img2 = session.open_image("data/fits/third_file.fits", append=True)
 
-    # Open multiple images in one call
-    img0, img1, img2 = session.open_images([
-        "data/hdf5/first_file.hdf5",
-        "data/fits/second_file.fits",
-        "data/fits/third_file.fits",
-    ])
+    # Open multiple images in one call, closing the images above
+    img0, img1, img2 = session.open_images(
+        [
+            "data/hdf5/first_file.hdf5",
+            "data/fits/second_file.fits",
+            "data/fits/third_file.fits",
+        ],
+        append=False,
+    )
 
 Without ``append=True``, opening an image closes the images which are already open. In a session attached to your own browser or the desktop app (``Session.interact`` or ``Session.start_and_interact``), the images may be ones you opened yourself, so ``append`` must be given when images are open: ``append=True`` adds the new image and ``append=False`` closes the others. Otherwise the method raises :obj:`carta.util.CartaValidationFailed`.
 

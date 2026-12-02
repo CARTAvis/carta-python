@@ -573,7 +573,9 @@ class Session:
             return self._protocol.request_scripting_action(self.session_id, path, *args, **kwargs)
         except CartaActionFailed as error:
             version = getattr(self, "_cache", {}).get("carta_version")
-            suggestions = action_failure_compatibility_suggestions(version, str(error))
+            # Match the frontend's message, not the parameters, which may contain any text.
+            message = error.frontend_message if error.frontend_message is not None else str(error)
+            suggestions = action_failure_compatibility_suggestions(version, message)
             if suggestions:
                 # Add the suggestions to the original exception instead of raising a new one.
                 error._add_compatibility_suggestions(suggestions)

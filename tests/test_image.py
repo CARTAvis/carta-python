@@ -897,3 +897,17 @@ def test_to_world_coordinate_points_refuses_points_without_world_position(image,
     call_action.return_value = [{"x": "12:00:00", "y": "-30:00:00"}, bad]
     with pytest.raises(CartaValidationFailed, match="has no world position"):
         image.to_world_coordinate_points([(1, 2), (3, 4)], output=output)
+
+
+@pytest.mark.parametrize(
+    "system,formats", [(None, (NF.DEGREES, NF.DEGREES)), (CS.ICRS, ValueError("None is not a valid NumberFormat"))]
+)
+def test_world_settings_without_session_wcs_settings(image, mocker, system, formats):
+    mocker.patch("carta.image.Image.valid_wcs", new_callable=mocker.PropertyMock, return_value=True)
+    mocker.patch(
+        "carta.wcs_overlay.Global.effective_coordinate_system", new_callable=mocker.PropertyMock, return_value=system
+    )
+    kwargs = {"side_effect": formats} if isinstance(formats, Exception) else {"return_value": formats}
+    mocker.patch("carta.wcs_overlay.Numbers.format", new_callable=mocker.PropertyMock, **kwargs)
+    with pytest.raises(CartaValidationFailed, match="no world coordinate settings"):
+        image._world_settings()
