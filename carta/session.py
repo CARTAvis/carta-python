@@ -899,32 +899,26 @@ class Session:
         image_id = self.call_action(command, stokes_images, output_directory, output_hdu)
         return Image(self, image_id)
 
-    @validate(IterableOf(String(), min_size=1))
-    def open_as_color_blending(self, files):
+    @validate(IterableOf(String(), min_size=1), NoneOr(Boolean()))
+    def open_as_color_blending(self, files, append=None):
         """Open files and combine them into a new color blending image.
 
-        This helper always opens the files with ``append=False``, which
-        closes any currently open images before opening ``files``. It
-        then makes the first opened image the spatial reference, enables
-        spatial matching for the remaining opened images, and calls
-        :obj:`create_color_blending`.
+        The files are opened with :obj:`carta.session.Session.open_images`, and the new images are combined with :obj:`carta.session.Session.create_color_blending`. The first image becomes the base layer and the spatial reference.
 
         Parameters
         ----------
         files : {0}
             The files to be blended.
+        append : {1}
+            Whether the files are opened in addition to the open images. If this is ``False``, the open images are closed first. If it is omitted, it is ``False`` in a session whose browser carta-python started; in a session attached to the user's browser or the desktop app it must be given when images are already open, as for :obj:`carta.session.Session.open_image`.
 
         Returns
         -------
         :obj:`carta.color_blending.ColorBlending`
             The new color blending object.
         """
-        images = self.open_images(files, append=False)
-        images[0].make_spatial_reference()
-        for image in images[1:]:
-            image.set_spatial_matching(True)
-        cb = self.create_color_blending()
-        return cb
+        images = self.open_images(files, append=append)
+        return self.create_color_blending(images)
 
     # VIEWS
 

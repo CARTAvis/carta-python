@@ -1022,14 +1022,17 @@ def test_open_as_color_blending_opens_files_sets_matching_and_creates_blending(s
     )
 
     result = session.open_as_color_blending(files)
-    open_images.assert_called_once_with(files, append=False)
-    images[0].make_spatial_reference.assert_called_once_with()
-    images[0].set_spatial_matching.assert_not_called()
-    for image in images[1:]:
-        image.set_spatial_matching.assert_called_once_with(True)
-        image.make_spatial_reference.assert_not_called()
-    create_color_blending.assert_called_once_with()
+    open_images.assert_called_once_with(files, append=None)
+    create_color_blending.assert_called_once_with(images)
     assert result is fake_cb
+
+
+@pytest.mark.parametrize("append", [True, False])
+def test_open_as_color_blending_passes_append(session, mocker, append):
+    open_images = mocker.patch.object(session, "open_images", return_value=["image"])
+    mocker.patch.object(session, "create_color_blending")
+    session.open_as_color_blending(["a.fits"], append=append)
+    open_images.assert_called_once_with(["a.fits"], append=append)
 
 
 def test_open_as_color_blending_rejects_empty_file_list(session, mocker):
@@ -1896,13 +1899,12 @@ def test_open_without_append_in_headless_session_closes_images(mocker, session, 
     )
 
 
-def test_open_as_color_blending_closes_images_in_attached_session(mocker, session, method, get_value):
-    images = [mocker.Mock(), mocker.Mock()]
-    mock_open_images = method("open_images", lambda *args, **kwargs: images)
-    method("create_color_blending", lambda: "blend")
-    assert session.open_as_color_blending(["a.fits", "b.fits"]) == "blend"
-    mock_open_images.assert_called_with(["a.fits", "b.fits"], append=False)
-    get_value.assert_not_called()
+def test_open_as_color_blending_protects_images_in_attached_session(mocker, session, get_value):
+    get_value.return_value = ["user.fits"]
+    mock_image_new = mocker.patch.object(Image, "new")
+    with pytest.raises(CartaValidationFailed, match="open_images\\(..., append=True\\)"):
+        session.open_as_color_blending(["a.fits", "b.fits"])
+    mock_image_new.assert_not_called()
 
 
 @pytest.mark.parametrize("path,expected_directory", [(None, "/current"), ("sub", "/current/sub"), ("/data", "/data")])

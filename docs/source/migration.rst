@@ -497,8 +497,8 @@ After:
     session = Session.interact(url, session_id)
     session.open_image("cube.fits", append=True)
 
-``Session.open_as_color_blending`` still closes the open images, as its
-documentation says.
+``Session.open_as_color_blending`` takes the same ``append`` parameter, and
+combines only the files it opens.
 
 Using a session in a ``with`` statement
 ---------------------------------------
