@@ -194,7 +194,9 @@ def _check_output_directory(path):
     if not path:
         raise CartaValidationFailed("The output path is empty.")
     if os.path.isdir(path) or path.endswith(tuple(sep for sep in (os.sep, os.altsep) if sep)):
-        raise CartaValidationFailed(f"The output path {path!r} is a directory. Give the path of a file.")
+        raise CartaValidationFailed(
+            f"The output path {path!r} is a directory or ends with a path separator. Give the path of a file."
+        )
     directory = os.path.dirname(os.path.abspath(path))
     if not os.path.isdir(directory):
         raise CartaValidationFailed(f"The directory {directory!r} does not exist. Create it before exporting.")

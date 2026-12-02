@@ -493,7 +493,8 @@ class LocalPath(Union):
         if not isinstance(os.fspath(value), str):
             # The advice is kept when this descriptor is wrapped, for example in NoneOr.
             raise _ParameterError(
-                f"{value!r} is a path in bytes.", "Give the path as a string or a path object with a text path."
+                f"{value!r} is a path in bytes.",
+                "A path object which gives a path in bytes is not accepted; give the path as a string or a path object with a text path.",
             )
 
 

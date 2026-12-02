@@ -597,5 +597,5 @@ def test_bytes_path_advice_is_kept_inside_none_or():
         def __fspath__(self):
             return b"/tmp/chromedriver"
 
-    with pytest.raises(ValueError, match="Give the path as a string"):
+    with pytest.raises(ValueError, match="path in bytes is not accepted"):
         NoneOr(LocalPath()).validate(BytesPath(), None)
