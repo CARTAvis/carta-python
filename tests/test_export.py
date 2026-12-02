@@ -5,7 +5,7 @@ import zlib
 import pytest
 
 from carta.export import ExportResult, png_dpi, png_size, png_with_dpi, pixels_from_cm
-from carta.util import CartaValidationFailed
+from carta.util import CartaActionFailed, CartaValidationFailed
 
 
 def make_png(width, height):
@@ -147,7 +147,7 @@ def test_export_png_with_physical_size_and_dpi(session, frontend, tmp_path):
 
     result = session.export_png(str(path), width_cm=8.5, dpi=300, scale=2)
 
-    assert ("setImageViewDimensions", 502, 401.6) in fake.calls
+    assert ("setImageViewDimensions", 502, 402) in fake.calls
     assert png_dpi(path.read_bytes()) == pytest.approx(300, rel=1e-3)
     assert result.dpi == 300
     assert result.size_cm[0] == pytest.approx(8.5, rel=1e-3)
@@ -257,7 +257,41 @@ def test_export_channels(mocker, channel_image):
     assert results == ["out/c00.png", "out/c03.png"]
     make_active.assert_called_once_with()
     assert set_channel.call_args_list == [mocker.call(0), mocker.call(3), mocker.call(2)]
-    export_png.assert_called_with("out/c03.png", scale=2, width=None, height=None, dpi=300, background=None)
+    export_png.assert_called_with(
+        "out/c03.png",
+        scale=2,
+        width=None,
+        height=None,
+        width_cm=None,
+        height_cm=None,
+        dpi=300,
+        background=None,
+        strict=False,
+    )
+
+
+def test_export_channels_passes_the_physical_size(channel_image):
+    image, _, _, export_png = channel_image
+    image.export_channels("c{channel}.png", [1], width_cm=8.5, dpi=300, strict=True)
+    kwargs = export_png.call_args.kwargs
+    assert (kwargs["width_cm"], kwargs["dpi"], kwargs["strict"]) == (8.5, 300, True)
+
+
+def test_export_channels_keeps_the_export_error_if_the_channel_cannot_be_restored(mocker, channel_image):
+    image, _, set_channel, export_png = channel_image
+    export_png.side_effect = RuntimeError("export failed")
+    set_channel.side_effect = lambda channel: (
+        (_ for _ in ()).throw(CartaActionFailed("session closed")) if channel == 2 else None
+    )
+    with pytest.raises(RuntimeError, match="export failed"):
+        image.export_channels("c{channel}.png", [1])
+
+
+def test_export_png_refuses_a_view_below_one_browser_pixel(session, frontend, tmp_path):
+    fake = frontend(make_png(1, 1), view=(500, 400))
+    with pytest.raises(CartaValidationFailed, match="smaller than one browser pixel"):
+        session.export_png(str(tmp_path / "out.png"), width=1, scale=4)
+    assert not any(call[0] == "setImageViewDimensions" for call in fake.calls)
 
 
 def test_export_channels_defaults_to_every_channel(channel_image):

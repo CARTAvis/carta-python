@@ -356,23 +356,24 @@ class Chrome(Browser):
                     {"features": [{"name": "prefers-color-scheme", "value": self.color_scheme}]},
                 )
             except BaseException:
-                self.close()
+                self._close_after_error()
                 raise
 
     @staticmethod
     def _options(headless, window_size, device_scale_factor, software_rendering):
         """The command line options for the given settings."""
-        if not headless:
-            return ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] if software_rendering else []
-        width, height = window_size
-        options = [
-            "--headless",
-            f"--window-size={int(width)},{int(height)}",
-            f"--force-device-scale-factor={device_scale_factor:g}",
-            "--hide-scrollbars",
-            "--force-color-profile=srgb",
-            "--use-gl=angle",
-        ]
+        options = []
+        if headless:
+            width, height = window_size
+            options += [
+                "--headless",
+                f"--window-size={int(width)},{int(height)}",
+                f"--force-device-scale-factor={device_scale_factor:g}",
+                "--hide-scrollbars",
+                "--force-color-profile=srgb",
+            ]
+        if headless or software_rendering:
+            options.append("--use-gl=angle")
         if software_rendering:
             options += ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
         return options

@@ -1513,7 +1513,7 @@ class Session:
         scale : {1}
             The resolution scale. The default is ``1``.
         width : {2}
-            The width of the image, in pixels. If only one of *width* and *height* is given, the other follows the current aspect ratio of the view. The frontend rounds the size of the view, so the image can be a pixel smaller or larger when *width* is not a multiple of the device pixel ratio times *scale*; the result gives the size which was written. In a session attached to the user's browser or the desktop app, the view is not resized, so *width* and *height* are refused; use *scale*.
+            The width of the image, in pixels. If only one of *width* and *height* is given, the other follows the current aspect ratio of the view. The view size is rounded to whole browser pixels, so the image can be a few pixels smaller or larger when *width* is not a multiple of the device pixel ratio times *scale*; the result gives the size which was written. In a session attached to the user's browser or the desktop app, the view is not resized, so *width* and *height* are refused; use *scale*.
         height : {3}
             The height of the image, in pixels.
         width_cm : {4}
@@ -1535,7 +1535,7 @@ class Session:
         Raises
         ------
         CartaValidationFailed
-            If the size parameters cannot be combined, if *width* or *height* is given in an attached session, or if *strict* is set and the frontend lowered the scale.
+            If the size parameters cannot be combined, if the view would be smaller than one browser pixel, if *width* or *height* is given in an attached session, or if *strict* is set and the frontend lowered the scale.
         """
         if width_cm is not None or height_cm is not None:
             if dpi is None:
@@ -1561,18 +1561,25 @@ class Session:
         original_ratio = self.get_value("imageRatio")
         device_pixel_ratio = self.get_value("pixelRatio") / original_ratio
         original_size = self.view_size if resize else None
+        if resize:
+            view_width, view_height = original_size
+            if width is not None:
+                new_width = width / (device_pixel_ratio * scale)
+            if height is not None:
+                new_height = height / (device_pixel_ratio * scale)
+            if width is None:
+                new_width = view_width * new_height / view_height
+            if height is None:
+                new_height = view_height * new_width / view_width
+            # The frontend draws whole browser pixels; a fractional view size leaves an undrawn strip at the edge.
+            new_width, new_height = round(new_width), round(new_height)
+            if new_width < 1 or new_height < 1:
+                raise CartaValidationFailed(
+                    f"The view would be smaller than one browser pixel ({new_width} x {new_height}). Use a larger size or a smaller scale."
+                )
 
         try:
             if resize:
-                view_width, view_height = original_size
-                if width is not None:
-                    new_width = width / (device_pixel_ratio * scale)
-                if height is not None:
-                    new_height = height / (device_pixel_ratio * scale)
-                if width is None:
-                    new_width = view_width * new_height / view_height
-                if height is None:
-                    new_height = view_height * new_width / view_width
                 self.call_action("setImageViewDimensions", new_width, new_height)
 
             self.call_action("setIsExportingImage", True)

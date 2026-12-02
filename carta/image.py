@@ -3,6 +3,8 @@
 Image objects should not be instantiated directly, and should only be created through methods on the :obj:`carta.session.Session` object.
 """
 
+import logging
+
 from .constants import (
     CoordinateSystem,
     ImageType,
@@ -47,6 +49,8 @@ from .contours import Contours
 from .vector_overlay import VectorOverlay
 from .wcs_overlay import ImageWCSOverlay
 from .region import RegionSet
+
+logger = logging.getLogger(__name__)
 
 
 # These members exist to match the frontend contract, but setting them through
@@ -511,10 +515,24 @@ class Image(View, BasePathMixin):
         NoneOr(Number(min=1, step=1)),
         NoneOr(Number(min=1, step=1)),
         NoneOr(Number.POSITIVE),
+        NoneOr(Number.POSITIVE),
+        NoneOr(Number.POSITIVE),
         NoneOr(Color()),
+        Boolean(),
     )
     def export_channels(
-        self, path_pattern, channels=None, *, scale=1, width=None, height=None, dpi=None, background=None
+        self,
+        path_pattern,
+        channels=None,
+        *,
+        scale=1,
+        width=None,
+        height=None,
+        width_cm=None,
+        height_cm=None,
+        dpi=None,
+        background=None,
+        strict=False,
     ):
         """Export one PNG file per channel, for example for an animation or a figure with one panel per channel.
 
@@ -532,10 +550,16 @@ class Image(View, BasePathMixin):
             The width of each image, in pixels, as in :obj:`carta.session.Session.export_png`.
         height : {4}
             The height of each image, in pixels, as in :obj:`carta.session.Session.export_png`.
-        dpi : {5}
+        width_cm : {5}
+            The physical width of each image, in centimetres, as in :obj:`carta.session.Session.export_png`. This needs *dpi*.
+        height_cm : {6}
+            The physical height of each image, in centimetres, as in :obj:`carta.session.Session.export_png`. This needs *dpi*.
+        dpi : {7}
             The resolution to write into each file, in dots per inch.
-        background : {6}
+        background : {8}
             The background color. By default the background is transparent.
+        strict : {9}
+            Raise an error, instead of giving a warning, if the frontend lowers the scale, as in :obj:`carta.session.Session.export_png`.
 
         Returns
         -------
@@ -573,12 +597,21 @@ class Image(View, BasePathMixin):
                         scale=scale,
                         width=width,
                         height=height,
+                        width_cm=width_cm,
+                        height_cm=height_cm,
                         dpi=dpi,
                         background=background,
+                        strict=strict,
                     )
                 )
-        finally:
-            self.set_channel(original_channel)
+        except BaseException:
+            # Restoring the channel must not hide the error which stopped the export.
+            try:
+                self.set_channel(original_channel)
+            except CartaScriptingException as e:
+                logger.warning(f"Could not show channel {original_channel} again after the export failed: {e}")
+            raise
+        self.set_channel(original_channel)
         return results
 
     # COORDINATE AND SIZE CONVERSIONS

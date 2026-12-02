@@ -545,6 +545,15 @@ def test_chrome_not_headless_keeps_the_screen_settings(browser_module, chrome_dr
     chrome.driver.execute_cdp_cmd.assert_not_called()
 
 
+def test_chrome_not_headless_with_software_rendering(browser_module, chrome_driver):
+    browser_module.Chrome(headless=False, software_rendering=True)
+    assert chrome_arguments(chrome_driver) == [
+        "--use-gl=angle",
+        "--use-angle=swiftshader",
+        "--enable-unsafe-swiftshader",
+    ]
+
+
 def test_chrome_closes_the_driver_when_the_color_scheme_cannot_be_set(browser_module, chrome_driver):
     chrome_driver.return_value.execute_cdp_cmd.side_effect = RuntimeError("no CDP")
     with pytest.raises(RuntimeError, match="no CDP"):
