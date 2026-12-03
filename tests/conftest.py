@@ -6,6 +6,16 @@ from carta.session import Session
 from carta.image import Image
 
 
+@pytest.fixture(autouse=True)
+def isolated_logins(tmp_path_factory, monkeypatch):
+    """Keep every test away from the user's stored controller logins and keyring."""
+    config_dir = tmp_path_factory.mktemp("carta-python-config")
+    monkeypatch.setenv("CARTA_PYTHON_CONFIG_DIR", str(config_dir))
+    monkeypatch.delenv("CARTA_REFRESH_TOKEN", raising=False)
+    monkeypatch.setattr("carta.auth._keyring_module", lambda: None)
+    return config_dir
+
+
 @pytest.fixture
 def session():
     return Session(0, None)

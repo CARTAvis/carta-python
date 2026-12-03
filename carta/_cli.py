@@ -1,0 +1,134 @@
+"""The ``carta-python`` command, which runs the functions in :obj:`carta.auth` from a shell."""
+
+import argparse
+import sys
+
+from . import auth
+from .util import CartaScriptingException
+
+
+def _describe(login):
+    parts = [login.url, f"stored in: {login.storage}"]
+    if login.valid is True:
+        parts.append(f"logged in as {login.username}" if login.username else "logged in")
+    elif login.valid is False:
+        parts.append("not accepted by the controller; log in again")
+    else:
+        parts.append("not checked")
+    if login.expires is not None:
+        parts.append(f"cookie expires {login.expires:%Y-%m-%d %H:%M}")
+    return ", ".join(parts)
+
+
+def _login(args):
+    if args.password:
+        username = args.username or input("Username: ").strip()
+        result = auth.login_with_password(args.url, username)
+    else:
+        print(
+            "Sign in to the controller in the Chrome window. Chrome closes when the login is stored.", file=sys.stderr
+        )
+        result = auth.login(args.url, timeout=args.timeout)
+    print(_describe(result))
+
+
+def _status(args):
+    logins = auth.status(args.url, check=not args.no_check)
+    if not logins:
+        print("No login is stored." if args.url is None else f"No login is stored for {args.url}.")
+        return 1
+    for login in logins:
+        print(_describe(login))
+    return 0
+
+
+def _logout(args):
+    if auth.logout(args.url):
+        print(f"Removed the stored login for {args.url}.")
+        return 0
+    print(f"No login is stored for {args.url}.")
+    return 1
+
+
+def _export(args):
+    if sys.stdout.isatty():
+        print("This line gives the same access as your controller login. Treat it like a password.", file=sys.stderr)
+    print(auth.export_login(args.url))
+
+
+def _import(args):
+    print(_describe(auth.import_login(args.line, check=not args.no_check)))
+
+
+def _parser():
+    parser = argparse.ArgumentParser(prog="carta-python", description="Tools for carta-python.")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    auth_parser = commands.add_parser(
+        "auth",
+        help="manage logins to CARTA controllers",
+        description="Manage the controller logins stored on this computer. A stored login gives scripts the same "
+        "access as your controller login; treat it like a password.",
+    )
+    actions = auth_parser.add_subparsers(dest="action", required=True)
+
+    login = actions.add_parser("login", help="log in to a controller and store the login")
+    login.add_argument("url", help="the URL of the controller")
+    login.add_argument(
+        "--password",
+        action="store_true",
+        help="log in with a username and password instead of Chrome (controllers with local authentication only)",
+    )
+    login.add_argument("--username", help="the username for --password; asked for if omitted")
+    login.add_argument("--timeout", type=float, default=600, help="seconds to wait for the login (default: 600)")
+    login.set_defaults(func=_login)
+
+    status = actions.add_parser("status", help="show the stored logins")
+    status.add_argument("url", nargs="?", help="show only the login for this controller")
+    status.add_argument(
+        "--no-check", action="store_true", help="do not ask the controllers whether they accept the logins"
+    )
+    status.set_defaults(func=_status)
+
+    logout = actions.add_parser("logout", help="remove the stored login for a controller")
+    logout.add_argument("url", help="the URL of the controller")
+    logout.set_defaults(func=_logout)
+
+    export = actions.add_parser("export", help="print the stored login as one line, to import it on another computer")
+    export.add_argument("url", help="the URL of the controller")
+    export.set_defaults(func=_export)
+
+    import_ = actions.add_parser("import", help="store a login exported on another computer")
+    import_.add_argument("line", nargs="?", help="the exported login; asked for, without showing it, if omitted")
+    import_.add_argument("--no-check", action="store_true", help="store the login without asking the controller")
+    import_.set_defaults(func=_import)
+
+    return parser
+
+
+def main(argv=None):
+    """Run the ``carta-python`` command.
+
+    Parameters
+    ----------
+    argv : list of strings, optional
+        The command line arguments, without the program name. The default is :obj:`sys.argv`.
+
+    Returns
+    -------
+    integer
+        The exit status.
+    """
+    args = _parser().parse_args(argv)
+    try:
+        return args.func(args) or 0
+    except CartaScriptingException as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("Cancelled.", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -44,6 +44,12 @@ class CartaBadUrl(CartaScriptingException):
     pass
 
 
+class CartaLoginFailed(CartaScriptingException):
+    """A login to a CARTA controller could not be completed or stored."""
+
+    pass
+
+
 class CartaValidationFailed(CartaScriptingException, ValueError):
     """A user-supplied parameter or requirement is invalid.
 

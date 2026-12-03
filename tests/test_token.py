@@ -1,5 +1,4 @@
 import base64
-import datetime
 import json
 import os
 import stat
@@ -7,7 +6,7 @@ import stat
 import pytest
 
 from carta.token import BackendToken, ControllerToken, _url_for_display
-from carta.util import CartaBadToken, CartaBadUrl
+from carta.util import CartaBadUrl
 
 
 def make_jwt(payload):
@@ -20,74 +19,21 @@ def file_mode(path):
 
 
 @pytest.mark.parametrize(
-    "username, character",
+    "string",
     [
-        ("bob>>", "-"),
-        ("bob??", "_"),
+        make_jwt({"username": "bob", "exp": 4102444800, "refresh": True}),
+        "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..iv.ciphertext.tag",
+        "not a jwt at all",
     ],
+    ids=["signed", "encrypted", "other"],
 )
-def test_controller_token_decodes_base64url_payload(username, character):
-    string = make_jwt({"username": username, "exp": 4102444800})
-    assert character in string.split(".")[1]
-
+def test_controller_token_is_opaque(string):
     token = ControllerToken(string)
 
-    assert token.username == username
-    assert token.expires == datetime.datetime.fromtimestamp(4102444800)
-
-
-@pytest.mark.parametrize("username", ["alice", "bob>>", "bob??"])
-def test_controller_token_decodes_padded_standard_base64_payload(username):
-    payload = {"username": username, "exp": 4102444800}
-    encoded = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
-    assert encoded.endswith("=")
-    assert "-" not in encoded and "_" not in encoded
-
-    token = ControllerToken(f"header.{encoded}.signature")
-
-    assert token.username == username
-    assert token.expires == datetime.datetime.fromtimestamp(4102444800)
-
-
-@pytest.mark.parametrize(
-    "claims, refresh, scripting",
-    [
-        ({}, False, False),
-        ({"refresh": True}, True, False),
-        ({"scripting": True}, False, True),
-        ({"refresh": False, "scripting": False}, False, False),
-    ],
-)
-def test_controller_token_refresh_and_scripting_flags(claims, refresh, scripting):
-    token = ControllerToken(make_jwt({"username": "bob", "exp": 4102444800, **claims}))
-
-    assert token.refresh is refresh
-    assert token.scripting is scripting
-
-
-def test_controller_token_failed_decode_sets_no_values():
-    token = ControllerToken(make_jwt({"exp": 4102444800}))
-
-    with pytest.raises(CartaBadToken):
-        token.username
-    # A second property must not return a value left over from the failed decode
-    with pytest.raises(CartaBadToken):
-        token.expires
-
-
-def test_controller_token_decode_error_does_not_include_token_string():
-    string = "header.not-a-valid-payload.signature"
-
-    with pytest.raises(CartaBadToken) as error:
-        ControllerToken(string).username
-
-    assert string not in str(error.value)
-    assert "not-a-valid-payload" not in str(error.value)
-    message = str(error.value)
-    assert message.startswith("The token string cannot be converted to a controller token: ")
-    assert error.value.__cause__ is not None
-    assert message.endswith(str(error.value.__cause__))
-    assert str(error.value.__cause__)
+    assert token.string == string
+    assert token.as_cookie("example.org") == {"name": "Refresh-Token", "value": string, "domain": "example.org"}
+    for removed in ("expires", "username", "refresh", "scripting", "valid"):
+        assert not hasattr(token, removed)
 
 
 @pytest.mark.parametrize(

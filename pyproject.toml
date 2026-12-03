@@ -33,9 +33,15 @@ dependencies = [
 Source = "https://github.com/CARTAvis/carta-python"
 Documentation = "https://carta-python.readthedocs.io"
 
+[project.scripts]
+carta-python = "carta._cli:main"
+
 [project.optional-dependencies]
 browser = [
     "selenium>=4.10",
+]
+keyring = [
+    "keyring>=24",
 ]
 astropy = [
     "astropy>=6.0",
