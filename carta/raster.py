@@ -35,10 +35,11 @@ class Raster(BasePathMixin):
 
         Returns
         -------
-        a member of :obj:`carta.constants.Colormap`
-            The colormap.
+        a member of :obj:`carta.constants.Colormap` or None
+            The colormap, or ``None`` if the image uses a custom colormap made from one color. The frontend uses one for the layers of a color blending, and it can also be selected in the frontend.
         """
-        return Colormap(self.get_value("colorMap"))
+        colormap = self.get_value("colorMap")
+        return None if colormap == "custom" else Colormap(colormap)
 
     @property
     def colormap_inverted(self):
@@ -66,7 +67,7 @@ class Raster(BasePathMixin):
     def alpha(self):
         """The alpha value of the current scaling type.
 
-        This is the value used by the ``LOG``, ``POWER``, ``SINH`` and ``ASINH`` scaling types; the frontend keeps one for each of them.
+        This is the value used by the ``LOG``, ``POWER``, ``SINH`` and ``ASINH`` scaling types; the frontend keeps one for each of them. For the other scaling types, which do not use an alpha value, this is the value of the ``LOG`` scaling type.
 
         Returns
         -------

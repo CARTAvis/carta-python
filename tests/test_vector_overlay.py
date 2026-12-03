@@ -448,11 +448,18 @@ def test_vector_overlay_getters(vector_overlay, image, mocker, enabled):
     assert vector_overlay.threshold == (0.5 if enabled else None)
     assert vector_overlay.threshold_option is Pol.PLINEAR
     assert vector_overlay.debiasing == ((0.1, 0.2) if enabled else None)
-    assert vector_overlay.intensity_range == (None, 3.0)
+    assert vector_overlay.intensity_range == (Auto.AUTO, 3.0)
     image_get_value.assert_called_with(
         "vectorOverlayConfig", return_path={"min": "intensityMin", "max": "intensityMax"}
     )
     assert vector_overlay.length_range == (0, 20)
     assert vector_overlay.rotation_offset == 15
+    assert vector_overlay.thickness == 1
     assert vector_overlay.color == "#00000080"
     assert vector_overlay.colormap is None
+    assert (vector_overlay.bias, vector_overlay.contrast) == (0, 1)
+    assert vector_overlay.visible is True
+
+    values.update({"isColormapEnabled": True, "colormap": "viridis"})
+    assert vector_overlay.color is None
+    assert vector_overlay.colormap is CM.VIRIDIS

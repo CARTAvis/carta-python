@@ -259,6 +259,8 @@ def test_raster_getters(raster, mocker):
     get_value = mocker.patch.object(raster, "get_value", side_effect=values.__getitem__)
     assert raster.colormap is CM.VIRIDIS
     assert raster.colormap_inverted is True
+    values["colorMap"] = "custom"
+    assert raster.colormap is None
     assert raster.scaling is SC.LOG
     assert (raster.alpha, raster.gamma) == (1000, 1.5)
     assert raster.clip == (-0.1, 2.5)
@@ -266,4 +268,4 @@ def test_raster_getters(raster, mocker):
     assert (raster.bias, raster.contrast, raster.visible) == (0.2, 1.3, False)
     values["selectedPercentileVal"] = -1
     assert raster.clip_rank is None
-    assert get_value.call_count == 12
+    assert get_value.call_count == 13

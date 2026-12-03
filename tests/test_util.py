@@ -7,7 +7,22 @@ from carta.util import (
     CartaValidationFailed,
     Point as Pt,
     deprecated,
+    rgba_hex,
 )
+
+
+@pytest.mark.parametrize(
+    "color,expected",
+    [
+        ({"r": 255, "g": 0, "b": 16, "a": 1}, "#ff0010"),
+        ({"r": 255, "g": 0, "b": 16}, "#ff0010"),
+        ({"r": 0, "g": 128, "b": 255, "a": 0.5}, "#0080ff80"),
+        ({"r": 0, "g": 0, "b": 0, "a": 0}, "#00000000"),
+        ({"r": 12.4, "g": 12.6, "b": 0, "a": 1}, "#0c0d00"),
+    ],
+)
+def test_rgba_hex(color, expected):
+    assert rgba_hex(color) == expected
 
 
 def test_validation_failed_is_scripting_exception_and_value_error():

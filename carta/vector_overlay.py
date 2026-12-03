@@ -246,11 +246,11 @@ class VectorOverlay(BasePathMixin):
 
         Returns
         -------
-        tuple of two floats or None
-            The intensity minimum and maximum, in the unit of the image. Each is ``None`` if the frontend chooses it automatically.
+        tuple of two elements, each a float or :obj:`carta.constants.Auto.AUTO`
+            The intensity minimum and maximum, in the unit of the image (or in percent with fractional intensity). Each is :obj:`carta.constants.Auto.AUTO` if the frontend calculates it automatically, so that the tuple can be passed back to :obj:`carta.vector_overlay.VectorOverlay.set_intensity_range`.
         """
         values = self.image.get_value("vectorOverlayConfig", return_path={"min": "intensityMin", "max": "intensityMax"})
-        return values["min"], values["max"]
+        return tuple(Auto.AUTO if values[key] is None else values[key] for key in ("min", "max"))
 
     @property
     def length_range(self):
