@@ -1976,3 +1976,29 @@ def test_call_action_matches_suggestions_against_the_frontend_message(session, m
     with pytest.raises(CartaActionFailed) as error:
         session.call_action("openFile", "Missing action function: x")
     assert "Compatibility suggestions" not in str(error.value)
+
+
+def test_viewer_getters(session, mocker):
+    from carta.constants import GridMode, PanelMode
+
+    values = {
+        "preferenceStore.isImageMultiPanelEnabled": True,
+        "preferenceStore.imagePanelRows": 2,
+        "preferenceStore.imagePanelColumns": 3,
+        "preferenceStore.imagePanelMode": "fixed",
+    }
+    mocker.patch.object(session, "get_value", side_effect=lambda path, return_path=None: values[path])
+    assert session.viewer_mode is PanelMode.MULTIPLE
+    assert session.viewer_grid == (2, 3, GridMode.FIXED)
+    values["preferenceStore.isImageMultiPanelEnabled"] = False
+    assert session.viewer_mode is PanelMode.SINGLE
+
+
+def test_cursor(session, mocker):
+    get_value = mocker.patch.object(session, "get_value", return_value={"x": 3.5, "y": 4})
+    assert session.cursor == (3.5, 4)
+    get_value.assert_called_with("activeFrame.cursorInfo", return_path="posImageSpace")
+    get_value.side_effect = CartaActionFailed(
+        "x", frontend_message="Cannot read response path from a non-object response: posImageSpace"
+    )
+    assert session.cursor is None

@@ -416,6 +416,39 @@ class ColorBlending(View, BasePathMixin):
 
     # VISIBILITY
 
+    @property
+    def raster_visible(self):
+        """Whether the raster component is visible.
+
+        Returns
+        -------
+        boolean
+            Whether the raster component is visible.
+        """
+        return self.get_value("isRasterVisible")
+
+    @property
+    def contour_visible(self):
+        """Whether the contour component is visible.
+
+        Returns
+        -------
+        boolean
+            Whether the contour component is visible.
+        """
+        return self.get_value("isContourVisible")
+
+    @property
+    def vector_overlay_visible(self):
+        """Whether the vector overlay is visible.
+
+        Returns
+        -------
+        boolean
+            Whether the vector overlay is visible.
+        """
+        return self.get_value("isVectorOverlayVisible")
+
     @validate(Boolean())
     def set_raster_visible(self, state):
         """Set the raster component visibility.

@@ -768,3 +768,10 @@ def test_navigation_getters_read_zoom_and_bounds_of_the_base_image(color_blendin
     mocker.patch.object(base, "get_value", side_effect=get_value)
     assert color_blending.zoom_level == 2.5
     assert color_blending.view_bounds == ViewBounds(0, 10, 1, 11)
+
+
+def test_visibility_getters(color_blending, cb_get_value):
+    cb_get_value.side_effect = {"isRasterVisible": True, "isContourVisible": False, "isVectorOverlayVisible": True}.get
+    assert color_blending.raster_visible is True
+    assert color_blending.contour_visible is False
+    assert color_blending.vector_overlay_visible is True
