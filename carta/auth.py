@@ -640,19 +640,29 @@ def _stop_chrome(process, timeout=20):
         process.wait()
 
 
-def _wait_for_login(process, profile_dir, host, timeout):
-    """Wait until the login cookie is in the profile, Chrome is closed or the timeout ends.
+def _wait_for_login(process, profile_dir, host, timeout, finished=None):
+    """Wait until the login cookie is in the profile, Chrome is closed, *finished* is set or the timeout ends.
 
-    Returns whether the timeout ended first.
+    Parameters
+    ----------
+    finished : :obj:`threading.Event`, optional
+        Set when the user says that the login is finished, for example by pressing Enter in a terminal.
+
+    Returns
+    -------
+    string
+        ``"cookie"``, ``"closed"``, ``"finished"`` or ``"timeout"``.
     """
     deadline = time.monotonic() + timeout
     while process.poll() is None:
+        if finished is not None and finished.is_set():
+            return "finished"
         if _cookie_database_has_login(profile_dir, host):
-            return False
+            return "cookie"
         if time.monotonic() > deadline:
-            return True
+            return "timeout"
         time.sleep(_POLL_INTERVAL)
-    return False
+    return "closed"
 
 
 def _read_profile_cookie(profile_dir, host, path, browser_path, driver_path):
@@ -734,6 +744,11 @@ def login(url, timeout=600, browser_path=None, driver_path=None):
     CartaBadToken
         If the controller does not accept the new login. It is then not stored.
     """
+    return _browser_login(url, timeout, browser_path, driver_path)
+
+
+def _browser_login(url, timeout, browser_path, driver_path, finished=None):
+    """Log in as :obj:`carta.auth.login` does. *finished* is an event which ends the wait when it is set."""
     key = _controller_url(url)
     _validate_timeout(timeout)
     if not _has_display():
@@ -747,7 +762,7 @@ def login(url, timeout=600, browser_path=None, driver_path=None):
     try:
         process = _start_chrome(chrome, profile_dir, key + "/")
         try:
-            timed_out = _wait_for_login(process, profile_dir, host, timeout)
+            ended_by = _wait_for_login(process, profile_dir, host, timeout, finished)
         finally:
             _stop_chrome(process)
         cookie = _read_profile_cookie(profile_dir, host, path, browser_path, driver_path)
@@ -755,8 +770,13 @@ def login(url, timeout=600, browser_path=None, driver_path=None):
         _remove_profile(profile_dir)
 
     if cookie is None:
-        if timed_out:
+        if ended_by == "timeout":
             raise CartaTimeout(f"The login did not finish within {timeout} seconds. Nothing was stored.")
+        if ended_by == "finished":
+            raise CartaLoginFailed(
+                "No login was found when Enter was pressed, so nothing was stored. "
+                "Log in again, and press Enter only after you can see CARTA."
+            )
         raise CartaLoginFailed(
             "Chrome was closed before the login finished, so no login was found. Nothing was stored. "
             "Log in again, and close Chrome only after you can see CARTA."

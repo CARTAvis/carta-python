@@ -688,6 +688,33 @@ def test_login_times_out(display, chrome, mocker, check):
     assert auth._read_store() == {}
 
 
+def test_login_ends_when_enter_is_pressed(display, chrome, check):
+    import threading
+
+    finished = threading.Event()
+    finished.set()
+    chrome.in_database = []
+
+    result = auth._browser_login(URL, 600, None, None, finished)
+
+    assert chrome.process.terminated
+    assert result.valid
+    chrome.database.assert_not_called()
+
+
+def test_login_with_enter_pressed_too_early(display, chrome, check):
+    import threading
+
+    finished = threading.Event()
+    finished.set()
+    chrome.cookie = None
+
+    with pytest.raises(CartaLoginFailed, match="when Enter was pressed"):
+        auth._browser_login(URL, 600, None, None, finished)
+
+    assert auth._read_store() == {}
+
+
 def test_login_stores_a_secure_cookie_for_https(display, chrome, check):
     result = auth.login("http://carta.example.org")
 
@@ -943,6 +970,19 @@ def test_cli_login_with_browser(mocker, capsys):
 
     login.assert_called_once_with(URL, timeout=30.0)
     assert "logged in as alice" in capsys.readouterr().out
+
+
+def test_cli_login_waits_for_enter_in_a_terminal(mocker, monkeypatch, capsys):
+    stdin = mocker.Mock(isatty=mocker.Mock(return_value=True), readline=mocker.Mock(return_value="\n"))
+    monkeypatch.setattr("sys.stdin", stdin)
+    login = mocker.patch("carta.auth._browser_login", return_value=auth.LoginStatus(URL, "file", None, "alice", True))
+
+    assert _cli.main(["auth", "login", URL]) == 0
+
+    url, timeout, browser_path, driver_path, finished = login.call_args.args
+    assert (url, timeout) == (URL, 600)
+    assert finished.wait(5)
+    assert "press Enter here" in capsys.readouterr().err
 
 
 def test_cli_login_with_password(mocker):

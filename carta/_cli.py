@@ -1,7 +1,9 @@
 """The ``carta-python`` command, which runs the functions in :obj:`carta.auth` from a shell."""
 
 import argparse
+import contextlib
 import sys
+import threading
 
 from . import auth
 from .util import CartaScriptingException
@@ -20,15 +22,39 @@ def _describe(login):
     return ", ".join(parts)
 
 
+def _enter_pressed():
+    """Return an event which is set when Enter is pressed in the terminal.
+
+    The thread which waits for Enter cannot be stopped, so this is used only by the command, which ends afterwards.
+    """
+    event = threading.Event()
+
+    def wait():
+        with contextlib.suppress(EOFError, OSError):
+            sys.stdin.readline()
+            event.set()
+
+    threading.Thread(target=wait, daemon=True).start()
+    return event
+
+
 def _login(args):
     if args.password:
         username = args.username or input("Username: ").strip()
         result = auth.login_with_password(args.url, username)
     else:
-        print(
-            "Sign in to the controller in the Chrome window. Chrome closes when the login is stored.", file=sys.stderr
-        )
-        result = auth.login(args.url, timeout=args.timeout)
+        finished = _enter_pressed() if sys.stdin.isatty() else None
+        if finished is not None:
+            message = (
+                "When you can see CARTA, press Enter here, or wait until Chrome closes (up to about half a minute)."
+            )
+        else:
+            message = "Chrome closes when the login is stored, up to about half a minute after you can see CARTA."
+        print(f"Sign in to the controller in the Chrome window. {message}", file=sys.stderr)
+        if finished is None:
+            result = auth.login(args.url, timeout=args.timeout)
+        else:
+            result = auth._browser_login(args.url, args.timeout, None, None, finished)
     print(_describe(result))
 
 
