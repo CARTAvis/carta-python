@@ -180,9 +180,9 @@ On your own computer, run this in a shell or in a Python session or Jupyter note
 
             carta.auth.login("https://carta.example.org/")
 
-Chrome opens the controller with a separate, temporary profile. Sign in as you usually do, with a username and password, Google or your institution's single sign-on. Chrome closes by itself when the login is stored; no key press is needed. If you close Chrome before you have signed in, nothing is stored.
+Chrome opens the controller with a separate, temporary profile. It is started as an ordinary browser, not under automation, because Google and other identity providers refuse to sign in in a browser which a program controls. Sign in as you usually do, with a username and password, Google or your institution's single sign-on. Chrome closes by itself when the login is saved, which can take up to about half a minute after you see CARTA; you can also quit Chrome yourself once you see CARTA (on macOS with Chrome ▸ Quit, because closing the window leaves Chrome running). No key press is needed. If you quit Chrome before you have signed in, nothing is stored.
 
-The login is stored in the system keyring if the optional ``keyring`` package is installed (``pip install "carta-python[keyring]"``) and a keyring is available, and otherwise in a file in your user configuration directory which only your account can read. carta-python exchanges it for short-lived access tokens and renews them automatically. You only have to log in again when the controller ends the login; the controller's administrator decides how long it lasts.
+The login is stored in the system keyring if the optional ``keyring`` package is installed (``pip install "carta-python[keyring]"``) and a keyring is available, and otherwise in a file in your user configuration directory which only your account can read. carta-python exchanges it for short-lived access tokens and renews them automatically. You have to log in again when the controller ends the login. How long a login lasts depends on the controller and its login method: with a username and password or Google, it usually lasts a fixed time from when you signed in, such as a week; with single sign-on (OIDC), it can end after a period without use, often less than an hour, unless a script keeps using it.
 
 .. warning::
 
@@ -220,7 +220,7 @@ In a Jupyter notebook on your own computer, ``carta.auth.login`` opens Chrome as
 
   and paste the line when you are asked for it; it is not shown while you type. ``carta-python auth import`` in a terminal on the server does the same. Do not paste the line into a notebook cell or save it in a file which other people can read.
 
-* Set the ``CARTA_REFRESH_TOKEN`` environment variable to the exported line, for example in a batch job. It is used for every controller and takes precedence over a stored login.
+* Set the ``CARTA_REFRESH_TOKEN`` environment variable to the exported line, for example in a batch job. It is used only for the controller from which it was exported, and takes precedence over a stored login there. With single sign-on (OIDC), the controller replaces the login when it renews it, and carta-python cannot update an environment variable, so such a login works only until it would have to be renewed; import it instead. The variable can also hold the bare login cookie, which is then sent to every controller URL used without a token, so prefer the exported line.
 
 * If the controller uses local (PAM or LDAP) authentication, log in with a username and password. You are asked for the password:
 

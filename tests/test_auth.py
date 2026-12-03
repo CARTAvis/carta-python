@@ -1,4 +1,5 @@
 import base64
+import io
 import json
 import os
 import stat
@@ -128,6 +129,18 @@ def test_new_config_directory_is_owner_only(isolated_logins, monkeypatch):
     assert file_mode(directory) == 0o700
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_existing_config_directory_is_made_owner_only(isolated_logins, monkeypatch):
+    directory = isolated_logins / "existing"
+    directory.mkdir(mode=0o755)
+    os.chmod(directory, 0o755)
+    monkeypatch.setenv("CARTA_PYTHON_CONFIG_DIR", str(directory))
+
+    auth._save_login(URL, "login-cookie")
+
+    assert file_mode(directory) == 0o700
+
+
 def test_keyring_storage_keeps_the_login_out_of_the_file(isolated_logins, keyring):
     assert auth._save_login(URL, "login-cookie") == "keyring"
 
@@ -248,6 +261,17 @@ def test_environment_variable_with_an_exported_login(monkeypatch, check):
     assert auth._find_login(URL)[0].string == "exported-cookie"
 
 
+def test_environment_variable_with_an_exported_login_for_another_controller(monkeypatch, check):
+    auth._save_login(URL, "exported-cookie")
+    line = auth.export_login(URL)
+    auth.logout(URL)
+    monkeypatch.setenv("CARTA_REFRESH_TOKEN", line)
+
+    # An exported login is sent only to its own controller.
+    assert auth._find_login("https://other.example.org") is None
+    assert auth._find_login("http://carta.example.org") is None
+
+
 # Status, logout, export and import
 
 
@@ -304,6 +328,31 @@ def test_status_with_environment_variable(monkeypatch, check):
 
     assert login.storage == "environment"
     check.assert_called_once_with(URL, "env-cookie")
+
+
+def test_status_without_url_shows_the_environment_variable(monkeypatch, check):
+    auth._save_login("https://b.example.org", "cookie-b")
+    monkeypatch.setenv("CARTA_REFRESH_TOKEN", "env-cookie")
+
+    logins = auth.status(check=False)
+
+    assert [(s.url, s.storage) for s in logins] == [
+        ("(every controller)", "environment"),
+        ("https://b.example.org", "file"),
+    ]
+
+
+def test_status_with_an_exported_login_in_the_environment_variable(monkeypatch, check):
+    auth._save_login(URL, "exported-cookie", 4102444800)
+    line = auth.export_login(URL)
+    auth.logout(URL)
+    monkeypatch.setenv("CARTA_REFRESH_TOKEN", line)
+
+    [login] = auth.status()
+
+    assert (login.url, login.storage, login.valid) == (URL, "environment", True)
+    assert login.expires.year == 2100
+    assert auth.status("https://other.example.org") == []
 
 
 def test_logout(keyring):
@@ -379,11 +428,73 @@ def test_import_invalid_line(line):
 
 
 def test_export_without_login():
-    with pytest.raises(CartaBadToken, match="No login is stored"):
+    with pytest.raises(CartaLoginFailed, match="No login is stored"):
         auth.export_login(URL)
 
 
 # Controller requests
+
+
+def response_with(status_code, data=None, headers=None):
+    response = json_response(data if data is not None else {}, status_code)
+    response.headers.update(headers or {})
+    return response
+
+
+def test_exchange_login_asks_for_json_without_redirects(mocker):
+    session = mocker.Mock()
+    session.post.return_value = json_response({"access_token": "a", "expires_in": 900})
+
+    auth._exchange_login(session, URL, auth.ControllerToken("login"))
+
+    kwargs = session.post.call_args.kwargs
+    assert kwargs["headers"]["Accept"] == "application/json"
+    assert kwargs["allow_redirects"] is False
+
+
+@pytest.mark.parametrize(
+    "response, error, message",
+    [
+        # A controller with OIDC login redirects errors to its dashboard unless it is asked for JSON.
+        (response_with(302, headers={"Location": URL + "/dashboard?err=x"}), CartaBadToken, "Log in again"),
+        (
+            response_with(500, {"message": "Error requesting tokens from identity provider"}),
+            CartaBadToken,
+            "Log in again",
+        ),
+        (
+            response_with(500, {"message": "Scripting access not enabled for this server"}),
+            CartaRequestFailed,
+            "scripting is not enabled on this controller",
+        ),
+        (response_with(503, {"message": "refresh_in_progress"}), CartaRequestFailed, "refresh_in_progress"),
+    ],
+)
+def test_exchange_login_errors(mocker, response, error, message):
+    session = mocker.Mock()
+    session.post.return_value = response
+
+    with pytest.raises(error, match=message):
+        auth._exchange_login(session, URL, auth.ControllerToken("login"))
+
+
+def test_exchange_login_redirect_to_https(mocker):
+    session = mocker.Mock()
+    session.post.return_value = response_with(301, headers={"Location": URL + "/api/auth/refresh"})
+
+    with pytest.raises(CartaBadUrl, match="Use the https:// URL"):
+        auth._exchange_login(session, "http://carta.example.org", auth.ControllerToken("login"))
+
+
+@pytest.mark.parametrize("value", ["part\nsecret", "part secret", "part;secret", "parté", "", "part\x00secret"])
+def test_exchange_login_refuses_an_invalid_cookie_without_showing_it(mocker, value):
+    session = mocker.Mock()
+
+    with pytest.raises(CartaBadToken) as e:
+        auth._exchange_login(session, URL, auth.ControllerToken(value) if value else mocker.Mock(string=value))
+
+    assert "secret" not in str(e.value)
+    session.post.assert_not_called()
 
 
 def test_exchange_login_reads_the_response():
@@ -475,42 +586,28 @@ def test_login_with_password_needs_a_username():
 # Browser login
 
 
-class FakeDriver:
-    def __init__(self, cookie_rounds, cookies=(), closed_after=None, storage_fails=False):
-        self.cookie_rounds = cookie_rounds
-        self.cookies = list(cookies)
-        self.closed_after = closed_after
-        self.storage_fails = storage_fails
-        self.calls = 0
-        self.commands = []
+class FakeProcess:
+    """A Chrome process which runs for a number of polls, or until it is stopped."""
 
-    def execute_cdp_cmd(self, command, parameters):
-        self.commands.append(command)
-        if self.storage_fails and command == "Storage.getCookies":
-            raise RuntimeError("unknown command")
-        self.calls += 1
-        if self.closed_after is not None and self.calls > self.closed_after:
-            raise RuntimeError("browser has gone away")
-        return {"cookies": self.cookies if self.calls > self.cookie_rounds else []}
+    def __init__(self, runs_for=None):
+        self.runs_for = runs_for
+        self.polls = 0
+        self.terminated = False
 
-    @property
-    def window_handles(self):
-        if self.closed_after is not None and self.calls > self.closed_after:
-            raise RuntimeError("browser has gone away")
-        return ["window"]
+    def poll(self):
+        self.polls += 1
+        if self.terminated or (self.runs_for is not None and self.polls > self.runs_for):
+            return 0
+        return None
 
+    def terminate(self):
+        self.terminated = True
 
-class FakeBrowser:
-    def __init__(self, driver):
-        self.driver = driver
-        self.opened = []
-        self.closed = False
+    def wait(self, timeout=None):
+        return 0
 
-    def _open(self, url):
-        self.opened.append(url)
-
-    def _close_after_error(self):
-        self.closed = True
+    def kill(self):
+        self.terminated = True
 
 
 LOGIN_COOKIE = {
@@ -519,6 +616,7 @@ LOGIN_COOKIE = {
     "domain": "carta.example.org",
     "path": "/api/auth/refresh",
     "expires": 4102444800.5,
+    "secure": True,
 }
 
 
@@ -529,65 +627,105 @@ def display(monkeypatch):
 
 
 @pytest.fixture
-def open_browser(mocker):
-    def func(driver):
-        browser = FakeBrowser(driver)
-        mocker.patch("carta.auth._open_login_browser", return_value=browser)
-        return browser
+def chrome(mocker):
+    """A Chrome which is found and started, and a profile from which the login cookie can be read."""
+    fake = types.SimpleNamespace(process=FakeProcess(), cookie=LOGIN_COOKIE, in_database=[False, False, True])
+    mocker.patch("carta.auth._find_chrome", return_value="chrome")
+    fake.start = mocker.patch("carta.auth._start_chrome", side_effect=lambda *args: fake.process)
+    fake.database = mocker.patch(
+        "carta.auth._cookie_database_has_login", side_effect=lambda *args: fake.in_database.pop(0)
+    )
+    fake.read = mocker.patch("carta.auth._read_profile_cookie", side_effect=lambda *args: fake.cookie)
+    fake.remove = mocker.spy(auth, "_remove_profile")
+    return fake
 
-    return func
 
-
-def test_login_stores_the_cookie_when_it_appears(display, open_browser, check, mocker):
-    other = dict(LOGIN_COOKIE, domain="other.example.org", value="other-cookie")
-    browser = open_browser(FakeDriver(cookie_rounds=2, cookies=[other, LOGIN_COOKIE]))
-    spy = mocker.spy(auth, "_open_login_browser")
-
+def test_login_stores_the_cookie_when_it_appears(display, chrome, check):
     result = auth.login(URL + "/")
 
-    assert browser.opened == [URL + "/"]
-    assert browser.closed
+    profile_dir, url = chrome.start.call_args.args[1:]
+    assert url == URL + "/"
+    assert chrome.process.terminated
+    chrome.read.assert_called_once_with(profile_dir, "carta.example.org", "/api/auth/refresh", None, None)
     assert result.username == "alice" and result.valid and result.storage == "file"
     assert auth._read_store()[URL] == {"storage": "file", "cookie": "login-cookie", "expires": 4102444800}
     check.assert_called_once_with(URL, "login-cookie")
-    profile_dir = spy.call_args.args[0]
+    chrome.remove.assert_called_once_with(profile_dir)
     assert not os.path.exists(profile_dir)
 
 
-def test_login_falls_back_to_network_cookies(display, open_browser, check):
-    driver = FakeDriver(cookie_rounds=0, cookies=[LOGIN_COOKIE], storage_fails=True)
-    open_browser(driver)
+def test_login_reads_the_cookie_after_chrome_is_quit(display, chrome, check):
+    chrome.process = FakeProcess(runs_for=2)
+    chrome.in_database = [False, False]
 
-    auth.login(URL)
+    assert auth.login(URL).valid
 
-    assert driver.commands == ["Storage.getCookies", "Network.getAllCookies"]
+    assert auth._find_login(URL)[0].string == "login-cookie"
 
 
-def test_login_ends_when_chrome_is_closed(display, open_browser, check):
-    browser = open_browser(FakeDriver(cookie_rounds=100, closed_after=3))
+def test_login_ends_when_chrome_is_quit_without_a_login(display, chrome, check):
+    chrome.process = FakeProcess(runs_for=1)
+    chrome.in_database = [False]
+    chrome.cookie = None
 
-    with pytest.raises(CartaLoginFailed, match="Chrome was closed"):
+    with pytest.raises(CartaLoginFailed, match="Chrome was closed before the login finished"):
         auth.login(URL)
 
-    assert browser.closed
     assert auth._read_store() == {}
     check.assert_not_called()
+    chrome.remove.assert_called_once()
 
 
-def test_login_times_out(display, open_browser, mocker):
-    browser = open_browser(FakeDriver(cookie_rounds=100))
+def test_login_times_out(display, chrome, mocker, check):
+    chrome.in_database = [False] * 10
+    chrome.cookie = None
     mocker.patch("carta.auth.time.monotonic", side_effect=[0, 1, 2, 11])
 
     with pytest.raises(CartaTimeout, match="within 10 seconds"):
         auth.login(URL, timeout=10)
 
-    assert browser.closed
+    assert chrome.process.terminated
+    assert auth._read_store() == {}
+
+
+def test_login_stores_a_secure_cookie_for_https(display, chrome, check):
+    result = auth.login("http://carta.example.org")
+
+    assert result.url == URL
+    assert list(auth._read_store()) == [URL]
+
+
+def test_login_is_not_stored_if_the_controller_refuses_it(display, chrome, mocker):
+    mocker.patch("carta.auth._check", side_effect=CartaBadToken("refused"))
+
+    with pytest.raises(CartaBadToken):
+        auth.login(URL)
+
+    assert auth._read_store() == {}
+
+
+def test_login_is_stored_if_the_controller_cannot_be_asked(display, chrome, mocker):
+    mocker.patch("carta.auth._check", side_effect=auth.CartaConnectionError("unreachable"))
+
+    result = auth.login(URL)
+
+    assert (result.valid, result.username) == (None, None)
+    assert auth._find_login(URL)[0].string == "login-cookie"
+
+
+def test_login_refuses_an_invalid_cookie(display, chrome, check):
+    chrome.cookie = dict(LOGIN_COOKIE, value="part\nsecret")
+
+    with pytest.raises(CartaBadToken) as e:
+        auth.login(URL)
+
+    assert "secret" not in str(e.value)
     assert auth._read_store() == {}
 
 
 def test_login_without_display(monkeypatch, mocker):
     monkeypatch.setattr("carta.auth._has_display", lambda: False)
-    opened = mocker.patch("carta.auth._open_login_browser")
+    started = mocker.patch("carta.auth._start_chrome")
 
     with pytest.raises(CartaLoginFailed) as e:
         auth.login(URL + "/")
@@ -597,7 +735,95 @@ def test_login_without_display(monkeypatch, mocker):
     assert "import_login" in message
     assert "CARTA_REFRESH_TOKEN" in message
     assert "login_with_password('https://carta.example.org', USERNAME)" in message
-    opened.assert_not_called()
+    started.assert_not_called()
+
+
+def test_start_chrome_is_not_automated(mocker, monkeypatch):
+    monkeypatch.setattr("carta.auth.sys.platform", "darwin")
+    popen = mocker.patch("carta.auth.subprocess.Popen")
+
+    auth._start_chrome("chrome", "/tmp/profile", URL + "/")
+
+    args = popen.call_args.args[0]
+    assert args[0] == "chrome" and args[-1] == URL + "/"
+    assert "--user-data-dir=/tmp/profile" in args
+    assert "--use-mock-keychain" in args
+    assert not any("automation" in arg or "remote-debugging" in arg for arg in args)
+
+
+def test_start_chrome_failure(mocker):
+    mocker.patch("carta.auth.subprocess.Popen", side_effect=FileNotFoundError("no such file"))
+
+    with pytest.raises(CartaLoginFailed, match="Could not start Chrome"):
+        auth._start_chrome("chrome", "/tmp/profile", URL)
+
+
+@pytest.mark.parametrize(
+    "rows, expected",
+    [
+        ([("Refresh-Token", "carta.example.org")], True),
+        ([("Refresh-Token", ".carta.example.org")], True),
+        ([("Refresh-Token", "other.example.org")], False),
+        ([("g_state", "carta.example.org")], False),
+        ([], False),
+    ],
+)
+def test_cookie_database_has_login(tmp_path, rows, expected):
+    import sqlite3
+
+    os.makedirs(tmp_path / "Default" / "Network")
+    with sqlite3.connect(tmp_path / "Default" / "Network" / "Cookies") as db:
+        db.execute("CREATE TABLE cookies (name TEXT, host_key TEXT, encrypted_value BLOB)")
+        db.executemany("INSERT INTO cookies (name, host_key) VALUES (?, ?)", rows)
+
+    assert auth._cookie_database_has_login(str(tmp_path), "carta.example.org") is expected
+
+
+def test_cookie_database_missing_or_unreadable(tmp_path):
+    assert auth._cookie_database_has_login(str(tmp_path), "carta.example.org") is False
+    os.makedirs(tmp_path / "Default")
+    (tmp_path / "Default" / "Cookies").write_text("not a database")
+    assert auth._cookie_database_has_login(str(tmp_path), "carta.example.org") is False
+
+
+class FakeDriver:
+    def __init__(self, cookies, storage_fails=False):
+        self.cookies = cookies
+        self.storage_fails = storage_fails
+        self.commands = []
+
+    def execute_cdp_cmd(self, command, parameters):
+        self.commands.append(command)
+        if self.storage_fails and command == "Storage.getCookies":
+            raise RuntimeError("unknown command")
+        return {"cookies": self.cookies}
+
+
+@pytest.mark.parametrize("storage_fails", [False, True])
+def test_read_profile_cookie(mocker, storage_fails):
+    other = dict(LOGIN_COOKIE, domain="other.example.org", value="other-cookie")
+    driver = FakeDriver([other, LOGIN_COOKIE], storage_fails)
+    browser = types.SimpleNamespace(driver=driver, _close_after_error=mocker.Mock())
+    chrome = mocker.patch("carta.browser.Chrome", return_value=browser)
+
+    cookie = auth._read_profile_cookie("/tmp/profile", "carta.example.org", "/api/auth/refresh", None, None)
+
+    assert cookie == LOGIN_COOKIE
+    assert chrome.call_args.kwargs["headless"] is True
+    assert "--user-data-dir=/tmp/profile" in chrome.call_args.kwargs["options"]
+    browser._close_after_error.assert_called_once_with()
+    expected = ["Storage.getCookies", "Network.getAllCookies"] if storage_fails else ["Storage.getCookies"]
+    assert driver.commands == expected
+
+
+def test_remove_profile_warns_if_it_remains(mocker, caplog):
+    mocker.patch("carta.auth.shutil.rmtree")
+    mocker.patch("carta.auth.os.path.exists", return_value=True)
+    mocker.patch("carta.auth.time.sleep")
+
+    auth._remove_profile("/tmp/profile")
+
+    assert "Could not remove the temporary Chrome profile /tmp/profile" in caplog.text
 
 
 @pytest.mark.parametrize("timeout", [0, -1, True, "10"])
@@ -632,7 +858,9 @@ def test_has_display(monkeypatch, platform, environment, expected):
     "cookie, expected",
     [
         (LOGIN_COOKIE, True),
-        (dict(LOGIN_COOKIE, domain=".example.org"), True),
+        (dict(LOGIN_COOKIE, domain=".carta.example.org"), True),
+        # A cookie which another host set for a parent domain is not accepted.
+        (dict(LOGIN_COOKIE, domain=".example.org"), False),
         (dict(LOGIN_COOKIE, path="/"), True),
         (dict(LOGIN_COOKIE, domain="example.com"), False),
         (dict(LOGIN_COOKIE, domain="notcarta.example.org"), False),
@@ -694,14 +922,15 @@ def test_cli_status_no_check(check, capsys):
     check.assert_not_called()
 
 
-def test_cli_export_import_and_logout(check, capsys):
+def test_cli_export_import_and_logout(check, capsys, monkeypatch):
     auth._save_login(URL, "cookie")
 
     assert _cli.main(["auth", "export", URL]) == 0
     line = capsys.readouterr().out.strip()
     assert _cli.main(["auth", "logout", URL]) == 0
     assert _cli.main(["auth", "logout", URL]) == 1
-    assert _cli.main(["auth", "import", line]) == 0
+    monkeypatch.setattr("sys.stdin", io.StringIO(line + "\n"))
+    assert _cli.main(["auth", "import"]) == 0
 
     assert "logged in as alice" in capsys.readouterr().out
     assert auth._find_login(URL)[0].string == "cookie"

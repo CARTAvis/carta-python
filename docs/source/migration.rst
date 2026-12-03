@@ -379,8 +379,8 @@ it like a password.
   controller decides whether the login is still valid, and a login which it
   does not accept raises :obj:`carta.util.CartaBadToken`.
 * If no token is given and the URL contains none, the login in the
-  ``CARTA_REFRESH_TOKEN`` environment variable is used, and otherwise the
-  login stored for that URL. In 1.x this raised ``CartaBadToken``; it still
+  ``CARTA_REFRESH_TOKEN`` environment variable is used (an exported login
+  only for its own controller), and otherwise the login stored for that URL. In 1.x this raised ``CartaBadToken``; it still
   does if no login is found.
 * Access tokens are renewed automatically when they are about to expire, and
   once more if the controller refuses one. If the controller sends an

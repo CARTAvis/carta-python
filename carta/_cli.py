@@ -57,7 +57,9 @@ def _export(args):
 
 
 def _import(args):
-    print(_describe(auth.import_login(args.line, check=not args.no_check)))
+    # The login is read from a pipe or asked for, not given as an argument, so that it is not kept in the shell history.
+    line = None if sys.stdin.isatty() else sys.stdin.readline()
+    print(_describe(auth.import_login(line, check=not args.no_check)))
 
 
 def _parser():
@@ -98,8 +100,12 @@ def _parser():
     export.add_argument("url", help="the URL of the controller")
     export.set_defaults(func=_export)
 
-    import_ = actions.add_parser("import", help="store a login exported on another computer")
-    import_.add_argument("line", nargs="?", help="the exported login; asked for, without showing it, if omitted")
+    import_ = actions.add_parser(
+        "import",
+        help="store a login exported on another computer",
+        description="Store a login exported on another computer. Paste it when asked (it is not shown), or pipe it "
+        "in, for example from a file which only you can read.",
+    )
     import_.add_argument("--no-check", action="store_true", help="store the login without asking the controller")
     import_.set_defaults(func=_import)
 
