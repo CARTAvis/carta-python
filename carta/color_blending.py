@@ -486,9 +486,8 @@ class ColorBlending(View, BasePathMixin):
         zoom = blending["baseFrame.zoomLevel"]
         center = blending["baseFrame.center"]
         bounds = blending["baseFrame.requiredFrameView"]
-        # The base layer is the spatial reference. Without one, the layers start with the second alpha value.
+        # The base layer is the spatial reference. Without one, the layers are the other layers.
         has_base = zoom is not None
-        alpha_offset = 0 if has_base else 1
         key = (ImageType.COLOR_BLENDING, color_blending_id)
         return {
             "color_blending_id": color_blending_id,
@@ -512,7 +511,8 @@ class ColorBlending(View, BasePathMixin):
                     if layer["renderConfig.colorMap"] == "custom"
                     else Colormap(layer["renderConfig.colorMap"]),
                     "colormap_inverted": layer["renderConfig.isInverted"],
-                    "alpha": blending["alpha"][layer_id + alpha_offset],
+                    # Like Layer.alpha, and like the image the frontend draws, also without a base layer.
+                    "alpha": blending["alpha"][layer_id],
                 }
                 for layer_id, layer in enumerate(layers)
             ],
