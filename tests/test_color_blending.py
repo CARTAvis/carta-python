@@ -76,16 +76,26 @@ def test_layer_repr_healthy(session, color_blending, layer_property, mocker):
     find = mocker.patch.object(session, "_find_view_index", return_value=2)
     layer_property("image_id", 42)
     layer_property("file_name", "layer1.fits")
-    layer_property("colormap", "viridis")
-    layer_property("inverted", False)
+    layer_property("colormap", CM.VIRIDIS)
+    layer_property("colormap_inverted", False)
     layer_property("alpha", 0.5)
     r = repr(Layer(color_blending, 3))
     assert r == (
         "Layer(view_index=2, color_blending_id=0, layer_id=3, "
-        "file_name='layer1.fits', colormap='viridis', inverted=False, "
+        "file_name='layer1.fits', colormap='viridis', colormap_inverted=False, "
         "alpha=0.5)"
     )
     find.assert_called_once_with(ImageType.FRAME, 42)
+
+
+def test_layer_repr_shows_custom_colormap(session, color_blending, layer_property, mocker):
+    mocker.patch.object(session, "_find_view_index", return_value=2)
+    layer_property("image_id", 42)
+    layer_property("file_name", "layer1.fits")
+    layer_property("colormap", None)
+    layer_property("colormap_inverted", False)
+    layer_property("alpha", 0.5)
+    assert "colormap='custom', colormap_inverted=False" in repr(Layer(color_blending, 3))
 
 
 def test_layer_repr_closed_when_image_not_in_views(session, color_blending, layer_property, mocker):
@@ -134,14 +144,20 @@ def test_layer_image_id_property(layer, layer_get_value):
 def test_layer_colormap_property(layer, layer_get_value):
     layer_get_value.return_value = "viridis"
 
-    assert layer.colormap == "viridis"
+    assert layer.colormap is CM.VIRIDIS
     layer_get_value.assert_called_once_with("renderConfig.colorMap")
 
 
-def test_layer_inverted_property(layer, layer_get_value):
+def test_layer_colormap_property_is_none_for_custom_colormap(layer, layer_get_value):
+    layer_get_value.return_value = "custom"
+
+    assert layer.colormap is None
+
+
+def test_layer_colormap_inverted_property(layer, layer_get_value):
     layer_get_value.return_value = True
 
-    assert layer.inverted is True
+    assert layer.colormap_inverted is True
     layer_get_value.assert_called_once_with("renderConfig.isInverted")
 
 

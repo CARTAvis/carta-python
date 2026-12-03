@@ -102,7 +102,7 @@ class Layer(BasePathMixin):
         try:
             name = self.file_name
             colormap = self.colormap
-            inverted = self.inverted
+            colormap_inverted = self.colormap_inverted
             alpha = self.alpha
         except CartaScriptingException:
             return f"[Closed] {cls}(view_index={index}, color_blending_id={cb_id}, layer_id={self.layer_id})"
@@ -110,7 +110,8 @@ class Layer(BasePathMixin):
         return (
             f"{cls}(view_index={index}, color_blending_id={cb_id}, "
             f"layer_id={self.layer_id}, file_name={name!r}, "
-            f"colormap={colormap!r}, inverted={inverted!r}, "
+            f"colormap={'custom' if colormap is None else colormap.value!r}, "
+            f"colormap_inverted={colormap_inverted!r}, "
             f"alpha={alpha!r})"
         )
 
@@ -142,13 +143,14 @@ class Layer(BasePathMixin):
 
         Returns
         -------
-        string
-            The colormap name.
+        a member of :obj:`carta.constants.Colormap` or None
+            The colormap, or ``None`` if the layer uses a custom colormap made from one color, as the colormap sets do.
         """
-        return self.get_value("renderConfig.colorMap")
+        colormap = self.get_value("renderConfig.colorMap")
+        return None if colormap == "custom" else Colormap(colormap)
 
     @property
-    def inverted(self):
+    def colormap_inverted(self):
         """Whether the layer's colormap is inverted.
 
         Returns
