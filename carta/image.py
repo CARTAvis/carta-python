@@ -17,7 +17,7 @@ from .constants import (
     SpectralType,
     SpectralUnit,
 )
-from .view import View, ViewBounds
+from .view import View, ViewBounds, _check_accepted, _image_point
 from .export import _check_output_directory
 from .util import (
     Macro,
@@ -57,6 +57,9 @@ from .validation import (
     NoneOr,
     IterableOf,
     Point,
+    Coordinate,
+    SkyCoordParameter,
+    Union,
 )
 from .metadata import parse_header
 from .raster import Raster
@@ -417,6 +420,7 @@ class Image(View, BasePathMixin):
         reference_zoom = frame["spatialReference.zoomLevel"]
         bounds = frame["requiredFrameView"]
         beam = frame["beamProperties.majorAxis"]
+        offset_center = frame["offsetCenter"]
         active = app["active_view"]
 
         state = {
@@ -444,6 +448,10 @@ class Image(View, BasePathMixin):
             "center": (frame["center"]["x"], frame["center"]["y"]),
             "zoom_level": frame["zoomLevel"] if reference_zoom is None else reference_zoom,
             "view_bounds": ViewBounds(bounds["xMin"], bounds["xMax"], bounds["yMin"], bounds["yMax"]),
+            "offset_coordinates": frame["isOffsetCoord"],
+            "offset_center": (offset_center["x"], offset_center["y"])
+            if frame["isOffsetCoord"] and offset_center is not None
+            else None,
         }
         for name, path, reference in (
             ("spatial", "spatialReference", app["spatial_reference"]),
@@ -598,6 +606,80 @@ class Image(View, BasePathMixin):
         if none_if_null(lambda: self.get_value("rasterScalingReference", return_path="frameInfo.fileId")) is not None:
             return True
         return self.is_raster_scaling_reference
+
+    # OFFSET COORDINATES
+
+    @property
+    def offset_coordinates(self):
+        """Whether the axes show offsets from a center instead of world coordinates.
+
+        Returns
+        -------
+        boolean
+            Whether offset coordinates are shown.
+        """
+        return self.get_value("isOffsetCoord")
+
+    @property
+    def offset_center(self):
+        """The center of the offset coordinates.
+
+        Returns
+        -------
+        tuple of two floats or None
+            The center, in image coordinates (pixels), or ``None`` if offset coordinates are not shown.
+        """
+        offset = self.session.get_value(f"frameMap[{self.image_id}]", return_path=["isOffsetCoord", "offsetCenter?"])
+        center = offset["offsetCenter"]
+        return (center["x"], center["y"]) if offset["isOffsetCoord"] and center is not None else None
+
+    @validate(Boolean(), NoneOr(Union(Coordinate(), SkyCoordParameter())), NoneOr(Coordinate()))
+    def set_offset_coordinates(self, enabled=True, x=None, y=None):
+        """Show offsets from a center on the axes, such as arcseconds from a source, or show world coordinates again.
+
+        This works like the offset switch in the GUI. Images which are spatially matched share the setting and the center.
+
+        The center is given like the position of :obj:`carta.view.View.set_center`: numbers are image coordinates, in pixels, and world coordinates can be strings with a unit, :obj:`carta.units.WorldValue` objects or astropy angle quantities, or a single astropy ``SkyCoord`` as *x*. Without a center, the previous center is kept, and the first time the center of the view is used, as in the GUI.
+
+        Parameters
+        ----------
+        enabled : {0}
+            Whether to show offset coordinates. The default is ``True``.
+        x : {1}
+            The X position of the center, or a ``SkyCoord``.
+        y : {2}
+            The Y position of the center. Omit it if *x* is a ``SkyCoord``.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the image has no valid WCS information, or is a PV, UV or swapped-axis image (the GUI also disables offset coordinates for these); if a center is given with *enabled* set to ``False``; or if the center is invalid as for :obj:`carta.view.View.set_center`.
+        CartaActionFailed
+            If the frontend does not accept the center.
+        """
+        if not enabled and (x is not None or y is not None):
+            raise CartaValidationFailed("A center can only be given when offset coordinates are enabled.")
+        state = self.session.get_value(
+            f"frameMap[{self.image_id}]",
+            return_path=["isOffsetCoord", "isValidWcs", "isPVImage", "isSwappedZ", "isUVImage"],
+        )
+        if enabled:
+            if not state["isValidWcs"]:
+                raise CartaValidationFailed("Offset coordinates need an image with valid WCS information.")
+            if state["isPVImage"] or state["isSwappedZ"] or state["isUVImage"]:
+                raise CartaValidationFailed("Offset coordinates are not available for PV, UV or swapped-axis images.")
+        if x is not None or y is not None:
+            center = _image_point(lambda: self, x, y, "set_offset_coordinates", "offset center")
+            accepted = self.call_action("setOffsetCenter", *center)
+            _check_accepted(
+                accepted,
+                self,
+                "setOffsetCenter",
+                center,
+                f"The frontend did not accept the offset center {center}. The image coordinates must be finite numbers.",
+            )
+        if state["isOffsetCoord"] != enabled:
+            self.call_action("toggleOffsetCoord")
 
     # NAVIGATION
 

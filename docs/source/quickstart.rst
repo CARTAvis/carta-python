@@ -408,6 +408,9 @@ Properties specific to individual images can be accessed through image objects:
     img.set_center(x/2, y/2)
     img.set_zoom_level(4)
 
+    # label the axes with offsets from a source position
+    img.set_offset_coordinates(True, "16h00m00s", "-30d00m00s")
+
     # change colormap
     img.raster.set_colormap(Colormap.VIRIDIS)
     # more advanced options
