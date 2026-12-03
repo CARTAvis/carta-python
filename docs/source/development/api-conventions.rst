@@ -8,8 +8,8 @@ The public API follows one rule for reading state:
   ``session.active_view`` and ``image.raster.colormap``.
 * Anything else is a method: a call which takes arguments, changes state in
   the frontend or the backend, starts a computation, or combines many values.
-  For example, ``session.images()``, ``session.ls(path)`` and
-  ``job.state()``.
+  For example, ``session.images()``, ``session.ls(path)``, ``job.state()``
+  and ``image.describe()``.
 
 Every setter has a matching property, so that a script can check what it
 set. A property returns the value in effect, which can differ from the value
@@ -27,6 +27,19 @@ Names
   only when the name without it would read as another kind of value:
   ``image.is_spatial_reference`` is a boolean, but
   ``session.spatial_reference`` is an image.
+
+Descriptions
+------------
+
+``Image.describe()``, ``ColorBlending.describe()`` and ``Session.describe()``
+return many properties at once, read in a few requests with list and dict
+return paths. A key of a description is the name of a property, and nested
+objects such as ``image.raster`` are nested dictionaries under the attribute
+name. A value is the value of the property converted to plain JSON: an enum
+member becomes its name, a named tuple becomes a dictionary, and other tuples
+become lists. A new property should be added to the description of its
+object, and the tests in ``tests/test_describe.py`` check that each value in a
+description is the value of its property.
 
 Exceptions
 ----------

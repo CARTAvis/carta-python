@@ -2,12 +2,15 @@
 
 from .constants import Colormap, ColormapSet, ImageType
 from .image import Image
-from .view import View
+from .view import View, ViewBounds
 from .util import (
     BasePathMixin,
+    CartaActionFailed,
+    CartaBadID,
     CartaScriptingException,
     CartaValidationFailed,
     Macro,
+    json_value,
 )
 from .validation import (
     Boolean,
@@ -415,6 +418,96 @@ class ColorBlending(View, BasePathMixin):
             The colormap set.
         """
         self.call_action("applyColormapSet", colormap_set)
+
+    # STATE
+
+    def describe(self):
+        """The current state of the color blending, in one dictionary.
+
+        The keys are the names of the properties of the color blending, such as ``"raster_visible"`` and ``"zoom_level"``. ``"is_active"`` shows whether the color blending is the active view, and ``"layers"`` lists the layers with the properties of :obj:`carta.color_blending.Layer`. The values are converted to plain JSON values in the same way as by :obj:`carta.image.Image.describe`.
+
+        This reads the whole state in three requests.
+
+        Returns
+        -------
+        dict
+            The state of the color blending.
+
+        Raises
+        ------
+        CartaBadID
+            If the color blending is no longer open.
+        """
+        blending, layers = self._values()
+        return json_value(self._state(blending, layers, self.session._app_state()))
+
+    def _values(self):
+        """Read the values of the color blending and of its layers."""
+        color_blending_id = self.color_blending_id
+        try:
+            blending = self.session.get_value(
+                f"imageViewConfigStore.colorBlendingImageMap[{color_blending_id}]",
+                return_path=[
+                    "id",
+                    "filename",
+                    "alpha",
+                    "isRasterVisible",
+                    "isContourVisible",
+                    "isVectorOverlayVisible",
+                    "frames[0].center",
+                    "frames[0].zoomLevel",
+                    "frames[0].spatialReference.zoomLevel?",
+                    "frames[0].requiredFrameView",
+                ],
+            )
+            layers = self.session.get_value(
+                f"imageViewConfigStore.colorBlendingImageMap[{color_blending_id}].frames",
+                return_path=[
+                    "frameInfo.fileId",
+                    "frameInfo.fileInfo.name",
+                    "renderConfig.colorMap",
+                    "renderConfig.isInverted",
+                ],
+            )
+        except CartaActionFailed as e:
+            if (e.frontend_message or "").startswith("Missing macro target"):
+                raise CartaBadID(f"No color blending with color_blending_id={color_blending_id} is open.") from e
+            raise
+        return blending, layers
+
+    @staticmethod
+    def _state(blending, layers, app):
+        """The values of the properties of a color blending, from the values read by :obj:`carta.color_blending.ColorBlending._values` and :obj:`carta.session.Session._app_state`."""
+        color_blending_id = blending["id"]
+        reference_zoom = blending["frames[0].spatialReference.zoomLevel"]
+        center = blending["frames[0].center"]
+        bounds = blending["frames[0].requiredFrameView"]
+        key = (ImageType.COLOR_BLENDING, color_blending_id)
+        return {
+            "color_blending_id": color_blending_id,
+            "view_index": app["view_indices"].get(key),
+            "file_name": blending["filename"],
+            "is_active": app["active_view"] == key,
+            "raster_visible": blending["isRasterVisible"],
+            "contour_visible": blending["isContourVisible"],
+            "vector_overlay_visible": blending["isVectorOverlayVisible"],
+            "center": (center["x"], center["y"]),
+            "zoom_level": blending["frames[0].zoomLevel"] if reference_zoom is None else reference_zoom,
+            "view_bounds": ViewBounds(bounds["xMin"], bounds["xMax"], bounds["yMin"], bounds["yMax"]),
+            "layers": [
+                {
+                    "layer_id": layer_id,
+                    "image_id": layer["frameInfo.fileId"],
+                    "file_name": layer["frameInfo.fileInfo.name"],
+                    "colormap": None
+                    if layer["renderConfig.colorMap"] == "custom"
+                    else Colormap(layer["renderConfig.colorMap"]),
+                    "colormap_inverted": layer["renderConfig.isInverted"],
+                    "alpha": blending["alpha"][layer_id],
+                }
+                for layer_id, layer in enumerate(layers)
+            ],
+        }
 
     # VISIBILITY
 

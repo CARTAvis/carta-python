@@ -1021,6 +1021,12 @@ def test_channel_and_polarization(image, get_value):
     assert image.polarization is Pol.Q
 
 
+@pytest.mark.parametrize("unit,expected", [("Jy/beam", "Jy/beam"), ("", None), (None, None)])
+def test_unit(image, get_value, unit, expected):
+    get_value.side_effect = values({"requiredUnit": unit})
+    assert image.unit == expected
+
+
 def test_polarization_is_none_without_polarization_axis(image, get_value):
     get_value.side_effect = values({"requiredPolarization": None})
     assert image.polarization is None

@@ -148,6 +148,32 @@ class VectorOverlay(BasePathMixin):
 
             self.call_action("setVectorOverlayConfiguration", *args)
 
+    @staticmethod
+    def _state(values):
+        """The values of the properties, from the frontend values with the same keys as the paths the properties read."""
+        colormap_enabled = values["isColormapEnabled"]
+        return {
+            "applied": values["isEnabled"],
+            "angular_source": VectorOverlaySource(values["angularSource"]),
+            "intensity_source": VectorOverlaySource(values["intensitySource"]),
+            "pixel_averaging": values["pixelAveraging"],
+            "fractional_intensity": values["isFractionalIntensity"],
+            "threshold": values["threshold"] if values["isThresholdEnabled"] else None,
+            "threshold_option": Polarization(values["thresholdOption"]),
+            "debiasing": (values["qError"], values["uError"]) if values["isDebiasing"] else None,
+            "intensity_range": tuple(
+                Auto.AUTO if values[key] is None else values[key] for key in ("intensityMin", "intensityMax")
+            ),
+            "length_range": (values["lengthMin"], values["lengthMax"]),
+            "rotation_offset": values["rotationOffset"],
+            "thickness": values["thickness"],
+            "color": None if colormap_enabled else rgba_hex(values["color"]),
+            "colormap": Colormap(values["colormap"]) if colormap_enabled else None,
+            "bias": values["colormapBias"],
+            "contrast": values["colormapContrast"],
+            "visible": values["isVisible"],
+        }
+
     @property
     def applied(self):
         """Whether the vector overlay has been applied.

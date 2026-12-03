@@ -59,6 +59,24 @@ class Contours(BasePathMixin):
                 smoothing_factor = self.macro("", "smoothingFactor")
             self.call_action("setContourConfiguration", levels, smoothing_mode, smoothing_factor)
 
+    @staticmethod
+    def _state(values):
+        """The values of the properties, from the frontend values with the same keys as the paths the properties read."""
+        colormap_enabled = values["isColormapEnabled"]
+        return {
+            "applied": values["isEnabled"],
+            "levels": values["levels"],
+            "smoothing_mode": SmoothingMode(values["smoothingMode"]),
+            "smoothing_factor": values["smoothingFactor"],
+            "dash_mode": ContourDashMode(values["dashMode"]),
+            "thickness": values["thickness"],
+            "color": None if colormap_enabled else rgba_hex(values["color"]),
+            "colormap": Colormap(values["colormap"]) if colormap_enabled else None,
+            "bias": values["colormapBias"],
+            "contrast": values["colormapContrast"],
+            "visible": values["isVisible"],
+        }
+
     @property
     def applied(self):
         """Whether contours have been applied.

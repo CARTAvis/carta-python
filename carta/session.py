@@ -35,6 +35,7 @@ from .error_messages import (
 )
 from .util import (
     Macro,
+    json_value,
     none_if_null,
     split_action_path,
     CartaActionFailed,
@@ -1452,6 +1453,200 @@ class Session:
         self.call_action("preferenceStore.setPreference", "imagePanelRows", rows)
         self.call_action("preferenceStore.setPreference", "imagePanelColumns", columns)
         self.call_action("preferenceStore.setPreference", "imagePanelMode", grid_mode)
+
+    # STATE
+
+    @validate(Boolean())
+    def describe(self, details=False):
+        """The current state of the session, in one dictionary.
+
+        By default this is a summary: the open images and color blendings with their IDs, view indices and file names, the active view, the spatial, spectral and raster scaling references (image IDs), and the properties of the viewer, such as ``"viewer_grid"`` and ``"cursor"``. With *details*, each image and color blending is described in full, as by :obj:`carta.image.Image.describe` and :obj:`carta.color_blending.ColorBlending.describe`. The values are converted to plain JSON values in the same way.
+
+        The current directory is left out, because reading it changes the file list in the frontend's file browser; use :obj:`carta.session.Session.pwd`.
+
+        This reads the summary, or the details of all the images, in three requests, and one more for each color blending with *details*.
+
+        Parameters
+        ----------
+        details : {0}
+            Whether to describe each image and color blending in full. The default is ``False``.
+
+        Returns
+        -------
+        dict
+            The state of the session.
+        """
+        app = self._app_state()
+        if details:
+            images = [Image._state(frame, app) for frame in self._frame_states()]
+        else:
+            images = [
+                {
+                    "image_id": frame["frameInfo.fileId"],
+                    "view_index": app["view_indices"].get((ImageType.FRAME, frame["frameInfo.fileId"])),
+                    "file_name": frame["frameInfo.fileInfo.name"],
+                }
+                for frame in self.get_value("frames", return_path=["frameInfo.fileId", "frameInfo.fileInfo.name"])
+            ]
+
+        blendings = self.get_value("imageViewConfigStore.colorBlendingImageMap", return_path=["id", "filename"])
+        color_blendings = []
+        for blending in sorted(blendings.values(), key=lambda value: value["id"]):
+            if details:
+                values, layers = ColorBlending(self, blending["id"])._values()
+                color_blendings.append(ColorBlending._state(values, layers, app))
+            else:
+                color_blendings.append(
+                    {
+                        "color_blending_id": blending["id"],
+                        "view_index": app["view_indices"].get((ImageType.COLOR_BLENDING, blending["id"])),
+                        "file_name": blending["filename"],
+                    }
+                )
+
+        active = app["active_view"]
+        state = {
+            "images": images,
+            "color_blendings": color_blendings,
+            "active_view": None if active is None else {"type": active[0], "id": active[1]},
+            "spatial_reference": app["spatial_reference"],
+            "spectral_reference": app["spectral_reference"],
+            "raster_scaling_reference": app["raster_scaling_reference"],
+            "viewer_mode": app["viewer_mode"],
+            "viewer_grid": app["viewer_grid"],
+            "cursor": app["cursor"],
+            "view_size": app["view_size"],
+            "device_pixel_ratio": app["device_pixel_ratio"],
+        }
+        return json_value(state)
+
+    def _frame_states(self, image_id=None):
+        """Read the values which :obj:`carta.image.Image.describe` needs from one image, or from all images if *image_id* is ``None``.
+
+        Returns a dictionary keyed by the frontend paths, or a list of them.
+        """
+        path = "frames" if image_id is None else f"frameMap[{image_id}]"
+        try:
+            return self.get_value(
+                path,
+                return_path=[
+                    "frameInfo.fileId",
+                    "frameInfo.fileInfo.name",
+                    "frameInfo.directory",
+                    "frameInfo.fileInfoExtended.width",
+                    "frameInfo.fileInfoExtended.height",
+                    "frameInfo.fileInfoExtended.depth",
+                    "frameInfo.fileInfoExtended.stokes",
+                    "frameInfo.fileInfoExtended.dimensions",
+                    "requiredUnit",
+                    "requiredChannel",
+                    "requiredPolarization",
+                    "spectralSystem",
+                    "spectralType",
+                    "spectralUnit",
+                    "isValidWcs",
+                    "isPVImage",
+                    "center",
+                    "zoomLevel",
+                    "requiredFrameView",
+                    "spatialReference.zoomLevel?",
+                    "spatialReference.frameInfo.fileId?",
+                    "spectralReference.frameInfo.fileId?",
+                    "rasterScalingReference.frameInfo.fileId?",
+                    "renderConfig.colorMap",
+                    "renderConfig.isInverted",
+                    "renderConfig.scaling",
+                    "renderConfig.alpha",
+                    "renderConfig.gamma",
+                    "renderConfig.scaleMinVal",
+                    "renderConfig.scaleMaxVal",
+                    "renderConfig.selectedPercentileVal",
+                    "renderConfig.bias",
+                    "renderConfig.contrast",
+                    "renderConfig.isVisible",
+                    "contourConfig.isEnabled",
+                    "contourConfig.levels",
+                    "contourConfig.smoothingMode",
+                    "contourConfig.smoothingFactor",
+                    "contourConfig.dashMode",
+                    "contourConfig.thickness",
+                    "contourConfig.isColormapEnabled",
+                    "contourConfig.color",
+                    "contourConfig.colormap",
+                    "contourConfig.colormapBias",
+                    "contourConfig.colormapContrast",
+                    "contourConfig.isVisible",
+                    "vectorOverlayConfig.isEnabled",
+                    "vectorOverlayConfig.angularSource",
+                    "vectorOverlayConfig.intensitySource",
+                    "vectorOverlayConfig.pixelAveraging",
+                    "vectorOverlayConfig.isFractionalIntensity",
+                    "vectorOverlayConfig.isThresholdEnabled",
+                    "vectorOverlayConfig.threshold",
+                    "vectorOverlayConfig.thresholdOption",
+                    "vectorOverlayConfig.isDebiasing",
+                    "vectorOverlayConfig.qError",
+                    "vectorOverlayConfig.uError",
+                    "vectorOverlayConfig.intensityMin",
+                    "vectorOverlayConfig.intensityMax",
+                    "vectorOverlayConfig.lengthMin",
+                    "vectorOverlayConfig.lengthMax",
+                    "vectorOverlayConfig.rotationOffset",
+                    "vectorOverlayConfig.thickness",
+                    "vectorOverlayConfig.isColormapEnabled",
+                    "vectorOverlayConfig.color",
+                    "vectorOverlayConfig.colormap",
+                    "vectorOverlayConfig.colormapBias",
+                    "vectorOverlayConfig.colormapContrast",
+                    "vectorOverlayConfig.isVisible",
+                ],
+            )
+        except CartaActionFailed as e:
+            if image_id is not None and (e.frontend_message or "").startswith("Missing macro target"):
+                raise CartaBadID(f"No image with image_id={image_id} is open.") from e
+            raise
+
+    def _app_state(self):
+        """Read the session-wide values which the ``describe`` methods need, in one request.
+
+        Returns a dictionary with the active view as a tuple of its type and ID (or ``None``), the view index of each view keyed by the same tuple, the reference image IDs, and the values of the viewer properties.
+        """
+        values = self.get_value(
+            "@app",
+            return_path={
+                "active_type": "activeImage.type?",
+                "active_id": "activeImage.store.id?",
+                "views": "imageViewConfigStore.imageListSummary",
+                "spatial_reference": "spatialReference.frameInfo.fileId?",
+                "spectral_reference": "spectralReference.frameInfo.fileId?",
+                "raster_scaling_reference": "rasterScalingReference.frameInfo.fileId?",
+                "panel_mode": "imageViewConfigStore.imagePanelMode",
+                "rows": "preferenceStore.imagePanelRows",
+                "columns": "preferenceStore.imagePanelColumns",
+                "grid_mode": "preferenceStore.imagePanelMode",
+                "cursor": "activeFrame.cursorInfo.posImageSpace?",
+                "view_width": "fullViewWidth",
+                "view_height": "fullViewHeight",
+                "pixel_ratio": "pixelRatio",
+                "image_ratio": "imageRatio",
+            },
+        )
+        active_type = values["active_type"]
+        cursor = values["cursor"]
+        return {
+            "active_view": None if active_type is None else (ImageType(active_type), values["active_id"]),
+            "view_indices": {
+                (ImageType(view["type"]), view["id"]): index for index, view in enumerate(values["views"])
+            },
+            "spatial_reference": values["spatial_reference"],
+            "spectral_reference": values["spectral_reference"],
+            "raster_scaling_reference": values["raster_scaling_reference"],
+            "viewer_mode": PanelMode.SINGLE if values["panel_mode"] == GridMode.NONE else PanelMode.MULTIPLE,
+            "viewer_grid": (values["rows"], values["columns"], GridMode(values["grid_mode"])),
+            "cursor": None if cursor is None else (cursor["x"], cursor["y"]),
+            "view_size": (values["view_width"], values["view_height"]),
+            "device_pixel_ratio": values["pixel_ratio"] / values["image_ratio"],
+        }
 
     # PROFILES (TODO)
 

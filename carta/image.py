@@ -16,12 +16,14 @@ from .constants import (
     SpectralType,
     SpectralUnit,
 )
-from .view import View
+from .view import View, ViewBounds
 from .export import _check_output_directory
 from .util import (
     Macro,
     cached,
+    json_value,
     none_if_null,
+    sub_values,
     BasePathMixin,
     CartaScriptingException,
     CartaValidationFailed,
@@ -321,6 +323,91 @@ class Image(View, BasePathMixin):
             The available polarizations.
         """
         return [Polarization(p) for p in self.get_value("polarizations")]
+
+    @property
+    def unit(self):
+        """The unit of the pixel values for the current polarization.
+
+        This is the unit of :obj:`carta.raster.Raster.clip` and :obj:`carta.contours.Contours.levels`. Computed polarizations have their own units, such as ``"degree"`` for the polarization angle.
+
+        Returns
+        -------
+        string or None
+            The unit, or ``None`` if the image has none.
+        """
+        return self.get_value("requiredUnit") or None
+
+    # STATE
+
+    def describe(self):
+        """The current state of the image, in one dictionary.
+
+        The keys are the names of the properties of the image, such as ``"channel"`` and ``"zoom_level"``, and of its :obj:`carta.image.Image.raster`, :obj:`carta.image.Image.contours` and :obj:`carta.image.Image.vectors` objects, which are nested under ``"raster"``, ``"contours"`` and ``"vectors"``. ``"is_active"`` shows whether the image is the active view. The values are those of the properties, converted to plain JSON values: an enum member becomes its name, such as ``"LOG"`` for :obj:`carta.constants.Scaling.LOG`, a named tuple becomes a dictionary, and other tuples become lists. The header and the lists of supported values are left out.
+
+        This reads the whole state in two requests.
+
+        Returns
+        -------
+        dict
+            The state of the image.
+
+        Raises
+        ------
+        CartaBadID
+            If the image is no longer open.
+        """
+        frame = self.session._frame_states(self.image_id)
+        return json_value(self._state(frame, self.session._app_state()))
+
+    @staticmethod
+    def _state(frame, app):
+        """The values of the properties of an image, from the values read by :obj:`carta.session.Session._frame_states` and :obj:`carta.session.Session._app_state`."""
+        image_id = frame["frameInfo.fileId"]
+        ndim = frame["frameInfo.fileInfoExtended.dimensions"]
+        sizes = [frame[f"frameInfo.fileInfoExtended.{key}"] for key in ("width", "height", "depth", "stokes")]
+        polarization = frame["requiredPolarization"]
+        spectral_system = frame["spectralSystem"]
+        spectral_type = frame["spectralType"]
+        spectral_unit = frame["spectralUnit"]
+        reference_zoom = frame["spatialReference.zoomLevel"]
+        bounds = frame["requiredFrameView"]
+        active = app["active_view"]
+
+        state = {
+            "image_id": image_id,
+            "view_index": app["view_indices"].get((ImageType.FRAME, image_id)),
+            "file_name": frame["frameInfo.fileInfo.name"],
+            "directory": frame["frameInfo.directory"],
+            "shape": list(reversed(sizes[:ndim])),
+            "unit": frame["requiredUnit"] or None,
+            "is_active": active is not None and active == (ImageType.FRAME, image_id),
+            "channel": frame["requiredChannel"],
+            "polarization": None if polarization is None else Polarization(polarization),
+            "spectral_system": SpectralSystem(spectral_system) if spectral_system else None,
+            "spectral_coordinate": (
+                (SpectralType(spectral_type), SpectralUnit(spectral_unit) if spectral_unit else None)
+                if spectral_type
+                else None
+            ),
+            "valid_wcs": frame["isValidWcs"],
+            "is_pv": frame["isPVImage"],
+            "center": (frame["center"]["x"], frame["center"]["y"]),
+            "zoom_level": frame["zoomLevel"] if reference_zoom is None else reference_zoom,
+            "view_bounds": ViewBounds(bounds["xMin"], bounds["xMax"], bounds["yMin"], bounds["yMax"]),
+        }
+        for name, path, reference in (
+            ("spatial", "spatialReference", app["spatial_reference"]),
+            ("spectral", "spectralReference", app["spectral_reference"]),
+            ("raster_scaling", "rasterScalingReference", app["raster_scaling_reference"]),
+        ):
+            is_reference = reference == image_id
+            state[f"is_{name}_reference"] = is_reference
+            state[f"{name}_matching"] = is_reference or frame[f"{path}.frameInfo.fileId"] is not None
+
+        state["raster"] = Raster._state(sub_values(frame, "renderConfig."))
+        state["contours"] = Contours._state(sub_values(frame, "contourConfig."))
+        state["vectors"] = VectorOverlay._state(sub_values(frame, "vectorOverlayConfig."))
+        return state
 
     # SELECTION
 
