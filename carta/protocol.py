@@ -249,8 +249,12 @@ class Protocol:
         self._requests_session.close()
 
     def cookie(self):
-        """The refresh token in the form of a cookie."""
-        return self.refresh_token.as_cookie(self.domain)
+        """The controller login in the form of a cookie for the controller's host, as the controller sets it."""
+        refresh_url = auth._refresh_url(self._requests_session, self.base_url)
+        return self.refresh_token.as_cookie(
+            path=urllib.parse.urlsplit(refresh_url).path or "/",
+            secure=self.base_url.startswith("https://"),
+        )
 
     def _use_controller_login(self, token, stored):
         """Enable controller authentication with a login, and request the first access token."""

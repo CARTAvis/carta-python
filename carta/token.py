@@ -165,26 +165,36 @@ class ControllerToken(Token):
                 f.truncate()
             f.write(self.string.strip())
 
-    def as_cookie(self, domain):
-        """Create the controller's login cookie from this token.
+    def as_cookie(self, domain=None, path="/", secure=False):
+        """Create the controller's login cookie from this token, in the form which Selenium accepts.
 
-        The token string is used as the cookie value as it is.
+        The token string is used as the cookie value as it is. Like the cookie which the controller sets, the cookie cannot be read by scripts and is not sent with requests from other sites.
 
         Parameters
         ----------
-        domain : string
-            The domain to use in the cookie.
+        domain : string, optional
+            The domain of the cookie, without a port. By default the cookie belongs only to the host of the page which is open, as the controller's cookie does.
+        path : string, optional
+            The path of the cookie. The controller uses the path of its login renewal address.
+        secure : boolean, optional
+            Send the cookie only over HTTPS.
 
         Returns
         -------
         dict
-            The cookie as a dictionary of string keys and values.
+            The cookie as a dictionary.
         """
-        return {
+        cookie = {
             "name": "Refresh-Token",
             "value": self.string,
-            "domain": domain,
+            "path": path,
+            "httpOnly": True,
+            "secure": bool(secure),
+            "sameSite": "Strict",
         }
+        if domain is not None:
+            cookie["domain"] = domain
+        return cookie
 
 
 class _OptionalToken(Parameter):

@@ -771,14 +771,29 @@ def _wait_for_login(process, profile_dir, host, timeout, finished=None):
     """
     deadline = time.monotonic() + timeout
     while process.poll() is None:
-        if finished is not None and finished.is_set():
-            return "finished"
         if _cookie_database_has_login(profile_dir, host):
             return "cookie"
+        if finished is not None and finished.is_set():
+            return _wait_for_saved_login(process, profile_dir, host)
         if time.monotonic() > deadline:
             return "timeout"
         time.sleep(_POLL_INTERVAL)
     return "closed"
+
+
+# Chrome writes cookies to the profile about every 30 seconds, and may not write them when it is stopped.
+_SAVE_WAIT = 60
+
+
+def _wait_for_saved_login(process, profile_dir, host):
+    """After the user said that the login is finished, wait until Chrome has saved the login cookie."""
+    logger.info("Waiting for Chrome to save the login, for up to a minute.")
+    deadline = time.monotonic() + _SAVE_WAIT
+    while process.poll() is None and time.monotonic() <= deadline:
+        if _cookie_database_has_login(profile_dir, host):
+            return "cookie"
+        time.sleep(_POLL_INTERVAL)
+    return "finished"
 
 
 def _read_profile_cookie(profile_dir, host, path, browser_path, driver_path):

@@ -734,21 +734,24 @@ def test_login_ends_when_enter_is_pressed(display, chrome, check):
 
     finished = threading.Event()
     finished.set()
-    chrome.in_database = []
+    # Chrome saves the cookie a little after Enter is pressed, so it is waited for before Chrome is stopped.
+    chrome.in_database = [False, False, False, True]
 
     result = auth._browser_login(URL, 600, None, None, finished)
 
     assert chrome.process.terminated
     assert result.valid
-    chrome.database.assert_not_called()
+    assert chrome.database.call_count == 4
 
 
-def test_login_with_enter_pressed_too_early(display, chrome, check):
+def test_login_with_enter_pressed_too_early(display, chrome, check, mocker):
     import threading
 
     finished = threading.Event()
     finished.set()
     chrome.cookie = None
+    chrome.in_database = [False] * 10
+    mocker.patch("carta.auth.time.monotonic", side_effect=[0, 0, 1, 30, 61])
 
     with pytest.raises(CartaLoginFailed, match="when Enter was pressed"):
         auth._browser_login(URL, 600, None, None, finished)

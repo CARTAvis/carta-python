@@ -46,7 +46,8 @@ def _login(args):
         finished = _enter_pressed() if sys.stdin.isatty() else None
         if finished is not None:
             message = (
-                "When you can see CARTA, press Enter here, or wait until Chrome closes (up to about half a minute)."
+                "When you can see CARTA, press Enter here, or wait until Chrome closes (up to about half a minute). "
+                "After Enter, Chrome closes when it has saved the login, within a minute."
             )
         else:
             message = "Chrome closes when the login is stored, up to about half a minute after you can see CARTA."

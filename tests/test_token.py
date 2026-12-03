@@ -31,7 +31,14 @@ def test_controller_token_is_opaque(string):
     token = ControllerToken(string)
 
     assert token.string == string
-    assert token.as_cookie("example.org") == {"name": "Refresh-Token", "value": string, "domain": "example.org"}
+    cookie = {"name": "Refresh-Token", "value": string, "httpOnly": True, "sameSite": "Strict"}
+    assert token.as_cookie() == {**cookie, "path": "/", "secure": False}
+    assert token.as_cookie("example.org", "/api/auth/refresh", secure=True) == {
+        **cookie,
+        "domain": "example.org",
+        "path": "/api/auth/refresh",
+        "secure": True,
+    }
     for removed in ("expires", "username", "refresh", "scripting", "valid"):
         assert not hasattr(token, removed)
 

@@ -418,6 +418,25 @@ def test_controller_login_is_sent_as_cookie(requests_session):
     assert json.loads(call.kwargs["data"]) == {"scripting": True}
 
 
+@pytest.mark.parametrize(
+    "url, secure",
+    [("http://localhost:8001", False), ("https://carta.example.org:8443/carta", True)],
+)
+def test_controller_login_cookie_for_the_browser(requests_session, url, secure):
+    requests_session.post.return_value = access_response()
+    requests_session.get.return_value = json_response(
+        {"apiAddress": "/carta/api", "tokenRefreshAddress": "/carta/api/auth/refresh"}
+    )
+
+    cookie = Protocol(url, ControllerToken("opaque-login")).cookie()
+
+    # Without a domain the cookie belongs to the page's host; a domain with a port would be refused by the browser.
+    assert "domain" not in cookie
+    assert cookie["path"] == "/carta/api/auth/refresh"
+    assert cookie["secure"] is secure
+    assert cookie["value"] == "opaque-login"
+
+
 def test_stored_login_is_used_without_a_token(requests_session):
     auth._save_login(FRONTEND_URL, "stored-login")
     requests_session.post.side_effect = [access_response("access"), json_response({"success": True})]
