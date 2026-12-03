@@ -7,10 +7,11 @@ can share a common protocol without one having to import the other.
 
 import math
 from abc import ABC, abstractmethod
+from typing import NamedTuple
 
 from .constants import ImageType, SpatialAxis
 from .units import AngularSize, angular_size_arcsec, is_skycoord
-from .util import CartaActionFailed, CartaValidationFailed
+from .util import CartaActionFailed, CartaValidationFailed, none_if_null
 from .validation import Boolean, Constant, Coordinate, NoneOr, Number, Size, SkyCoordParameter, Union, validate
 
 
@@ -21,6 +22,22 @@ def _check_accepted(accepted, image, action, parameters, message):
     """
     if accepted is False:
         raise CartaActionFailed(message, path=f"{image._base_path}.{action}", parameters=parameters)
+
+
+class ViewBounds(NamedTuple):
+    """The area of an image which the view shows, in image coordinates (pixels).
+
+    The area can extend beyond the image.
+    """
+
+    x_min: float
+    """The left edge."""
+    x_max: float
+    """The right edge."""
+    y_min: float
+    """The bottom edge."""
+    y_max: float
+    """The top edge."""
 
 
 class View(ABC):
@@ -208,6 +225,51 @@ class View(ABC):
                 (str(angular_size),),
                 "The frontend could not zoom to this angular size.",
             )
+
+    @property
+    def center(self):
+        """The center of the view.
+
+        For a color blending, this is the center on its base image.
+
+        Returns
+        -------
+        tuple of two floats
+            The center, in image coordinates (pixels). Convert it with :obj:`carta.image.Image.to_world_coordinate_points` for world coordinates.
+        """
+        image = self._navigation_image
+        center = image.get_value("center")
+        return center["x"], center["y"]
+
+    @property
+    def zoom_level(self):
+        """The zoom level.
+
+        For a spatially matched image, this is the zoom level of its spatial reference, which :obj:`carta.view.View.set_zoom_level` sets. For an image with separate zoom levels for the two axes, such as a position-velocity image, it is the larger of the two. For a color blending, it is the zoom level of its base image.
+
+        Returns
+        -------
+        float
+            The zoom level.
+        """
+        image = self._navigation_image
+        reference_zoom = none_if_null(lambda: image.get_value("spatialReference", return_path="zoomLevel"))
+        return image.get_value("zoomLevel") if reference_zoom is None else reference_zoom
+
+    @property
+    def view_bounds(self):
+        """The area of the image which the view shows.
+
+        For a color blending, this is the area of its base image. Convert the corners with :obj:`carta.image.Image.to_world_coordinate_points` for world coordinates.
+
+        Returns
+        -------
+        :obj:`carta.view.ViewBounds`
+            The edges of the area, in image coordinates (pixels).
+        """
+        image = self._navigation_image
+        bounds = image.get_value("requiredFrameView")
+        return ViewBounds(bounds["xMin"], bounds["xMax"], bounds["yMin"], bounds["yMax"])
 
     @validate(Number(), Boolean())
     def set_zoom_level(self, zoom, absolute=True):

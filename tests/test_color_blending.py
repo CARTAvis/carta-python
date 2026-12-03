@@ -737,3 +737,11 @@ def test_color_blending_toggle_visibility_noop(
 def test_color_blending_close(session, color_blending, session_call_action):
     color_blending.close()
     session_call_action.assert_called_with("imageViewConfigStore.removeColorBlending", color_blending._frame)
+
+
+def test_navigation_getters_read_the_base_image(color_blending, mocker):
+    base = Image(color_blending.session, 3)
+    mocker.patch.object(ColorBlending, "_navigation_image", new_callable=mocker.PropertyMock, return_value=base)
+    get_value = mocker.patch.object(base, "get_value", return_value={"x": 1, "y": 2})
+    assert color_blending.center == (1, 2)
+    get_value.assert_called_with("center")
