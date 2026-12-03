@@ -124,6 +124,15 @@ What's new in 2.0
   a high-resolution screen, exported images are half as wide and high as in
   1.x; use ``device_scale_factor=2`` or ``export_png(..., scale=2)`` for the
   old size. Use ``software_rendering=True`` on a server without a GPU.
+* Controllers can be used with every login method, including Google and
+  other single sign-on providers. ``carta-python auth login URL`` or
+  :obj:`carta.auth.login` stores your controller login, and
+  ``Session.interact`` and ``Session.create`` use it when no token is given.
+  See :ref:`controller-logins` below.
+* **Breaking:** :obj:`carta.token.ControllerToken` is an opaque string. Its
+  ``expires``, ``username``, ``refresh`` and ``scripting`` properties and
+  its ``valid()`` method were removed, and ``Protocol.check_refresh_token``
+  was removed. ``Protocol.request_refresh_token`` is deprecated.
 
 The sections below explain how to update a 1.x script.
 
@@ -284,6 +293,10 @@ be removed in 3.0.
      - ``session.export_png(file_name, background=background_color)``
    * - ``session.wcs.set_view_area(width, height)``
      - ``session.set_view_size(width, height)``
+   * - ``Protocol.request_refresh_token(url, username, path)``
+     - ``carta.auth.login(url)`` or
+       ``carta.auth.login_with_password(url, username)``; see
+       :ref:`controller-logins`
 
 Before:
 
@@ -316,6 +329,65 @@ errors:
 .. code-block:: shell
 
     python -W error::DeprecationWarning your_script.py
+
+.. _controller-logins:
+
+Controller logins
+-----------------
+
+In 1.x, a script signed in to a controller with a username and password,
+which worked only with local (PAM or LDAP) authentication, and saved the
+result to a file which it loaded for every session. In 2.0, carta-python
+stores your own controller login, with any login method that the controller
+uses, and the session creation methods find it by the URL.
+
+Before:
+
+.. code-block:: python
+
+    from carta import Session, ControllerToken
+    from carta.protocol import Protocol
+
+    Protocol.request_refresh_token("https://carta.example.org/", "USERNAME", "path/to/token")
+    session = Session.interact(
+        "https://carta.example.org/", 123456, ControllerToken.from_file("path/to/token")
+    )
+
+After, log in once:
+
+.. code-block:: shell
+
+    carta-python auth login https://carta.example.org/
+
+and then:
+
+.. code-block:: python
+
+    from carta import Session
+
+    session = Session.interact("https://carta.example.org/", 123456)
+
+See :ref:`controller-login` in the quick start for notebooks on a server
+without a display, and for logging in with a username and password. The
+stored login gives a script the same access as your controller login; treat
+it like a password.
+
+* A ``ControllerToken`` passed explicitly, for example one loaded with
+  ``ControllerToken.from_file``, still works. carta-python does not decode
+  it, so it no longer raises ``CartaBadToken`` for a login cookie which is
+  not a readable JWT, and it does not check the expiry date itself: the
+  controller decides whether the login is still valid, and a login which it
+  does not accept raises :obj:`carta.util.CartaBadToken`.
+* If no token is given and the URL contains none, the login in the
+  ``CARTA_REFRESH_TOKEN`` environment variable is used, and otherwise the
+  login stored for that URL. In 1.x this raised ``CartaBadToken``; it still
+  does if no login is found.
+* Access tokens are renewed automatically when they are about to expire, and
+  once more if the controller refuses one. If the controller sends an
+  updated login, a stored login is updated as well.
+* ``Protocol.request_refresh_token`` gives a ``DeprecationWarning``. A wrong
+  username or password raises :obj:`carta.util.CartaLoginFailed` (it was
+  ``CartaRequestFailed``).
 
 Exceptions
 ----------
