@@ -180,9 +180,13 @@ On your own computer, run this in a shell or in a Python session or Jupyter note
 
             carta.auth.login("https://carta.example.org/")
 
-Chrome opens the controller with a separate, temporary profile. It is started as an ordinary browser, not under automation, because Google and other identity providers refuse to sign in in a browser which a program controls. Sign in as you usually do, with a username and password, Google or your institution's single sign-on. Chrome closes by itself when the login is saved, which can take up to about half a minute after you see CARTA; you can also quit Chrome yourself once you see CARTA (on macOS with Chrome ▸ Quit, because closing the window leaves Chrome running), or, with ``carta-python auth login`` in a terminal, press Enter there. No key press is needed. If you quit Chrome before you have signed in, nothing is stored.
+Chrome opens the controller with a separate profile, which carta-python keeps in its configuration directory. It is started as an ordinary browser, not under automation, because Google and other identity providers refuse to sign in in a browser which a program controls. Sign in as you usually do, with a username and password, Google or your institution's single sign-on. Chrome closes by itself when the login is saved, which can take up to about half a minute after you see CARTA; you can also quit Chrome yourself once you see CARTA (on macOS with Chrome ▸ Quit, because closing the window leaves Chrome running), or, with ``carta-python auth login`` in a terminal, press Enter there. No key press is needed. If you quit Chrome before you have signed in, nothing is stored.
 
-The login is stored in the system keyring if the optional ``keyring`` package is installed (``pip install "carta-python[keyring]"``) and a keyring is available, and otherwise in a file in your user configuration directory which only your account can read. carta-python exchanges it for short-lived access tokens and renews them automatically. You have to log in again when the controller ends the login. How long a login lasts depends on the controller and its login method: with a username and password or Google, it usually lasts a fixed time from when you signed in, such as a week; with single sign-on (OIDC), it can end after a period without use, often less than an hour, unless a script keeps using it.
+The profile keeps your sign-in with Google or your single sign-on provider, so the next time you log in you only have to choose your account. The controller login itself is removed from the profile and kept only in the store described below. On a shared computer, use ``carta-python auth login --temporary-profile URL`` (``temporary_profile=True`` in Python), which deletes the profile afterwards, or delete the kept profile with ``carta-python auth clear-browser`` (:obj:`carta.auth.clear_browser_profile`).
+
+Every login method of the controller works except an external login service, where another server handles logins for the controller; carta-python reports this before Chrome opens.
+
+The login is stored in the system keyring if the optional ``keyring`` package is installed (``pip install "carta-python[keyring]"``) and a keyring is available, and otherwise in a file in your user configuration directory which only your account can read. carta-python exchanges it for short-lived access tokens and renews them automatically. You have to log in again when the controller ends the login. How long a login lasts depends on the controller and its login method: with a username and password or Google, it usually lasts a fixed time from when you signed in, such as a week; with single sign-on (OIDC), it can end after a period without use, often less than an hour, unless a script keeps using it. With OIDC, each renewal extends the login, so the expiry time that ``carta-python auth status`` shows moves forward while you use it.
 
 .. warning::
 
@@ -195,7 +199,7 @@ To see or remove stored logins:
     carta-python auth status
     carta-python auth logout https://carta.example.org/
 
-The same is available as :obj:`carta.auth.status` and :obj:`carta.auth.logout`. If the ``carta-python`` command is not on your ``PATH``, use ``python -m carta`` instead, for example ``python -m carta auth status``.
+The same is available as :obj:`carta.auth.status` and :obj:`carta.auth.logout`. Logging out removes the stored login only; to also forget your Google or single sign-on sign-in on this computer, run ``carta-python auth clear-browser``. If the ``carta-python`` command is not on your ``PATH``, use ``python -m carta`` instead, for example ``python -m carta auth status``.
 
 Notebooks on a server
 ^^^^^^^^^^^^^^^^^^^^^

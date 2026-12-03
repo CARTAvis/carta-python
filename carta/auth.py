@@ -1,6 +1,6 @@
 """This module stores the user's login to a CARTA controller, so that scripts can use the controller without a password.
 
-:obj:`carta.auth.login` opens Chrome with a separate, temporary profile, as an ordinary browser rather than under automation, so that Google and other identity providers allow the sign-in. You sign in to the controller with its usual login method (a username and password, Google or another single sign-on provider), and carta-python stores the login cookie that the controller sets. Login finishes on its own when Chrome has saved the cookie or when you quit Chrome, so it also works in a Jupyter notebook.
+:obj:`carta.auth.login` opens Chrome with a separate profile, as an ordinary browser rather than under automation, so that Google and other identity providers allow the sign-in. You sign in to the controller with its usual login method (a username and password, Google or another single sign-on provider), and carta-python stores the login cookie that the controller sets. Login finishes on its own when Chrome has saved the cookie or when you quit Chrome, so it also works in a Jupyter notebook. The profile is kept between logins, so that your sign-in with the identity provider is remembered; :obj:`carta.auth.clear_browser_profile` deletes it. A controller which uses an external login service is not supported.
 
 The stored login is kept in the system keyring if the optional ``keyring`` package is installed and a keyring is available (install ``carta-python[keyring]``), and otherwise in a file which only your user account can read. :obj:`carta.session.Session.interact` and :obj:`carta.session.Session.create` use it when no token is given. carta-python exchanges it for short-lived access tokens, renews them when they expire, and stores the updated cookie when the controller sends a new one.
 
@@ -14,10 +14,11 @@ The same functions are available on the command line through the ``carta-python`
     carta-python auth export https://carta.example.org/
     carta-python auth import
     carta-python auth logout https://carta.example.org/
+    carta-python auth clear-browser
 
 Where Python runs without a display, such as on JupyterHub or a cluster, Chrome cannot be shown to you. Log in on your own computer, export the login with :obj:`carta.auth.export_login` (``carta-python auth export URL``), and import it with :obj:`carta.auth.import_login` (``carta-python auth import``). You can also set the ``CARTA_REFRESH_TOKEN`` environment variable to an exported login, which is used only for its own controller, or use :obj:`carta.auth.login_with_password` on a controller which uses local (PAM or LDAP) authentication. A bare login cookie in the environment variable is sent to every controller URL which is used without a token.
 
-How long a login lasts depends on the controller. With single sign-on (OIDC), a login can end after a period without use, and the controller replaces the cookie each time it is renewed; a stored login is updated, but a login in the environment variable is not.
+How long a login lasts depends on the controller. With single sign-on (OIDC), a login can end after a period without use, often less than an hour, and the controller replaces the cookie when it renews the login; a stored login is updated, but a login in the environment variable is not.
 
 By default the stored logins are kept in ``carta-python`` in the user's configuration directory (``$XDG_CONFIG_HOME`` or ``~/.config`` on Linux and macOS, ``%APPDATA%`` on Windows). Set ``CARTA_PYTHON_CONFIG_DIR`` to use another directory.
 """
@@ -30,6 +31,7 @@ import getpass
 import json
 import os
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -57,7 +59,10 @@ COOKIE_NAME = "Refresh-Token"
 """The name of the cookie in which the controller keeps the user's login."""
 
 REFRESH_PATH = "/api/auth/refresh"
-"""The path at which the controller exchanges the login cookie for an access token."""
+"""The default path at which the controller exchanges the login cookie for an access token. A controller with another API address gives its own path in its configuration."""
+
+CONFIG_PATH = "/config"
+"""The path of the controller's public configuration, which gives the address at which logins are renewed."""
 
 PASSWORD_LOGIN_PATH = "/api/auth/login"
 """The path at which a controller with local authentication accepts a username and password."""
@@ -341,15 +346,25 @@ def _find_login(url):
 # Controller requests
 
 
-def _response_message(response):
+def _response_data(response):
+    """The JSON object of a response, or an empty dictionary."""
     try:
         data = response.json()
     except ValueError:
-        return None
-    if isinstance(data, dict):
-        message = data.get("message") or data.get("error")
-        return str(message) if message else None
-    return None
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _response_message(response):
+    data = _response_data(response)
+    message = data.get("message") or data.get("error")
+    return str(message) if message else None
+
+
+def _response_code(response):
+    """The machine-readable error code which newer controllers add to an error response, or ``None``."""
+    code = _response_data(response).get("code")
+    return code if isinstance(code, str) else None
 
 
 def _login_cookie(response):
@@ -358,6 +373,76 @@ def _login_cookie(response):
         if cookie.name == COOKIE_NAME and cookie.value:
             return cookie.value, cookie.expires
     return None, None
+
+
+_UNSUPPORTED_LOGIN = (
+    "This controller uses an external login service, which carta-python does not support. "
+    "Use a backend token instead, or ask the controller's administrator."
+)
+
+# The renewal URL of each controller, read from its public configuration once per process.
+_refresh_urls = {}
+
+
+def _refresh_url(session, base_url):
+    """The URL at which a controller renews logins.
+
+    It is read from the controller's public configuration at ``/config``, because the controller's API address can be changed. If the configuration cannot be read, the default path is used.
+
+    Raises
+    ------
+    CartaLoginFailed
+        If the controller uses an external login service, which carta-python does not support.
+    """
+    url = _refresh_urls.get(base_url)
+    if url is not None:
+        return url
+    default = base_url + REFRESH_PATH
+    try:
+        response = session.get(
+            url=base_url + CONFIG_PATH,
+            headers={"Accept": "application/json"},
+            timeout=_REQUEST_TIMEOUT,
+            allow_redirects=False,
+        )
+    except requests.exceptions.RequestException as e:
+        # Not cached, so that the configuration is read again on the next request.
+        logger.debug(f"Could not read the controller configuration: {e}")
+        return default
+    config = _response_data(response) if response.status_code == 200 else {}
+    refresh = config.get("tokenRefreshAddress")
+    api = config.get("apiAddress")
+    if not isinstance(refresh, str) or not refresh:
+        url = default
+    else:
+        if isinstance(api, str) and refresh != f"{api}/auth/refresh":
+            raise CartaLoginFailed(_UNSUPPORTED_LOGIN)
+        url = urllib.parse.urljoin(base_url + "/", refresh)
+        # The login cookie belongs to the controller's host, so it must not be sent anywhere else.
+        if urllib.parse.urlsplit(url)[:2] != urllib.parse.urlsplit(base_url)[:2]:
+            raise CartaLoginFailed(_UNSUPPORTED_LOGIN)
+    _refresh_urls[base_url] = url
+    return url
+
+
+# A renewal which waits for another renewal of the same OIDC login is retried after these delays, in seconds.
+_RENEWAL_RETRY_DELAYS = (1, 2, 4)
+_RENEWAL_IN_PROGRESS_MESSAGES = ("Timed out waiting to acquire lock", "Locking error")
+
+
+def _renewal_in_progress(response):
+    if response.status_code == 503 and _response_code(response) == "refresh_in_progress":
+        return True
+    return response.status_code == 500 and _response_message(response) in _RENEWAL_IN_PROGRESS_MESSAGES
+
+
+def _scripting_refused_message(code, message):
+    """What to tell the user when the controller does not allow scripting, or ``None`` if it allows it."""
+    if code == "scripting_not_permitted":
+        return "scripting is not turned on for your account. Turn it on in the controller's dashboard."
+    if code == "scripting_disabled" or (message and "Scripting access not enabled" in message):
+        return "scripting is not enabled on this controller or for your account. Ask its administrator to enable it."
+    return None
 
 
 def _exchange_login(session, base_url, token, scripting=True):
@@ -383,6 +468,10 @@ def _exchange_login(session, base_url, token, scripting=True):
     ------
     CartaBadToken
         If the controller did not accept the login.
+    CartaBadUrl
+        If the controller redirects an http:// URL to HTTPS.
+    CartaLoginFailed
+        If the controller uses an external login service, which carta-python does not support.
     CartaTimeout
         If the controller did not answer in time.
     CartaConnectionError
@@ -390,7 +479,7 @@ def _exchange_login(session, base_url, token, scripting=True):
     CartaBadRequest
         If the request could not be sent.
     CartaRequestFailed
-        If the controller returned another error.
+        If the controller does not allow scripting, or returned another error.
     CartaBadResponse
         If the response could not be decoded.
     """
@@ -398,23 +487,31 @@ def _exchange_login(session, base_url, token, scripting=True):
 
     _validate_cookie(token.string)
     description = "Request for a controller access token"
-    try:
-        response = session.post(
-            url=base_url + REFRESH_PATH,
-            # Without Accept, a controller with OIDC login answers errors with a redirect to its dashboard.
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "Cookie": f"{COOKIE_NAME}={token.string}",
-            },
-            data=json.dumps({"scripting": bool(scripting)}),
-            timeout=_REQUEST_TIMEOUT,
-            allow_redirects=False,
-        )
-    except requests.exceptions.RequestException as e:
-        raise _request_error(description, e) from e
+    url = _refresh_url(session, base_url)
+    for delay in (*_RENEWAL_RETRY_DELAYS, None):
+        try:
+            response = session.post(
+                url=url,
+                # Without exactly this Accept header, a controller with OIDC login answers errors with a redirect.
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "Cookie": f"{COOKIE_NAME}={token.string}",
+                },
+                data=json.dumps({"scripting": bool(scripting)}),
+                timeout=_REQUEST_TIMEOUT,
+                allow_redirects=False,
+            )
+        except requests.exceptions.RequestException as e:
+            raise _request_error(description, e) from e
+        if delay is None or not _renewal_in_progress(response):
+            break
+        # Another script is renewing the same login, and the controller lets only one renewal run at a time.
+        logger.info(f"Another renewal of this login is in progress; trying again in {delay} seconds.")
+        time.sleep(delay)
 
     message = _response_message(response)
+    code = _response_code(response)
     log_in_again = (
         f"Log in again with carta.auth.login({_url_for_display(base_url)!r}) or `carta-python auth login URL`."
     )
@@ -423,19 +520,34 @@ def _exchange_login(session, base_url, token, scripting=True):
         raise CartaBadUrl(
             f"The controller redirects to HTTPS. Use the https:// URL instead of {_url_for_display(base_url)}."
         )
+    refused = _scripting_refused_message(code, message) if response.status_code in (403, 500) else None
+    if refused:
+        raise CartaRequestFailed(
+            f"{description} failed: {refused}",
+            status_code=response.status_code,
+            backend_message=message,
+        )
+    if response.status_code == 501:
+        raise CartaLoginFailed(_UNSUPPORTED_LOGIN)
+    if _renewal_in_progress(response):
+        raise CartaRequestFailed(
+            f"{description} failed: another renewal of this login is still in progress. Try again shortly.",
+            status_code=response.status_code,
+            backend_message=message,
+        )
+    if response.status_code == 403 and message and "group" in message:
+        # An OIDC login of a user who is not in the group which the controller requires. Logging in again does not help.
+        raise CartaBadToken(f"The controller did not accept the login: {message}. Ask the controller's administrator.")
     if response.status_code in (400, 401, 403) or 300 <= response.status_code < 400:
         raise CartaBadToken(
             f"The controller did not accept the login (status {response.status_code}). It may have expired or ended. "
             + log_in_again
         )
     if response.status_code == 500 and message and "identity provider" in message:
-        # The identity provider ended the login, for example after a period without use.
-        raise CartaBadToken(f"The controller could not renew the login: {message}. " + log_in_again)
-    if response.status_code == 500 and message and "Scripting access not enabled" in message:
-        raise CartaRequestFailed(
-            f"{description} failed: scripting is not enabled on this controller. Ask its administrator to enable it.",
-            status_code=response.status_code,
-            backend_message=message,
+        # The identity provider ended the login, for example after a period without use, or could not be reached.
+        raise CartaBadToken(
+            f"The controller could not renew the login: {message}. The login may have ended, or the identity "
+            "provider may be unreachable. " + log_in_again
         )
     if response.status_code != 200:
         message = message or "Unknown error."
@@ -503,10 +615,16 @@ def _password_login(url, username, password):
 
 
 def _check(url, cookie):
-    """Ask the controller whether it accepts a login. Return the username, or ``None`` if the login is not accepted."""
+    """Ask the controller whether it accepts a login.
+
+    Returns
+    -------
+    tuple
+        The username (``""`` if the controller did not give one), and the updated login cookie and its expiry time if the controller replaced the cookie, as a controller with OIDC login does when it renews a login, or ``None`` and ``None``.
+    """
     with requests.Session() as session:
         result = _exchange_login(session, _controller_url(url), ControllerToken(cookie), scripting=False)
-    return result["username"] or ""
+    return result["username"] or "", result["cookie"], result["cookie_expires"]
 
 
 # Browser login
@@ -594,10 +712,7 @@ def _cookie_database_has_login(profile_dir, host):
 
     The name and the host of a cookie are not encrypted, so this can be checked while Chrome runs. If the database cannot be read, for example because Chrome locks it on Windows, this returns ``False``, and the login finishes when Chrome is closed.
     """
-    for parts in (("Default", "Network", "Cookies"), ("Default", "Cookies")):
-        path = os.path.join(profile_dir, *parts)
-        if not os.path.exists(path):
-            continue
+    for path in _cookie_databases(profile_dir):
         try:
             uri = "file:" + urllib.request.pathname2url(os.path.abspath(path)) + "?mode=ro"
             with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=1)) as db:
@@ -617,6 +732,7 @@ def _start_chrome(chrome, profile_dir, url):
         f"--user-data-dir={profile_dir}",
         "--no-first-run",
         "--no-default-browser-check",
+        "--hide-crash-restore-bubble",
         "--new-window",
         *_chrome_cookie_flags(),
         url,
@@ -690,13 +806,120 @@ def _read_profile_cookie(profile_dir, host, path, browser_path, driver_path):
 
 
 def _remove_profile(profile_dir):
-    """Remove the temporary Chrome profile, which may contain the login, and warn if that fails."""
+    """Remove a Chrome profile, which may contain a login, and warn if that fails."""
     for _ in range(5):
         shutil.rmtree(profile_dir, ignore_errors=True)
         if not os.path.exists(profile_dir):
             return
         time.sleep(1)
-    logger.warning(f"Could not remove the temporary Chrome profile {profile_dir}. It contains the login; delete it.")
+    logger.warning(f"Could not remove the Chrome profile {profile_dir}. It may contain a login; delete it.")
+
+
+_PROFILE_DIR = "chrome-profile"
+
+
+def _profile_path():
+    """The Chrome profile which :obj:`carta.auth.login` keeps between logins."""
+    return os.path.join(_config_dir(), _PROFILE_DIR)
+
+
+def _profile_in_use(profile_dir):
+    """Whether a running Chrome uses the profile, judged by the lock which Chrome keeps in it."""
+    if sys.platform == "win32":
+        lock = os.path.join(profile_dir, "lockfile")
+        if not os.path.exists(lock):
+            return False
+        try:
+            # Chrome keeps the file open while it runs, so it can be removed only if Chrome has ended.
+            os.remove(lock)
+        except OSError:
+            return True
+        return False
+    try:
+        target = os.readlink(os.path.join(profile_dir, "SingletonLock"))
+    except OSError:
+        return False
+    # The lock is a link to "HOSTNAME-PID". A lock left by a Chrome which has ended is replaced by the next Chrome.
+    hostname, _, pid = target.rpartition("-")
+    if hostname != socket.gethostname() or not pid.isdigit():
+        return True
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _open_profile(temporary):
+    """Create the temporary profile, or open the kept profile and make sure that no other Chrome uses it."""
+    if temporary:
+        return tempfile.mkdtemp(prefix="carta-python-login-")
+    directory = _config_dir()
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    profile_dir = _profile_path()
+    os.makedirs(profile_dir, mode=0o700, exist_ok=True)
+    if sys.platform != "win32":
+        with contextlib.suppress(OSError):
+            os.chmod(directory, 0o700)
+            os.chmod(profile_dir, 0o700)
+    if _profile_in_use(profile_dir):
+        raise CartaLoginFailed(
+            "The Chrome profile of carta-python is in use by another login. Finish or close that login first."
+        )
+    return profile_dir
+
+
+def _cookie_databases(profile_dir):
+    for parts in (("Default", "Network", "Cookies"), ("Default", "Cookies")):
+        path = os.path.join(profile_dir, *parts)
+        if os.path.exists(path):
+            yield path
+
+
+def _remove_profile_logins(profile_dir, host):
+    """Remove the controller's login cookies from the kept profile, while Chrome is not running.
+
+    This is done before Chrome starts, so that the login finishes only when the controller sets a new cookie, and afterwards, so that the login is kept only in the store. The sign-in with Google or another identity provider stays in the profile.
+    """
+    for path in _cookie_databases(profile_dir):
+        for attempt in range(5):
+            try:
+                with contextlib.closing(sqlite3.connect(path, timeout=5)) as db, db:
+                    db.execute(
+                        "DELETE FROM cookies WHERE name = ? AND host_key IN (?, ?)", (COOKIE_NAME, host, "." + host)
+                    )
+                break
+            except sqlite3.Error as e:
+                if attempt == 4:
+                    logger.warning(f"Could not remove the controller login from the Chrome profile {profile_dir}: {e}")
+                else:
+                    time.sleep(1)
+
+
+def clear_browser_profile():
+    """Delete the Chrome profile which :obj:`carta.auth.login` keeps between logins.
+
+    The profile keeps your sign-in with Google or another identity provider, so that the next login needs only a click. Delete it to sign out of the identity provider on this computer, for example on a shared computer. Stored controller logins are not affected.
+
+    Returns
+    -------
+    boolean
+        Whether there was a profile to delete.
+
+    Raises
+    ------
+    CartaLoginFailed
+        If a login is using the profile.
+    """
+    profile_dir = _profile_path()
+    if not os.path.exists(profile_dir):
+        return False
+    if _profile_in_use(profile_dir):
+        raise CartaLoginFailed("The Chrome profile of carta-python is in use by a login. Finish or close it first.")
+    _remove_profile(profile_dir)
+    return True
 
 
 def _validate_timeout(timeout):
@@ -704,10 +927,12 @@ def _validate_timeout(timeout):
         raise CartaValidationFailed(f"timeout must be a positive number of seconds, but {timeout!r} was provided.")
 
 
-def login(url, timeout=600, browser_path=None, driver_path=None):
+def login(url, timeout=600, browser_path=None, driver_path=None, temporary_profile=False):
     """Log in to a controller in Chrome and store the login on this computer.
 
-    Chrome opens the controller in a separate, temporary profile. Sign in with the controller's usual login method. Chrome is started as an ordinary program, not under automation, so that sign-in with Google and other identity providers works. The function returns when the controller's login cookie has been saved in the profile, which can take up to about half a minute after you see CARTA, or when you quit Chrome (on macOS, with Chrome ▸ Quit). Chrome is then closed, the login is read from the profile and stored, and the profile is deleted. No key press is needed, so this also works in a Jupyter notebook.
+    Chrome opens the controller in a separate profile, which carta-python keeps in its configuration directory. Sign in with the controller's usual login method. Chrome is started as an ordinary program, not under automation, so that sign-in with Google and other identity providers works. The function returns when the controller's login cookie has been saved in the profile, which can take up to about half a minute after you see CARTA, or when you quit Chrome (on macOS, with Chrome ▸ Quit). Chrome is then closed, the login is read from the profile and stored, and the controller's cookie is removed from the profile. No key press is needed, so this also works in a Jupyter notebook.
+
+    The profile keeps your sign-in with Google or another identity provider, so the next login needs only a click on your account. Delete it with :obj:`carta.auth.clear_browser_profile` (``carta-python auth clear-browser``), or use ``temporary_profile=True`` on a shared computer.
 
     This needs the optional Selenium dependency (``carta-python[browser]``), Chrome, and a display. Where Python runs without a display, an error explains the alternatives: :obj:`carta.auth.import_login`, the ``CARTA_REFRESH_TOKEN`` environment variable, or :obj:`carta.auth.login_with_password`.
 
@@ -723,6 +948,8 @@ def login(url, timeout=600, browser_path=None, driver_path=None):
         A path to a custom Chrome or Chromium executable.
     driver_path : string or path object, optional
         A path to a custom chromedriver executable, used to read the login from the profile.
+    temporary_profile : boolean, optional
+        Use a new profile which is deleted afterwards, so that no sign-in is kept. The default is ``False``.
 
     Returns
     -------
@@ -736,7 +963,7 @@ def login(url, timeout=600, browser_path=None, driver_path=None):
     CartaBadUrl
         If the URL cannot be parsed.
     CartaLoginFailed
-        If there is no display, Chrome could not be found or started, or no login was found after Chrome was closed.
+        If there is no display, Chrome could not be found or started, the profile is in use by another login, the controller uses an external login service, or no login was found after Chrome was closed.
     CartaTimeout
         If the login did not finish in time.
     CartaBadSession
@@ -744,10 +971,10 @@ def login(url, timeout=600, browser_path=None, driver_path=None):
     CartaBadToken
         If the controller does not accept the new login. It is then not stored.
     """
-    return _browser_login(url, timeout, browser_path, driver_path)
+    return _browser_login(url, timeout, browser_path, driver_path, temporary_profile=temporary_profile)
 
 
-def _browser_login(url, timeout, browser_path, driver_path, finished=None):
+def _browser_login(url, timeout, browser_path, driver_path, finished=None, temporary_profile=False):
     """Log in as :obj:`carta.auth.login` does. *finished* is an event which ends the wait when it is set."""
     key = _controller_url(url)
     _validate_timeout(timeout)
@@ -756,10 +983,14 @@ def _browser_login(url, timeout, browser_path, driver_path, finished=None):
     chrome = _find_chrome(browser_path)
     parsed = urllib.parse.urlsplit(key)
     host = (parsed.hostname or "").lower()
-    path = parsed.path + REFRESH_PATH
+    # The controller sets the login cookie for the path of its renewal address. This also refuses an external login.
+    with requests.Session() as session:
+        path = urllib.parse.urlsplit(_refresh_url(session, key)).path
 
-    profile_dir = tempfile.mkdtemp(prefix="carta-python-login-")
+    profile_dir = _open_profile(temporary_profile)
     try:
+        if not temporary_profile:
+            _remove_profile_logins(profile_dir, host)
         process = _start_chrome(chrome, profile_dir, key + "/")
         try:
             ended_by = _wait_for_login(process, profile_dir, host, timeout, finished)
@@ -767,7 +998,10 @@ def _browser_login(url, timeout, browser_path, driver_path, finished=None):
             _stop_chrome(process)
         cookie = _read_profile_cookie(profile_dir, host, path, browser_path, driver_path)
     finally:
-        _remove_profile(profile_dir)
+        if temporary_profile:
+            _remove_profile(profile_dir)
+        else:
+            _remove_profile_logins(profile_dir, host)
 
     if cookie is None:
         if ended_by == "timeout":
@@ -789,25 +1023,28 @@ def _browser_login(url, timeout, browser_path, driver_path, finished=None):
             f"The controller redirected to HTTPS, so the login is stored for {key}. Use this URL in scripts."
         )
     value = cookie["value"]
-    expires = cookie.get("expires")
     _validate_cookie(value)
-    username = _check_before_storing(key, value)
-    storage = _save_login(key, value, expires)
-    return LoginStatus(key, storage, _expires_datetime(_clean_expires(expires)), username, username is not None or None)
+    return _check_and_store(key, value, cookie.get("expires"))
 
 
-def _check_before_storing(key, cookie):
-    """Ask the controller whether it accepts a new login.
+def _check_and_store(key, cookie, expires, check=True):
+    """Ask the controller whether it accepts a new login, and store it.
 
-    A refused login raises :obj:`carta.util.CartaBadToken`. If the controller cannot be asked, a warning is logged and ``None`` is returned, so that a login which the user has just completed is not lost.
+    If the controller replaces the cookie when it is asked, the new cookie is stored. A refused login raises :obj:`carta.util.CartaBadToken` and is not stored. If the controller cannot be asked, a warning is logged and the login is stored, so that a login which the user has just completed is not lost.
     """
-    try:
-        return _check(key, cookie)
-    except CartaBadToken:
-        raise
-    except (CartaConnectionError, CartaTimeout, CartaRequestFailed, CartaBadResponse) as e:
-        logger.warning(f"The login is stored, but the controller could not be asked whether it accepts it: {e}")
-        return None
+    username = None
+    if check:
+        try:
+            username, updated, updated_expires = _check(key, cookie)
+        except CartaBadToken:
+            raise
+        except (CartaConnectionError, CartaTimeout, CartaRequestFailed, CartaBadResponse) as e:
+            logger.warning(f"The login is stored, but the controller could not be asked whether it accepts it: {e}")
+        else:
+            if updated:
+                cookie, expires = updated, updated_expires
+    storage = _save_login(key, cookie, expires)
+    return LoginStatus(key, storage, _expires_datetime(_clean_expires(expires)), username, username is not None or None)
 
 
 def login_with_password(url, username):
@@ -904,12 +1141,16 @@ def _status_for(key, storage, expires, cookie, check):
     if not check:
         return LoginStatus(key, storage, expires)
     try:
-        username = _check(key, cookie)
+        username, updated, updated_expires = _check(key, cookie)
     except CartaBadToken:
         return LoginStatus(key, storage, expires, None, False)
     except (CartaConnectionError, CartaTimeout, CartaRequestFailed, CartaBadResponse) as e:
         logger.warning(f"Could not check the login for {key}: {e}")
         return LoginStatus(key, storage, expires)
+    if updated and storage != "environment":
+        # The controller replaced the cookie when it renewed the login, so keep the new one.
+        _update_login(key, updated, updated_expires)
+        expires = _expires_datetime(_clean_expires(updated_expires))
     return LoginStatus(key, storage, expires, username, True)
 
 
@@ -999,6 +1240,4 @@ def import_login(line=None, check=True):
     url, cookie, expires = _parse_exported(line)
     _validate_cookie(cookie)
     key = _controller_url(url)
-    username = _check_before_storing(key, cookie) if check else None
-    storage = _save_login(key, cookie, expires)
-    return LoginStatus(key, storage, _expires_datetime(expires), username, username is not None or None)
+    return _check_and_store(key, cookie, expires, check)

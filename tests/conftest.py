@@ -13,6 +13,7 @@ def isolated_logins(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("CARTA_PYTHON_CONFIG_DIR", str(config_dir))
     monkeypatch.delenv("CARTA_REFRESH_TOKEN", raising=False)
     monkeypatch.setattr("carta.auth._keyring_module", lambda: None)
+    monkeypatch.setattr("carta.auth._refresh_urls", {})
     return config_dir
 
 

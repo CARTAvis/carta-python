@@ -125,7 +125,7 @@ What's new in 2.0
   1.x; use ``device_scale_factor=2`` or ``export_png(..., scale=2)`` for the
   old size. Use ``software_rendering=True`` on a server without a GPU.
 * Controllers can be used with every login method, including Google and
-  other single sign-on providers. ``carta-python auth login URL`` or
+  other single sign-on providers, but not with an external login service. ``carta-python auth login URL`` or
   :obj:`carta.auth.login` stores your controller login, and
   ``Session.interact`` and ``Session.create`` use it when no token is given.
   See :ref:`controller-logins` below.

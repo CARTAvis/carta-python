@@ -66,7 +66,7 @@ def keyring(monkeypatch):
 @pytest.fixture
 def check(mocker):
     """Answer login checks as if the controller accepted every login for user alice."""
-    return mocker.patch("carta.auth._check", return_value="alice")
+    return mocker.patch("carta.auth._check", return_value=("alice", None, None))
 
 
 # URLs and storage
@@ -540,7 +540,7 @@ def test_check_requests_an_ordinary_access_token(mocker):
     session = mocker.patch("carta.auth.requests.Session").return_value.__enter__.return_value
     session.post.return_value = json_response({"access_token": "access", "username": "alice"})
 
-    assert auth._check(URL + "/", "login") == "alice"
+    assert auth._check(URL + "/", "login") == ("alice", None, None)
 
     call = session.post.call_args
     assert call.kwargs["url"] == URL + "/api/auth/refresh"
@@ -637,10 +637,12 @@ def chrome(mocker):
     )
     fake.read = mocker.patch("carta.auth._read_profile_cookie", side_effect=lambda *args: fake.cookie)
     fake.remove = mocker.spy(auth, "_remove_profile")
+    fake.remove_logins = mocker.patch("carta.auth._remove_profile_logins")
+    fake.refresh_url = mocker.patch("carta.auth._refresh_url", return_value=URL + "/api/auth/refresh")
     return fake
 
 
-def test_login_stores_the_cookie_when_it_appears(display, chrome, check):
+def test_login_stores_the_cookie_when_it_appears(display, chrome, check, mocker):
     result = auth.login(URL + "/")
 
     profile_dir, url = chrome.start.call_args.args[1:]
@@ -650,8 +652,47 @@ def test_login_stores_the_cookie_when_it_appears(display, chrome, check):
     assert result.username == "alice" and result.valid and result.storage == "file"
     assert auth._read_store()[URL] == {"storage": "file", "cookie": "login-cookie", "expires": 4102444800}
     check.assert_called_once_with(URL, "login-cookie")
+    # The profile is kept for the next login, without the controller's login cookie.
+    assert profile_dir == auth._profile_path()
+    assert os.path.isdir(profile_dir)
+    chrome.remove.assert_not_called()
+    assert chrome.remove_logins.call_args_list == [mocker.call(profile_dir, "carta.example.org")] * 2
+
+
+def test_login_with_a_temporary_profile(display, chrome, check):
+    auth.login(URL, temporary_profile=True)
+
+    profile_dir = chrome.start.call_args.args[1]
+    assert profile_dir != auth._profile_path()
     chrome.remove.assert_called_once_with(profile_dir)
     assert not os.path.exists(profile_dir)
+    chrome.remove_logins.assert_not_called()
+
+
+def test_login_stores_the_cookie_rotated_by_the_check(display, chrome, mocker):
+    mocker.patch("carta.auth._check", return_value=("alice", "renewed-cookie", 4102444900))
+
+    result = auth.login(URL)
+
+    assert auth._read_store()[URL] == {"storage": "file", "cookie": "renewed-cookie", "expires": 4102444900}
+    assert result.expires == auth._expires_datetime(4102444900)
+
+
+def test_login_uses_the_cookie_path_from_the_controller_configuration(display, chrome, check):
+    chrome.refresh_url.return_value = URL + "/carta/api/auth/refresh"
+
+    auth.login(URL)
+
+    assert chrome.read.call_args.args[2] == "/carta/api/auth/refresh"
+
+
+def test_login_refuses_a_profile_in_use(display, chrome, mocker, check):
+    mocker.patch("carta.auth._profile_in_use", return_value=True)
+
+    with pytest.raises(CartaLoginFailed, match="in use by another login"):
+        auth.login(URL)
+
+    chrome.start.assert_not_called()
 
 
 def test_login_reads_the_cookie_after_chrome_is_quit(display, chrome, check):
@@ -673,7 +714,7 @@ def test_login_ends_when_chrome_is_quit_without_a_login(display, chrome, check):
 
     assert auth._read_store() == {}
     check.assert_not_called()
-    chrome.remove.assert_called_once()
+    assert len(chrome.remove_logins.call_args_list) == 2
 
 
 def test_login_times_out(display, chrome, mocker, check):
@@ -850,7 +891,7 @@ def test_remove_profile_warns_if_it_remains(mocker, caplog):
 
     auth._remove_profile("/tmp/profile")
 
-    assert "Could not remove the temporary Chrome profile /tmp/profile" in caplog.text
+    assert "Could not remove the Chrome profile /tmp/profile" in caplog.text
 
 
 @pytest.mark.parametrize("timeout", [0, -1, True, "10"])
@@ -968,7 +1009,7 @@ def test_cli_login_with_browser(mocker, capsys):
 
     assert _cli.main(["auth", "login", URL, "--timeout", "30"]) == 0
 
-    login.assert_called_once_with(URL, timeout=30.0)
+    login.assert_called_once_with(URL, timeout=30.0, temporary_profile=False)
     assert "logged in as alice" in capsys.readouterr().out
 
 
@@ -1003,3 +1044,277 @@ def test_cli_reports_errors(monkeypatch, capsys):
     assert _cli.main(["auth", "login", URL]) == 1
 
     assert "\nError: carta.auth.login needs a display" in capsys.readouterr().err
+
+
+# The controller's configuration and its error codes
+
+
+def config_session(mocker, response=None, error=None):
+    session = mocker.Mock()
+    if error is not None:
+        session.get.side_effect = error
+    else:
+        session.get.return_value = response
+    return session
+
+
+@pytest.mark.parametrize(
+    "config, expected",
+    [
+        ({"apiAddress": "/api", "tokenRefreshAddress": "/api/auth/refresh"}, URL + "/api/auth/refresh"),
+        (
+            {"apiAddress": "/carta/api", "tokenRefreshAddress": "/carta/api/auth/refresh"},
+            URL + "/carta/api/auth/refresh",
+        ),
+        (
+            {"apiAddress": URL + "/api", "tokenRefreshAddress": URL + "/api/auth/refresh"},
+            URL + "/api/auth/refresh",
+        ),
+        # Without a renewal address, as in a configuration which cannot be read, the default path is used.
+        ({}, URL + "/api/auth/refresh"),
+        ([], URL + "/api/auth/refresh"),
+    ],
+)
+def test_refresh_url_from_the_controller_configuration(mocker, config, expected):
+    session = config_session(mocker, json_response(config))
+
+    assert auth._refresh_url(session, URL) == expected
+    assert session.get.call_args.kwargs["url"] == URL + "/config"
+    # It is read once per controller.
+    assert auth._refresh_url(session, URL) == expected
+    session.get.assert_called_once()
+
+
+def test_refresh_url_when_the_configuration_is_missing(mocker):
+    session = config_session(mocker, json_response({"message": "Not found"}, 404))
+
+    assert auth._refresh_url(session, URL) == URL + "/api/auth/refresh"
+
+
+def test_refresh_url_is_read_again_after_a_connection_error(mocker):
+    session = config_session(mocker, error=requests.exceptions.ConnectionError("refused"))
+
+    assert auth._refresh_url(session, URL) == URL + "/api/auth/refresh"
+    auth._refresh_url(session, URL)
+    assert session.get.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        # An external login service renews logins itself.
+        {"apiAddress": "/api", "tokenRefreshAddress": "https://login.example.org/refresh"},
+        {"apiAddress": "/api", "tokenRefreshAddress": "/sso/refresh"},
+        # The login cookie must not be sent to another host.
+        {
+            "apiAddress": "https://other.example.org/api",
+            "tokenRefreshAddress": "https://other.example.org/api/auth/refresh",
+        },
+    ],
+)
+def test_refresh_url_refuses_an_external_login_service(mocker, config):
+    session = config_session(mocker, json_response(config))
+
+    with pytest.raises(CartaLoginFailed, match="external login service"):
+        auth._refresh_url(session, URL)
+
+
+def test_exchange_login_posts_to_the_configured_address(mocker):
+    session = config_session(
+        mocker, json_response({"apiAddress": "/carta/api", "tokenRefreshAddress": "/carta/api/auth/refresh"})
+    )
+    session.post.return_value = json_response({"access_token": "a"})
+
+    auth._exchange_login(session, URL, auth.ControllerToken("login"))
+
+    assert session.post.call_args.kwargs["url"] == URL + "/carta/api/auth/refresh"
+
+
+@pytest.mark.parametrize(
+    "busy",
+    [
+        response_with(503, {"code": "refresh_in_progress", "message": "Another refresh is in progress"}),
+        response_with(500, {"message": "Timed out waiting to acquire lock"}),
+        response_with(500, {"message": "Locking error"}),
+    ],
+)
+def test_exchange_login_retries_while_another_renewal_is_in_progress(mocker, busy):
+    sleep = mocker.patch("carta.auth.time.sleep")
+    session = mocker.Mock()
+    session.post.side_effect = [busy, busy, json_response({"access_token": "a"})]
+
+    assert auth._exchange_login(session, URL, auth.ControllerToken("login"))["access_token"] == "a"
+    assert [c.args[0] for c in sleep.call_args_list] == [1, 2]
+
+
+def test_exchange_login_gives_up_while_another_renewal_is_in_progress(mocker):
+    mocker.patch("carta.auth.time.sleep")
+    session = mocker.Mock()
+    session.post.return_value = response_with(503, {"code": "refresh_in_progress", "message": "busy"})
+
+    with pytest.raises(CartaRequestFailed, match="still in progress"):
+        auth._exchange_login(session, URL, auth.ControllerToken("login"))
+    assert session.post.call_count == 4
+
+
+@pytest.mark.parametrize(
+    "response, error, message",
+    [
+        (
+            response_with(403, {"code": "scripting_disabled", "message": "Scripting access not enabled"}),
+            CartaRequestFailed,
+            "scripting is not enabled on this controller",
+        ),
+        (
+            response_with(403, {"code": "scripting_not_permitted", "message": "Scripting is not turned on"}),
+            CartaRequestFailed,
+            "Turn it on in the controller's dashboard",
+        ),
+        (response_with(501, {"message": "Token refresh not implemented"}), CartaLoginFailed, "external login service"),
+        (
+            response_with(403, {"message": "Not part of required group"}),
+            CartaBadToken,
+            "Not part of required group. Ask the controller's administrator",
+        ),
+        (response_with(403, {"message": "Not authorized"}), CartaBadToken, "Log in again"),
+        (
+            response_with(500, {"message": "Error requesting tokens from identity provider"}),
+            CartaBadToken,
+            "identity provider may be unreachable",
+        ),
+    ],
+)
+def test_exchange_login_error_codes(mocker, response, error, message):
+    session = mocker.Mock()
+    session.post.return_value = response
+
+    with pytest.raises(error, match=message):
+        auth._exchange_login(session, URL, auth.ControllerToken("login"))
+
+
+def test_status_stores_a_rotated_cookie(mocker):
+    auth._save_login(URL, "old-cookie", 4102444800)
+    mocker.patch("carta.auth._check", return_value=("alice", "new-cookie", 4102444900))
+
+    [login] = auth.status(URL)
+
+    assert login.valid and login.expires == auth._expires_datetime(4102444900)
+    assert auth._read_store()[URL]["cookie"] == "new-cookie"
+
+
+def test_status_does_not_store_a_rotated_cookie_from_the_environment(monkeypatch, mocker):
+    monkeypatch.setenv("CARTA_REFRESH_TOKEN", "env-cookie")
+    mocker.patch("carta.auth._check", return_value=("alice", "new-cookie", 4102444900))
+
+    auth.status(URL)
+
+    assert auth._read_store() == {}
+
+
+def test_import_stores_a_rotated_cookie(mocker, check):
+    auth._save_login(URL, "cookie", 4102444800)
+    line = auth.export_login(URL)
+    auth.logout(URL)
+    check.return_value = ("alice", "renewed", 4102444900)
+
+    auth.import_login(line)
+
+    assert auth._read_store()[URL]["cookie"] == "renewed"
+
+
+# The kept Chrome profile
+
+
+def cookie_database(profile_dir, rows):
+    import sqlite3
+
+    path = os.path.join(profile_dir, "Default", "Network")
+    os.makedirs(path, exist_ok=True)
+    with sqlite3.connect(os.path.join(path, "Cookies")) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS cookies (name TEXT, host_key TEXT, encrypted_value BLOB)")
+        db.executemany("INSERT INTO cookies (name, host_key) VALUES (?, ?)", rows)
+    return os.path.join(path, "Cookies")
+
+
+def test_remove_profile_logins_keeps_other_cookies(tmp_path):
+    import sqlite3
+
+    path = cookie_database(
+        str(tmp_path),
+        [
+            ("Refresh-Token", "carta.example.org"),
+            ("Refresh-Token", ".carta.example.org"),
+            ("Refresh-Token", "other.example.org"),
+            ("SID", ".google.com"),
+        ],
+    )
+
+    auth._remove_profile_logins(str(tmp_path), "carta.example.org")
+
+    with sqlite3.connect(path) as db:
+        rows = sorted(db.execute("SELECT name, host_key FROM cookies").fetchall())
+    assert rows == [("Refresh-Token", "other.example.org"), ("SID", ".google.com")]
+
+
+def test_remove_profile_logins_without_a_database(tmp_path):
+    auth._remove_profile_logins(str(tmp_path), "carta.example.org")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Chrome locks profiles with a link on macOS and Linux")
+@pytest.mark.parametrize(
+    "target, expected",
+    [
+        (None, False),
+        ("{host}-{pid}", True),
+        ("{host}-99999999", False),
+        ("other-host-{pid}", True),
+    ],
+)
+def test_profile_in_use(tmp_path, target, expected):
+    import socket
+
+    if target is not None:
+        os.symlink(target.format(host=socket.gethostname(), pid=os.getpid()), tmp_path / "SingletonLock")
+
+    assert auth._profile_in_use(str(tmp_path)) is expected
+
+
+def test_kept_profile_is_owner_only(isolated_logins):
+    profile_dir = auth._open_profile(temporary=False)
+
+    assert profile_dir == str(isolated_logins / "chrome-profile")
+    if sys.platform != "win32":
+        assert file_mode(profile_dir) == 0o700
+
+
+def test_clear_browser_profile(isolated_logins):
+    assert auth.clear_browser_profile() is False
+    profile_dir = auth._open_profile(temporary=False)
+    cookie_database(profile_dir, [("SID", ".google.com")])
+
+    assert auth.clear_browser_profile() is True
+    assert not os.path.exists(profile_dir)
+
+
+def test_clear_browser_profile_in_use(mocker):
+    auth._open_profile(temporary=False)
+    mocker.patch("carta.auth._profile_in_use", return_value=True)
+
+    with pytest.raises(CartaLoginFailed, match="in use"):
+        auth.clear_browser_profile()
+
+
+def test_cli_clear_browser(capsys):
+    assert _cli.main(["auth", "clear-browser"]) == 1
+    auth._open_profile(temporary=False)
+    assert _cli.main(["auth", "clear-browser"]) == 0
+    assert "Deleted the Chrome profile" in capsys.readouterr().out
+
+
+def test_cli_login_with_a_temporary_profile(mocker):
+    login = mocker.patch("carta.auth.login", return_value=auth.LoginStatus(URL, "file", None, "alice", True))
+    mocker.patch("sys.stdin", io.StringIO(""))
+
+    assert _cli.main(["auth", "login", URL, "--temporary-profile"]) == 0
+
+    login.assert_called_once_with(URL, timeout=600, temporary_profile=True)

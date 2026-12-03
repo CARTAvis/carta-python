@@ -528,6 +528,40 @@ def test_refused_access_token_is_renewed_once(requests_session, status_code):
     assert calls[3].kwargs["headers"]["Authorization"] == "Bearer second"
 
 
+@pytest.mark.parametrize(
+    "code, message",
+    [
+        ("scripting_disabled", "scripting is not enabled on this controller"),
+        ("scripting_not_permitted", "Turn it on in the controller's dashboard"),
+    ],
+)
+def test_scripting_refused_by_the_controller_is_not_renewed(requests_session, code, message):
+    requests_session.post.side_effect = [
+        access_response("first"),
+        json_response({"status": "error", "code": code, "message": "Scripting is off"}, 403),
+    ]
+    protocol = Protocol(FRONTEND_URL, ControllerToken("login"))
+
+    with pytest.raises(CartaRequestFailed, match=message) as e:
+        protocol.request_scripting_action(1, "some.action")
+
+    assert e.value.status_code == 403
+    assert requests_session.post.call_count == 2
+
+
+@pytest.mark.parametrize("code", ["token_expired", "token_invalid"])
+def test_expired_access_token_code_is_renewed(requests_session, code):
+    requests_session.post.side_effect = [
+        access_response("first"),
+        json_response({"status": "error", "code": code, "message": "Token has expired"}, 401),
+        access_response("second"),
+        json_response({"success": True, "response": 5}),
+    ]
+    protocol = Protocol(FRONTEND_URL, ControllerToken("login"))
+
+    assert protocol.request_scripting_action(1, "some.action", response_expected=True) == 5
+
+
 def test_access_token_refused_twice_raises(requests_session):
     requests_session.post.side_effect = [
         access_response("first"),

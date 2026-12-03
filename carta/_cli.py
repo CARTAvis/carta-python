@@ -52,9 +52,11 @@ def _login(args):
             message = "Chrome closes when the login is stored, up to about half a minute after you can see CARTA."
         print(f"Sign in to the controller in the Chrome window. {message}", file=sys.stderr)
         if finished is None:
-            result = auth.login(args.url, timeout=args.timeout)
+            result = auth.login(args.url, timeout=args.timeout, temporary_profile=args.temporary_profile)
         else:
-            result = auth._browser_login(args.url, args.timeout, None, None, finished)
+            result = auth._browser_login(
+                args.url, args.timeout, None, None, finished, temporary_profile=args.temporary_profile
+            )
     print(_describe(result))
 
 
@@ -73,6 +75,14 @@ def _logout(args):
         print(f"Removed the stored login for {args.url}.")
         return 0
     print(f"No login is stored for {args.url}.")
+    return 1
+
+
+def _clear_browser(args):
+    if auth.clear_browser_profile():
+        print("Deleted the Chrome profile of carta-python.")
+        return 0
+    print("There is no Chrome profile to delete.")
     return 1
 
 
@@ -109,6 +119,11 @@ def _parser():
     )
     login.add_argument("--username", help="the username for --password; asked for if omitted")
     login.add_argument("--timeout", type=float, default=600, help="seconds to wait for the login (default: 600)")
+    login.add_argument(
+        "--temporary-profile",
+        action="store_true",
+        help="use a new Chrome profile and delete it afterwards, so that no Google or other sign-in is kept",
+    )
     login.set_defaults(func=_login)
 
     status = actions.add_parser("status", help="show the stored logins")
@@ -121,6 +136,12 @@ def _parser():
     logout = actions.add_parser("logout", help="remove the stored login for a controller")
     logout.add_argument("url", help="the URL of the controller")
     logout.set_defaults(func=_logout)
+
+    clear_browser = actions.add_parser(
+        "clear-browser",
+        help="delete the Chrome profile which keeps your Google or other sign-in between logins",
+    )
+    clear_browser.set_defaults(func=_clear_browser)
 
     export = actions.add_parser("export", help="print the stored login as one line, to import it on another computer")
     export.add_argument("url", help="the URL of the controller")
