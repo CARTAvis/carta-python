@@ -1209,8 +1209,9 @@ class Session:
         """
         return self.view_by_id(image_id=image_id)
 
+    @property
     def active_view(self):
-        """Return the currently active view.
+        """The currently active view.
 
         This is the image or color blending image that is currently active.
 
@@ -1228,12 +1229,12 @@ class Session:
         active_view = self.get_value("activeImage", return_path={"type": "type", "id": "store.id"})
         return View.view_class(active_view["type"])(self, active_view["id"])
 
-    @deprecated("Session.active_frame() is deprecated; use Session.active_view() instead.")
+    @deprecated("Session.active_frame() is deprecated; use Session.active_view instead.")
     def active_frame(self):
         """Return the currently active image.
 
         .. warning::
-            Deprecated. Use :meth:`active_view` instead.
+            Deprecated. Use :obj:`active_view` instead.
 
         Returns
         -------
@@ -1245,7 +1246,7 @@ class Session:
         TypeError
             If the currently active view is not an image.
         """
-        active = self.active_view()
+        active = self.active_view
         if not isinstance(active, Image):
             raise TypeError("The currently active view is not an image.")
         return active

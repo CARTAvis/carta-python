@@ -277,7 +277,7 @@ be removed in 3.0.
    * - ``session.image_by_id(image_id)``
      - ``session.view_by_id(image_id=image_id)``
    * - ``session.active_frame()``
-     - ``session.active_view()``
+     - ``session.active_view``
    * - ``session.open_LEL_image(...)``
      - ``session.open_lel_image(...)``, with the same parameters
    * - ``session.save_rendered_view(file_name, background_color)``
@@ -299,7 +299,7 @@ After:
 
     images = session.images()
     img = session.view_by_id(image_id=0)
-    active = session.active_view()
+    active = session.active_view
 
 Two deprecated methods also behave differently from 1.x:
 
