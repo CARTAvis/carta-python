@@ -1390,7 +1390,8 @@ class Session:
         a member of :obj:`carta.constants.PanelMode`
             The panel mode.
         """
-        return PanelMode.MULTIPLE if self.get_value("preferenceStore.isImageMultiPanelEnabled") else PanelMode.SINGLE
+        panel_mode = self.get_value("imageViewConfigStore.imagePanelMode")
+        return PanelMode.SINGLE if panel_mode == GridMode.NONE else PanelMode.MULTIPLE
 
     @property
     def viewer_grid(self):
@@ -1463,7 +1464,7 @@ class Session:
         tuple of two floats or None
             The cursor position, in image coordinates (pixels), or ``None`` if there is no active image. The frontend places the cursor at the center of an image when it is loaded.
         """
-        position = none_if_null(lambda: self.get_value("activeFrame.cursorInfo", return_path="posImageSpace"))
+        position = none_if_null(lambda: self.get_value("activeFrame", return_path="cursorInfo.posImageSpace"))
         return None if position is None else (position["x"], position["y"])
 
     @validate(Number(), Number())
