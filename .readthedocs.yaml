@@ -13,7 +13,8 @@ sphinx:
   configuration: docs/source/conf.py
   fail_on_warning: true
 
-# Install the package and the docs dependency group from uv.lock.
+# Install the package with uv sync, using uv.lock. Read the Docs runs uv sync without --locked
+# and also installs the default dev group; the --locked check in CI catches an outdated lock file.
 python:
   install:
     - method: uv

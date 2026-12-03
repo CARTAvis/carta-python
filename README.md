@@ -76,4 +76,4 @@ open docs/build/html/index.html        # macOS
 xdg-open docs/build/html/index.html    # Linux
 ```
 
-The published docs are hosted on [Read the Docs](https://carta-python.readthedocs.io). Read the Docs installs the docs dependencies from `uv.lock` with `uv`.
+The published docs are hosted on [Read the Docs](https://carta-python.readthedocs.io). Read the Docs installs the package and its development dependencies with `uv sync`, using `uv.lock`.
