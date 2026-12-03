@@ -1218,8 +1218,8 @@ class Session:
 
         Returns
         -------
-        :obj:`carta.image.Image` or :obj:`carta.color_blending.ColorBlending`
-            The currently active view.
+        :obj:`carta.image.Image`, :obj:`carta.color_blending.ColorBlending` or ``None``
+            The currently active view, or ``None`` if no image is open.
 
         Raises
         ------
@@ -1227,7 +1227,11 @@ class Session:
             If the active view is of a type that is not yet wrapped on
             the Python side.
         """
-        active_view = self.get_value("activeImage", return_path={"type": "type", "id": "store.id"})
+        active_view = none_if_null(
+            lambda: self.get_value("activeImage", return_path={"type": "type", "id": "store.id"})
+        )
+        if active_view is None:
+            return None
         return View.view_class(active_view["type"])(self, active_view["id"])
 
     @deprecated("Session.active_frame() is deprecated; use Session.active_view instead.")

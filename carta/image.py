@@ -483,10 +483,11 @@ class Image(View, BasePathMixin):
 
         Returns
         -------
-        a member of :obj:`carta.constants.Polarization`
-            The polarization.
+        a member of :obj:`carta.constants.Polarization` or ``None``
+            The polarization, or ``None`` if the image has no polarization axis.
         """
-        return Polarization(self.get_value("requiredPolarization"))
+        polarization = self.get_value("requiredPolarization")
+        return None if polarization is None else Polarization(polarization)
 
     @validate(Evaluate(Number, 0, Attr("depth"), Number.INCLUDE_MIN, step=1), Boolean())
     def set_channel(self, channel, recursive=True):

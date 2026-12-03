@@ -7,6 +7,7 @@ from carta.constants import ImageType
 from carta.constants import NumberFormat as NF
 from carta.constants import SpatialAxis as SA
 from carta.image import Image
+from carta.view import ViewBounds
 from carta.util import CartaActionFailed, CartaBadID, CartaValidationFailed, Macro
 
 # FIXTURES
@@ -745,3 +746,25 @@ def test_navigation_getters_read_the_base_image(color_blending, mocker):
     get_value = mocker.patch.object(base, "get_value", return_value={"x": 1, "y": 2})
     assert color_blending.center == (1, 2)
     get_value.assert_called_with("center")
+
+
+def test_navigation_getters_read_zoom_and_bounds_of_the_base_image(color_blending, mocker):
+    base = Image(color_blending.session, 3)
+    mocker.patch.object(ColorBlending, "_navigation_image", new_callable=mocker.PropertyMock, return_value=base)
+    responses = {
+        ("spatialReference", "zoomLevel"): CartaActionFailed(
+            "failed", frontend_message="Cannot read response path from a non-object response: zoomLevel"
+        ),
+        ("zoomLevel", None): 2.5,
+        ("requiredFrameView", None): {"xMin": 0, "xMax": 10, "yMin": 1, "yMax": 11},
+    }
+
+    def get_value(path, return_path=None):
+        response = responses[path, return_path]
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    mocker.patch.object(base, "get_value", side_effect=get_value)
+    assert color_blending.zoom_level == 2.5
+    assert color_blending.view_bounds == ViewBounds(0, 10, 1, 11)

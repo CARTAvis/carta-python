@@ -1021,6 +1021,11 @@ def test_channel_and_polarization(image, get_value):
     assert image.polarization is Pol.Q
 
 
+def test_polarization_is_none_without_polarization_axis(image, get_value):
+    get_value.side_effect = values({"requiredPolarization": None})
+    assert image.polarization is None
+
+
 @pytest.mark.parametrize(
     "spectral_type,spectral_unit,expected",
     [("VRAD", "km/s", (ST.VRAD, SU.KMS)), ("CHANNEL", "", (ST.CHANNEL, None)), (None, None, None)],
