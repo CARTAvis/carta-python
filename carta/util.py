@@ -322,6 +322,16 @@ def cached(func):
     return newfunc
 
 
+def rgba_hex(color):
+    """Convert a color from the frontend, such as ``{"r": 255, "g": 0, "b": 0, "a": 1}``, to a hex string such as ``"#ff0000"``.
+
+    The alpha channel is included, as in ``"#ff000080"``, only if the color is not opaque. The string can be passed to the methods which set colors.
+    """
+    hex_color = "#" + "".join(f"{round(color[c]):02x}" for c in "rgb")
+    alpha = color.get("a", 1)
+    return hex_color if alpha >= 1 else hex_color + f"{round(alpha * 255):02x}"
+
+
 _NULL_RESPONSE_MESSAGE = "Cannot read response path from a non-object response"
 
 

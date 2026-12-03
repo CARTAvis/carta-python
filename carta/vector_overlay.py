@@ -1,7 +1,7 @@
 """This module contains functionality for interacting with the vector overlay of an image. The class in this module should not be instantiated directly. When an image object is created, a vector overlay object is automatically created as a property."""
 
 from .units import ANGLE
-from .util import logger, Macro, BasePathMixin
+from .util import logger, Macro, BasePathMixin, rgba_hex
 from .constants import Colormap, VectorOverlaySource, Polarization, Auto
 from .validation import (
     PhysicalQuantity,
@@ -147,6 +147,202 @@ class VectorOverlay(BasePathMixin):
                     args.append(value)
 
             self.call_action("setVectorOverlayConfiguration", *args)
+
+    @property
+    def applied(self):
+        """Whether the vector overlay has been applied.
+
+        The vector overlay is drawn only after it is applied, with :obj:`carta.vector_overlay.VectorOverlay.apply` or :obj:`carta.vector_overlay.VectorOverlay.plot`.
+
+        Returns
+        -------
+        boolean
+            Whether the vector overlay has been applied and not cleared.
+        """
+        return self.get_value("isEnabled")
+
+    @property
+    def angular_source(self):
+        """The angular source.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.VectorOverlaySource`
+            The angular source.
+        """
+        return VectorOverlaySource(self.get_value("angularSource"))
+
+    @property
+    def intensity_source(self):
+        """The intensity source.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.VectorOverlaySource`
+            The intensity source.
+        """
+        return VectorOverlaySource(self.get_value("intensitySource"))
+
+    @property
+    def pixel_averaging(self):
+        """The pixel averaging width, in pixels.
+
+        Returns
+        -------
+        integer
+            The width. ``1`` means no averaging.
+        """
+        return self.get_value("pixelAveraging")
+
+    @property
+    def fractional_intensity(self):
+        """Whether the fractional polarization intensity is used.
+
+        Returns
+        -------
+        boolean
+            Whether the fractional intensity is used.
+        """
+        return self.get_value("isFractionalIntensity")
+
+    @property
+    def threshold(self):
+        """The threshold, if thresholding is enabled.
+
+        Returns
+        -------
+        float or None
+            The threshold, in the unit of the image, or ``None`` if thresholding is disabled.
+        """
+        return self.get_value("threshold") if self.get_value("isThresholdEnabled") else None
+
+    @property
+    def threshold_option(self):
+        """The polarization which the threshold applies to.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.Polarization`
+            ``Polarization.I`` or ``Polarization.PLINEAR``.
+        """
+        return Polarization(self.get_value("thresholdOption"))
+
+    @property
+    def debiasing(self):
+        """The Stokes Q and U errors, if debiasing is enabled.
+
+        Returns
+        -------
+        tuple of two floats or None
+            The Stokes Q and U errors, in the unit of the image, or ``None`` if debiasing is disabled.
+        """
+        if not self.get_value("isDebiasing"):
+            return None
+        return self.get_value("qError"), self.get_value("uError")
+
+    @property
+    def intensity_range(self):
+        """The intensity range.
+
+        Returns
+        -------
+        tuple of two floats or None
+            The intensity minimum and maximum, in the unit of the image. Each is ``None`` if the frontend chooses it automatically.
+        """
+        values = self.image.get_value("vectorOverlayConfig", return_path={"min": "intensityMin", "max": "intensityMax"})
+        return values["min"], values["max"]
+
+    @property
+    def length_range(self):
+        """The line length range, in pixels.
+
+        Returns
+        -------
+        tuple of two floats
+            The minimum and maximum line length.
+        """
+        return self.get_value("lengthMin"), self.get_value("lengthMax")
+
+    @property
+    def rotation_offset(self):
+        """The rotation offset, in degrees.
+
+        Returns
+        -------
+        float
+            The rotation offset.
+        """
+        return self.get_value("rotationOffset")
+
+    @property
+    def thickness(self):
+        """The vector overlay line thickness, in pixels.
+
+        Returns
+        -------
+        float
+            The line thickness.
+        """
+        return self.get_value("thickness")
+
+    @property
+    def color(self):
+        """The vector overlay color, if one color is used.
+
+        Returns
+        -------
+        string or None
+            The color as a hex string, such as ``"#ff0000"``, or ``None`` if a colormap is used.
+        """
+        if self.get_value("isColormapEnabled"):
+            return None
+        return rgba_hex(self.get_value("color"))
+
+    @property
+    def colormap(self):
+        """The vector overlay colormap, if a colormap is used.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.Colormap` or None
+            The colormap, or ``None`` if one color is used.
+        """
+        if not self.get_value("isColormapEnabled"):
+            return None
+        return Colormap(self.get_value("colormap"))
+
+    @property
+    def bias(self):
+        """The bias of the vector overlay colormap.
+
+        Returns
+        -------
+        float
+            The bias.
+        """
+        return self.get_value("colormapBias")
+
+    @property
+    def contrast(self):
+        """The contrast of the vector overlay colormap.
+
+        Returns
+        -------
+        float
+            The contrast.
+        """
+        return self.get_value("colormapContrast")
+
+    @property
+    def visible(self):
+        """Whether the vector overlay is visible.
+
+        Returns
+        -------
+        boolean
+            Whether the vector overlay is visible.
+        """
+        return self.get_value("isVisible")
 
     @validate(Number())
     def set_thickness(self, thickness):

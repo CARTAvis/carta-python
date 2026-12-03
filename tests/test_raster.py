@@ -240,3 +240,30 @@ def test_set_clip_with_only_one_bound_raises(raster, call_action, kwargs):
 def test_set_clip_with_rank_ignores_a_single_bound(mocker, raster, call_action):
     raster.set_clip(rank=99, min=10)
     call_action.assert_has_calls([mocker.call("setPercentileRank", 99)])
+
+
+def test_raster_getters(raster, mocker):
+    values = {
+        "colorMap": "viridis",
+        "isInverted": True,
+        "scaling": 1,
+        "alpha": 1000,
+        "gamma": 1.5,
+        "scaleMinVal": -0.1,
+        "scaleMaxVal": 2.5,
+        "selectedPercentileVal": 99.5,
+        "bias": 0.2,
+        "contrast": 1.3,
+        "isVisible": False,
+    }
+    get_value = mocker.patch.object(raster, "get_value", side_effect=values.__getitem__)
+    assert raster.colormap is CM.VIRIDIS
+    assert raster.colormap_inverted is True
+    assert raster.scaling is SC.LOG
+    assert (raster.alpha, raster.gamma) == (1000, 1.5)
+    assert raster.clip == (-0.1, 2.5)
+    assert raster.clip_rank == 99.5
+    assert (raster.bias, raster.contrast, raster.visible) == (0.2, 1.3, False)
+    values["selectedPercentileVal"] = -1
+    assert raster.clip_rank is None
+    assert get_value.call_count == 12
