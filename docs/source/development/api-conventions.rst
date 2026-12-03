@@ -37,9 +37,10 @@ return paths. A key of a description is the name of a property, and nested
 objects such as ``image.raster`` are nested dictionaries under the attribute
 name. A value is the value of the property converted to plain JSON: an enum
 member becomes its name, a named tuple becomes a dictionary, and other tuples
-become lists. A new property should be added to the description of its
-object, and the tests in ``tests/test_describe.py`` check that each value in a
-description is the value of its property.
+become lists. A new property must be added to the description of its
+object: the tests in ``tests/test_describe.py`` find every public property,
+check that it is in the description with the same value, and fail for a
+property which is neither described nor in their list of exclusions.
 
 Exceptions
 ----------

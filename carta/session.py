@@ -115,6 +115,14 @@ def _render_size(image):
     return image.get_value("renderWidth"), image.get_value("renderHeight")
 
 
+# The key which identifies the active view in Session.describe().
+_ACTIVE_VIEW_KEYS = {
+    ImageType.FRAME: "image_id",
+    ImageType.COLOR_BLENDING: "color_blending_id",
+    ImageType.PV_PREVIEW: "pv_preview_id",
+}
+
+
 class Session:
     """This object corresponds to a CARTA frontend session.
 
@@ -1460,11 +1468,13 @@ class Session:
     def describe(self, details=False):
         """The current state of the session, in one dictionary.
 
-        By default this is a summary: the open images and color blendings with their IDs, view indices and file names, the active view, the spatial, spectral and raster scaling references (image IDs), and the properties of the viewer, such as ``"viewer_grid"`` and ``"cursor"``. With *details*, each image and color blending is described in full, as by :obj:`carta.image.Image.describe` and :obj:`carta.color_blending.ColorBlending.describe`. The values are converted to plain JSON values in the same way.
+        By default this is a summary: the open images and color blendings with their IDs, view indices, file names and whether they are active, and the properties of the viewer, such as ``"viewer_grid"`` and ``"cursor"``. With *details*, each image and color blending is described in full, as by :obj:`carta.image.Image.describe` and :obj:`carta.color_blending.ColorBlending.describe`. The values are converted to plain JSON values in the same way.
 
-        The current directory is left out, because reading it changes the file list in the frontend's file browser; use :obj:`carta.session.Session.pwd`.
+        Unlike the properties, the references and the active view are given by IDs: ``"spatial_reference"``, ``"spectral_reference"`` and ``"raster_scaling_reference"`` are image IDs or ``None``, and ``"active_view"`` is ``None`` or a dictionary with one key, ``"image_id"``, ``"color_blending_id"`` or ``"pv_preview_id"`` (a PV preview, which has no wrapper object).
 
-        This reads the summary, or the details of all the images, in three requests, and one more for each color blending with *details*.
+        The current directory is left out, because reading it changes the file list in the frontend's file browser; use :obj:`carta.session.Session.pwd`. The WCS overlay and pixel grid settings are also left out.
+
+        This reads the summary, or the details of all the images, in three requests, and two more for each color blending with *details*. A view which is opened or closed between the requests can give a ``"view_index"`` of ``None``, or a :obj:`carta.util.CartaBadID` error for a color blending.
 
         Parameters
         ----------
@@ -1485,6 +1495,7 @@ class Session:
                     "image_id": frame["frameInfo.fileId"],
                     "view_index": app["view_indices"].get((ImageType.FRAME, frame["frameInfo.fileId"])),
                     "file_name": frame["frameInfo.fileInfo.name"],
+                    "is_active": app["active_view"] == (ImageType.FRAME, frame["frameInfo.fileId"]),
                 }
                 for frame in self.get_value("frames", return_path=["frameInfo.fileId", "frameInfo.fileInfo.name"])
             ]
@@ -1501,6 +1512,7 @@ class Session:
                         "color_blending_id": blending["id"],
                         "view_index": app["view_indices"].get((ImageType.COLOR_BLENDING, blending["id"])),
                         "file_name": blending["filename"],
+                        "is_active": app["active_view"] == (ImageType.COLOR_BLENDING, blending["id"]),
                     }
                 )
 
@@ -1508,7 +1520,7 @@ class Session:
         state = {
             "images": images,
             "color_blendings": color_blendings,
-            "active_view": None if active is None else {"type": active[0], "id": active[1]},
+            "active_view": None if active is None else {_ACTIVE_VIEW_KEYS[active[0]]: active[1]},
             "spatial_reference": app["spatial_reference"],
             "spectral_reference": app["spectral_reference"],
             "raster_scaling_reference": app["raster_scaling_reference"],
@@ -1602,7 +1614,7 @@ class Session:
                 ],
             )
         except CartaActionFailed as e:
-            if image_id is not None and (e.frontend_message or "").startswith("Missing macro target"):
+            if image_id is not None and e.frontend_message == f"Missing macro target: frameMap[{image_id}]":
                 raise CartaBadID(f"No image with image_id={image_id} is open.") from e
             raise
 

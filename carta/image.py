@@ -342,9 +342,11 @@ class Image(View, BasePathMixin):
     def describe(self):
         """The current state of the image, in one dictionary.
 
-        The keys are the names of the properties of the image, such as ``"channel"`` and ``"zoom_level"``, and of its :obj:`carta.image.Image.raster`, :obj:`carta.image.Image.contours` and :obj:`carta.image.Image.vectors` objects, which are nested under ``"raster"``, ``"contours"`` and ``"vectors"``. ``"is_active"`` shows whether the image is the active view. The values are those of the properties, converted to plain JSON values: an enum member becomes its name, such as ``"LOG"`` for :obj:`carta.constants.Scaling.LOG`, a named tuple becomes a dictionary, and other tuples become lists. The header and the lists of supported values are left out.
+        The keys are the names of the properties of the image, such as ``"channel"``, ``"zoom_level"`` and ``"is_active"``, and of its :obj:`carta.image.Image.raster`, :obj:`carta.image.Image.contours` and :obj:`carta.image.Image.vectors` objects, which are nested under ``"raster"``, ``"contours"`` and ``"vectors"``. The values are those of the properties, converted to plain JSON values: an enum member becomes its name, such as ``"LOG"`` for :obj:`carta.constants.Scaling.LOG`, a named tuple becomes a dictionary, and other tuples become lists.
 
-        This reads the whole state in two requests.
+        Some properties are left out: the header, the lists of polarizations and of supported spectral values, and the sizes which ``"shape"`` already gives (``width``, ``height``, ``depth``, ``num_polarizations`` and ``ndim``).
+
+        This reads the state in two requests, so a view which is opened or closed between them can give a ``"view_index"`` of ``None``.
 
         Returns
         -------
@@ -380,7 +382,7 @@ class Image(View, BasePathMixin):
             "directory": frame["frameInfo.directory"],
             "shape": list(reversed(sizes[:ndim])),
             "unit": frame["requiredUnit"] or None,
-            "is_active": active is not None and active == (ImageType.FRAME, image_id),
+            "is_active": active == (ImageType.FRAME, image_id),
             "channel": frame["requiredChannel"],
             "polarization": None if polarization is None else Polarization(polarization),
             "spectral_system": SpectralSystem(spectral_system) if spectral_system else None,

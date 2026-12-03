@@ -455,10 +455,11 @@ spatial reference:
     print(img.raster.colormap, img.raster.clip)
     print(img.contours.applied, img.contours.levels)
 
-``describe()`` returns the whole state of an image, a color blending or the
+``describe()`` returns the state of an image, a color blending or the
 session as one dictionary of plain JSON values, read in a few requests. The
 keys are the names of the properties, and an enum member is given by its
-name, such as ``"LOG"`` for ``Scaling.LOG``:
+name, such as ``"LOG"`` for ``Scaling.LOG``. A few large or repeated values,
+such as the header, are left out; the docstrings list them:
 
 .. code-block:: python
 

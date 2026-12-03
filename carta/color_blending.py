@@ -424,9 +424,11 @@ class ColorBlending(View, BasePathMixin):
     def describe(self):
         """The current state of the color blending, in one dictionary.
 
-        The keys are the names of the properties of the color blending, such as ``"raster_visible"`` and ``"zoom_level"``. ``"is_active"`` shows whether the color blending is the active view, and ``"layers"`` lists the layers with the properties of :obj:`carta.color_blending.Layer`. The values are converted to plain JSON values in the same way as by :obj:`carta.image.Image.describe`.
+        The keys are the names of the properties of the color blending, such as ``"raster_visible"``, ``"zoom_level"`` and ``"is_active"``, and ``"layers"`` lists the layers with the properties of :obj:`carta.color_blending.Layer`. The values are converted to plain JSON values in the same way as by :obj:`carta.image.Image.describe`. ``alphas`` and ``depth`` are left out, because the layers give them.
 
-        This reads the whole state in three requests.
+        The view of a color blending is the view of its base image, which is the spatial reference. If the spatial reference has been cleared, ``"center"``, ``"zoom_level"`` and ``"view_bounds"`` are ``None``.
+
+        This reads the state in three requests, so a view which is opened or closed between them can give a ``"view_index"`` of ``None``.
 
         Returns
         -------
@@ -454,10 +456,10 @@ class ColorBlending(View, BasePathMixin):
                     "isRasterVisible",
                     "isContourVisible",
                     "isVectorOverlayVisible",
-                    "frames[0].center",
-                    "frames[0].zoomLevel",
-                    "frames[0].spatialReference.zoomLevel?",
-                    "frames[0].requiredFrameView",
+                    "baseFrame.center?",
+                    "baseFrame.zoomLevel?",
+                    "baseFrame.spatialReference.zoomLevel?",
+                    "baseFrame.requiredFrameView?",
                 ],
             )
             layers = self.session.get_value(
@@ -470,7 +472,8 @@ class ColorBlending(View, BasePathMixin):
                 ],
             )
         except CartaActionFailed as e:
-            if (e.frontend_message or "").startswith("Missing macro target"):
+            missing = f"Missing macro target: imageViewConfigStore.colorBlendingImageMap[{color_blending_id}]"
+            if (e.frontend_message or "").startswith(missing):
                 raise CartaBadID(f"No color blending with color_blending_id={color_blending_id} is open.") from e
             raise
         return blending, layers
@@ -479,9 +482,13 @@ class ColorBlending(View, BasePathMixin):
     def _state(blending, layers, app):
         """The values of the properties of a color blending, from the values read by :obj:`carta.color_blending.ColorBlending._values` and :obj:`carta.session.Session._app_state`."""
         color_blending_id = blending["id"]
-        reference_zoom = blending["frames[0].spatialReference.zoomLevel"]
-        center = blending["frames[0].center"]
-        bounds = blending["frames[0].requiredFrameView"]
+        reference_zoom = blending["baseFrame.spatialReference.zoomLevel"]
+        zoom = blending["baseFrame.zoomLevel"]
+        center = blending["baseFrame.center"]
+        bounds = blending["baseFrame.requiredFrameView"]
+        # The base layer is the spatial reference. Without one, the layers start with the second alpha value.
+        has_base = zoom is not None
+        alpha_offset = 0 if has_base else 1
         key = (ImageType.COLOR_BLENDING, color_blending_id)
         return {
             "color_blending_id": color_blending_id,
@@ -491,9 +498,11 @@ class ColorBlending(View, BasePathMixin):
             "raster_visible": blending["isRasterVisible"],
             "contour_visible": blending["isContourVisible"],
             "vector_overlay_visible": blending["isVectorOverlayVisible"],
-            "center": (center["x"], center["y"]),
-            "zoom_level": blending["frames[0].zoomLevel"] if reference_zoom is None else reference_zoom,
-            "view_bounds": ViewBounds(bounds["xMin"], bounds["xMax"], bounds["yMin"], bounds["yMax"]),
+            "center": (center["x"], center["y"]) if has_base else None,
+            "zoom_level": (zoom if reference_zoom is None else reference_zoom) if has_base else None,
+            "view_bounds": ViewBounds(bounds["xMin"], bounds["xMax"], bounds["yMin"], bounds["yMax"])
+            if has_base
+            else None,
             "layers": [
                 {
                     "layer_id": layer_id,
@@ -503,7 +512,7 @@ class ColorBlending(View, BasePathMixin):
                     if layer["renderConfig.colorMap"] == "custom"
                     else Colormap(layer["renderConfig.colorMap"]),
                     "colormap_inverted": layer["renderConfig.isInverted"],
-                    "alpha": blending["alpha"][layer_id],
+                    "alpha": blending["alpha"][layer_id + alpha_offset],
                 }
                 for layer_id, layer in enumerate(layers)
             ],
