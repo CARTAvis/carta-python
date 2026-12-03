@@ -7,18 +7,18 @@ name = "carta-python"
 version = "2.0.0.dev0"
 description = "CARTA scripting wrapper written in Python"
 readme = { file = "README.md", content-type = "text/markdown" }
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [
     { name = "CARTA Python developers" },
 ]
 license = "GPL-3.0-or-later"
 classifiers = [
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: Astronomy",
     "Operating System :: MacOS :: MacOS X",
@@ -69,7 +69,7 @@ packages = ["carta"]
 default-groups = ["dev"]
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 line-length = 120
 extend-exclude = ["docs/source/conf.py", "scripts/update_palette_colours.py"]
 

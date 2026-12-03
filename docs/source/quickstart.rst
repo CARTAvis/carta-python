@@ -36,7 +36,7 @@ shows ``carta-python`` 3.0.x recommending 2.0.x for CARTA 6.1:
     - If CARTA cannot be upgraded, use carta-python 2.0.x, the recommended series for CARTA 6.1 - 7.0.
     - If this combination is known to work, set `version_mismatch_action=VersionMismatchAction.WARN`.
 
-Requires **Python 3.10** or later. Install with ``pip``:
+Requires **Python 3.11** or later. Install with ``pip``:
 
 .. code-block:: shell
 

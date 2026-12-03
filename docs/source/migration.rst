@@ -8,8 +8,8 @@ What's new in 2.0
 -----------------
 
 * The package is published on PyPI as ``carta-python``. Install it with
-  ``pip install carta-python``. It requires Python 3.10 or later and
-  CARTA 6.1.0 or later.
+  ``pip install carta-python``.
+* **Breaking:** 2.0 requires Python 3.11 or later and CARTA 6.1.0 or later.
 * Every session creation method checks the CARTA version. An unsupported
   version raises :obj:`carta.util.CartaUnsupportedVersion`; use
   ``version_mismatch_action=VersionMismatchAction.WARN`` to continue with a
@@ -163,7 +163,7 @@ Supported versions
      - 2.0
    * - Python
      - 3.6 or later
-     - 3.10 or later
+     - 3.11 or later
    * - CARTA
      - 4.0 or later
      - 6.1.0 or later
@@ -650,7 +650,8 @@ Other changes
   the current frontend uses (it was ``"NegativeOnly"``). Use the enum member
   instead of the string.
 * ``VectorOverlaySource`` is an ``IntEnum``, so ``str()`` of its members is
-  different on Python 3.11 and later.
+  the number, for example ``"-1"`` for ``VectorOverlaySource.NONE``. It was
+  ``"VectorOverlaySource.NONE"``.
 * ``Image.from_list`` was removed. Use ``session.images()``.
 * The text representation of image and session objects changed. For example,
   an image is shown as

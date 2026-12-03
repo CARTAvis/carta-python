@@ -3,7 +3,7 @@ carta-python
 
 This is a prototype of a scripting interface which uses a generic HTTP interface in the CARTA backend as a proxy to call actions on the CARTA frontend.
 
-Requires Python 3.10 or later. Required dependencies are installed automatically.
+Requires Python 3.11 or later. Required dependencies are installed automatically.
 
 Once `carta-python` 2.0 is published on PyPI, install the latest release with:
 

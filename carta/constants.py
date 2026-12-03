@@ -1,16 +1,6 @@
 """This module provides a collection of enums corresponding to various enumerated types and other literal lists of options defined in the frontend. The members of these enums should be used in place of literal strings and numbers to represent these values; for example: ``Colormap.VIRIDIS`` rather than ``"viridis"``."""
 
-from enum import Enum, IntEnum
-
-# Fix for breaking change in 3.11
-try:
-    from enum import StrEnum
-except ImportError:
-
-    class StrEnum(str, Enum):
-        """Backwards-compatible base class for string enums."""
-
-        pass
+from enum import Enum, IntEnum, StrEnum
 
 
 class _RegisteredEnum:
