@@ -8,8 +8,8 @@ The public API follows one rule for reading state:
   ``session.active_view`` and ``image.raster.colormap``.
 * Anything else is a method: a call which takes arguments, changes state in
   the frontend or the backend, starts a computation, or combines many values.
-  For example, ``session.images()``, ``session.ls(path)``, ``job.state()``
-  and ``image.describe()``.
+  For example, ``session.images()``, ``session.ls(path)`` and
+  ``job.state()``.
 
 Every setter has a matching property, so that a script can check what it
 set. A property returns the value in effect, which can differ from the value
