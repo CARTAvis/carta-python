@@ -1027,6 +1027,93 @@ def test_unit(image, get_value, unit, expected):
     assert image.unit == expected
 
 
+# OFFSET COORDINATES
+
+
+def offset_state(**values):
+    state = {"isOffsetCoord": False, "isValidWcs": True, "isPVImage": False, "isSwappedZ": False, "isUVImage": False}
+    state.update(values)
+    return state
+
+
+@pytest.mark.parametrize(
+    "enabled,state,center,expected",
+    [
+        (True, offset_state(), None, [("toggleOffsetCoord",)]),
+        (True, offset_state(isOffsetCoord=True), None, []),
+        (False, offset_state(isOffsetCoord=True), None, [("toggleOffsetCoord",)]),
+        (False, offset_state(), None, []),
+        (True, offset_state(), (3, 4.5), [("setOffsetCenter", 3, 4.5), ("toggleOffsetCoord",)]),
+        (True, offset_state(isOffsetCoord=True), (3, 4.5), [("setOffsetCenter", 3, 4.5)]),
+    ],
+)
+def test_set_offset_coordinates(image, session_get_value, call_action, enabled, state, center, expected):
+    session_get_value.return_value = state
+    call_action.return_value = True
+    image.set_offset_coordinates(enabled, *(center or ()))
+    session_get_value.assert_called_once_with(
+        "frameMap[0]", return_path=["isOffsetCoord", "isValidWcs", "isPVImage", "isSwappedZ", "isUVImage"]
+    )
+    assert [c.args for c in call_action.call_args_list] == expected
+
+
+def test_set_offset_coordinates_world_center(image, session_get_value, property_, world_settings, call_action):
+    session_get_value.return_value = offset_state()
+    property_("valid_wcs", True)
+    world_settings()
+    call_action.side_effect = converted_center
+    image.set_offset_coordinates(True, "187.5deg", "-30.5deg")
+    (action, [point]), _ = call_action.call_args_list[0]
+    assert (action, point.x, point.y) == ("getImagePosFromWCS", "187.5", "-30.5")
+    assert [c.args for c in call_action.call_args_list[1:]] == [("setOffsetCenter", 5, 6), ("toggleOffsetCoord",)]
+
+
+@pytest.mark.parametrize(
+    "enabled,state,center,error",
+    [
+        (True, offset_state(isValidWcs=False), None, "valid WCS"),
+        (True, offset_state(isPVImage=True), None, "not available for PV"),
+        (True, offset_state(isSwappedZ=True), None, "not available for PV"),
+        (True, offset_state(isUVImage=True), None, "not available for PV"),
+        (False, offset_state(isOffsetCoord=True), (1, 2), "only be given when offset coordinates are enabled"),
+        (True, offset_state(), (1, "2deg"), "Cannot mix"),
+        (True, offset_state(), (float("nan"), 2), "not a finite position"),
+        (True, offset_state(), (None, 5), "needs both x and y"),
+        (True, offset_state(), (None, "10deg"), "needs both x and y"),
+    ],
+)
+def test_set_offset_coordinates_invalid(image, session_get_value, call_action, enabled, state, center, error):
+    session_get_value.return_value = state
+    with pytest.raises(CartaValidationFailed, match=error):
+        image.set_offset_coordinates(enabled, *(center or ()))
+    call_action.assert_not_called()
+
+
+def test_set_offset_coordinates_refused_center(image, session_get_value, call_action):
+    session_get_value.return_value = offset_state()
+    call_action.return_value = False
+    with pytest.raises(CartaActionFailed, match="did not accept the offset center"):
+        image.set_offset_coordinates(True, 1, 2)
+    call_action.assert_called_once_with("setOffsetCenter", 1, 2)
+
+
+@pytest.mark.parametrize(
+    "offset,expected",
+    [
+        ({"isOffsetCoord": True, "offsetCenter": {"x": 3, "y": 4.5}}, (3, 4.5)),
+        ({"isOffsetCoord": False, "offsetCenter": {"x": 3, "y": 4.5}}, None),
+        ({"isOffsetCoord": False, "offsetCenter": None}, None),
+    ],
+)
+def test_offset_coordinates_and_center(image, session_get_value, get_value, offset, expected):
+    session_get_value.return_value = offset
+    get_value.return_value = offset["isOffsetCoord"]
+    assert image.offset_center == expected
+    session_get_value.assert_called_once_with("frameMap[0]", return_path=["isOffsetCoord", "offsetCenter?"])
+    assert image.offset_coordinates is offset["isOffsetCoord"]
+    get_value.assert_called_once_with("isOffsetCoord")
+
+
 def test_restoring_beam(image, get_value):
     get_value.return_value = {"major": 0.5, "minor": 0.25, "position_angle": -30.0}
     assert image.restoring_beam == RestoringBeam(major=0.5, minor=0.25, position_angle=-30.0)

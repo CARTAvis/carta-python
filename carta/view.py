@@ -5,6 +5,7 @@ that :obj:`carta.image.Image` and :obj:`carta.color_blending.ColorBlending`
 can share a common protocol without one having to import the other.
 """
 
+import functools
 import math
 from abc import ABC, abstractmethod
 from typing import NamedTuple
@@ -22,6 +23,43 @@ def _check_accepted(accepted, image, action, parameters, message):
     """
     if accepted is False:
         raise CartaActionFailed(message, path=f"{image._base_path}.{action}", parameters=parameters)
+
+
+def _image_point(get_image, x, y, method, name):
+    """Convert a position given as in :obj:`carta.view.View.set_center` to image coordinates.
+
+    *get_image* returns the image whose coordinates are used. It is called only for world coordinates, after the
+    arguments are checked. *method* and *name* are the method and the position named in error messages.
+    """
+    if is_skycoord(x):
+        if y is not None:
+            raise CartaValidationFailed("Give either a SkyCoord as x, or both x and y, but not a SkyCoord and y.")
+        point = x
+        is_pixel = False
+    else:
+        if x is None or y is None:
+            raise CartaValidationFailed(f"{method} needs both x and y, unless x is a SkyCoord.")
+        x_is_pixel = isinstance(x, (int, float))
+        y_is_pixel = isinstance(y, (int, float))
+        if x_is_pixel != y_is_pixel:
+            raise CartaValidationFailed("Cannot mix image and world coordinates.")
+        point = (x, y)
+        is_pixel = x_is_pixel
+
+    if is_pixel:
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise CartaValidationFailed(f"The {name} ({x}, {y}) is not a finite position in image coordinates.")
+        return x, y
+
+    image = get_image()
+    if not image.valid_wcs:
+        raise CartaValidationFailed(
+            "Cannot parse world coordinates. This image does not contain valid WCS information. Please use image coordinates (in pixels) instead."
+        )
+    # The frontend accepts world positions which AST cannot place, and uses positions far away;
+    # converting first refuses them.
+    [(image_x, image_y)] = image.from_world_coordinate_points([point])
+    return image_x, image_y
 
 
 class ViewBounds(NamedTuple):
@@ -162,38 +200,10 @@ class View(ABC):
         CartaActionFailed
             If the frontend does not accept the center.
         """
-        if is_skycoord(x):
-            if y is not None:
-                raise CartaValidationFailed("Give either a SkyCoord as x, or both x and y, but not a SkyCoord and y.")
-            point = x
-            is_pixel = False
-        else:
-            if y is None:
-                raise CartaValidationFailed("set_center needs both x and y, unless x is a SkyCoord.")
-            x_is_pixel = isinstance(x, (int, float))
-            y_is_pixel = isinstance(y, (int, float))
-            if x_is_pixel != y_is_pixel:
-                raise CartaValidationFailed("Cannot mix image and world coordinates.")
-            point = (x, y)
-            is_pixel = x_is_pixel
-
-        image = self._require_navigation_image()
-
-        if is_pixel:
-            # Image coordinates
-            if not (math.isfinite(x) and math.isfinite(y)):
-                raise CartaValidationFailed(f"The center ({x}, {y}) is not a finite position in image coordinates.")
-            center_x, center_y = x, y
-        else:
-            if not image.valid_wcs:
-                raise CartaValidationFailed(
-                    "Cannot parse world coordinates. This image does not contain valid WCS information. Please use image coordinates (in pixels) instead."
-                )
-
-            # The frontend's setCenterWcs accepts positions which AST cannot place, and moves the view far away;
-            # converting first refuses them.
-            [(center_x, center_y)] = image.from_world_coordinate_points([point])
-
+        # A color blending reads its base image with a request, so it is read once, and only when it is needed.
+        navigation_image = functools.cache(self._require_navigation_image)
+        center_x, center_y = _image_point(navigation_image, x, y, "set_center", "center")
+        image = navigation_image()
         accepted = image.call_action("setCenter", center_x, center_y)
         _check_accepted(
             accepted,

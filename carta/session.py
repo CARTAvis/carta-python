@@ -1565,6 +1565,8 @@ class Session:
                     "center",
                     "zoomLevel",
                     "requiredFrameView",
+                    "isOffsetCoord",
+                    "offsetCenter?",
                     "spatialReference.zoomLevel?",
                     "spatialReference.frameInfo.fileId?",
                     "spectralReference.frameInfo.fileId?",
