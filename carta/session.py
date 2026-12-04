@@ -1380,6 +1380,36 @@ class Session:
         self.call_action("clearRasterScalingReference")
 
     # VIEWER MODES
+
+    @property
+    def viewer_mode(self):
+        """The panel mode of the image viewer.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.PanelMode`
+            The panel mode.
+        """
+        panel_mode = self.get_value("imageViewConfigStore.imagePanelMode")
+        return PanelMode.SINGLE if panel_mode == GridMode.NONE else PanelMode.MULTIPLE
+
+    @property
+    def viewer_grid(self):
+        """The grid of the image viewer in multiple-panel mode.
+
+        The frontend keeps the grid and the panel mode as preferences, so :obj:`carta.session.Session.set_viewer_grid` and :obj:`carta.session.Session.set_viewer_mode` change the user's saved preferences.
+
+        Returns
+        -------
+        tuple of two integers and a member of :obj:`carta.constants.GridMode`
+            The number of rows, the number of columns and the grid mode.
+        """
+        return (
+            self.get_value("preferenceStore.imagePanelRows"),
+            self.get_value("preferenceStore.imagePanelColumns"),
+            GridMode(self.get_value("preferenceStore.imagePanelMode")),
+        )
+
     @validate(Constant(PanelMode))
     def set_viewer_mode(self, panel_mode):
         """
@@ -1424,6 +1454,18 @@ class Session:
         self.call_action("preferenceStore.setPreference", "imagePanelMode", grid_mode)
 
     # PROFILES (TODO)
+
+    @property
+    def cursor(self):
+        """The cursor position on the active image.
+
+        Returns
+        -------
+        tuple of two floats or None
+            The cursor position, in image coordinates (pixels), or ``None`` if there is no active image. The frontend places the cursor at the center of an image when it is loaded.
+        """
+        position = none_if_null(lambda: self.get_value("activeFrame", return_path="cursorInfo.posImageSpace"))
+        return None if position is None else (position["x"], position["y"])
 
     @validate(Number(), Number())
     def set_cursor(self, x, y):
