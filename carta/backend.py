@@ -1,5 +1,8 @@
 """This module provides a backend object which corresponds to a CARTA backend process. It is used by the wrapper to manage a local or remote backend process directly when creating a headless browser session."""
 
+from __future__ import annotations
+
+
 import time
 import re
 import os
@@ -125,16 +128,18 @@ class Backend:
 
     def __init__(
         self,
-        params,
-        executable_path="carta",
-        remote_host=None,
-        token=None,
-        frontend_url_timeout=10,
-        session_creation_timeout=0,
-    ):
+        params: Iterable[object],
+        executable_path: str | os.PathLike[str] = "carta",
+        remote_host: str | None = None,
+        token: BackendToken | None = None,
+        frontend_url_timeout: float = 10,
+        session_creation_timeout: float = 0,
+    ) -> None:
         self.proc = None
         self.frontend_url = None
         self.token = token
+        # A generator would be used up by the check below.
+        params = tuple(params)
         self.debug_no_auth = "--debug_no_auth" in params
         self.output = deque(maxlen=self.MAX_OUTPUT_LINES)
         self.errors = deque(maxlen=self.MAX_ERROR_LINES)
@@ -200,10 +205,15 @@ class Backend:
             remaining = deadline - time.monotonic()
             done = event.wait(timeout=max(0, min(0.1, remaining))) or remaining <= 0
 
-    def start(self):
+    def start(self) -> bool:
         """Start the backend process.
 
         This method creates the subprocess object and parses the backend host and the frontend URL from the process output.
+
+        Returns
+        -------
+        boolean
+            ``False`` if the process exited before it printed the frontend URL, or the session ID when one is waited for, and otherwise ``True``.
         """
         # TODO currently we log everything to stdout, but maybe we shouldn't
         cwd = pathlib.Path.home()
@@ -249,7 +259,7 @@ class Backend:
 
         return True
 
-    def stop(self):
+    def stop(self) -> None:
         """Stop the backend process.
 
         This method terminates the backend process if it exists and is running.

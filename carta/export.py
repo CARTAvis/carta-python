@@ -3,6 +3,9 @@
 Use :obj:`carta.session.Session.export_png` to export a figure, and :obj:`carta.image.Image.export_channels` to export one figure per channel.
 """
 
+from __future__ import annotations
+
+
 import os
 import struct
 import zlib
@@ -41,10 +44,10 @@ class ExportResult:
     height: int
     device_pixel_ratio: float
     scale: float
-    dpi: float = None
+    dpi: float | None = None
 
     @property
-    def size_cm(self):
+    def size_cm(self) -> tuple[float, float] | None:
         """The physical size of the image in centimetres, if a resolution was written.
 
         Returns
@@ -57,7 +60,7 @@ class ExportResult:
         return (self.width / self.dpi * CM_PER_INCH, self.height / self.dpi * CM_PER_INCH)
 
 
-def pixels_from_cm(length_cm, dpi):
+def pixels_from_cm(length_cm: float, dpi: float) -> int:
     """Convert a physical length to a number of pixels at the given resolution.
 
     For example, a figure 8.5 cm wide at 300 dpi is 1004 pixels wide.
@@ -107,7 +110,7 @@ def _chunk(chunk_type, payload):
     return struct.pack(">I", len(payload)) + chunk_type + payload + struct.pack(">I", crc)
 
 
-def png_size(data):
+def png_size(data: bytes) -> tuple[int, int]:
     """The size of a PNG image.
 
     Parameters
@@ -134,7 +137,7 @@ def png_size(data):
     return width, height
 
 
-def png_with_dpi(data, dpi):
+def png_with_dpi(data: bytes, dpi: float) -> bytes:
     """Write a resolution into PNG data, so that other programs show the image at the intended physical size.
 
     Any resolution already in the data is replaced.
@@ -168,7 +171,7 @@ def png_with_dpi(data, dpi):
     return b"".join(output)
 
 
-def png_dpi(data):
+def png_dpi(data: bytes) -> float | None:
     """The resolution written in PNG data, if any.
 
     Parameters

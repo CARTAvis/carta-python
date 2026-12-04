@@ -1,5 +1,7 @@
 """This module provides miscellaneous utility classes and functions used by the wrapper."""
 
+from __future__ import annotations
+
 import enum
 import logging
 import json
@@ -7,9 +9,13 @@ import functools
 import re
 import warnings
 from collections.abc import Callable
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from .units import AngularSize, is_angle_quantity, is_world_value
+
+if TYPE_CHECKING:
+    from .jobs import Job
+
 
 _F = TypeVar("_F", bound=Callable[..., Any])
 """A function or method, for decorators which keep its signature."""
@@ -105,7 +111,7 @@ class CartaRequestFailed(CartaScriptingException):
         A human-readable description of the backend failure.
     """
 
-    def __init__(self, *args, status_code=None, backend_message=None):
+    def __init__(self, *args: object, status_code: int | None = None, backend_message: str | None = None) -> None:
         super().__init__(*args)
         self.status_code = status_code
         self.backend_message = backend_message
@@ -143,7 +149,14 @@ class CartaActionFailed(CartaScriptingException):
         The machine-readable error code returned by the frontend.
     """
 
-    def __init__(self, *args, path=None, parameters=None, frontend_message=None, code=None):
+    def __init__(
+        self,
+        *args: object,
+        path: str | None = None,
+        parameters: Any = None,
+        frontend_message: str | None = None,
+        code: str | None = None,
+    ) -> None:
         super().__init__(*args)
         self.path = path
         self.parameters = parameters
@@ -205,7 +218,7 @@ class CartaJobFailed(CartaScriptingException):
         The reason given by the frontend.
     """
 
-    def __init__(self, *args, job=None, frontend_message=None):
+    def __init__(self, *args: object, job: Job | None = None, frontend_message: str | None = None) -> None:
         super().__init__(*args)
         self.job = job
         self.frontend_message = frontend_message
@@ -235,7 +248,7 @@ class CartaJobTimeout(CartaTimeout):
         The job which is still running, so that a script can wait for it again or cancel it.
     """
 
-    def __init__(self, *args, job=None):
+    def __init__(self, *args: object, job: Job | None = None) -> None:
         super().__init__(*args)
         self.job = job
 
@@ -258,7 +271,7 @@ class Macro:
         The variable on the target object.
     """
 
-    def __init__(self, target, variable):
+    def __init__(self, target: str, variable: str) -> None:
         self.target = target
         self.variable = variable
 
@@ -419,7 +432,7 @@ class BasePathMixin:
     A class inheriting from this mixin must define a `_base_path` attribute (the string prefix) and a `session` attribute (a :obj:`carta.session.Session` object).
     """
 
-    def call_action(self, path, *args, **kwargs):
+    def call_action(self, path: str, *args: Any, **kwargs: Any) -> Any:
         """Convenience wrapper for the session object's generic action method.
 
         This method calls :obj:`carta.session.Session.call_action` after prepending this object's base path to the path parameter.
@@ -440,7 +453,7 @@ class BasePathMixin:
         """
         return self.session.call_action(f"{self._base_path}.{path}", *args, **kwargs)
 
-    def get_value(self, path, return_path=None):
+    def get_value(self, path: str, return_path: str | list[str] | dict[str, str] | None = None) -> Any:
         """Convenience wrapper for the session object's generic method for retrieving attribute values.
 
         This method calls :obj:`carta.session.Session.get_value` after prepending this object's base path to the *path* parameter.
@@ -459,7 +472,7 @@ class BasePathMixin:
         """
         return self.session.get_value(f"{self._base_path}.{path}", return_path=return_path)
 
-    def macro(self, target, variable):
+    def macro(self, target: str, variable: str) -> Macro:
         """Convenience wrapper for creating a :obj:`carta.util.Macro` for an object property.
 
         This method prepends this object's base path to the *target* parameter. If *target* is the empty string, the base path will be substituted.

@@ -427,3 +427,9 @@ def test_reader_closes_output_pipe_when_backend_exits(fake_backend):
     backend._reader.join(timeout=5)
 
     assert backend.proc.stdout.closed
+
+
+def test_params_from_a_generator_are_all_used():
+    backend = Backend(p for p in ["--debug_no_auth", "--port", 3010])
+    assert backend.cmd[-3:] == ("--debug_no_auth", "--port", "3010")
+    assert backend.debug_no_auth

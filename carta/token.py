@@ -1,5 +1,9 @@
 """This module provides classes and functions for managing backend and controller tokens."""
 
+from __future__ import annotations
+
+from typing import Any
+
 import os
 import stat
 import urllib.parse
@@ -46,7 +50,7 @@ class Token:
         The token string.
     """
 
-    def __init__(self, string):
+    def __init__(self, string: str) -> None:
         self.string = string
 
 
@@ -59,11 +63,11 @@ class BackendToken(Token):
         The token string.
     """
 
-    def __init__(self, string):
+    def __init__(self, string: str) -> None:
         super().__init__(string)
 
     @staticmethod
-    def split_token_from_url(url):
+    def split_token_from_url(url: str) -> tuple[str, BackendToken | None]:
         """Extract a backend token from a frontend URL.
 
         Parameters
@@ -118,11 +122,11 @@ class ControllerToken(Token):
         The login cookie value.
     """
 
-    def __init__(self, string):
+    def __init__(self, string: str) -> None:
         super().__init__(string)
 
     @classmethod
-    def from_file(cls, path):
+    def from_file(cls, path: str | os.PathLike[str]) -> ControllerToken:
         """Load a controller login from a file.
 
         Parameters
@@ -140,7 +144,7 @@ class ControllerToken(Token):
 
         return cls(string)
 
-    def save(self, path):
+    def save(self, path: str | os.PathLike[str]) -> None:
         """Save this token to a file.
 
         Parameters
@@ -165,7 +169,7 @@ class ControllerToken(Token):
                 f.truncate()
             f.write(self.string.strip())
 
-    def as_cookie(self, domain=None, path="/", secure=False):
+    def as_cookie(self, domain: str | None = None, path: str = "/", secure: bool = False) -> dict[str, Any]:
         """Create the controller's login cookie from this token, in the form which Selenium accepts.
 
         The token string is used as the cookie value as it is. Like the cookie which the controller sets, the cookie cannot be read by scripts and is not sent with requests from other sites.

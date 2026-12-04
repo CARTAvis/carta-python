@@ -1,5 +1,10 @@
 """This module provides browser objects which can be used to create new sessions. It depends on the ``selenium`` library. The desired browser and its corresponding web driver also have to be installed."""
 
+from __future__ import annotations
+
+from collections.abc import Collection, Iterable
+from typing import Any, Literal, Self, TYPE_CHECKING
+
 import os
 import time
 
@@ -29,6 +34,9 @@ from .util import CartaBadSession
 from .session import Session
 from .token import _ANY_TOKEN, _BACKEND_TOKEN
 from .validation import validate, String, Number, Constant, Boolean, NoneOr, InstanceOf, IterableOf, OneOf, LocalPath
+
+if TYPE_CHECKING:
+    from .token import BackendToken, ControllerToken
 
 
 def _require_selenium():
@@ -76,14 +84,14 @@ class Browser:
         The browser driver.
     """
 
-    def __init__(self, driver_class, **kwargs):
+    def __init__(self, driver_class: Any, **kwargs: Any) -> None:
         self.driver = driver_class(**kwargs)
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         """Return this browser, so that it can be used in a ``with`` statement."""
         return self
 
-    def __exit__(self, exc_type, exc_value, traceback):
+    def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:
         """Close this browser at the end of a ``with`` block.
 
         An exception raised in the block is not suppressed. If :obj:`carta.browser.Browser.close` also raises, the original exception is kept as the context of the new one.
@@ -102,14 +110,14 @@ class Browser:
     @_document_parameters
     def new_session_from_url(
         self,
-        frontend_url,
-        token=None,
-        backend=None,
-        timeout=10,
-        debug_no_auth=False,
-        connection_check_timeout=10,
-        version_mismatch_action=VersionMismatchAction.ERROR,
-    ):
+        frontend_url: str,
+        token: BackendToken | ControllerToken | None = None,
+        backend: Backend | None = None,
+        timeout: float = 10,
+        debug_no_auth: bool = False,
+        connection_check_timeout: float = 10,
+        version_mismatch_action: VersionMismatchAction = VersionMismatchAction.ERROR,
+    ) -> Session:
         """Create a new session by connecting to an existing backend.
 
         :obj:`carta.session.Session.create` does the same, without the ``backend`` parameter.
@@ -171,15 +179,15 @@ class Browser:
     @_document_parameters
     def new_session_with_backend(
         self,
-        executable_path="carta",
-        remote_host=None,
-        params=tuple(),
-        timeout=10,
-        token=None,
-        frontend_url_timeout=10,
-        connection_check_timeout=10,
-        version_mismatch_action=VersionMismatchAction.ERROR,
-    ):
+        executable_path: str | os.PathLike[str] = "carta",
+        remote_host: str | None = None,
+        params: Iterable[object] = tuple(),
+        timeout: float = 10,
+        token: BackendToken | None = None,
+        frontend_url_timeout: float = 10,
+        connection_check_timeout: float = 10,
+        version_mismatch_action: VersionMismatchAction = VersionMismatchAction.ERROR,
+    ) -> Session:
         """Create a new session after launching a new backend process.
 
         :obj:`carta.session.Session.start_and_create` does the same. This method starts a backend process, parses the frontend URL from the output, and connects to it as :obj:`carta.browser.Browser.new_session_from_url` does.
@@ -261,12 +269,12 @@ class Browser:
             raise CartaBadSession(f"Could not parse session ID from frontend. Last error: {last_error}")
         return session_id
 
-    def exit(self, msg):
+    def exit(self, msg: str) -> None:
         """Exit the browser with an error."""
         self._close_after_error()
         raise CartaBadSession(msg)
 
-    def close(self):
+    def close(self) -> None:
         """Shut down the browser driver.
 
         Calling this method more than once has no further effect.
@@ -320,15 +328,15 @@ class Chrome(Browser):
     )
     def __init__(
         self,
-        headless=True,
-        browser_path=None,
-        driver_path=None,
-        options=tuple(),
-        window_size=(1920, 1080),
-        device_scale_factor=1,
-        color_scheme="light",
-        software_rendering=False,
-    ):
+        headless: bool = True,
+        browser_path: str | os.PathLike[str] | None = None,
+        driver_path: str | os.PathLike[str] | None = None,
+        options: Collection[str] = tuple(),
+        window_size: tuple[int, int] = (1920, 1080),
+        device_scale_factor: float = 1,
+        color_scheme: Literal["light", "dark"] | None = "light",
+        software_rendering: bool = False,
+    ) -> None:
         _require_selenium()
         chrome_options = Options()
         for opt in self._options(headless, window_size, device_scale_factor, software_rendering):

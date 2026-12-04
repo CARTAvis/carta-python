@@ -6,7 +6,12 @@ the one given. Each ``# pyright: ignore[...]`` marks a call which must be report
 
 from typing import Literal, assert_type
 
+from carta import auth
+from carta.auth import LoginStatus
 from carta.browser import Chrome
+from carta.jobs import Job
+from carta.token import BackendToken
+from carta.units import AngularSize
 from carta.color_blending import ColorBlending, Layer
 from carta.constants import (
     BeamType,
@@ -41,6 +46,31 @@ from carta.wcs_overlay import ImageWCSOverlay, OverlayComponent, Title
 
 class MySession(Session):
     pass
+
+
+# Browsers, tokens and logins
+chrome = Chrome(headless=False, window_size=(1280, 800), color_scheme="dark")
+assert_type(chrome.new_session_from_url("http://localhost:3002"), Session)
+assert_type(BackendToken.split_token_from_url("http://localhost:3002/?token=abc"), tuple[str, BackendToken | None])
+assert_type(auth.status(), list[LoginStatus])
+assert_type(AngularSize.from_string("2arcsec").arcsec, float)
+
+
+def show_progress(progress: float) -> None:
+    print(f"{progress:.0%}")
+
+
+def show_job(job: Job) -> None:
+    print(job.progress)
+
+
+def wait_for(job: Job) -> None:
+    job.wait(on_progress=show_progress)
+    job.wait(on_progress=show_job)  # pyright: ignore[reportArgumentType]
+
+
+with Chrome() as browser:
+    assert_type(browser, Chrome)
 
 
 # Sessions
@@ -137,6 +167,7 @@ assert_type(PaletteColor.COBALT, Literal[PaletteColor.COBALT])
 assert_type(Overlay.BEAM, Literal[Overlay.BEAM])
 
 # Mistakes which must be reported
+Chrome(color_scheme="blue")  # pyright: ignore[reportArgumentType]
 session.open_image(42)  # pyright: ignore[reportArgumentType]
 image.set_zoom_level("big")  # pyright: ignore[reportArgumentType]
 session.export_png("figure.png", 2)  # pyright: ignore[reportCallIssue]

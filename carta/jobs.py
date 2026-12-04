@@ -3,11 +3,16 @@
 A method which starts such work returns a :obj:`carta.jobs.Job`, or waits for it and returns its result. The job is created by the method; it should not be instantiated directly in scripts.
 """
 
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
 import time
 
 from .constants import JobStatus
 from .util import CartaBadResponse, CartaJobCancelled, CartaJobFailed, CartaJobTimeout
-from .validation import validate, Callable, Number, NoneOr
+from .validation import validate, Callable as CallableValue, Number, NoneOr
 
 
 _NOT_CONVERTED = object()
@@ -46,7 +51,14 @@ class Job:
     POLL_MAX = 2.0
     """The longest interval between two status requests while waiting, in seconds."""
 
-    def __init__(self, job_id, fetch_state, cancel, convert_result=None, kind="job"):
+    def __init__(
+        self,
+        job_id: int,
+        fetch_state: Callable[[], dict[str, Any]],
+        cancel: Callable[[], object],
+        convert_result: Callable[[Any], Any] | None = None,
+        kind: str = "job",
+    ) -> None:
         self.job_id = job_id
         self.kind = kind
         self._fetch_state = fetch_state
@@ -62,7 +74,7 @@ class Job:
         """A representation which shows the kind and the ID of the job."""
         return f"Job(kind={self.kind!r}, job_id={self.job_id!r})"
 
-    def state(self):
+    def state(self) -> dict[str, Any]:
         """The current state of the job, as reported by the frontend.
 
         Once the job has ended, its last state is kept, and the frontend is not asked again.
@@ -95,7 +107,7 @@ class Job:
         return dict(state)
 
     @property
-    def status(self):
+    def status(self) -> JobStatus:
         """The status of the job.
 
         Returns
@@ -106,7 +118,7 @@ class Job:
         return self.state()["status"]
 
     @property
-    def progress(self):
+    def progress(self) -> float:
         """The progress of the job, from 0 to 1.
 
         This is 0 if the frontend has not reported any progress yet, and 1 once the job is done.
@@ -119,7 +131,7 @@ class Job:
         return self.state().get("progress") or 0
 
     @property
-    def error(self):
+    def error(self) -> str | None:
         """The reason why the job failed.
 
         Returns
@@ -130,7 +142,7 @@ class Job:
         return self.state()["error"]
 
     @property
-    def finished(self):
+    def finished(self) -> bool:
         """Whether the job has ended, successfully or not.
 
         Returns
@@ -140,7 +152,7 @@ class Job:
         """
         return self.status != JobStatus.RUNNING
 
-    def cancel(self):
+    def cancel(self) -> None:
         """Ask the frontend to cancel the job.
 
         Nothing happens if the job is already known to have ended. :obj:`carta.jobs.Job.wait` raises :obj:`carta.util.CartaJobCancelled` for a cancelled job.
@@ -148,8 +160,13 @@ class Job:
         if self._final_state is None:
             self._cancel()
 
-    @validate(NoneOr(Number.POSITIVE), NoneOr(Number.POSITIVE), NoneOr(Callable()))
-    def wait(self, timeout=None, poll_interval=None, on_progress=None):
+    @validate(NoneOr(Number.POSITIVE), NoneOr(Number.POSITIVE), NoneOr(CallableValue()))
+    def wait(
+        self,
+        timeout: float | None = None,
+        poll_interval: float | None = None,
+        on_progress: Callable[[float], object] | None = None,
+    ) -> Any:
         """Wait until the job ends, and return its result.
 
         The status is read with short requests: first every 0.2 seconds, then less often, up to every 2 seconds, unless *poll_interval* is given. The result is converted once; later calls return the same value. If the conversion raises, the error is raised and the next call tries again.
@@ -228,7 +245,7 @@ class Job:
         return self._converted
 
     @validate(NoneOr(Number.POSITIVE))
-    def result(self, timeout=None):
+    def result(self, timeout: float | None = None) -> Any:
         """Wait until the job ends, and return its result.
 
         This is the same as :obj:`carta.jobs.Job.wait` with only a timeout.
@@ -246,7 +263,7 @@ class Job:
         return self.wait(timeout=timeout)
 
 
-def finish(job, wait=True, timeout=None):
+def finish(job: Job, wait: bool = True, timeout: float | None = None) -> Any:
     """Return a job, or wait for it and return its result.
 
     Methods which start a job use this, so that they all wait by default and accept the same ``wait`` and ``timeout`` parameters.
