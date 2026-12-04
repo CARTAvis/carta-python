@@ -9,7 +9,7 @@ import logging
 import math
 import os
 from collections.abc import Collection
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, overload
 
 from .constants import (
     CoordinateSystem,
@@ -1390,6 +1390,19 @@ class Image(View, BasePathMixin):
                 "A world coordinate point has no position in this image, because it is outside the range of its projection."
             )
         return pixels
+
+    @overload
+    def to_world_coordinate_points(
+        self, points: Collection[tuple[float, float]], output: Literal["values"] = "values"
+    ) -> list[tuple[WorldValue, WorldValue]]: ...
+    @overload
+    def to_world_coordinate_points(
+        self, points: Collection[tuple[float, float]], output: Literal["strings"]
+    ) -> list[tuple[str, str]]: ...
+    @overload
+    def to_world_coordinate_points(
+        self, points: Collection[tuple[float, float]], output: Literal["skycoord"]
+    ) -> list[SkyCoord]: ...
 
     @validate(IterableOf(Point.NumericPoint()), OneOf("values", "strings", "skycoord"))
     def to_world_coordinate_points(
