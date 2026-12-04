@@ -18,6 +18,7 @@ from .util import (
     CartaRequestFailed,
     CartaTimeout,
     CartaActionFailed,
+    _CartaScriptingRefused,
     CartaBadResponse,
     CartaMissingResponse,
     CartaBadToken,
@@ -388,10 +389,10 @@ class Protocol:
             error_code = auth._response_code(response) if response.status_code != 200 else None
             refused = auth._scripting_refused_message(error_code, None) if self.controller_auth else None
             if refused:
-                raise CartaRequestFailed(
+                raise _CartaScriptingRefused(
                     f"{carta_action_description} failed with status {response.status_code}: {refused}",
                     status_code=response.status_code,
-                    backend_message=auth._response_message(response),
+                    backend_message=refused[0].upper() + refused[1:],
                 )
             if attempt == 1 and self.controller_auth and response.status_code in (401, 403):
                 logger.info("The controller refused the scripting access token; requesting a new one.")

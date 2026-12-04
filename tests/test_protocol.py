@@ -630,5 +630,6 @@ def test_scripting_disabled_on_controller(requests_session):
         Protocol(FRONTEND_URL, ControllerToken("login"))
 
     assert e.value.status_code == 500
-    assert e.value.backend_message == "Scripting access not enabled for this server"
+    # The message says what to do, because the session check shows it as the reason.
+    assert e.value.backend_message.startswith("Scripting is not enabled on this controller")
     assert "scripting is not enabled on this controller" in str(e.value)

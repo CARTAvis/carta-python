@@ -106,6 +106,10 @@ class CartaRequestFailed(CartaScriptingException):
         self.backend_message = backend_message
 
 
+class _CartaScriptingRefused(CartaRequestFailed):
+    """The controller does not allow scripting for the user. *backend_message* says what the user can do."""
+
+
 class CartaActionFailed(CartaScriptingException):
     """An action request received a failure response from the CARTA frontend.
 

@@ -56,6 +56,7 @@ from .util import (
     CartaRequestFailed,
     CartaTimeout,
     CartaValidationFailed,
+    _CartaScriptingRefused,
     logger,
 )
 
@@ -558,10 +559,10 @@ def _exchange_login(session, base_url, token, scripting=True):
     _refuse_https_redirect(response, base_url)
     refused = _scripting_refused_message(code, message) if response.status_code in (403, 500) else None
     if refused:
-        raise CartaRequestFailed(
+        raise _CartaScriptingRefused(
             f"{description} failed: {refused}",
             status_code=response.status_code,
-            backend_message=message,
+            backend_message=refused[0].upper() + refused[1:],
         )
     if response.status_code == 501:
         raise CartaLoginFailed(_UNSUPPORTED_LOGIN)

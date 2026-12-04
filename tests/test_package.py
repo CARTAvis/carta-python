@@ -91,7 +91,7 @@ def test_every_util_exception_is_exported():
     exceptions = {
         name
         for name, value in vars(carta.util).items()
-        if isinstance(value, type) and issubclass(value, CartaScriptingException)
+        if isinstance(value, type) and issubclass(value, CartaScriptingException) and not name.startswith("_")
     }
     assert exceptions == set(TOP_LEVEL_EXCEPTIONS)
 
