@@ -285,6 +285,8 @@ EXCLUDED = {
         "polarizations",
         "spectral_systems_supported",
         "spectral_coordinate_types_supported",
+        # A list with one value per channel; "spectral_coordinate", "spectral_system" and "rest_frequency" describe it.
+        "spectral_axis",
         # "shape" gives these.
         "width",
         "height",

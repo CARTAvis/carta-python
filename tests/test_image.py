@@ -781,51 +781,64 @@ def test_spectral_coordinate_types_supported_ignores_unsupported_types(image, ge
     assert image.spectral_coordinate_types_supported == {ST.FREQ}
 
 
-def test_set_spectral_system(image, property_, call_action):
-    property_("is_pv", True)
+@pytest.mark.parametrize("is_pv", [True, False])
+def test_set_spectral_system(image, property_, call_action, is_pv):
+    # Cubes use the spectral system too, for their channel values.
+    property_("is_pv", is_pv)
     property_("spectral_systems_supported", {SS.LSRK, SS.LSRD})
     image.set_spectral_system(SS.LSRK)
     call_action.assert_called_with("setSpectralSystem", SS.LSRK)
 
 
-def test_set_spectral_system_no_pv(image, property_):
-    property_("is_pv", False)
+def test_set_spectral_system_without_spectral_axis(image, property_, call_action):
+    property_("spectral_systems_supported", set())
     with pytest.raises(CartaValidationFailed) as e:
         image.set_spectral_system(SS.LSRK)
-    assert "not a position-velocity image" in str(e.value)
+    assert "no spectral system which CARTA can convert" in str(e.value)
+    call_action.assert_not_called()
+
+
+@pytest.mark.parametrize("supported", [None, []])
+def test_spectral_systems_supported_without_spectral_axis(image, get_value, supported):
+    get_value.side_effect = [supported]
+    assert image.spectral_systems_supported == set()
+
+
+def test_spectral_coordinate_types_supported_without_spectral_axis(image, get_value):
+    get_value.side_effect = [None]
+    assert image.spectral_coordinate_types_supported == set()
 
 
 def test_set_spectral_system_bad_system(image, property_):
-    property_("is_pv", True)
     property_("spectral_systems_supported", {SS.LSRK, SS.LSRD})
     with pytest.raises(CartaValidationFailed) as e:
         image.set_spectral_system(SS.BARY)
     assert "Unsupported system: BARYCENT" in str(e.value)
 
 
-def test_set_spectral_coordinate(image, property_, call_action):
-    property_("is_pv", True)
+@pytest.mark.parametrize("is_pv", [True, False])
+def test_set_spectral_coordinate(image, property_, call_action, is_pv):
+    property_("is_pv", is_pv)
     property_("spectral_coordinate_types_supported", {ST.VRAD, ST.VOPT})
     image.set_spectral_coordinate(ST.VRAD, SU.MS)
     call_action.assert_called_with("setSpectralCoordinate", "Radio velocity (m/s)")
 
 
 def test_set_spectral_coordinate_default_unit(image, property_, call_action):
-    property_("is_pv", True)
     property_("spectral_coordinate_types_supported", {ST.VRAD, ST.VOPT})
     image.set_spectral_coordinate(ST.VRAD)
     call_action.assert_called_with("setSpectralCoordinate", "Radio velocity (km/s)")
 
 
-def test_set_spectral_coordinate_no_pv(image, property_):
-    property_("is_pv", False)
+def test_set_spectral_coordinate_without_spectral_axis(image, property_, call_action):
+    property_("spectral_coordinate_types_supported", set())
     with pytest.raises(CartaValidationFailed) as e:
         image.set_spectral_coordinate(ST.VRAD)
-    assert "not a position-velocity image" in str(e.value)
+    assert "no spectral axis which CARTA can convert" in str(e.value)
+    call_action.assert_not_called()
 
 
 def test_set_spectral_coordinate_bad_type(image, property_):
-    property_("is_pv", True)
     property_("spectral_coordinate_types_supported", {ST.VRAD, ST.VOPT})
     with pytest.raises(CartaValidationFailed) as e:
         image.set_spectral_coordinate(ST.FREQ)
@@ -833,7 +846,6 @@ def test_set_spectral_coordinate_bad_type(image, property_):
 
 
 def test_set_spectral_coordinate_bad_unit(image, property_):
-    property_("is_pv", True)
     property_("spectral_coordinate_types_supported", {ST.VRAD, ST.VOPT})
     with pytest.raises(CartaValidationFailed) as e:
         image.set_spectral_coordinate(ST.VRAD, SU.HZ)
@@ -1209,3 +1221,197 @@ def test_zoom_level(image, get_value, reference_zoom, expected):
         }
     )
     assert image.zoom_level == expected
+
+
+# CHANNELS BY VELOCITY OR FREQUENCY
+
+SPECTRAL_PATHS = [
+    "frameInfo.fileInfoExtended.depth",
+    "channelValues",
+    "spectralType",
+    "spectralUnit",
+    "spectralSystem",
+    "restFreqStore.restFreqInHz?",
+    "spectral",
+]
+
+
+def spectral_state(values=(10.0, 5.0, 0.0, -5.0), spectral_type="VRAD", unit="km/s", system="LSRK", rest=230.538e9):
+    return {
+        "frameInfo.fileInfoExtended.depth": len(values),
+        "channelValues": list(values),
+        "spectralType": spectral_type,
+        "spectralUnit": unit,
+        "spectralSystem": system,
+        "restFreqStore.restFreqInHz": rest,
+        "spectral": 3,
+    }
+
+
+def test_spectral_axis(image, session_get_value):
+    session_get_value.side_effect = [spectral_state()]
+    axis = image.spectral_axis
+    session_get_value.assert_called_with("frameMap[0]", return_path=SPECTRAL_PATHS)
+    assert axis == ((10.0, 5.0, 0.0, -5.0), ST.VRAD, SU.KMS, SS.LSRK, 230.538e9)
+    assert axis.spectral_type == ST.VRAD and axis.unit == SU.KMS and axis.system == SS.LSRK
+
+
+def test_spectral_axis_channel_coordinate(image, session_get_value):
+    session_get_value.side_effect = [spectral_state((0, 1, 2), "CHANNEL", "", "", None)]
+    assert image.spectral_axis == ((0, 1, 2), ST.CHANNEL, None, None, None)
+
+
+def test_spectral_axis_native_coordinate(image, session_get_value):
+    # A spectral type which CARTA cannot convert: the values are those of the file, in its unit.
+    session_get_value.side_effect = [spectral_state((1.0, 2.0), None, None, "", None)]
+    assert image.spectral_axis == ((1.0, 2.0), None, None, None, None)
+
+
+def test_spectral_axis_without_a_spectral_axis(image, session_get_value):
+    # A cube whose third axis has no spectral type: the values are the channel indices.
+    session_get_value.side_effect = [spectral_state((0, 1, 2), None, None, "", None)]
+    assert image.spectral_axis == ((0, 1, 2), None, None, None, None)
+
+
+def test_spectral_axis_without_values_for_some_channels(image, session_get_value):
+    # AST gives the lowest float for a channel without a value, for example a frequency below zero.
+    session_get_value.side_effect = [spectral_state((0.667, 1.0, 2.0, -1.7976931348623157e308), "WAVE", "m")]
+    assert image.spectral_axis.values == (0.667, 1.0, 2.0, None)
+
+
+def test_spectral_axis_is_none_for_one_channel(image, session_get_value):
+    session_get_value.side_effect = [spectral_state((), None, None, "", None) | {"frameInfo.fileInfoExtended.depth": 1}]
+    assert image.spectral_axis is None
+
+
+@pytest.mark.parametrize(
+    "kwargs,expected",
+    [
+        ({"velocity": "5 km/s"}, 1),
+        ({"velocity": 1.0}, 2),
+        ({"velocity": "-4000 m/s"}, 3),
+        ({"velocity": 7.6 * u.km / u.s}, 0),
+        ({"frequency": "230.538 GHz"}, 2),
+        ({"frequency": 230.538e9 * (1 - 5e3 / 299792458.0) * u.Hz}, 1),
+    ],
+)
+def test_find_channel(image, mocker, kwargs, expected):
+    from carta.spectral import SpectralAxis
+
+    mocker.patch.object(
+        image,
+        "_spectral_axis",
+        return_value=(SpectralAxis((10.0, 5.0, 0.0, -5.0), ST.VRAD, SU.KMS, SS.LSRK, 230.538e9), None),
+    )
+    assert image.find_channel(**kwargs) == expected
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"velocity": "5 km/s", "frequency": "230 GHz"}])
+def test_find_channel_needs_one_value(image, kwargs):
+    with pytest.raises(CartaValidationFailed, match="exactly one of velocity and frequency"):
+        image.find_channel(**kwargs)
+
+
+@pytest.mark.parametrize(
+    "kwargs,error",
+    [
+        ({"velocity": "5 GHz"}, "velocity"),
+        ({"velocity": True}, "velocity"),
+        ({"frequency": "5 km/s"}, "frequency"),
+        ({"frequency": 5 * u.km / u.s}, "frequency"),
+    ],
+)
+def test_find_channel_rejects_wrong_units(image, kwargs, error):
+    with pytest.raises(CartaValidationFailed, match=error):
+        image.find_channel(**kwargs)
+
+
+@pytest.mark.parametrize("spectral", [1, 2])
+def test_spectral_axis_is_none_for_permuted_axes(image, session_get_value, spectral):
+    # In a FREQ-RA-DEC cube or a position-velocity cube, the channels are not along the spectral axis.
+    session_get_value.side_effect = [spectral_state((1.0, 0.9), "FREQ", "GHz") | {"spectral": spectral}]
+    assert image.spectral_axis is None
+
+
+def test_spectral_axis_of_a_cube_without_a_spectral_axis(image, session_get_value):
+    session_get_value.side_effect = [spectral_state((0, 1, 2), None, None, "", None) | {"spectral": 0}]
+    assert image.spectral_axis == ((0, 1, 2), None, None, None, None)
+
+
+@pytest.mark.parametrize(
+    "change,error",
+    [
+        ({"frameInfo.fileInfoExtended.depth": 1, "channelValues": []}, "only one channel"),
+        ({"spectral": 1}, "not along its spectral axis"),
+    ],
+)
+def test_find_channel_without_spectral_axis(image, session_get_value, change, error):
+    session_get_value.side_effect = [spectral_state() | change]
+    with pytest.raises(CartaValidationFailed, match=error):
+        image.find_channel(velocity="5 km/s")
+
+
+@pytest.mark.parametrize("spectral_type", ["CHANNEL", None])
+def test_find_channel_without_convertible_spectral_axis(image, session_get_value, property_, spectral_type):
+    session_get_value.side_effect = [spectral_state((0, 1, 2), spectral_type, None, "", None)]
+    property_("spectral_coordinate_types_supported", set())
+    with pytest.raises(CartaValidationFailed, match="no spectral axis which CARTA can convert"):
+        image.find_channel(velocity="5 km/s")
+
+
+def test_find_channel_suggests_another_coordinate(image, session_get_value, property_):
+    # An image which shows its channel indices, but can show velocities.
+    session_get_value.side_effect = [spectral_state((0, 1, 2), "CHANNEL", None, "LSRK")]
+    property_("spectral_coordinate_types_supported", {ST.VRAD, ST.FREQ})
+    with pytest.raises(CartaValidationFailed, match="set_spectral_coordinate"):
+        image.find_channel(velocity="5 km/s")
+
+
+@pytest.mark.parametrize("recursive", [True, False])
+def test_set_channel_by_velocity(image, property_, call_action, mocker, recursive):
+    depth = property_("depth", 4)
+    find_channel = mocker.patch.object(image, "find_channel", return_value=3)
+    assert image.set_channel(velocity="-5 km/s", recursive=recursive) == 3
+    find_channel.assert_called_with(velocity="-5 km/s", frequency=None)
+    call_action.assert_called_with("setChannel", 3, recursive)
+    # Without a channel index, the number of channels is not read.
+    depth.assert_not_called()
+
+
+def test_set_channel_by_frequency(image, property_, call_action, mocker):
+    property_("depth", 4)
+    find_channel = mocker.patch.object(image, "find_channel", return_value=1)
+    assert image.set_channel(frequency="230.5 GHz") == 1
+    find_channel.assert_called_with(velocity=None, frequency="230.5 GHz")
+    call_action.assert_called_with("setChannel", 1, True)
+
+
+def test_set_channel_returns_the_channel(image, property_, call_action):
+    property_("depth", 20)
+    assert image.set_channel(7) == 7
+    channel = image.set_channel(7.0)
+    assert channel == 7 and isinstance(channel, int)
+    call_action.assert_called_with("setChannel", 7, True)
+
+
+@pytest.mark.parametrize(
+    "args,kwargs,error",
+    [
+        ([], {}, "not none"),
+        ([2], {"velocity": "5 km/s"}, "not channel and velocity"),
+        ([], {"velocity": "5 km/s", "frequency": "230 GHz"}, "not velocity and frequency"),
+    ],
+)
+def test_set_channel_needs_one_value(image, property_, call_action, args, kwargs, error):
+    property_("depth", 20)
+    with pytest.raises(CartaValidationFailed, match=error):
+        image.set_channel(*args, **kwargs)
+    call_action.assert_not_called()
+
+
+def test_set_channel_does_not_set_a_channel_it_cannot_find(image, property_, call_action, session_get_value):
+    property_("depth", 4)
+    session_get_value.side_effect = [spectral_state()]
+    with pytest.raises(CartaValidationFailed, match="outside the spectral axis"):
+        image.set_channel(velocity="100 km/s")
+    call_action.assert_not_called()

@@ -608,6 +608,20 @@ class NoneOr(Union):
         )
         super().__init__(*options, description=description)
 
+    def validate(self, value, parent):
+        """Check if the value is ``None`` or can be validated with one of the provided descriptors.
+
+        ``None`` is accepted without checking the descriptors, so that a descriptor which reads a property of the parent object does not send a request. With a single descriptor, a value which is not ``None`` is checked with that descriptor alone, so that its own error message, such as the allowed range of a number, is kept.
+
+        See :obj:`carta.validation.Parameter.validate` for general information about this method.
+        """
+        if value is None:
+            return
+        if len(self.options) == 2:
+            self.options[0].validate(value, parent)
+        else:
+            super().validate(value, parent)
+
 
 class IterableOf(Parameter):
     """An iterable of values which must match the given descriptor.
