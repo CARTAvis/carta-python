@@ -22,6 +22,10 @@ the same objects as in the submodules, and are documented there:
 * :obj:`carta.units.WorldValue`, :obj:`carta.units.set_strict_units` and
   :obj:`carta.units.strict_units`
 * :obj:`carta.jobs.Job`
+* :obj:`carta.capabilities`, a manifest of the public methods and properties,
+  which the documentation also publishes as `capabilities.json <capabilities.json>`_
+
+.. autofunction:: carta.capabilities
 
 .. py:data:: __version__
    :type: str

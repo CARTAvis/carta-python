@@ -72,3 +72,22 @@ html_theme = 'sphinx_rtd_theme'
 # relative to this directory. They are copied after the builtin static files,
 # so a file named "default.css" will overwrite the builtin "default.css".
 html_static_path = []
+
+
+# -- Capability manifest -----------------------------------------------------
+
+
+def write_capabilities(app, exception):
+    """Publish the manifest of carta.capabilities() as capabilities.json next to the HTML pages."""
+    if exception is not None or app.builder.format != "html":
+        return
+    import json
+
+    import carta
+
+    with open(os.path.join(app.outdir, "capabilities.json"), "w", encoding="utf-8") as f:
+        json.dump(carta.capabilities(), f, indent=1)
+
+
+def setup(app):
+    app.connect("build-finished", write_capabilities)
