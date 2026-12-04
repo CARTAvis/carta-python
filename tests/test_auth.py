@@ -1021,10 +1021,20 @@ def test_start_chrome_on_windows_uses_a_local_port(mocker, monkeypatch, tmp_path
 @pytest.mark.parametrize("platform", ["darwin", "win32"])
 def test_start_chrome_failure(mocker, monkeypatch, platform):
     monkeypatch.setattr("carta.auth.sys.platform", platform)
+    mocker.patch("carta.auth.shutil.which", return_value="/opt/chrome")
     mocker.patch("carta.auth.subprocess.Popen", side_effect=FileNotFoundError("no such file"))
 
     with pytest.raises(CartaLoginFailed, match="Could not start Chrome"):
         auth._start_chrome("chrome", "/tmp/profile", URL)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the pipe is used on macOS and Linux")
+def test_start_chrome_which_is_not_executable(tmp_path):
+    not_executable = tmp_path / "chrome"
+    not_executable.write_text("")
+
+    with pytest.raises(CartaLoginFailed, match="not an executable file"):
+        auth._start_chrome(str(not_executable), str(tmp_path), URL)
 
 
 def test_stop_chrome_kills_a_chrome_which_does_not_close(mocker, caplog):

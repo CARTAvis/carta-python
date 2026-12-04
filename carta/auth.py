@@ -878,17 +878,24 @@ def _start_chrome(chrome, profile_dir, url, headless=False):
             raise CartaLoginFailed(f"Could not start Chrome ({chrome}): {e}") from e
         return _DevTools(process, profile_dir=profile_dir)
 
-    # Chrome reads commands from file descriptor 3 and writes replies to 4. The ends are first moved to numbers above
-    # 4, so that the shell can put them at 3 and 4 without overwriting one with the other.
+    # Chrome reads commands from file descriptor 3 and writes replies to 4. Python, which is sure to be there, puts
+    # the pipe ends there and then runs Chrome in the same process. A shell is not used: the shell of many Linux systems
+    # does not accept descriptors above 9. The ends are first moved above 4, so that one is not overwritten by the other.
+    executable = shutil.which(chrome)
+    if executable is None or not sys.executable:
+        raise CartaLoginFailed(f"Could not start Chrome ({chrome}): it is not an executable file.")
     to_chrome, from_chrome = os.pipe(), os.pipe()
-    child_read = fcntl.fcntl(to_chrome[0], fcntl.F_DUPFD, 10)
-    child_write = fcntl.fcntl(from_chrome[1], fcntl.F_DUPFD, 10)
+    child_read = fcntl.fcntl(to_chrome[0], fcntl.F_DUPFD, 5)
+    child_write = fcntl.fcntl(from_chrome[1], fcntl.F_DUPFD, 5)
     for fd in (to_chrome[0], from_chrome[1]):
         os.close(fd)
-    command = f'exec "$@" 3<&{child_read} 4>&{child_write} {child_read}<&- {child_write}>&-'
+    launcher = (
+        f"import os, sys; os.dup2({child_read}, 3); os.dup2({child_write}, 4); "
+        f"os.close({child_read}); os.close({child_write}); os.execv(sys.argv[1], sys.argv[1:])"
+    )
     try:
         process = subprocess.Popen(
-            ["/bin/sh", "-c", command, "sh", chrome, *args, "--remote-debugging-pipe", url],
+            [sys.executable, "-I", "-c", launcher, executable, *args, "--remote-debugging-pipe", url],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
