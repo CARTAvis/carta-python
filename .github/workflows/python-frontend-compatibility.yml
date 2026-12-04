@@ -65,6 +65,7 @@ jobs:
           cache-dependency-path: carta-frontend/package-lock.json
 
       - name: Install carta-frontend dependencies
+        id: frontend-dependencies
         working-directory: carta-frontend
         run: npm ci --ignore-scripts
 
@@ -81,7 +82,7 @@ jobs:
         run: npm run check-python-enum -- --manifest "$RUNNER_TEMP/carta-python-enum.json"
 
       # Last, and also when an earlier check failed, so that a change of the Blueprint colours does not hide a
-      # change of the API or the enums.
+      # change of the API or the enums. Not when the frontend's packages could not be installed.
       - name: Check palette colours and fonts
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.frontend-dependencies.outcome == 'success' }}
         run: uv run --no-sync scripts/check_frontend_values.py carta-frontend

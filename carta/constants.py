@@ -291,6 +291,8 @@ DARK_THEME = {
 class PaletteColor(CartaPythonEnum, StrEnum):
     """Palette colours used for WCS overlay elements.
 
+    ``COBALT`` is another name of ``CERULEAN``, kept for scripts written for older versions; the frontend has no cobalt colour.
+
     Members of this enum class have additional attributes.
 
     Attributes
@@ -299,8 +301,6 @@ class PaletteColor(CartaPythonEnum, StrEnum):
         The RGB value of this palette colour in the light theme.
     rgb_dark : string
         The RGB value of this palette colour in the dark theme.
-
-    ``COBALT`` is another name of ``CERULEAN``, kept for scripts written for older versions; the frontend has no cobalt colour.
     """
 
     def __init__(self, value):
