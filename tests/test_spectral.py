@@ -185,3 +185,17 @@ def test_nearest_channel_at_the_edge_of_a_two_channel_axis():
     # The edge half a channel outside the axis is included despite rounding errors.
     assert _nearest_channel(axis(ST.FREQ, SU.GHZ, (230.0, 230.1)), frequency=230.15e9) == 1
     assert _nearest_channel(axis(ST.FREQ, SU.GHZ, (230.0, 230.1)), frequency=229.95e9) == 0
+
+
+def test_nearest_channel_at_the_edge_of_a_narrow_channel():
+    # Half of a 5 kHz channel at 230 GHz is below the rounding error of the frequency in GHz.
+    narrow = axis(ST.FREQ, SU.GHZ, (230.0, 230.000005))
+    assert _nearest_channel(narrow, frequency=230.0000075e9) == 1
+    assert _nearest_channel(narrow, frequency=229.9999975e9) == 0
+    with pytest.raises(CartaValidationFailed):
+        _nearest_channel(narrow, frequency=230.00001e9)
+
+
+def test_nearest_channel_refuses_a_far_too_large_squared_wavelength():
+    with pytest.raises(CartaValidationFailed, match="outside the spectral axis"):
+        _nearest_channel(axis(ST.WAVE, SU.MM_SQUARE), frequency=1e-160)

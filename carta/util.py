@@ -45,6 +45,12 @@ class CartaBadUrl(CartaScriptingException):
     pass
 
 
+class CartaLoginFailed(CartaScriptingException):
+    """A login to a CARTA controller could not be completed or stored."""
+
+    pass
+
+
 class CartaValidationFailed(CartaScriptingException, ValueError):
     """A user-supplied parameter or requirement is invalid.
 
@@ -98,6 +104,10 @@ class CartaRequestFailed(CartaScriptingException):
         super().__init__(*args)
         self.status_code = status_code
         self.backend_message = backend_message
+
+
+class _CartaScriptingRefused(CartaRequestFailed):
+    """The controller does not allow scripting for the user. *backend_message* says what the user can do."""
 
 
 class CartaActionFailed(CartaScriptingException):

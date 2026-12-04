@@ -97,3 +97,51 @@ def test_redact_parameters_removes_user_information_from_urls_inside_text():
     assert _redact_parameters("see http://user:secret@example.org/x") == "see http://<redacted>@example.org/x"
     assert _redact_parameters("see http://u:p@[::1/x") == "see http://<redacted>@[::1/x"
     assert _redact_parameters("http://example.org/a@b?x=@y") == "http://example.org/a@b?x=@y"
+
+
+@pytest.mark.parametrize(
+    "code, advice",
+    [
+        ("scripting_not_permitted", "Turn it on in the controller's dashboard"),
+        ("scripting_disabled", "If the controller's dashboard has a setting to allow scripting"),
+    ],
+)
+def test_session_validation_error_keeps_the_controller_refusal(requests_session_factory, code, advice):
+    # The first request of Session.interact and Session.create is the session check, so its error must keep the advice.
+    from carta.protocol import Protocol
+    from carta.token import ControllerToken
+
+    session = requests_session_factory(code)
+    protocol = Protocol("https://carta.example.org/frontend", ControllerToken("login"))
+    with pytest.raises(CartaRequestFailed) as e:
+        protocol.request_scripting_action(1, "fetchParameter", response_expected=True)
+
+    message = format_session_validation_error(
+        session_id=1, uri="https://carta.example.org/frontend", timeout=10, error=e.value, controller=True
+    )
+
+    assert "Reason: Scripting is not" in message
+    assert advice in message
+    assert "Check the CARTA token" not in message
+    assert session.post.call_count == 2
+
+
+@pytest.fixture
+def requests_session_factory(mocker):
+    def make(code):
+        def response(status, data):
+            r = mocker.Mock(status_code=status, headers={}, cookies=[])
+            r.json.return_value = data
+            r.text = str(data)
+            return r
+
+        session = mocker.Mock()
+        session.post.side_effect = [
+            response(200, {"access_token": "access", "expires_in": 900}),
+            response(403, {"status": "error", "code": code, "message": "Scripting is off"}),
+        ]
+        session.get.return_value = response(404, {})
+        mocker.patch("carta.protocol.requests.Session", return_value=session)
+        return session
+
+    return make

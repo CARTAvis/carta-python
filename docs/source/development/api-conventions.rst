@@ -48,5 +48,3 @@ Exceptions
 * ``Session.pwd()`` is a method. The frontend only knows the directory after
   asking the backend for the directory's file list, which replaces the list
   shown in the file browser.
-* ``ControllerToken.valid()`` is a method, because its result depends on the
-  current time.

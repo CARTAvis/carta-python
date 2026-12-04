@@ -46,9 +46,9 @@ class SpectralAxis(NamedTuple):
     """
 
     values: tuple
-    """The value of each channel, in *unit*. If the spectral coordinate is the channel, these are the channel indices. A channel without a value has ``None``."""
+    """The value of each channel, in *unit*. If the spectral coordinate is the channel, or if the image has no spectral axis, these are the channel indices. A channel without a value has ``None``."""
     spectral_type: SpectralType | None
-    """The spectral coordinate type, or ``None`` if the image uses the coordinate of its file because CARTA cannot convert it."""
+    """The spectral coordinate type, or ``None`` if the image uses the coordinate of its file because CARTA cannot convert it, or if the image has no spectral axis, for example a cube whose third axis has no spectral type."""
     unit: SpectralUnit | None
     """The unit of the values, or ``None`` for a type without units or if *spectral_type* is ``None``."""
     system: SpectralSystem | None
@@ -104,7 +104,10 @@ def _coordinate_value(axis, velocity=None, frequency=None):
         else:
             value = SPEED_OF_LIGHT * (rest_frequency() / frequency - 1)
     if axis.unit in _SQUARED_UNITS:
-        return (value / _SI_FACTORS[_SQUARED_UNITS[axis.unit]]) ** 2
+        # Multiplied rather than raised to a power, so that a far too large wavelength becomes infinite and is refused
+        # as outside the axis instead of raising OverflowError.
+        wavelength = value / _SI_FACTORS[_SQUARED_UNITS[axis.unit]]
+        return wavelength * wavelength
     return value / _SI_FACTORS[axis.unit]
 
 
@@ -135,7 +138,10 @@ def _nearest_channel(axis, velocity=None, frequency=None):
     half_first = half_channel(channels[0], channels[1]) if len(channels) > 1 else 0
     half_last = half_channel(channels[-2], channels[-1]) if len(channels) > 1 else 0
     low, high = (first - half_first, last + half_last) if first <= last else (last - half_last, first + half_first)
-    if not low <= x <= high:
+    # Half of a narrow channel at a large value, such as a few kHz at 230 GHz, can be below the rounding error of the
+    # value, so a few units in the last place are allowed too.
+    rounding = 4 * math.ulp(max(abs(low), abs(high)))
+    if not low - rounding <= x <= high + rounding:
         requested = f"{velocity:g} km/s" if velocity is not None else _frequency_text(frequency)
         unit = f" {axis.unit}" if axis.unit else ""
         raise CartaValidationFailed(

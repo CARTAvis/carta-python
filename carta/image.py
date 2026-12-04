@@ -1003,12 +1003,14 @@ class Image(View, BasePathMixin):
                 "spectralUnit",
                 "spectralSystem",
                 "restFreqStore.restFreqInHz?",
-                "isSwappedZ",
+                "spectral",
             ],
         )
         if state["frameInfo.fileInfoExtended.depth"] <= 1:
             return None, "this image has only one channel"
-        if state["isSwappedZ"]:
+        # The number of the spectral axis among the axes without the Stokes axis: 0 if there is none, and 3 if the
+        # channels are along it. It is 1 or 2 in a cube like RA-FREQ-DEC, and in a position-velocity cube.
+        if state["spectral"] in (1, 2):
             return None, "the channels of this image are not along its spectral axis"
         spectral_type = state["spectralType"]
         spectral_unit = state["spectralUnit"]

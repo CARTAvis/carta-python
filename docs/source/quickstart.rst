@@ -155,6 +155,91 @@ The version recorded at startup is also used when a frontend action fails:
   ``call_action()`` paths. Other failures on a supported version, such as a
   missing file, are reported unchanged.
 
+.. _controller-login:
+
+Logging in to a CARTA controller
+--------------------------------
+
+If you use CARTA through a controller (a multi-user server where you sign in on a web page), log in once with carta-python. It stores your login, and sessions use it when you do not give a token.
+
+On your own computer, run this in a shell or in a Python session or Jupyter notebook. It needs Chrome and the browser dependencies (``carta-python[browser]``). On macOS and Linux, the browser dependencies are needed only to find or download Chrome when it is not in its usual place:
+
+.. tabs::
+
+    .. tab:: Shell
+
+        .. code-block:: shell
+
+            carta-python auth login https://carta.example.org/
+
+    .. tab:: Python
+
+        .. code-block:: python
+
+            import carta.auth
+
+            carta.auth.login("https://carta.example.org/")
+
+Chrome opens the controller with a separate profile, which carta-python keeps in its configuration directory. It is started as an ordinary browser, not under automation, because Google and other identity providers refuse to sign in in a browser which a program controls. Sign in as you usually do, with a username and password, Google or your institution's single sign-on. carta-python asks Chrome for its cookies through Chrome's DevTools protocol, and Chrome closes by itself as soon as you are logged in, usually when you see CARTA. No key press is needed. You can also quit Chrome yourself once you see CARTA (on macOS with Chrome ▸ Quit, because closing the window leaves Chrome running); if you quit it before you have signed in, nothing is stored. On macOS and Linux this connection is a pipe which only carta-python holds; on Windows, Chrome accepts it on a port of ``127.0.0.1`` until the login ends.
+
+The profile keeps your sign-in with Google or your single sign-on provider, so the next time you log in you only have to choose your account. The controller login itself is removed from the profile and kept only in the store described below. The sign-in in the profile is protected by the permissions of your configuration directory, not by the system keyring, even if the ``keyring`` package is installed. On a shared computer, or if you do not want it kept on disk, use ``carta-python auth login --temporary-profile URL`` (``temporary_profile=True`` in Python), which deletes the profile afterwards, or delete the kept profile with ``carta-python auth clear-browser`` (:obj:`carta.auth.clear_browser_profile`).
+
+If Chrome is not installed, Selenium Manager downloads Chrome for Testing into ``~/.cache/selenium`` and the login uses it; signing in with Google works there too. Use ``--browser-path`` (``browser_path`` in Python) to choose another Chrome or Chromium. The login does not use chromedriver, so it also works where Selenium Manager and chromedriver cannot run, for example on Windows with Smart App Control, as long as Chrome is installed in the usual place or given with ``--browser-path``. :obj:`carta.session.Session.create` still needs chromedriver; on such a computer, install chromedriver yourself and give its path with ``driver_path`` (see :obj:`carta.browser.Chrome`).
+
+Every login method of the controller works except an external login service, where another server handles logins for the controller; carta-python reports this before Chrome opens.
+
+The login is stored in the system keyring if the optional ``keyring`` package is installed (``pip install "carta-python[keyring]"``) and a keyring is available, and otherwise in a file in your user configuration directory which only your account can read. carta-python exchanges it for short-lived access tokens and renews them automatically. You have to log in again when the controller ends the login. How long a login lasts depends on the controller and its login method: with a username and password or Google, it usually lasts a fixed time from when you signed in, such as a week; with single sign-on (OIDC), it can end after a period without use, often less than an hour, unless a script keeps using it. With OIDC, each renewal extends the login, so the expiry time that ``carta-python auth status`` shows moves forward while you use it.
+
+.. warning::
+
+   The stored login gives a script the same access as your controller login. Treat it like a password.
+
+To see or remove stored logins:
+
+.. code-block:: shell
+
+    carta-python auth status
+    carta-python auth logout https://carta.example.org/
+
+The same is available as :obj:`carta.auth.status` and :obj:`carta.auth.logout`. Logging out removes the stored login only; to also forget your Google or single sign-on sign-in on this computer, run ``carta-python auth clear-browser``. If the ``carta-python`` command is not on your ``PATH``, use ``python -m carta`` instead, for example ``python -m carta auth status``.
+
+Notebooks on a server
+^^^^^^^^^^^^^^^^^^^^^
+
+In a Jupyter notebook on your own computer, ``carta.auth.login`` opens Chrome as above. Where the notebook runs on a server without a display, such as JupyterHub or a cluster, Chrome cannot be shown to you, and ``carta.auth.login`` raises :obj:`carta.util.CartaLoginFailed` with these alternatives:
+
+* Log in on your own computer, export the login, and import it on the server:
+
+  .. code-block:: shell
+
+      # On your own computer
+      carta-python auth login https://carta.example.org/
+      carta-python auth export https://carta.example.org/
+
+  Copy the line that ``export`` prints. In a notebook cell on the server, run
+
+  .. code-block:: python
+
+      import carta.auth
+
+      carta.auth.import_login()
+
+  and paste the line when you are asked for it; it is not shown while you type. ``carta-python auth import`` in a terminal on the server does the same. Do not paste the line into a notebook cell or save it in a file which other people can read.
+
+  The imported login and the one on your own computer can be used at the same time. With single sign-on (OIDC), each copy has its own expiry time, which is extended only when that copy is used, so a copy which is not used for a while can end even if the other one is still in use; then export it again.
+
+* Set the ``CARTA_REFRESH_TOKEN`` environment variable to the exported line, for example in a batch job. It is used only for the controller from which it was exported, and takes precedence over a stored login there. With single sign-on (OIDC), the controller replaces the login when it renews it, and carta-python cannot update an environment variable, so such a login works only until it would have to be renewed; import it instead. The variable can also hold the bare login cookie, which is then sent to every controller URL used without a token, so prefer the exported line.
+
+* If the controller uses local (PAM or LDAP) authentication, log in with a username and password. You are asked for the password:
+
+  .. code-block:: python
+
+      import carta.auth
+
+      carta.auth.login_with_password("https://carta.example.org/", "USERNAME")
+
+  On the command line this is ``carta-python auth login https://carta.example.org/ --password``.
+
 Connecting to an existing interactive session
 ---------------------------------------------
 
@@ -180,26 +265,13 @@ Use the ``interact`` method if you want to use scripting to control a CARTA sess
 
     .. tab:: Controller access
 
-        To connect to a controller instance, you must authenticate (synchronously) to obtain a controller security token. We recommend using the helper functions provided to save the token to a file and to load it from a file when you use it.
+        First :ref:`log in to the controller <controller-login>`. Then you do not need a token:
 
         .. code-block:: python
 
-            from carta.protocol import Protocol
+            from carta import Session
 
-            # Get a refresh token from the controller -- you only have to do this when the token expires
-            # You will be prompted securely for a password
-            # We recommend not automating this in a way that reveals the password!
-            Protocol.request_refresh_token("FRONTEND URL", "USERNAME", "path/to/token")
-
-        This is a long-lived refresh token which will be used automatically to obtain access tokens from the controller as required. You will only have to authenticate again when the long-lived token expires. Token lifetime is configured by the host of the controller.
-
-        Once you have the controller token saved, you can load it when creating session objects:
-
-        .. code-block:: python
-
-            from carta import Session, ControllerToken
-
-            session = Session.interact("FRONTEND URL", 123456, ControllerToken.from_file("path/to/token"))
+            session = Session.interact("https://carta.example.org/", 123456)
 
         The second parameter is the session ID, which must match the running frontend session: it's visible when you hover over the status indicator at the top right of the CARTA window in your browser. You can copy it by navigating to ``File > Server > Copy session ID to clipboard``.
 
@@ -261,13 +333,13 @@ Creating a new interactive session
 
     .. tab:: Controller access
 
-        It isn't possible to create a new CARTA session automatically in your default browser using a controller instance. However, you can adapt the instructions below for `creating a new non-interactive session`_ in a browser controlled by the wrapper, and use a custom browser which isn't headless. For example, you can disable the headless option in the built-in Chrome browser configuration with a parameter:
+        It isn't possible to create a new CARTA session automatically in your default browser using a controller instance. However, after you have :ref:`logged in to the controller <controller-login>`, you can adapt the instructions below for `creating a new non-interactive session`_ in a browser controlled by the wrapper, and use a custom browser which isn't headless. For example, you can disable the headless option in the built-in Chrome browser configuration with a parameter:
 
         .. code-block:: python
 
-            from carta import Session, Chrome, ControllerToken
+            from carta import Session, Chrome
 
-            session = Session.create(Chrome(headless=False), "FRONTEND URL", ControllerToken.from_file("path/to/token"))
+            session = Session.create(Chrome(headless=False), "https://carta.example.org/")
 
         You can also create a custom :obj:`carta.browser.Browser` object with any appropriate browser executable and driver and any commandline parameters.
 
@@ -300,27 +372,14 @@ Use the ``create`` method if you want to write a non-interactive script which st
 
     .. tab:: Controller access
 
-        To connect to a controller instance, you must authenticate (synchronously) to obtain a controller security token. We recommend using the helper functions provided to save the token to a file and to load it from a file when you use it.
+        First :ref:`log in to the controller <controller-login>`. Then you do not need a token:
 
         .. code-block:: python
 
-            from carta.protocol import Protocol
-
-            # Get a refresh token from the controller -- you only have to do this when the token expires
-            # You will be prompted securely for a password
-            # We recommend not automating this in a way that reveals the password!
-            Protocol.request_refresh_token("FRONTEND URL", "USERNAME", "path/to/token")
-
-        This is a long-lived refresh token which will be used automatically to obtain access tokens from the controller as required. You will only have to authenticate again when the long-lived token expires. Token lifetime is configured by the host of the controller.
-
-        Once you have the controller token saved, you can load it when creating session objects:
-
-        .. code-block:: python
-
-            from carta import Session, Chrome, ControllerToken
+            from carta import Session, Chrome
 
             # New session, connect to an existing controller
-            session = Session.create(Chrome(), "FRONTEND URL", ControllerToken.from_file("path/to/token"))
+            session = Session.create(Chrome(), "https://carta.example.org/")
 
 These commands are further customisable with optional parameters. See :doc:`the API reference <carta>` for more information.
 

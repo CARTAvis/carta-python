@@ -8,6 +8,7 @@ import time
 import pytest
 import requests
 
+from carta import auth
 from carta.protocol import Protocol
 from carta.token import BackendToken, ControllerToken
 from carta.util import (
@@ -25,10 +26,20 @@ FRONTEND_URL = "http://localhost:3000"
 
 
 def controller_token(**claims):
-    """Make an unsigned JWT that ControllerToken can decode."""
+    """Make an unsigned JWT. Protocol treats controller tokens as opaque strings."""
     claims = {"exp": int(time.time()) + 3600, "username": "user", **claims}
     payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
     return ControllerToken(f"header.{payload}.signature")
+
+
+def access_response(access_token="access-token", expires_in=None, cookie=None, cookie_expires=None, **extra):
+    data = {"access_token": access_token, "token_type": "bearer", **extra}
+    if expires_in is not None:
+        data["expires_in"] = expires_in
+    response = json_response(data)
+    if cookie is not None:
+        response.cookies.set("Refresh-Token", cookie, expires=cookie_expires)
+    return response
 
 
 def json_response(data, status_code=200):
@@ -83,7 +94,7 @@ def test_requests_go_through_one_session(requests_session_class, requests_sessio
         FRONTEND_URL + Protocol.ACTION_PATH,
         FRONTEND_URL + Protocol.ACTION_PATH,
     ]
-    assert [c.kwargs.get("timeout") for c in requests_session.post.call_args_list] == [None, 10, 5]
+    assert [c.kwargs.get("timeout") for c in requests_session.post.call_args_list] == [30, 10, 5]
     action_headers = requests_session.post.call_args_list[1].kwargs["headers"]
     assert action_headers == {
         "Content-Type": "application/json",
@@ -104,9 +115,8 @@ def test_close_closes_session(requests_session):
     [
         "not a token object",
         None,
-        controller_token(refresh=True, exp=int(time.time()) - 3600),
     ],
-    ids=["unrecognised", "missing", "expired"],
+    ids=["unrecognised", "missing"],
 )
 def test_init_failure_closes_session(requests_session, token):
     with pytest.raises(CartaBadToken):
@@ -196,14 +206,33 @@ def test_requests_after_close_use_a_new_connection(cookie_server):
     assert third != first
 
 
-def test_refresh_token_response_not_json(mocker, requests_post):
+def test_refresh_token_response_without_cookie(mocker, requests_post):
+    mocker.patch("carta.auth.requests.get", return_value=json_response({}, 404))
     mocker.patch("carta.protocol.getpass.getpass", return_value="password")
     requests_post.return_value = text_response("not json")
 
-    with pytest.raises(CartaBadResponse) as e:
-        Protocol.request_refresh_token(FRONTEND_URL, "user")
+    with pytest.warns(DeprecationWarning, match="request_refresh_token is deprecated"):
+        with pytest.raises(CartaBadResponse) as e:
+            Protocol.request_refresh_token(FRONTEND_URL, "user")
 
-    assert "Request for refresh token received a response which could not be decoded." in str(e.value)
+    assert "did not receive a response with the expected cookie" in str(e.value)
+
+
+def test_request_refresh_token_is_deprecated_and_saves_the_login(mocker, requests_post, tmp_path):
+    mocker.patch("carta.auth.requests.get", return_value=json_response({}, 404))
+    mocker.patch("carta.protocol.getpass.getpass", return_value="password")
+    response = json_response({"access_token": "access"})
+    response.cookies.set("Refresh-Token", "login-cookie")
+    requests_post.return_value = response
+    path = tmp_path / "token"
+
+    with pytest.warns(DeprecationWarning):
+        token = Protocol.request_refresh_token(FRONTEND_URL + "/", "user", str(path))
+
+    assert token.string == "login-cookie"
+    assert path.read_text() == "login-cookie"
+    assert requests_post.call_args.kwargs["url"] == FRONTEND_URL + "/api/auth/login"
+    assert json.loads(requests_post.call_args.kwargs["data"]) == {"username": "user", "password": "password"}
 
 
 def test_scripting_token_response_not_json(requests_session):
@@ -212,7 +241,7 @@ def test_scripting_token_response_not_json(requests_session):
     with pytest.raises(CartaBadResponse) as e:
         Protocol(FRONTEND_URL, controller_token(refresh=True))
 
-    assert "Request for scripting token received a response which could not be decoded." in str(e.value)
+    assert "Request for a controller access token received a response which could not be decoded." in str(e.value)
     requests_session.close.assert_called_once_with()
 
 
@@ -264,7 +293,7 @@ def test_action_timeout_message_names_the_timeout(requests_session):
 def test_scripting_token_request_timeout(requests_session):
     requests_session.post.side_effect = requests.exceptions.ReadTimeout("read timed out")
 
-    with pytest.raises(CartaTimeout, match="Request for scripting token did not finish") as e:
+    with pytest.raises(CartaTimeout, match="Request for a controller access token did not finish") as e:
         Protocol(FRONTEND_URL, controller_token(refresh=True))
     assert "default_timeout" not in str(e.value)
 
@@ -273,8 +302,9 @@ def test_refresh_token_request_connection_error(mocker, requests_post):
     mocker.patch("carta.protocol.getpass.getpass", return_value="password")
     requests_post.side_effect = requests.exceptions.ConnectionError("refused")
 
-    with pytest.raises(CartaConnectionError, match="Request for refresh token failed: could not connect"):
-        Protocol.request_refresh_token(FRONTEND_URL, "user")
+    with pytest.warns(DeprecationWarning):
+        with pytest.raises(CartaConnectionError, match="Login with a username and password failed: could not connect"):
+            Protocol.request_refresh_token(FRONTEND_URL, "user")
 
 
 def test_action_failure_has_structured_fields(requests_session):
@@ -374,3 +404,232 @@ def test_action_failure_parameters_have_tokens_removed(requests_session):
 
     assert e.value.parameters == ("http://host/?token=<redacted>", "x token=<redacted>")
     assert "secret" not in str(e.value) and "other" not in str(e.value)
+
+
+# Controller logins
+
+
+def test_controller_login_is_sent_as_cookie(requests_session):
+    requests_session.post.return_value = access_response()
+
+    Protocol(FRONTEND_URL, ControllerToken("opaque-login"))
+
+    call = requests_session.post.call_args
+    assert call.kwargs["url"] == FRONTEND_URL + "/api/auth/refresh"
+    assert call.kwargs["headers"]["Cookie"] == "Refresh-Token=opaque-login"
+    assert json.loads(call.kwargs["data"]) == {"scripting": True}
+
+
+@pytest.mark.parametrize(
+    "url, secure",
+    [("http://localhost:8001", False), ("https://carta.example.org:8443/carta", True)],
+)
+def test_controller_login_cookie_for_the_browser(requests_session, url, secure):
+    requests_session.post.return_value = access_response()
+    requests_session.get.return_value = json_response(
+        {"apiAddress": "/carta/api", "tokenRefreshAddress": "/carta/api/auth/refresh"}
+    )
+
+    cookie = Protocol(url, ControllerToken("opaque-login")).cookie()
+
+    # Without a domain the cookie belongs to the page's host; a domain with a port would be refused by the browser.
+    assert "domain" not in cookie
+    assert cookie["path"] == "/carta/api/auth/refresh"
+    assert cookie["secure"] is secure
+    assert cookie["value"] == "opaque-login"
+
+
+def test_stored_login_is_used_without_a_token(requests_session):
+    auth._save_login(FRONTEND_URL, "stored-login")
+    requests_session.post.side_effect = [access_response("access"), json_response({"success": True})]
+
+    protocol = Protocol(FRONTEND_URL + "/")
+    protocol.request_scripting_action(1, "some.action")
+
+    assert protocol.controller_auth
+    assert protocol.refresh_token.string == "stored-login"
+    first, second = requests_session.post.call_args_list
+    assert first.kwargs["headers"]["Cookie"] == "Refresh-Token=stored-login"
+    assert second.kwargs["headers"]["Authorization"] == "Bearer access"
+
+
+def test_stored_login_for_another_controller_is_not_used(requests_session):
+    auth._save_login("https://other.example.org", "stored-login")
+
+    with pytest.raises(CartaBadToken, match="carta.auth.login"):
+        Protocol(FRONTEND_URL)
+
+    requests_session.post.assert_not_called()
+
+
+def test_token_in_url_takes_precedence_over_stored_login(requests_session):
+    auth._save_login(FRONTEND_URL, "stored-login")
+
+    protocol = Protocol(FRONTEND_URL + "/?token=backend")
+
+    assert protocol.backend_auth
+    assert protocol.backend_token.string == "backend"
+
+
+def test_environment_variable_takes_precedence_over_stored_login(requests_session, monkeypatch):
+    auth._save_login(FRONTEND_URL, "stored-login")
+    monkeypatch.setenv("CARTA_REFRESH_TOKEN", "environment-login")
+    requests_session.post.return_value = access_response(cookie="updated-login")
+
+    protocol = Protocol(FRONTEND_URL)
+
+    assert requests_session.post.call_args.kwargs["headers"]["Cookie"] == "Refresh-Token=environment-login"
+    assert protocol.refresh_token.string == "updated-login"
+    # A login from the environment is not written to the store.
+    assert auth._find_login(FRONTEND_URL)[0].string == "environment-login"
+    monkeypatch.delenv("CARTA_REFRESH_TOKEN")
+    assert auth._find_login(FRONTEND_URL)[0].string == "stored-login"
+
+
+def test_updated_cookie_replaces_the_stored_login(requests_session):
+    auth._save_login(FRONTEND_URL, "stored-login")
+    requests_session.post.return_value = access_response(cookie="updated-login", cookie_expires=4102444800)
+
+    protocol = Protocol(FRONTEND_URL)
+
+    assert protocol.refresh_token.string == "updated-login"
+    assert auth._find_login(FRONTEND_URL)[0].string == "updated-login"
+    assert auth._read_store()[FRONTEND_URL]["expires"] == 4102444800
+
+
+def test_updated_cookie_for_an_explicit_token_is_not_stored(requests_session):
+    requests_session.post.return_value = access_response(cookie="updated-login")
+
+    protocol = Protocol(FRONTEND_URL, ControllerToken("explicit-login"))
+
+    assert protocol.refresh_token.string == "updated-login"
+    assert auth._read_store() == {}
+
+
+def test_access_token_is_renewed_before_it_expires(requests_session, mocker):
+    clock = mocker.patch("carta.protocol.time.monotonic", return_value=1000.0)
+    requests_session.post.side_effect = [
+        access_response("first", expires_in=300),
+        json_response({"success": True}),
+        access_response("second", expires_in=300),
+        json_response({"success": True}),
+    ]
+    protocol = Protocol(FRONTEND_URL, ControllerToken("login"))
+
+    clock.return_value = 1200.0
+    protocol.request_scripting_action(1, "first.action")
+    clock.return_value = 1271.0
+    protocol.request_scripting_action(1, "second.action")
+
+    calls = requests_session.post.call_args_list
+    assert [c.kwargs["url"] for c in calls] == [
+        FRONTEND_URL + Protocol.SCRIPTING_TOKEN_PATH,
+        FRONTEND_URL + Protocol.ACTION_PATH,
+        FRONTEND_URL + Protocol.SCRIPTING_TOKEN_PATH,
+        FRONTEND_URL + Protocol.ACTION_PATH,
+    ]
+    assert calls[1].kwargs["headers"]["Authorization"] == "Bearer first"
+    assert calls[3].kwargs["headers"]["Authorization"] == "Bearer second"
+
+
+@pytest.mark.parametrize("status_code", [401, 403])
+def test_refused_access_token_is_renewed_once(requests_session, status_code):
+    requests_session.post.side_effect = [
+        access_response("first"),
+        text_response("", status_code=status_code),
+        access_response("second"),
+        json_response({"success": True, "response": 5}),
+    ]
+    protocol = Protocol(FRONTEND_URL, ControllerToken("login"))
+
+    assert protocol.request_scripting_action(1, "some.action", response_expected=True) == 5
+
+    calls = requests_session.post.call_args_list
+    assert calls[1].kwargs["headers"]["Authorization"] == "Bearer first"
+    assert calls[3].kwargs["headers"]["Authorization"] == "Bearer second"
+
+
+@pytest.mark.parametrize(
+    "code, message",
+    [
+        ("scripting_disabled", "scripting is not enabled on this controller"),
+        ("scripting_not_permitted", "Turn it on in the controller's dashboard"),
+    ],
+)
+def test_scripting_refused_by_the_controller_is_not_renewed(requests_session, code, message):
+    requests_session.post.side_effect = [
+        access_response("first"),
+        json_response({"status": "error", "code": code, "message": "Scripting is off"}, 403),
+    ]
+    protocol = Protocol(FRONTEND_URL, ControllerToken("login"))
+
+    with pytest.raises(CartaRequestFailed, match=message) as e:
+        protocol.request_scripting_action(1, "some.action")
+
+    assert e.value.status_code == 403
+    assert requests_session.post.call_count == 2
+
+
+@pytest.mark.parametrize("code", ["token_expired", "token_invalid"])
+def test_expired_access_token_code_is_renewed(requests_session, code):
+    requests_session.post.side_effect = [
+        access_response("first"),
+        json_response({"status": "error", "code": code, "message": "Token has expired"}, 401),
+        access_response("second"),
+        json_response({"success": True, "response": 5}),
+    ]
+    protocol = Protocol(FRONTEND_URL, ControllerToken("login"))
+
+    assert protocol.request_scripting_action(1, "some.action", response_expected=True) == 5
+
+
+def test_access_token_refused_twice_raises(requests_session):
+    requests_session.post.side_effect = [
+        access_response("first"),
+        text_response("", status_code=403),
+        access_response("second"),
+        text_response("", status_code=403),
+    ]
+    protocol = Protocol(FRONTEND_URL, ControllerToken("login"))
+
+    with pytest.raises(CartaRequestFailed) as e:
+        protocol.request_scripting_action(1, "some.action")
+
+    assert e.value.status_code == 403
+    assert requests_session.post.call_count == 4
+
+
+def test_backend_403_is_not_retried(requests_session):
+    requests_session.post.return_value = text_response("", status_code=403)
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    with pytest.raises(CartaRequestFailed):
+        protocol.request_scripting_action(1, "some.action")
+
+    assert requests_session.post.call_count == 1
+
+
+@pytest.mark.parametrize("status_code", [400, 401, 403])
+def test_refused_login_raises_bad_token_without_the_login(requests_session, status_code):
+    requests_session.post.return_value = json_response({"message": "Invalid refresh token"}, status_code)
+
+    with pytest.raises(CartaBadToken) as e:
+        Protocol(FRONTEND_URL, ControllerToken("secret-login"))
+
+    assert "secret-login" not in str(e.value)
+    assert "carta.auth.login('http://localhost:3000')" in str(e.value)
+    requests_session.close.assert_called_once_with()
+
+
+def test_scripting_disabled_on_controller(requests_session):
+    requests_session.post.return_value = json_response(
+        {"statusCode": 500, "message": "Scripting access not enabled for this server"}, 500
+    )
+
+    with pytest.raises(CartaRequestFailed) as e:
+        Protocol(FRONTEND_URL, ControllerToken("login"))
+
+    assert e.value.status_code == 500
+    # The message says what to do, because the session check shows it as the reason.
+    assert e.value.backend_message.startswith("Scripting is not enabled on this controller")
+    assert "scripting is not enabled on this controller" in str(e.value)

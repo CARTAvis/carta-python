@@ -527,3 +527,21 @@ def test_angular_size_string_has_no_exponent(size, expected):
 @pytest.mark.parametrize("cls", [DegreesSize, MilliarcsecSize, MicroarcsecSize])
 def test_angular_size_without_symbol_units_rejects_unitless_strings(cls):
     assert not cls.valid("123")
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [("5 km/s", 5), ("5.0 km / s", 5), ("5 km s-1", 5), ("-2500 m/s", -2.5), ("2500.0 m / s", 2.5), ("3 m s-1", 0.003)],
+)
+def test_velocity_strings(value, expected):
+    from carta.units import VELOCITY
+
+    assert VELOCITY.value_in_unit(value) == pytest.approx(expected)
+
+
+def test_velocity_accepts_astropy_strings():
+    u = pytest.importorskip("astropy.units")
+    from carta.units import VELOCITY
+
+    assert VELOCITY.value_in_unit(str(5 * u.km / u.s)) == 5
+    assert VELOCITY.value_in_unit(str(2500 * u.m / u.s)) == 2.5

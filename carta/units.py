@@ -735,7 +735,8 @@ VELOCITY = QuantityKind(
     "velocity",
     "km/s",
     "km/s",
-    {"km/s": 1, "km s-1": 1, "m/s": 1e-3, "m s-1": 1e-3},
+    # "km / s" is how astropy writes km/s, for example in str(5 * u.km / u.s).
+    {"km/s": 1, "km / s": 1, "km s-1": 1, "m/s": 1e-3, "m / s": 1e-3, "m s-1": 1e-3},
     "5 km/s",
 )
 """Velocities, such as the velocity of a channel, in km/s."""

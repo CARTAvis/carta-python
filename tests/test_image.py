@@ -1232,7 +1232,7 @@ SPECTRAL_PATHS = [
     "spectralUnit",
     "spectralSystem",
     "restFreqStore.restFreqInHz?",
-    "isSwappedZ",
+    "spectral",
 ]
 
 
@@ -1244,7 +1244,7 @@ def spectral_state(values=(10.0, 5.0, 0.0, -5.0), spectral_type="VRAD", unit="km
         "spectralUnit": unit,
         "spectralSystem": system,
         "restFreqStore.restFreqInHz": rest,
-        "isSwappedZ": False,
+        "spectral": 3,
     }
 
 
@@ -1265,6 +1265,12 @@ def test_spectral_axis_native_coordinate(image, session_get_value):
     # A spectral type which CARTA cannot convert: the values are those of the file, in its unit.
     session_get_value.side_effect = [spectral_state((1.0, 2.0), None, None, "", None)]
     assert image.spectral_axis == ((1.0, 2.0), None, None, None, None)
+
+
+def test_spectral_axis_without_a_spectral_axis(image, session_get_value):
+    # A cube whose third axis has no spectral type: the values are the channel indices.
+    session_get_value.side_effect = [spectral_state((0, 1, 2), None, None, "", None)]
+    assert image.spectral_axis == ((0, 1, 2), None, None, None, None)
 
 
 def test_spectral_axis_without_values_for_some_channels(image, session_get_value):
@@ -1320,17 +1326,23 @@ def test_find_channel_rejects_wrong_units(image, kwargs, error):
         image.find_channel(**kwargs)
 
 
-def test_spectral_axis_is_none_for_permuted_axes(image, session_get_value):
-    # In a FREQ-RA-DEC cube, the channels are along the declination.
-    session_get_value.side_effect = [spectral_state((1.0, 0.9), "FREQ", "GHz") | {"isSwappedZ": True}]
+@pytest.mark.parametrize("spectral", [1, 2])
+def test_spectral_axis_is_none_for_permuted_axes(image, session_get_value, spectral):
+    # In a FREQ-RA-DEC cube or a position-velocity cube, the channels are not along the spectral axis.
+    session_get_value.side_effect = [spectral_state((1.0, 0.9), "FREQ", "GHz") | {"spectral": spectral}]
     assert image.spectral_axis is None
+
+
+def test_spectral_axis_of_a_cube_without_a_spectral_axis(image, session_get_value):
+    session_get_value.side_effect = [spectral_state((0, 1, 2), None, None, "", None) | {"spectral": 0}]
+    assert image.spectral_axis == ((0, 1, 2), None, None, None, None)
 
 
 @pytest.mark.parametrize(
     "change,error",
     [
         ({"frameInfo.fileInfoExtended.depth": 1, "channelValues": []}, "only one channel"),
-        ({"isSwappedZ": True}, "not along its spectral axis"),
+        ({"spectral": 1}, "not along its spectral axis"),
     ],
 )
 def test_find_channel_without_spectral_axis(image, session_get_value, change, error):
