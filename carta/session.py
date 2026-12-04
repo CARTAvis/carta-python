@@ -14,7 +14,8 @@ import os
 import posixpath
 import sys
 import warnings
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Literal, Self, overload
 
 from .image import Image
@@ -1531,7 +1532,7 @@ class Session:
     def describe(self, details: bool = False) -> dict[str, Any]:
         """The current state of the session, in one dictionary.
 
-        By default this is a summary: the open images and color blendings with their IDs, view indices, file names and whether they are active, and the properties of the viewer, such as ``"viewer_grid"`` and ``"cursor"``. With *details*, each image and color blending is described in full, as by :obj:`carta.image.Image.describe` and :obj:`carta.color_blending.ColorBlending.describe`. The values are converted to plain JSON values in the same way.
+        By default this is a summary: the open images and color blendings with their IDs, view indices, file names and whether they are active, and the properties of the viewer, such as ``"viewer_grid"`` and ``"cursor"``, and whether the backend is ``"read_only"``. With *details*, each image and color blending is described in full, as by :obj:`carta.image.Image.describe` and :obj:`carta.color_blending.ColorBlending.describe`. The values are converted to plain JSON values in the same way.
 
         Unlike the properties, the references and the active view are given by IDs: ``"spatial_reference"``, ``"spectral_reference"`` and ``"raster_scaling_reference"`` are image IDs or ``None``, and ``"active_view"`` is ``None`` or a dictionary with one key, ``"image_id"``, ``"color_blending_id"`` or ``"pv_preview_id"`` (a PV preview, which has no wrapper object).
 
@@ -1592,6 +1593,7 @@ class Session:
             "cursor": app["cursor"],
             "view_size": app["view_size"],
             "device_pixel_ratio": app["device_pixel_ratio"],
+            "read_only": app["read_only"],
         }
         return json_value(state)
 
@@ -1710,6 +1712,7 @@ class Session:
                 "view_height": "fullViewHeight",
                 "pixel_ratio": "pixelRatio",
                 "image_ratio": "imageRatio",
+                "read_only": "isReadOnly",
             },
         )
         active_type = values["active_type"]
@@ -1727,6 +1730,7 @@ class Session:
             "cursor": None if cursor is None else (cursor["x"], cursor["y"]),
             "view_size": (values["view_width"], values["view_height"]),
             "device_pixel_ratio": values["pixel_ratio"] / values["image_ratio"],
+            "read_only": bool(values["read_only"]),
         }
 
     # PROFILES (TODO)
@@ -1758,6 +1762,19 @@ class Session:
         self.call_action("activeFrame.setCursorPosition", Pt(x, y))
 
     # WORKSPACES
+
+    @property
+    def read_only(self) -> bool:
+        """Whether the backend runs in read-only mode.
+
+        This is for information. In read-only mode the backend does not write files, but where workspaces are stored depends on the setup: a controller keeps them in its own database, which the read-only mode of the backend does not affect. So :obj:`carta.session.Session.save_workspace` does not refuse to save because of it; the storage decides, and an error says why if it refuses.
+
+        Returns
+        -------
+        boolean
+            Whether the backend is read-only.
+        """
+        return bool(self.get_value("isReadOnly"))
 
     @validate()
     def list_workspaces(self) -> list[WorkspaceInfo]:
@@ -2037,6 +2054,29 @@ class Session:
             Whether to show alert dialogs.
         """
         self.call_action("scripting.setAlertsShown", shown)
+
+    @contextmanager
+    def alerts_hidden(self) -> Iterator[None]:
+        """Turn the alert dialogs off while a block of code runs, and on again afterwards.
+
+        Use this in a session which a person also uses, so that the dialogs come back when the script ends, also if it fails. The frontend cannot tell when a script stops, so a dialog which :obj:`carta.session.Session.set_alerts_shown` turned off stays off until it is turned on again. In a headless browser which carta-python started, the dialogs stay off afterwards.
+
+        Read the alerts of the block with :obj:`carta.session.Session.alerts`.
+
+        Examples
+        --------
+        .. code-block:: python
+
+            with session.alerts_hidden():
+                session.open_image("cube.fits", append=True)
+            errors = [alert for alert in session.alerts() if alert.level == "error"]
+        """
+        self.set_alerts_shown(False)
+        try:
+            yield
+        finally:
+            if not getattr(self._browser, "headless", False):
+                self.set_alerts_shown(True)
 
     def _hide_alerts_in_headless_browser(self) -> None:
         """Turn the alert dialogs off in a headless browser, where nobody could close them."""

@@ -32,3 +32,17 @@ def test_export_waits_until_everything_is_drawn(session, tmp_path):
         warnings.simplefilter("error")
         result = session.export_png(tmp_path / "out.png", strict=True)
     assert result.width > 0 and (tmp_path / "out.png").stat().st_size > 0
+
+
+def test_alerts_hidden(session):
+    # The headless browser of the tests keeps the dialogs off afterwards.
+    with session.alerts_hidden():
+        with pytest.raises(CartaActionFailed):
+            session.open_image("missing.fits")
+    [alert] = session.alerts()[-1:]
+    assert alert.shown is False
+
+
+def test_read_only(session):
+    assert session.read_only is False
+    assert session.describe()["read_only"] is False

@@ -182,6 +182,7 @@ def app_store():
         "fullViewHeight": 600,
         "pixelRatio": 2,
         "imageRatio": 1,
+        "isReadOnly": False,
     }
 
 
@@ -452,6 +453,7 @@ def test_session_describe_summary(session, frontend):
         "cursor": [1.5, 2.5],
         "view_size": [800, 600],
         "device_pixel_ratio": 2,
+        "read_only": False,
     }
     assert len(frontend.requests) == 3
 
@@ -459,7 +461,7 @@ def test_session_describe_summary(session, frontend):
 def test_session_describe_summary_matches_the_properties(session, frontend):
     described = session.describe()
     assert set(described) == {*SESSION_PROPERTIES, "images", "color_blendings"}
-    for name in ("viewer_mode", "viewer_grid", "cursor", "view_size", "device_pixel_ratio"):
+    for name in ("viewer_mode", "viewer_grid", "cursor", "view_size", "device_pixel_ratio", "read_only"):
         assert described[name] == json_value(getattr(session, name)), name
     for name in ("spatial_reference", "spectral_reference", "raster_scaling_reference"):
         reference = getattr(session, name)

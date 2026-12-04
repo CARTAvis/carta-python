@@ -818,7 +818,13 @@ CARTA reports many problems, such as a file which cannot be opened, in an alert 
         if alert.level == "error":
             print(alert.time, alert.text)
 
-Each call returns the alerts since the previous call. A headless browser which carta-python starts does not show alert dialogs, because nobody could close them; an alert which asks a question is answered "No". In another session, turn the dialogs off with ``session.set_alerts_shown(False)``.
+Each call returns the alerts since the previous call. A headless browser which carta-python starts does not show alert dialogs, because nobody could close them; an alert which asks a question is answered "No". In a session which a person also uses, turn the dialogs off only while the script runs:
+
+.. code-block:: python
+
+    with session.alerts_hidden():
+        session.open_image("cube.fits", append=True)
+    print(session.alerts())
 
 Closing images
 --------------

@@ -1,3 +1,4 @@
+import contextlib
 from carta.backend import Backend
 from carta.browser import Browser
 from carta.token import BackendToken, ControllerToken
@@ -2092,3 +2093,27 @@ def test_hide_alerts_in_an_older_frontend(session, call_action, mocker):
     session._browser = mocker.Mock(headless=True)
     call_action.side_effect = CartaActionFailed("no such action")
     session._hide_alerts_in_headless_browser()
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_alerts_hidden(session, call_action, fails):
+    with pytest.raises(RuntimeError) if fails else contextlib.nullcontext():
+        with session.alerts_hidden():
+            assert call_action.call_args_list == [call("scripting.setAlertsShown", False)]
+            if fails:
+                raise RuntimeError("the script failed")
+    assert call_action.call_args_list[-1] == call("scripting.setAlertsShown", True)
+
+
+def test_alerts_stay_hidden_in_headless_browser(session, call_action, mocker):
+    session._browser = mocker.Mock(headless=True)
+    with session.alerts_hidden():
+        pass
+    assert call_action.call_args_list == [call("scripting.setAlertsShown", False)]
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_read_only(session, get_value, value):
+    get_value.return_value = value
+    assert session.read_only is value
+    get_value.assert_called_once_with("isReadOnly")

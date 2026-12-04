@@ -94,6 +94,9 @@ assert_type(session.export_png("figure.png", dpi=300, background="white"), Expor
 assert_type(session.alerts(), list[Alert])
 assert_type(session.alerts()[0].text, str)
 session.set_alerts_shown(False)
+with session.alerts_hidden():
+    pass
+assert_type(session.read_only, bool)
 assert_type(session.list_workspaces(), list[WorkspaceInfo])
 assert_type(session.save_workspace("figure"), list[WorkspaceIssue])
 assert_type(session.export_workspace(), dict[str, Any])
