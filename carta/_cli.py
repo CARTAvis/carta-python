@@ -49,12 +49,12 @@ def _login(args):
             # Called just before Chrome opens, so that nothing is printed or read if the login cannot start.
             if terminal:
                 message = (
-                    "When you can see CARTA, press Enter here, or wait until Chrome closes (up to about half a "
-                    "minute). After Enter, Chrome closes when it has saved the login, within a minute."
+                    "Chrome closes by itself when you are logged in. If it does not, press Enter here when you can "
+                    "see CARTA."
                 )
                 _enter_pressed(finished)
             else:
-                message = "Chrome closes when the login is stored, up to about half a minute after you can see CARTA."
+                message = "Chrome closes by itself when you are logged in."
             print(f"Sign in to the controller in the Chrome window. {message}", file=sys.stderr)
 
         result = auth._browser_login(
