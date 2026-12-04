@@ -8,11 +8,13 @@ from __future__ import annotations
 import logging
 import math
 import os
-from collections.abc import Collection
+import posixpath
+from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, overload
 
 from .constants import (
     CoordinateSystem,
+    FileType,
     FrequencyUnit,
     ImageType,
     Polarization,
@@ -31,6 +33,7 @@ from .util import (
     none_if_null,
     sub_values,
     BasePathMixin,
+    CartaBadResponse,
     CartaScriptingException,
     CartaValidationFailed,
     Point as Pt,
@@ -1569,6 +1572,190 @@ class Image(View, BasePathMixin):
             converted = self.call_action("getWcsSizeInArcsec", Pt(*p))
             converted_points.append(Pt(**converted).as_tuple())
         return converted_points
+
+    # SAVE
+
+    def _save_channels(self, channels: range | Sequence[int]) -> list[int]:
+        """Convert a range of channels, or a tuple ``(first, last)`` with *last* included, into the ``[first, last, 1]`` which the frontend reads."""
+        if isinstance(channels, range):
+            if len(channels) == 0 or channels.step != 1:
+                # The backend saves every channel from the first to the last.
+                raise CartaValidationFailed(f"The channels must be a range of consecutive channels, not {channels}.")
+            first, last = channels[0], channels[-1]
+        else:
+            first, last = channels
+        if not 0 <= first <= last < self.depth:
+            raise CartaValidationFailed(
+                f"The channels from {first} to {last} are not a range of the {self.depth} channels of the image."
+            )
+        return [first, last, 1]
+
+    def _save_polarizations(self, polarizations: Sequence[Polarization]) -> list[int]:
+        """Convert polarizations of the file into the range of their indices which the frontend reads."""
+        available = self.polarizations[: self.num_polarizations]
+        try:
+            indices = [available.index(Polarization(p)) for p in polarizations]
+        except ValueError as e:
+            raise CartaValidationFailed(
+                f"The image file has the polarizations {[p.name for p in available]}; computed polarizations cannot be saved."
+            ) from e
+        steps = {b - a for a, b in zip(indices, indices[1:])}
+        if not indices or len(steps) > 1 or (steps and steps.pop() < 1):
+            raise CartaValidationFailed(
+                "The polarizations must be in the order of the file, with the same step between them, such as [I, U] or [Q, U, V]."
+            )
+        stride = indices[1] - indices[0] if len(indices) > 1 else 1
+        return [indices[0], indices[-1], stride]
+
+    @overload
+    def save(
+        self,
+        path: str,
+        *,
+        file_type: FileType | None = None,
+        region: Region | None = None,
+        channels: range | Sequence[int] | None = None,
+        polarizations: Sequence[Polarization] | None = None,
+        rest_frequency: float | None = None,
+        drop_degenerate_axes: bool = False,
+        overwrite: bool = False,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> str: ...
+    @overload
+    def save(
+        self,
+        path: str,
+        *,
+        file_type: FileType | None = None,
+        region: Region | None = None,
+        channels: range | Sequence[int] | None = None,
+        polarizations: Sequence[Polarization] | None = None,
+        rest_frequency: float | None = None,
+        drop_degenerate_axes: bool = False,
+        overwrite: bool = False,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def save(
+        self,
+        path: str,
+        *,
+        file_type: FileType | None = None,
+        region: Region | None = None,
+        channels: range | Sequence[int] | None = None,
+        polarizations: Sequence[Polarization] | None = None,
+        rest_frequency: float | None = None,
+        drop_degenerate_axes: bool = False,
+        overwrite: bool = False,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> str | ScriptingJob: ...
+
+    @validate(
+        String(),
+        NoneOr(
+            Constant(
+                FileType, exclude=(FileType.CRTF, FileType.DS9_REG, FileType.HDF5, FileType.MIRIAD, FileType.UNKNOWN)
+            )
+        ),
+        NoneOr(InstanceOf(Region)),
+        NoneOr(Union(InstanceOf(range), IterableOf(Number(min=0, step=1), min_size=2, max_size=2))),
+        NoneOr(IterableOf(Constant(Polarization), min_size=1)),
+        NoneOr(Number.POSITIVE),
+        Boolean(),
+        Boolean(),
+        Boolean(),
+        NoneOr(Number.POSITIVE),
+    )
+    def save(
+        self,
+        path: str,
+        *,
+        file_type: FileType | None = None,
+        region: Region | None = None,
+        channels: range | Sequence[int] | None = None,
+        polarizations: Sequence[Polarization] | None = None,
+        rest_frequency: float | None = None,
+        drop_degenerate_axes: bool = False,
+        overwrite: bool = False,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> str | ScriptingJob:
+        """Save this image, or a part of it, as a new file on the computer where the backend runs.
+
+        This works like the Save dialog of the GUI, also for images which a script made, such as moment images and PV images, and the file can then be read with astropy or shared. It does not change the active image.
+
+        Parameters
+        ----------
+        path : {0}
+            The path of the new file, either relative to the session's current directory or an absolute path relative to the CARTA backend's root directory.
+        file_type : {1}
+            The file type. The default is CASA for a CASA image and FITS for the others, as in the Save dialog.
+        region : {2}
+            A rectangle, ellipse or polygon region to cut out. The default is the whole image.
+        channels : {3}
+            The channels to save, as a ``range`` of consecutive channels, such as ``range(10, 20)``, or as ``(first, last)``, in which *last* is included. The default is all channels.
+        polarizations : {4}
+            The polarizations to save, in the order of the file and with the same step between them, such as ``[Polarization.I, Polarization.U]``. The default is all polarizations.
+        rest_frequency : {5}
+            A new rest frequency for the file, in Hz. The default keeps the rest frequency of the image.
+        drop_degenerate_axes : {6}
+            Whether to leave out the axes with one pixel, such as a single channel. The default is ``False``.
+        overwrite : {7}
+            Whether to replace an existing file. The default is ``False``.
+        wait : {8}
+            Whether to wait until the file is written. The default is ``True``.
+        timeout : {9}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        string or :obj:`carta.jobs.ScriptingJob`
+            The path of the new file, relative to the CARTA backend's root directory, if *wait* is ``True``, otherwise the job, whose :obj:`carta.jobs.Job.wait` returns it. The backend cannot stop a save, so cancelling the job only stops waiting for it.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the region belongs to another session, or the channels or polarizations are not a range which the backend can save.
+        CartaActionFailed
+            If the save cannot start. The message starts with a code: ``read_only`` if the backend does not write files, ``unsupported_image`` for an image with a non-linear spectral axis, ``unsupported_region`` or ``invalid_settings``.
+        CartaJobFailed
+            If the backend cannot write the file. The exception's ``code`` is ``"file_exists"`` if the file exists and *overwrite* is ``False``, or ``"request_failed"`` with the message of the backend, such as a path which it may not write.
+        CartaJobTimeout
+            If the file is not written after *timeout* seconds; the backend still writes it.
+        """
+        directory, filename = posixpath.split(self.session.resolve_file_path(path))
+        if not filename or path.endswith("/"):
+            raise CartaValidationFailed(f"The path {path!r} has no file name.")
+        settings: dict[str, Any] = {"directory": directory, "filename": filename}
+        if file_type is not None:
+            settings["fileType"] = FileType(file_type).name
+        if region is not None:
+            settings["regionId"] = self._region_id(region)
+        if channels is not None:
+            settings["channels"] = self._save_channels(channels)
+        if polarizations is not None:
+            settings["stokes"] = self._save_polarizations(polarizations)
+        if rest_frequency is not None:
+            settings["restFreq"] = rest_frequency
+        if drop_degenerate_axes:
+            settings["dropDegenerateAxes"] = True
+        if overwrite:
+            settings["overwrite"] = True
+        state = self.session.call_action("scripting.startSaveFile", self.image_id, settings, response_expected=True)
+
+        def path_of(result: Any) -> str:
+            try:
+                return "/" + str(result["path"]).lstrip("/")
+            except (KeyError, TypeError) as e:
+                raise CartaBadResponse(f"The frontend returned a saved file which cannot be read: {result!r}.") from e
+
+        job = ScriptingJob(
+            self.session, _scripting_job_id(state), "save", convert_result=path_of, delete_when_done=True
+        )
+        return finish(job, wait, timeout)
 
     # ANALYSIS
 

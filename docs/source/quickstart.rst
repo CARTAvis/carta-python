@@ -727,6 +727,24 @@ Statistics, spectra and histograms
 
 The statistics are computed for the channel which the image shows; move it to another channel with ``image.set_channel`` first. The rms of the whole image includes the emission, so measure the noise in a region without emission. The statistics do not include the positions of the minimum and maximum, which the GUI shows, and a spectral profile needs a point, rectangle, ellipse or polygon region.
 
+Saving image files
+------------------
+
+:obj:`carta.image.Image.save` writes an image, or a part of it, to a new file on the computer where the backend runs, like the Save dialog of the GUI. This also saves images which a script made, such as moment and PV images, so that they can be read with astropy:
+
+.. code-block:: python
+
+    from carta.constants import FileType, Moment
+
+    moments = cube.moments.generate([Moment.INTEGRATED])
+    moments[Moment.INTEGRATED].save("results/mom0.fits", file_type=FileType.FITS)
+
+    # a sub-cube: some channels of a region
+    box = cube.regions.add_rectangle((128, 128), (64, 64))
+    cube.save("results/cutout.fits", region=box, channels=range(10, 20))
+
+A generated image is saved as a CASA image unless *file_type* is given. An existing file is replaced only with ``overwrite=True``.
+
 Saving or displaying an image
 -----------------------------
 
