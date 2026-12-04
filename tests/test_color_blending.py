@@ -307,10 +307,38 @@ def test_color_blending_base_frame(color_blending, cb_get_value):
     cb_get_value.return_value = 42
     base_frame = color_blending._base_frame
 
-    cb_get_value.assert_called_once_with("frames[0].id")
+    cb_get_value.assert_called_once_with("baseFrame", return_path="frameInfo.fileId")
     assert isinstance(base_frame, Image)
     assert base_frame.session is color_blending.session
     assert base_frame.image_id == 42
+
+
+def test_color_blending_without_a_base_frame(color_blending, cb_get_value):
+    cb_get_value.side_effect = CartaActionFailed(
+        "failed", frontend_message="Cannot read response path from a non-object response: frameInfo.fileId"
+    )
+
+    assert color_blending._base_frame is None
+    assert color_blending._navigation_image is None
+
+
+@pytest.fixture
+def no_base_frame(color_blending, mocker):
+    mocker.patch.object(ColorBlending, "_base_frame", new_callable=mocker.PropertyMock, return_value=None)
+
+
+@pytest.mark.parametrize("name", ["center", "zoom_level", "view_bounds"])
+def test_navigation_getters_without_a_base_frame(color_blending, no_base_frame, name):
+    assert getattr(color_blending, name) is None
+
+
+@pytest.mark.parametrize(
+    "method, args",
+    [("set_center", (1, 2)), ("zoom_to_size", (5, "x")), ("set_zoom_level", (2,))],
+)
+def test_navigation_setters_without_a_base_frame(color_blending, no_base_frame, method, args):
+    with pytest.raises(CartaValidationFailed, match="no base image"):
+        getattr(color_blending, method)(*args)
 
 
 def test_color_blending_make_active(session, color_blending, session_call_action):
