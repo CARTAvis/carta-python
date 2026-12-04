@@ -401,6 +401,11 @@ Properties specific to individual images can be accessed through image objects:
     # change the channel and polarization
     img.set_channel(10)
     img.set_polarization(Polarization.Q)
+
+    # or select the channel nearest to a velocity or a frequency
+    img.set_channel(velocity="5 km/s")
+    img.set_channel(frequency="230.538 GHz")
+    axis = img.spectral_axis  # the value of each channel, and its unit
     # various commands for handling spatial and spectral matching are also available
 
     # pan and zoom

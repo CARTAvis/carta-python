@@ -194,6 +194,14 @@ carta.scale_bar module
    :undoc-members:
    :show-inheritance:
 
+carta.spectral module
+---------------------
+
+.. automodule:: carta.spectral
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 carta.session module
 --------------------
 

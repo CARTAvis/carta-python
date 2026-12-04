@@ -731,6 +731,24 @@ ANGLE = QuantityKind(
 )
 """Angles, such as rotations, in degrees."""
 
+VELOCITY = QuantityKind(
+    "velocity",
+    "km/s",
+    "km/s",
+    {"km/s": 1, "km s-1": 1, "m/s": 1e-3, "m s-1": 1e-3},
+    "5 km/s",
+)
+"""Velocities, such as the velocity of a channel, in km/s."""
+
+FREQUENCY = QuantityKind(
+    "frequency",
+    "Hz",
+    "Hz",
+    {"Hz": 1, "kHz": 1e3, "MHz": 1e6, "GHz": 1e9, "THz": 1e12},
+    "230.538 GHz",
+)
+"""Frequencies, such as the frequency of a channel, in Hz."""
+
 # WORLD COORDINATES
 
 

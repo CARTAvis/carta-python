@@ -31,6 +31,8 @@ from .util import (
     Point as Pt,
 )
 from .units import (
+    FREQUENCY,
+    VELOCITY,
     WorldValue,
     _ASTROPY_FRAMES,
     _astropy_frame,
@@ -64,6 +66,7 @@ from .validation import (
     Union,
 )
 from .metadata import parse_header
+from .spectral import SpectralAxis, _nearest_channel
 from .raster import Raster
 from .contours import Contours
 from .vector_overlay import VectorOverlay
@@ -797,9 +800,16 @@ class Image(View, BasePathMixin):
         polarization = self.get_value("requiredPolarization")
         return None if polarization is None else Polarization(polarization)
 
-    @validate(Evaluate(Number, 0, Attr("depth"), Number.INCLUDE_MIN, step=1), Boolean())
-    def set_channel(self, channel, recursive=True):
+    @validate(
+        NoneOr(Evaluate(Number, 0, Attr("depth"), Number.INCLUDE_MIN, step=1)),
+        Boolean(),
+        NoneOr(PhysicalQuantity(VELOCITY)),
+        NoneOr(PhysicalQuantity(FREQUENCY)),
+    )
+    def set_channel(self, channel=None, recursive=True, *, velocity=None, frequency=None):
         """Set the channel.
+
+        Give the channel index, or a velocity or a frequency. A velocity or frequency selects the nearest channel, as :obj:`carta.image.Image.find_channel` describes.
 
         Parameters
         ----------
@@ -807,8 +817,74 @@ class Image(View, BasePathMixin):
             The desired channel.
         recursive : {1}
             Whether to perform the same change on all spectrally matched images. Defaults to True.
+        velocity : {2}
+            A velocity, instead of *channel*.
+        frequency : {3}
+            A frequency, instead of *channel*.
+
+        Returns
+        -------
+        integer
+            The channel.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If not exactly one of *channel*, *velocity* and *frequency* is given, or if :obj:`carta.image.Image.find_channel` cannot find a channel for the velocity or frequency.
         """
+        given = [
+            name
+            for name, value in (("channel", channel), ("velocity", velocity), ("frequency", frequency))
+            if value is not None
+        ]
+        if len(given) != 1:
+            raise CartaValidationFailed(
+                f"Give exactly one of channel, velocity and frequency, not {' and '.join(given) if given else 'none'}."
+            )
+        if channel is None:
+            channel = self.find_channel(velocity=velocity, frequency=frequency)
         self.call_action("setChannel", channel, recursive)
+        return channel
+
+    @validate(NoneOr(PhysicalQuantity(VELOCITY)), NoneOr(PhysicalQuantity(FREQUENCY)))
+    def find_channel(self, *, velocity=None, frequency=None):
+        """The channel nearest to a velocity or a frequency.
+
+        The velocity or frequency is converted to the spectral coordinate and unit which the image uses (see :obj:`carta.image.Image.spectral_axis`), and the channel whose value is nearest is returned. The spectral settings of the image are not changed.
+
+        - A velocity is a radio velocity, unless the spectral coordinate of the image is the optical velocity: then it is an optical velocity.
+        - Velocities and frequencies are converted to each other with the rest frequency of the image (:obj:`carta.image.Image.rest_frequency`).
+        - They are in the spectral system of the image (:obj:`carta.image.Image.spectral_system`), which can be changed with :obj:`carta.image.Image.set_spectral_system`.
+
+        Parameters
+        ----------
+        velocity : {0}
+            A velocity.
+        frequency : {1}
+            A frequency.
+
+        Returns
+        -------
+        integer
+            The channel.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If not exactly one of *velocity* and *frequency* is given; if the image has only one channel, or its channels are not along its spectral axis; if it has no spectral axis which CARTA can convert; if its spectral coordinate is not a velocity, a frequency or a vacuum wavelength (see :obj:`carta.image.Image.set_spectral_coordinate`); if a conversion needs a rest frequency and the image has none; or if the value lies more than half a channel outside the spectral axis.
+        """
+        if (velocity is None) == (frequency is None):
+            raise CartaValidationFailed("Give exactly one of velocity and frequency.")
+        axis, reason = self._spectral_axis()
+        if axis is None:
+            raise CartaValidationFailed(f"Cannot find a channel, because {reason}.")
+        if axis.spectral_type in (None, SpectralType.CHANNEL) and not self.spectral_coordinate_types_supported:
+            raise CartaValidationFailed(
+                "Cannot find a channel, because this image has no spectral axis which CARTA can convert to velocities or frequencies."
+            )
+        velocity = None if velocity is None else VELOCITY.value_in_unit(velocity)
+        frequency = None if frequency is None else FREQUENCY.value_in_unit(frequency)
+        return _nearest_channel(axis, velocity, frequency)
 
     @validate(Evaluate(OneOf, Attrs("polarizations")), Boolean())
     def set_polarization(self, polarization, recursive=True):
@@ -857,9 +933,9 @@ class Image(View, BasePathMixin):
         Returns
         -------
         set of :obj:`carta.constants.SpectralSystem`
-            The supported spectral systems.
+            The supported spectral systems. The set is empty if the image has no spectral axis, or none which CARTA can convert.
         """
-        return {SpectralSystem(s) for s in self.get_value("spectralSystemsSupported")}
+        return {SpectralSystem(s) for s in self.get_value("spectralSystemsSupported") or ()}
 
     @property
     @cached
@@ -869,9 +945,10 @@ class Image(View, BasePathMixin):
         Returns
         -------
         set of :obj:`carta.constants.SpectralType`
-            The supported spectral coordinate types.
+            The supported spectral coordinate types. The set is empty if the image has no spectral axis, or none which CARTA can convert.
         """
-        types = {v["type"] for v in self.get_value("spectralCoordsSupported").values()} - {"CHANNEL", "NATIVE", None}
+        supported = self.get_value("spectralCoordsSupported") or {}
+        types = {v["type"] for v in supported.values()} - {"CHANNEL", "NATIVE", None}
         return {SpectralType(t) for t in types}
 
     @property
@@ -901,11 +978,53 @@ class Image(View, BasePathMixin):
         spectral_unit = self.get_value("spectralUnit")
         return SpectralType(spectral_type), SpectralUnit(spectral_unit) if spectral_unit else None
 
+    @property
+    def spectral_axis(self):
+        """The spectral axis: the value of each channel, with its coordinate type, unit and system, and the rest frequency.
+
+        The values are in the spectral coordinate and system which the image uses, as the GUI shows them for the channels. They change with :obj:`carta.image.Image.set_spectral_coordinate`, :obj:`carta.image.Image.set_spectral_system` and the rest frequency.
+
+        Returns
+        -------
+        :obj:`carta.spectral.SpectralAxis` or ``None``
+            The spectral axis, or ``None`` if the image has only one channel, or if its channels are not along its spectral axis, as in a cube with permuted axes like ``FREQ-RA-DEC``.
+        """
+        return self._spectral_axis()[0]
+
+    def _spectral_axis(self):
+        """The spectral axis, or ``None`` and the reason why the image has none."""
+        state = self.session.get_value(
+            f"frameMap[{self.image_id}]",
+            return_path=[
+                "frameInfo.fileInfoExtended.depth",
+                "channelValues",
+                "spectralType",
+                "spectralUnit",
+                "spectralSystem",
+                "restFreqStore.restFreqInHz?",
+                "isSwappedZ",
+            ],
+        )
+        if state["frameInfo.fileInfoExtended.depth"] <= 1:
+            return None, "this image has only one channel"
+        if state["isSwappedZ"]:
+            return None, "the channels of this image are not along its spectral axis"
+        spectral_type = state["spectralType"]
+        spectral_unit = state["spectralUnit"]
+        spectral_system = state["spectralSystem"]
+        return SpectralAxis(
+            values=tuple(state["channelValues"]),
+            spectral_type=SpectralType(spectral_type) if spectral_type else None,
+            unit=SpectralUnit(spectral_unit) if spectral_type and spectral_unit else None,
+            system=SpectralSystem(spectral_system) if spectral_system else None,
+            rest_frequency=state["restFreqStore.restFreqInHz"],
+        ), None
+
     @validate(Constant(SpectralSystem))
     def set_spectral_system(self, spectral_system):
-        """Set the coordinate system used for the spectral axis in the image viewer.
+        """Set the spectral system of the image.
 
-        This is only applicable to spatial-spectral images, such as position-velocity images or cubes with permuted axes like ``RA-FREQ-DEC``.
+        It is used for the channel values, which the GUI shows, for example in the animator, and which :obj:`carta.image.Image.spectral_axis` gives and :obj:`carta.image.Image.find_channel` uses. It is also used for the spectral axis of a position-velocity image or of a cube with permuted axes like ``RA-FREQ-DEC``. The spectral profiler of the GUI shows and changes the same setting. The frontend applies the change to the spectrally matched images too.
 
         Parameters
         ----------
@@ -915,10 +1034,12 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If this is not a spatial-spectral image, or the system is not supported.
+            If the image has no spectral axis which CARTA can convert, or the system is not supported.
         """
-        if not self.is_pv:
-            raise CartaValidationFailed("Cannot set spectral system. This is not a position-velocity image.")
+        if not self.spectral_systems_supported:
+            raise CartaValidationFailed(
+                "Cannot set spectral system. This image has no spectral system which CARTA can convert."
+            )
         spectral_system = SpectralSystem(spectral_system)
         if spectral_system not in self.spectral_systems_supported:
             raise CartaValidationFailed(f"Cannot set spectral system. Unsupported system: {spectral_system}.")
@@ -929,9 +1050,9 @@ class Image(View, BasePathMixin):
         NoneOr(Constant(SpectralUnit, exclude=UNSUPPORTED_SPECTRAL_UNITS)),
     )
     def set_spectral_coordinate(self, spectral_type, spectral_unit=None):
-        """Set the coordinate type and unit used for the spectral axis in the image viewer.
+        """Set the spectral coordinate type and unit of the image.
 
-        This is only applicable to spatial-spectral images, such as position-velocity images or cubes with permuted axes like ``RA-FREQ-DEC``.
+        It is used for the channel values, which the GUI shows, for example in the animator, and which :obj:`carta.image.Image.spectral_axis` gives and :obj:`carta.image.Image.find_channel` uses. It is also used for the spectral axis of a position-velocity image or of a cube with permuted axes like ``RA-FREQ-DEC``. The spectral profiler of the GUI shows and changes the same setting. The frontend applies the change to the spectrally matched images too.
 
         Parameters
         ----------
@@ -943,10 +1064,12 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If this is not a spatial-spectral image, or the type is not supported, or the unit is not supported.
+            If the image has no spectral axis which CARTA can convert, or the type or the unit is not supported.
         """
-        if not self.is_pv:
-            raise CartaValidationFailed("Cannot set spectral coordinate. This is not a position-velocity image.")
+        if not self.spectral_coordinate_types_supported:
+            raise CartaValidationFailed(
+                "Cannot set spectral coordinate. This image has no spectral axis which CARTA can convert."
+            )
 
         spectral_type = SpectralType(spectral_type)
         description = spectral_type.description

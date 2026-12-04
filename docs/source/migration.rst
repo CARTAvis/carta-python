@@ -96,6 +96,17 @@ What's new in 2.0
   checkers can see them.
 * ``Image.set_channel`` and ``Image.set_polarization`` use the frontend's
   ``setChannel`` and ``setStokes`` actions.
+* ``Image.set_channel`` also takes a velocity or a frequency instead of the
+  channel index, for example ``set_channel(velocity="5 km/s")`` or
+  ``set_channel(frequency="230.538 GHz")``, or an astropy quantity, and
+  returns the channel. ``Image.find_channel`` gives the channel without
+  changing it, and ``Image.spectral_axis`` gives the value of every channel
+  with its coordinate type, unit and system and the rest frequency.
+* ``Image.set_spectral_system`` and ``Image.set_spectral_coordinate`` also
+  work for cubes. In 1.x they were refused for images other than
+  position-velocity images. They set the coordinate of the channel values,
+  which ``Image.spectral_axis`` gives and which the GUI shows, and the
+  frontend applies them to spectrally matched images too.
 * Work which runs in the frontend and can take long, such as making moment
   images, is represented by :obj:`carta.jobs.Job`. Methods which start such
   work wait for it by default and return its result; with ``wait=False``
