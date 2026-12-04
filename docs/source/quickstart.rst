@@ -226,6 +226,8 @@ In a Jupyter notebook on your own computer, ``carta.auth.login`` opens Chrome as
 
   and paste the line when you are asked for it; it is not shown while you type. ``carta-python auth import`` in a terminal on the server does the same. Do not paste the line into a notebook cell or save it in a file which other people can read.
 
+  The imported login and the one on your own computer can be used at the same time. With single sign-on (OIDC), each copy has its own expiry time, which is extended only when that copy is used, so a copy which is not used for a while can end even if the other one is still in use; then export it again.
+
 * Set the ``CARTA_REFRESH_TOKEN`` environment variable to the exported line, for example in a batch job. It is used only for the controller from which it was exported, and takes precedence over a stored login there. With single sign-on (OIDC), the controller replaces the login when it renews it, and carta-python cannot update an environment variable, so such a login works only until it would have to be renewed; import it instead. The variable can also hold the bare login cookie, which is then sent to every controller URL used without a token, so prefer the exported line.
 
 * If the controller uses local (PAM or LDAP) authentication, log in with a username and password. You are asked for the password:
