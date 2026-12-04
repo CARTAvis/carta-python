@@ -1,0 +1,161 @@
+# carta-python guide for AI agents
+
+carta-python controls the CARTA image viewer from Python: it opens images, changes how they are shown, makes
+derived images, reads analysis results and exports figures. This guide tells an agent how to use it without guessing.
+`carta.agent_guide()` returns the path of this file in the installed package.
+
+Read the state before you change it, change as little as the task needs, and check the result.
+
+## Connect
+
+Prefer attaching to a CARTA window that is already open. Starting a new CARTA for each short script is slow with
+large cubes, and a script that fails before it closes the session can leave processes behind.
+
+```python
+from carta import Session
+
+# Attach to an open CARTA window. The session ID is under File > Server > Copy session ID to clipboard.
+session = Session.interact("http://localhost:3002/?token=SECURITY_TOKEN", 123456)
+```
+
+For a script that runs on its own, start a backend and a headless browser, and close them at the end:
+
+```python
+from carta import Chrome, Session
+
+with Session.start_and_create(Chrome()) as session:
+    ...  # the browser and the backend stop when the block ends
+```
+
+`Session.create(Chrome(), url, token)` starts only the headless browser, for a backend or a controller that is
+already running. A headless Chrome has a fixed window size, so exported images are the same on every computer.
+
+## Work in a session that a person uses
+
+When you attach to a window that a person is using, the images, regions and settings belong to them.
+
+- Read the state first: `session.describe()` lists the open images, the active view and the viewer settings.
+- Open images with `session.open_image(path, append=True)`. Without `append`, `open_image` refuses to run in such a
+  session if images are open, because `append=False` closes them.
+- Before larger changes, save a workspace (`session.save_workspace("before script")`) or export one
+  (`session.export_workspace("before.json")`), so that the person can go back.
+- Turn the alert dialogs off only while your code runs: `with session.alerts_hidden(): ...`. Read what went wrong
+  with `session.alerts()`.
+
+## Paths
+
+- `open_image`, `Image.save`, `ls`, `cd` and workspace names use paths on the computer where the backend runs,
+  relative to its top-level folder, or to the current folder of the file browser (`session.pwd()`).
+- `export_png`, `screenshot(path)`, `export_workspace(path)` and `import_workspace(path)` read and write files on the
+  computer where Python runs.
+
+## The object model
+
+- `Session`: one CARTA window. `session.images()` lists the open images; `session.active_frame` is the active image.
+  Session-wide settings: `session.wcs` (the WCS overlay: grid, labels, colorbar, beam, title), `session.raster`,
+  `session.channel_map`, `session.set_viewer_mode`, `session.set_viewer_grid`.
+- `Image`: one open image. Its parts are `image.raster` (colormap, scaling, clip), `image.contours`,
+  `image.vectors`, `image.regions` (regions and annotations), `image.wcs` (its title, colorbar and beam),
+  `image.moments` and `image.pv` (derived images).
+- `Region`: a region or annotation of an image, from `image.regions.add_rectangle(...)`, `add_ellipse`,
+  `add_polygon`, `add_line`, `add_point` and others.
+- `ColorBlending`: a blended view of several images, from `session.create_color_blending(images)`.
+- Long work (moment and PV images, statistics, profiles, histograms, saving, opening workspaces) runs as a job. The
+  methods wait by default and return the result; with `wait=False` they return a `carta.jobs.Job` with `wait()`,
+  `cancel()`, `status` and `progress`. `timeout=` limits the wait.
+
+## Task index
+
+| Task | Calls |
+| --- | --- |
+| Open a cube | `session.open_image("cube.fits", append=True)` |
+| Go to a channel or velocity | `image.set_channel(10)`, `image.set_channel(velocity="5 km/s")` |
+| Show velocity instead of frequency | `image.set_spectral_coordinate(SpectralType.VRAD, SpectralUnit.KMS)` |
+| Colormap and scaling | `image.raster.set_colormap(Colormap.INFERNO)`, `image.raster.set_scaling(Scaling.SQRT)`, `image.raster.set_clip(rank=99.5)` |
+| Moment 0 map | `image.moments.generate([Moment.INTEGRATED], channels=(10, 40))` returns `{Moment.INTEGRATED: Image}` |
+| PV diagram | `line = image.regions.add_line(start, end)`, `image.pv.generate(line, width=3)` |
+| Noise level | `image.regions.add_rectangle(center, size).statistics()[Statistic.RMS]` on a region without emission |
+| Contours at n sigma | `image.contours.plot(levels=[3 * rms, 5 * rms, 10 * rms], color="white")` |
+| Spectrum of a source | `region.spectral_profile(Statistic.FLUX_DENSITY)` returns a `SpectralProfile` with `x`, `y` and units |
+| Cut along a line | `line.spatial_profile()` |
+| Histogram | `image.histogram(bins=100)` |
+| One pixel value | `image.pixel_value(x, y)` (slow: use astropy for many pixels) |
+| Channel map | `session.channel_map.set_grid(columns=4, rows=3)`, `set_start_channel(...)`, `enable()` |
+| Several images side by side | `session.set_viewer_mode(PanelMode.MULTIPLE)`, `session.set_viewer_grid(1, 2)` |
+| Match images on the sky | `first.make_spatial_reference()`, `other.set_spatial_matching(True)` |
+| RGB image | `blending = session.create_color_blending([r, g, b])`, `blending.set_colormap_set(ColormapSet.RGB)` |
+| Figure for a journal | `session.wcs.set_publication_style()`, `session.export_png("fig.png", background="white", width_cm=8.5, dpi=300, scale=2)` |
+| Save a derived image as FITS | `mom0.save("mom0.fits", file_type=FileType.FITS)` |
+| Look at the window | `session.screenshot("view.png", max_width=800)` |
+| Save the state for a person | `session.save_workspace("figure 1")` |
+
+The enums are in `carta.constants`, for example `from carta.constants import Colormap, Moment, Statistic`.
+`carta.capabilities()`, where it is available, lists every public method with its parameters.
+
+## Units and coordinates
+
+- Pixel coordinates are `(x, y)` numbers, starting at 0.
+- World coordinates are strings with units, such as `("17:59:59.9", "-22:00:01")` or `("270deg", "-22deg")`, and
+  sizes are strings such as `"2arcsec"`. Astropy quantities and `SkyCoord` are accepted too.
+- Velocities and frequencies are numbers in km/s and Hz, strings with a unit (`"5 km/s"`, `"230.5 GHz"`), or astropy
+  quantities.
+- Turn on strict units with `carta.set_strict_units(True)`, so that a plain number is refused for a parameter with a
+  fixed unit, such as a rotation in degrees, and the unit must be written (`"30deg"`). Pixel positions and pixel
+  sizes are still plain numbers.
+
+## Contour levels in units of the noise
+
+Measure the rms in a region without emission, not in the whole image: the rms of the whole image includes the
+emission and is too high. Then set the levels as multiples of it:
+
+```python
+from carta.constants import Statistic
+
+box = mom0.regions.add_rectangle((20, 20), (30, 30))  # a corner without emission
+rms = box.statistics()[Statistic.RMS]
+box.delete()
+mom0.contours.plot(levels=[n * rms for n in (3, 5, 10, 20)], color="white")
+```
+
+The statistics are computed for the channel that the image shows.
+
+## Check the result
+
+- Read the state with `session.describe()` or `image.describe()`. They return plain dictionaries.
+- Take a small screenshot only for a visual check: `session.screenshot(max_width=800)` returns PNG bytes, and
+  `whole_window=True` includes the widgets and dialogs.
+- Export figures with `session.export_png`, which waits until everything is drawn. It warns if the view is not
+  complete after `Session.DRAW_TIMEOUT` seconds; `strict=True` raises instead.
+
+## Not supported, and what to do instead
+
+- Pixel data: carta-python does not send image arrays. Read the file with astropy, or save a derived image with
+  `image.save(...)` first. `image.pixel_value(x, y)` reads single pixels.
+- Statistics of another channel: move the image there first with `image.set_channel`.
+- A spectral profile of the whole image or of the cursor: use a region that covers the area.
+- Not yet in carta-python: image fitting, profile fitting and smoothing, spectral line search, catalogs and PV
+  previews. Do not invent methods for them, such as `image.get_spectrum` or `image.fit`; tell the user that the
+  feature is not available from scripts yet.
+
+## Common errors
+
+- `CartaValidationFailed`: a parameter was refused before anything was sent. The message says which values are
+  allowed. In an attached session, `open_image` without `append` raises it when images are open.
+- `CartaActionFailed`: the frontend refused the request. Scripting-store errors start with a code in brackets, such
+  as `[channel_not_shown]`, `[unsupported_region]` or `[workspace_not_found]`.
+- `CartaJobFailed`: a job failed; its `code` attribute says why, such as `channel_changed` or `file_exists`.
+- `CartaJobTimeout`: a job did not finish within `timeout`. The job keeps running; it is the `job` attribute.
+- `CartaUnsupportedVersion`: the CARTA version is older than carta-python needs. Pass
+  `version_mismatch_action="warn"` to connect anyway.
+- `CartaRequestFailed` with status 401 or 403: the token is wrong or the controller login expired.
+
+## MCP server
+
+An MCP server, so that agents can call CARTA as tools without writing scripts, is planned (carta-python #243). It is
+not available yet.
+
+## Cookbook
+
+Complete scripts for standard figures are in the documentation, in the cookbook: a moment 0 map with contours and the
+beam, a channel map, a PV diagram with contours, an RGB color blending, the spectrum of a region, and two images
+matched side by side. The tests run them, so they stay correct.

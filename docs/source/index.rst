@@ -7,6 +7,8 @@ carta-python: a scripting wrapper for CARTA
 
    introduction
    quickstart
+   cookbook
+   agents
    migration
    development
    carta

@@ -1,0 +1,2 @@
+```{include} ../../carta/AGENTS.md
+```

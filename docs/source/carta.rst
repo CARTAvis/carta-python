@@ -22,6 +22,9 @@ the same objects as in the submodules, and are documented there:
 * :obj:`carta.units.WorldValue`, :obj:`carta.units.set_strict_units` and
   :obj:`carta.units.strict_units`
 * :obj:`carta.jobs.Job`
+* :obj:`carta.agent_guide`, the path of the guide for AI agents
+
+.. autofunction:: carta.agent_guide
 
 .. py:data:: __version__
    :type: str
