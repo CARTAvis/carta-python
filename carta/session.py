@@ -1888,7 +1888,7 @@ class Session:
         return ScriptingJob(
             self,
             _scripting_job_id(state),
-            "the workspace load",
+            "workspace load",
             convert_result=WorkspaceLoadResult._from_frontend,
             delete_when_done=True,
         )
