@@ -9,15 +9,7 @@ from carta.export import png_size
 from carta.util import CartaValidationFailed
 from tests.live import data
 
-pytestmark = [
-    pytest.mark.live,
-    # The backend's flow control for channel maps can wait for the frontend while it holds the lock of the images, so
-    # that closing the image afterwards and stopping the backend never finish. CARTAvis/carta-backend#1613 removes it,
-    # with CARTAvis/carta-frontend#2863.
-    pytest.mark.skip(
-        reason="the backend can hang after a channel map; wait for carta-backend#1613 and carta-frontend#2863"
-    ),
-]
+pytestmark = pytest.mark.live
 
 
 @pytest.fixture
@@ -108,11 +100,7 @@ def test_labels(session, channel_map):
     assert channel_map.label_color == PaletteColor.CERULEAN
 
 
-def test_export_png_of_the_grid(own_session, tmp_path):
-    # A session of its own, as for the other export test (see own_session in conftest.py). It is closed afterwards,
-    # so the channel map settings need not be restored.
-    session = own_session
-    channel_map = session.channel_map
+def test_export_png_of_the_grid(session, channel_map, tmp_path):
     cube = session.open_image("cube.fits")
     # The image shows the first channel of the grid, so the exports differ only by the grid.
     cube.set_channel(2)
