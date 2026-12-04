@@ -1267,6 +1267,12 @@ def test_spectral_axis_native_coordinate(image, session_get_value):
     assert image.spectral_axis == ((1.0, 2.0), None, None, None, None)
 
 
+def test_spectral_axis_without_a_spectral_axis(image, session_get_value):
+    # A cube whose third axis has no spectral type: the values are the channel indices.
+    session_get_value.side_effect = [spectral_state((0, 1, 2), None, None, "", None)]
+    assert image.spectral_axis == ((0, 1, 2), None, None, None, None)
+
+
 def test_spectral_axis_without_values_for_some_channels(image, session_get_value):
     # AST gives the lowest float for a channel without a value, for example a frequency below zero.
     session_get_value.side_effect = [spectral_state((0.667, 1.0, 2.0, -1.7976931348623157e308), "WAVE", "m")]

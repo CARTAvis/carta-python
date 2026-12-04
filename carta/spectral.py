@@ -46,9 +46,9 @@ class SpectralAxis(NamedTuple):
     """
 
     values: tuple
-    """The value of each channel, in *unit*. If the spectral coordinate is the channel, these are the channel indices. A channel without a value has ``None``."""
+    """The value of each channel, in *unit*. If the spectral coordinate is the channel, or if the image has no spectral axis, these are the channel indices. A channel without a value has ``None``."""
     spectral_type: SpectralType | None
-    """The spectral coordinate type, or ``None`` if the image uses the coordinate of its file because CARTA cannot convert it."""
+    """The spectral coordinate type, or ``None`` if the image uses the coordinate of its file because CARTA cannot convert it, or if the image has no spectral axis, for example a cube whose third axis has no spectral type."""
     unit: SpectralUnit | None
     """The unit of the values, or ``None`` for a type without units or if *spectral_type* is ``None``."""
     system: SpectralSystem | None
