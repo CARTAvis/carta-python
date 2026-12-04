@@ -464,7 +464,11 @@ def _scripting_refused_message(code, message):
     if code == "scripting_not_permitted":
         return "scripting is not turned on for your account. Turn it on in the controller's dashboard."
     if code == "scripting_disabled" or (message and "Scripting access not enabled" in message):
-        return "scripting is not enabled on this controller or for your account. Ask its administrator to enable it."
+        # Controllers where users turn scripting on themselves also give this code, so the dashboard is mentioned first.
+        return (
+            "scripting is not enabled on this controller or for your account. If the controller's dashboard has a "
+            "setting to allow scripting, turn it on there; otherwise ask the controller's administrator."
+        )
     return None
 
 
