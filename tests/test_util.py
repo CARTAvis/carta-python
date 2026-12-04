@@ -7,7 +7,22 @@ from carta.util import (
     CartaValidationFailed,
     Point as Pt,
     deprecated,
+    rgba_hex,
 )
+
+
+@pytest.mark.parametrize(
+    "color,expected",
+    [
+        ({"r": 255, "g": 0, "b": 16, "a": 1}, "#ff0010"),
+        ({"r": 255, "g": 0, "b": 16}, "#ff0010"),
+        ({"r": 0, "g": 128, "b": 255, "a": 0.5}, "#0080ff80"),
+        ({"r": 0, "g": 0, "b": 0, "a": 0}, "#00000000"),
+        ({"r": 12.4, "g": 12.6, "b": 0, "a": 1}, "#0c0d00"),
+    ],
+)
+def test_rgba_hex(color, expected):
+    assert rgba_hex(color) == expected
 
 
 def test_validation_failed_is_scripting_exception_and_value_error():
@@ -88,3 +103,20 @@ def test_point_json():
 def test_point_tuple():
     assert Pt(1, 2).as_tuple() == (1, 2)
     assert Pt("1", "2").as_tuple() == ("1", "2")
+
+
+def test_none_if_null():
+    from carta.util import CartaActionFailed, none_if_null
+
+    def fail(message):
+        def read():
+            raise CartaActionFailed("failed", frontend_message=message)
+
+        return read
+
+    assert none_if_null(lambda: 3) == 3
+    assert none_if_null(fail("Cannot read response path from a non-object response: x")) is None
+    with pytest.raises(CartaActionFailed):
+        none_if_null(fail("Response path not found: x"))
+    with pytest.raises(CartaActionFailed):
+        none_if_null(fail(None))

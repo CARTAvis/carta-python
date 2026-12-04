@@ -1,5 +1,6 @@
 """This module provides miscellaneous utility classes and functions used by the wrapper."""
 
+import enum
 import logging
 import json
 import functools
@@ -326,6 +327,73 @@ def cached(func):
         )
 
     return newfunc
+
+
+def rgba_hex(color):
+    """Convert a color from the frontend, such as ``{"r": 255, "g": 0, "b": 0, "a": 1}``, to a hex string such as ``"#ff0000"``.
+
+    The alpha channel is included, as in ``"#ff000080"``, only if the color is not opaque. The string can be passed to the methods which set colors.
+    """
+    hex_color = "#" + "".join(f"{round(color[c]):02x}" for c in "rgb")
+    alpha = color.get("a", 1)
+    return hex_color if alpha >= 1 else hex_color + f"{round(alpha * 255):02x}"
+
+
+def json_value(value):
+    """Convert a value returned by a property to plain JSON values, for the ``describe`` methods.
+
+    An enum member becomes its name, such as ``"LOG"`` for :obj:`carta.constants.Scaling.LOG`; a named tuple becomes a dictionary; other tuples become lists. Dictionaries and lists are converted recursively.
+
+    Parameters
+    ----------
+    value : object
+        The value.
+
+    Returns
+    -------
+    object
+        The value, made only of dictionaries, lists, strings, numbers, booleans and ``None``.
+    """
+    if isinstance(value, enum.Enum):
+        return value.name
+    if isinstance(value, tuple) and hasattr(value, "_asdict"):
+        return {key: json_value(item) for key, item in value._asdict().items()}
+    if isinstance(value, (list, tuple)):
+        return [json_value(item) for item in value]
+    if isinstance(value, dict):
+        return {key: json_value(item) for key, item in value.items()}
+    return value
+
+
+def sub_values(values, prefix):
+    """Select the values of a list return path whose paths start with a prefix, and remove the prefix from the keys."""
+    return {key[len(prefix) :]: value for key, value in values.items() if key.startswith(prefix)}
+
+
+_NULL_RESPONSE_MESSAGE = "Cannot read response path from a non-object response"
+
+
+def none_if_null(read):
+    """Call a function which reads a value with a response path, and return ``None`` if the attribute is ``null``.
+
+    The frontend refuses a response path on a ``null`` attribute with a message of its own, so a missing reference image, for example, can be told apart from a wrong path, which still raises an error.
+
+    Parameters
+    ----------
+    read : function
+        A function without parameters which calls ``get_value`` with a *return_path*.
+
+    Returns
+    -------
+    object or None
+        The value, or ``None`` if the attribute is ``null``.
+    """
+    try:
+        return read()
+    except CartaActionFailed as e:
+        if (e.frontend_message or "").startswith(_NULL_RESPONSE_MESSAGE):
+            return None
+        raise
 
 
 def split_action_path(path):

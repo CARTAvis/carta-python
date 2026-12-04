@@ -6,6 +6,7 @@ Image objects should not be instantiated directly, and should only be created th
 import logging
 import math
 import os
+from typing import NamedTuple
 
 from .constants import (
     CoordinateSystem,
@@ -16,9 +17,19 @@ from .constants import (
     SpectralType,
     SpectralUnit,
 )
-from .view import View
+from .view import View, ViewBounds, _check_accepted, _image_point
 from .export import _check_output_directory
-from .util import Macro, cached, BasePathMixin, CartaScriptingException, CartaValidationFailed, Point as Pt
+from .util import (
+    Macro,
+    cached,
+    json_value,
+    none_if_null,
+    sub_values,
+    BasePathMixin,
+    CartaScriptingException,
+    CartaValidationFailed,
+    Point as Pt,
+)
 from .units import (
     WorldValue,
     _ASTROPY_FRAMES,
@@ -46,12 +57,18 @@ from .validation import (
     NoneOr,
     IterableOf,
     Point,
+    PhysicalQuantity,
+    String,
+    Coordinate,
+    SkyCoordParameter,
+    Union,
 )
 from .metadata import parse_header
 from .raster import Raster
 from .contours import Contours
 from .vector_overlay import VectorOverlay
 from .wcs_overlay import ImageWCSOverlay
+from . import scale_bar as _scale_bar
 from .region import RegionSet
 
 logger = logging.getLogger(__name__)
@@ -71,6 +88,17 @@ UNSUPPORTED_SPECTRAL_UNITS = (
 
 _AST_BAD_LIMIT = 1e300
 """Coordinates at least this large are AST's marker for an undefined position."""
+
+
+class RestoringBeam(NamedTuple):
+    """The restoring beam of an image, from the beam table of the image file."""
+
+    major: float
+    """The full width at half maximum of the major axis, in arcseconds."""
+    minor: float
+    """The full width at half maximum of the minor axis, in arcseconds."""
+    position_angle: float
+    """The position angle of the major axis, in degrees."""
 
 
 class Image(View, BasePathMixin):
@@ -314,6 +342,134 @@ class Image(View, BasePathMixin):
         """
         return [Polarization(p) for p in self.get_value("polarizations")]
 
+    @property
+    def unit(self):
+        """The unit of the pixel values for the current polarization.
+
+        This is the unit of :obj:`carta.raster.Raster.clip` and :obj:`carta.contours.Contours.levels`. Computed polarizations have their own units, such as ``"degree"`` for the polarization angle.
+
+        Returns
+        -------
+        string or None
+            The unit, or ``None`` if the image has none.
+        """
+        return self.get_value("requiredUnit") or None
+
+    @property
+    def restoring_beam(self):
+        """The restoring beam for the current channel and polarization.
+
+        An image with one beam per channel gives the beam of the current channel. This is the beam size from the image file. How the beam is drawn is set with ``image.wcs.beam``.
+
+        Returns
+        -------
+        :obj:`carta.image.RestoringBeam` or None
+            The beam, or ``None`` if the image has no beam or no spatial axes in arcseconds, as in a PV image.
+        """
+        beam = none_if_null(
+            lambda: self.get_value(
+                "beamProperties", return_path={"major": "majorAxis", "minor": "minorAxis", "position_angle": "angle"}
+            )
+        )
+        return None if beam is None else RestoringBeam(**beam)
+
+    @property
+    def rest_frequency(self):
+        """The rest frequency, in Hz.
+
+        This is the rest frequency used to convert between frequencies and velocities. It is the value in the image header unless it was changed, for example in the GUI.
+
+        Returns
+        -------
+        float or None
+            The rest frequency, or ``None`` if the image header has none and none was set.
+        """
+        return self.get_value("restFreqStore.restFreqInHz")
+
+    # STATE
+
+    def describe(self):
+        """The current state of the image, in one dictionary.
+
+        The keys are the names of the properties of the image, such as ``"channel"``, ``"zoom_level"`` and ``"is_active"``, and of its :obj:`carta.image.Image.raster`, :obj:`carta.image.Image.contours` and :obj:`carta.image.Image.vectors` objects, which are nested under ``"raster"``, ``"contours"`` and ``"vectors"``. The values are those of the properties, converted to plain JSON values: an enum member becomes its name, such as ``"LOG"`` for :obj:`carta.constants.Scaling.LOG`, a named tuple becomes a dictionary, and other tuples become lists.
+
+        Some properties are left out: the header, the lists of polarizations and of supported spectral values, and the sizes which ``"shape"`` already gives (``width``, ``height``, ``depth``, ``num_polarizations`` and ``ndim``).
+
+        This reads the state in two requests, so a view which is opened or closed between them can give a ``"view_index"`` of ``None``.
+
+        Returns
+        -------
+        dict
+            The state of the image.
+
+        Raises
+        ------
+        CartaBadID
+            If the image is no longer open.
+        """
+        frame = self.session._frame_states(self.image_id)
+        return json_value(self._state(frame, self.session._app_state()))
+
+    @staticmethod
+    def _state(frame, app):
+        """The values of the properties of an image, from the values read by :obj:`carta.session.Session._frame_states` and :obj:`carta.session.Session._app_state`."""
+        image_id = frame["frameInfo.fileId"]
+        ndim = frame["frameInfo.fileInfoExtended.dimensions"]
+        sizes = [frame[f"frameInfo.fileInfoExtended.{key}"] for key in ("width", "height", "depth", "stokes")]
+        polarization = frame["requiredPolarization"]
+        spectral_system = frame["spectralSystem"]
+        spectral_type = frame["spectralType"]
+        spectral_unit = frame["spectralUnit"]
+        reference_zoom = frame["spatialReference.zoomLevel"]
+        bounds = frame["requiredFrameView"]
+        beam = frame["beamProperties.majorAxis"]
+        offset_center = frame["offsetCenter"]
+        active = app["active_view"]
+
+        state = {
+            "image_id": image_id,
+            "view_index": app["view_indices"].get((ImageType.FRAME, image_id)),
+            "file_name": frame["frameInfo.fileInfo.name"],
+            "directory": frame["frameInfo.directory"],
+            "shape": list(reversed(sizes[:ndim])),
+            "unit": frame["requiredUnit"] or None,
+            "restoring_beam": None
+            if beam is None
+            else RestoringBeam(beam, frame["beamProperties.minorAxis"], frame["beamProperties.angle"]),
+            "rest_frequency": frame["restFreqStore.restFreqInHz"],
+            "is_active": active == (ImageType.FRAME, image_id),
+            "channel": frame["requiredChannel"],
+            "polarization": None if polarization is None else Polarization(polarization),
+            "spectral_system": SpectralSystem(spectral_system) if spectral_system else None,
+            "spectral_coordinate": (
+                (SpectralType(spectral_type), SpectralUnit(spectral_unit) if spectral_unit else None)
+                if spectral_type
+                else None
+            ),
+            "valid_wcs": frame["isValidWcs"],
+            "is_pv": frame["isPVImage"],
+            "center": (frame["center"]["x"], frame["center"]["y"]),
+            "zoom_level": frame["zoomLevel"] if reference_zoom is None else reference_zoom,
+            "view_bounds": ViewBounds(bounds["xMin"], bounds["xMax"], bounds["yMin"], bounds["yMax"]),
+            "offset_coordinates": frame["isOffsetCoord"],
+            "offset_center": (offset_center["x"], offset_center["y"])
+            if frame["isOffsetCoord"] and offset_center is not None
+            else None,
+        }
+        for name, path, reference in (
+            ("spatial", "spatialReference", app["spatial_reference"]),
+            ("spectral", "spectralReference", app["spectral_reference"]),
+            ("raster_scaling", "rasterScalingReference", app["raster_scaling_reference"]),
+        ):
+            is_reference = reference == image_id
+            state[f"is_{name}_reference"] = is_reference
+            state[f"{name}_matching"] = is_reference or frame[f"{path}.frameInfo.fileId"] is not None
+
+        state["raster"] = Raster._state(sub_values(frame, "renderConfig."))
+        state["contours"] = Contours._state(sub_values(frame, "contourConfig."))
+        state["vectors"] = VectorOverlay._state(sub_values(frame, "vectorOverlayConfig."))
+        return state
+
     # SELECTION
 
     def make_spatial_reference(self):
@@ -373,7 +529,273 @@ class Image(View, BasePathMixin):
         """
         self.session.call_action("setRasterScalingMatchingEnabled", self._frame, state)
 
+    @property
+    def is_spatial_reference(self):
+        """Whether this image is the spatial reference.
+
+        Returns
+        -------
+        boolean
+            Whether this image is the spatial reference.
+        """
+        reference = self.session.spatial_reference
+        return reference is not None and reference.image_id == self.image_id
+
+    @property
+    def spatial_matching(self):
+        """Whether this image is spatially matched.
+
+        This is true if the image follows the spatial reference, or is the spatial reference. :obj:`carta.image.Image.set_spatial_matching` can fail without an error, for example if no transformation to the reference is found, so this shows whether it took effect.
+
+        Returns
+        -------
+        boolean
+            Whether this image is spatially matched.
+        """
+        if none_if_null(lambda: self.get_value("spatialReference", return_path="frameInfo.fileId")) is not None:
+            return True
+        return self.is_spatial_reference
+
+    @property
+    def is_spectral_reference(self):
+        """Whether this image is the spectral reference.
+
+        Returns
+        -------
+        boolean
+            Whether this image is the spectral reference.
+        """
+        reference = self.session.spectral_reference
+        return reference is not None and reference.image_id == self.image_id
+
+    @property
+    def spectral_matching(self):
+        """Whether this image is spectrally matched.
+
+        This is true if the image follows the spectral reference, or is the spectral reference.
+
+        Returns
+        -------
+        boolean
+            Whether this image is spectrally matched.
+        """
+        if none_if_null(lambda: self.get_value("spectralReference", return_path="frameInfo.fileId")) is not None:
+            return True
+        return self.is_spectral_reference
+
+    @property
+    def is_raster_scaling_reference(self):
+        """Whether this image is the raster scaling reference.
+
+        Returns
+        -------
+        boolean
+            Whether this image is the raster scaling reference.
+        """
+        reference = self.session.raster_scaling_reference
+        return reference is not None and reference.image_id == self.image_id
+
+    @property
+    def raster_scaling_matching(self):
+        """Whether the raster scaling of this image is matched.
+
+        This is true if the image follows the raster scaling reference, or is the raster scaling reference.
+
+        Returns
+        -------
+        boolean
+            Whether the raster scaling of this image is matched.
+        """
+        if none_if_null(lambda: self.get_value("rasterScalingReference", return_path="frameInfo.fileId")) is not None:
+            return True
+        return self.is_raster_scaling_reference
+
+    # OFFSET COORDINATES
+
+    @property
+    def offset_coordinates(self):
+        """Whether the axes show offsets from a center instead of world coordinates.
+
+        Returns
+        -------
+        boolean
+            Whether offset coordinates are shown.
+        """
+        return self.get_value("isOffsetCoord")
+
+    @property
+    def offset_center(self):
+        """The center of the offset coordinates.
+
+        Returns
+        -------
+        tuple of two floats or None
+            The center, in image coordinates (pixels), or ``None`` if offset coordinates are not shown.
+        """
+        offset = self.session.get_value(f"frameMap[{self.image_id}]", return_path=["isOffsetCoord", "offsetCenter?"])
+        center = offset["offsetCenter"]
+        return (center["x"], center["y"]) if offset["isOffsetCoord"] and center is not None else None
+
+    @validate(Boolean(), NoneOr(Union(Coordinate(), SkyCoordParameter())), NoneOr(Coordinate()))
+    def set_offset_coordinates(self, enabled=True, x=None, y=None):
+        """Show offsets from a center on the axes, such as arcseconds from a source, or show world coordinates again.
+
+        This works like the offset switch in the GUI. Images which are spatially matched share the setting and the center.
+
+        The center is given like the position of :obj:`carta.view.View.set_center`: numbers are image coordinates, in pixels, and world coordinates can be strings with a unit, :obj:`carta.units.WorldValue` objects or astropy angle quantities, or a single astropy ``SkyCoord`` as *x*. Without a center, the previous center is kept, and the first time the center of the view is used, as in the GUI.
+
+        Parameters
+        ----------
+        enabled : {0}
+            Whether to show offset coordinates. The default is ``True``.
+        x : {1}
+            The X position of the center, or a ``SkyCoord``.
+        y : {2}
+            The Y position of the center. Omit it if *x* is a ``SkyCoord``.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the image has no valid WCS information, or is a PV, UV or swapped-axis image (the GUI also disables offset coordinates for these); if a center is given with *enabled* set to ``False``; or if the center is invalid as for :obj:`carta.view.View.set_center`.
+        CartaActionFailed
+            If the frontend does not accept the center.
+        """
+        if not enabled and (x is not None or y is not None):
+            raise CartaValidationFailed("A center can only be given when offset coordinates are enabled.")
+        state = self.session.get_value(
+            f"frameMap[{self.image_id}]",
+            return_path=["isOffsetCoord", "isValidWcs", "isPVImage", "isSwappedZ", "isUVImage"],
+        )
+        if enabled:
+            if not state["isValidWcs"]:
+                raise CartaValidationFailed("Offset coordinates need an image with valid WCS information.")
+            if state["isPVImage"] or state["isSwappedZ"] or state["isUVImage"]:
+                raise CartaValidationFailed("Offset coordinates are not available for PV, UV or swapped-axis images.")
+        if x is not None or y is not None:
+            center = _image_point(lambda: self, x, y, "set_offset_coordinates", "offset center")
+            accepted = self.call_action("setOffsetCenter", *center)
+            _check_accepted(
+                accepted,
+                self,
+                "setOffsetCenter",
+                center,
+                f"The frontend did not accept the offset center {center}. The image coordinates must be finite numbers.",
+            )
+        if state["isOffsetCoord"] != enabled:
+            self.call_action("toggleOffsetCoord")
+
+    # SCALE BARS
+
+    @validate(
+        _scale_bar.ScaleBarLength(),
+        OneOf(*_scale_bar.CORNERS),
+        NoneOr(String()),
+        NoneOr(PhysicalQuantity(_scale_bar.DISTANCE)),
+        NoneOr(Color()),
+        NoneOr(Number.POSITIVE),
+        NoneOr(Number.POSITIVE),
+    )
+    def add_scale_bar(
+        self, length, *, corner="bottom-left", label=None, distance=None, color=None, line_width=None, font_size=None
+    ):
+        """Draw a scale bar in a corner of the view.
+
+        The frontend has no scale bar of its own, so this draws a horizontal line annotation with a text annotation above it, both named ``"Scale bar N"``. Set the view first, as for an export: the bar is placed in the visible part of the image, and it is fixed in image coordinates afterwards, so it moves with the image when the view is panned or zoomed. The label keeps its size on the screen.
+
+        The length in pixels comes from the pixel scale of the image at its reference pixel, along the X axis of the image, so no correction for the declination is needed. For a wide field, the scale at the bar can differ from the scale at the reference pixel.
+
+        For a spatially matched image, the annotations belong to the spatial reference, so the bar uses the pixel grid of the spatial reference, and it is shown on every matched image.
+
+        Parameters
+        ----------
+        length : {0}
+            The length.
+        corner : {1}
+            The corner of the view. The default is ``"bottom-left"``.
+        label : {2}
+            The label. By default, the length as given, such as ``1"``, ``50 mas`` or ``100 au``. It can have several lines.
+        distance : {3}
+            The distance of the source, needed for a physical length. For a distant galaxy, give the angular diameter distance.
+        color : {4}
+            The color of the line and the label. By default, the annotation color of the frontend.
+        line_width : {5}
+            The line width, in screen pixels.
+        font_size : {6}
+            The font size of the label, in screen pixels. The default is 20.
+
+        Returns
+        -------
+        :obj:`carta.scale_bar.ScaleBar`
+            The scale bar.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If a physical length is given without a distance or an angle with one; if the image has no valid WCS information or is a PV, UV or swapped-axis image; or if the bar or its label does not fit in the visible part of the image.
+        """
+        return _scale_bar._add_scale_bar(self, length, corner, label, distance, color, line_width, font_size)
+
+    def _region_entries(self):
+        """The ID, type and name of every region of this image, read in one request."""
+        return self.session.get_value(
+            f"frameMap[{self.image_id}].regionSet.regions", return_path=["regionId", "regionType", "name"]
+        )
+
+    def _scale_bar_geometry(self):
+        """The values which place a scale bar on this image, read in one request."""
+        return self.session.get_value(
+            f"frameMap[{self.image_id}]",
+            return_path=[
+                "isValidWcs",
+                "isPVImage",
+                "isSwappedZ",
+                "isUVImage",
+                "zoomLevel",
+                "aspectRatio",
+                "requiredFrameView",
+                "frameInfo.fileInfoExtended.width",
+                "frameInfo.fileInfoExtended.height",
+            ],
+        )
+
+    def scale_bars(self):
+        """The scale bars of this image.
+
+        These are the pairs of a line annotation and a text annotation which have the same name ``"Scale bar N"``, as drawn by :obj:`carta.image.Image.add_scale_bar`. A pair of which one annotation was deleted or renamed is not listed. For a spatially matched image, this lists the scale bars of all the matched images, because they share their annotations.
+
+        Returns
+        -------
+        list of :obj:`carta.scale_bar.ScaleBar`
+            The scale bars.
+        """
+        return _scale_bar._scale_bars(self)
+
     # NAVIGATION
+
+    @property
+    def channel(self):
+        """The current channel.
+
+        This is the channel requested by the last change, which the image shows once its data has arrived.
+
+        Returns
+        -------
+        integer
+            The channel.
+        """
+        return self.get_value("requiredChannel")
+
+    @property
+    def polarization(self):
+        """The current polarization.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.Polarization` or ``None``
+            The polarization, or ``None`` if the image has no polarization axis.
+        """
+        polarization = self.get_value("requiredPolarization")
+        return None if polarization is None else Polarization(polarization)
 
     @validate(Evaluate(Number, 0, Attr("depth"), Number.INCLUDE_MIN, step=1), Boolean())
     def set_channel(self, channel, recursive=True):
@@ -451,6 +873,33 @@ class Image(View, BasePathMixin):
         """
         types = {v["type"] for v in self.get_value("spectralCoordsSupported").values()} - {"CHANNEL", "NATIVE", None}
         return {SpectralType(t) for t in types}
+
+    @property
+    def spectral_system(self):
+        """The coordinate system used for the spectral axis.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.SpectralSystem` or ``None``
+            The spectral system, or ``None`` if the image has none.
+        """
+        spectral_system = self.get_value("spectralSystem")
+        return SpectralSystem(spectral_system) if spectral_system else None
+
+    @property
+    def spectral_coordinate(self):
+        """The coordinate type and unit used for the spectral axis.
+
+        Returns
+        -------
+        tuple of a member of :obj:`carta.constants.SpectralType` and a member of :obj:`carta.constants.SpectralUnit` or ``None``, or ``None``
+            The spectral type and unit, or ``None`` if the image uses its native spectral coordinate or has no spectral axis. The unit is ``None`` for a type without units.
+        """
+        spectral_type = self.get_value("spectralType")
+        if not spectral_type:
+            return None
+        spectral_unit = self.get_value("spectralUnit")
+        return SpectralType(spectral_type), SpectralUnit(spectral_unit) if spectral_unit else None
 
     @validate(Constant(SpectralSystem))
     def set_spectral_system(self, spectral_system):

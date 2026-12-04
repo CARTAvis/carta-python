@@ -3,7 +3,7 @@ import pytest
 from astropy.coordinates import FK5, Angle, SkyCoord
 from astropy.time import Time
 
-from carta.image import Image
+from carta.image import Image, RestoringBeam
 from carta.view import View
 from carta.units import WorldValue
 from carta.util import CartaActionFailed, CartaBadID, CartaValidationFailed, Point as Pt
@@ -994,3 +994,218 @@ def test_world_value_for_the_wrong_axis_uses_the_right_article(image, world_sett
     world_settings()
     with pytest.raises(CartaValidationFailed, match="is an X coordinate"):
         image.from_world_coordinate_points([("1deg", WorldValue(1, SA.X, CS.ICRS))])
+
+
+# GETTERS
+
+NULL_RESPONSE = CartaActionFailed(
+    "failed", frontend_message="Cannot read response path from a non-object response: frameInfo.fileId"
+)
+
+
+def values(mapping):
+    """A get_value side effect which looks up the path, and raises the value if it is an exception."""
+
+    def get(path, return_path=None):
+        value = mapping[(path, return_path) if (path, return_path) in mapping else path]
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    return get
+
+
+def test_channel_and_polarization(image, get_value):
+    get_value.side_effect = values({"requiredChannel": 7, "requiredPolarization": 2})
+    assert image.channel == 7
+    assert image.polarization is Pol.Q
+
+
+@pytest.mark.parametrize("unit,expected", [("Jy/beam", "Jy/beam"), ("", None), (None, None)])
+def test_unit(image, get_value, unit, expected):
+    get_value.side_effect = values({"requiredUnit": unit})
+    assert image.unit == expected
+
+
+# OFFSET COORDINATES
+
+
+def offset_state(**values):
+    state = {"isOffsetCoord": False, "isValidWcs": True, "isPVImage": False, "isSwappedZ": False, "isUVImage": False}
+    state.update(values)
+    return state
+
+
+@pytest.mark.parametrize(
+    "enabled,state,center,expected",
+    [
+        (True, offset_state(), None, [("toggleOffsetCoord",)]),
+        (True, offset_state(isOffsetCoord=True), None, []),
+        (False, offset_state(isOffsetCoord=True), None, [("toggleOffsetCoord",)]),
+        (False, offset_state(), None, []),
+        (True, offset_state(), (3, 4.5), [("setOffsetCenter", 3, 4.5), ("toggleOffsetCoord",)]),
+        (True, offset_state(isOffsetCoord=True), (3, 4.5), [("setOffsetCenter", 3, 4.5)]),
+    ],
+)
+def test_set_offset_coordinates(image, session_get_value, call_action, enabled, state, center, expected):
+    session_get_value.return_value = state
+    call_action.return_value = True
+    image.set_offset_coordinates(enabled, *(center or ()))
+    session_get_value.assert_called_once_with(
+        "frameMap[0]", return_path=["isOffsetCoord", "isValidWcs", "isPVImage", "isSwappedZ", "isUVImage"]
+    )
+    assert [c.args for c in call_action.call_args_list] == expected
+
+
+def test_set_offset_coordinates_world_center(image, session_get_value, property_, world_settings, call_action):
+    session_get_value.return_value = offset_state()
+    property_("valid_wcs", True)
+    world_settings()
+    call_action.side_effect = converted_center
+    image.set_offset_coordinates(True, "187.5deg", "-30.5deg")
+    (action, [point]), _ = call_action.call_args_list[0]
+    assert (action, point.x, point.y) == ("getImagePosFromWCS", "187.5", "-30.5")
+    assert [c.args for c in call_action.call_args_list[1:]] == [("setOffsetCenter", 5, 6), ("toggleOffsetCoord",)]
+
+
+@pytest.mark.parametrize(
+    "enabled,state,center,error",
+    [
+        (True, offset_state(isValidWcs=False), None, "valid WCS"),
+        (True, offset_state(isPVImage=True), None, "not available for PV"),
+        (True, offset_state(isSwappedZ=True), None, "not available for PV"),
+        (True, offset_state(isUVImage=True), None, "not available for PV"),
+        (False, offset_state(isOffsetCoord=True), (1, 2), "only be given when offset coordinates are enabled"),
+        (True, offset_state(), (1, "2deg"), "Cannot mix"),
+        (True, offset_state(), (float("nan"), 2), "not a finite position"),
+        (True, offset_state(), (None, 5), "needs both x and y"),
+        (True, offset_state(), (None, "10deg"), "needs both x and y"),
+    ],
+)
+def test_set_offset_coordinates_invalid(image, session_get_value, call_action, enabled, state, center, error):
+    session_get_value.return_value = state
+    with pytest.raises(CartaValidationFailed, match=error):
+        image.set_offset_coordinates(enabled, *(center or ()))
+    call_action.assert_not_called()
+
+
+def test_set_offset_coordinates_refused_center(image, session_get_value, call_action):
+    session_get_value.return_value = offset_state()
+    call_action.return_value = False
+    with pytest.raises(CartaActionFailed, match="did not accept the offset center"):
+        image.set_offset_coordinates(True, 1, 2)
+    call_action.assert_called_once_with("setOffsetCenter", 1, 2)
+
+
+@pytest.mark.parametrize(
+    "offset,expected",
+    [
+        ({"isOffsetCoord": True, "offsetCenter": {"x": 3, "y": 4.5}}, (3, 4.5)),
+        ({"isOffsetCoord": False, "offsetCenter": {"x": 3, "y": 4.5}}, None),
+        ({"isOffsetCoord": False, "offsetCenter": None}, None),
+    ],
+)
+def test_offset_coordinates_and_center(image, session_get_value, get_value, offset, expected):
+    session_get_value.return_value = offset
+    get_value.return_value = offset["isOffsetCoord"]
+    assert image.offset_center == expected
+    session_get_value.assert_called_once_with("frameMap[0]", return_path=["isOffsetCoord", "offsetCenter?"])
+    assert image.offset_coordinates is offset["isOffsetCoord"]
+    get_value.assert_called_once_with("isOffsetCoord")
+
+
+def test_restoring_beam(image, get_value):
+    get_value.return_value = {"major": 0.5, "minor": 0.25, "position_angle": -30.0}
+    assert image.restoring_beam == RestoringBeam(major=0.5, minor=0.25, position_angle=-30.0)
+    get_value.assert_called_with(
+        "beamProperties", return_path={"major": "majorAxis", "minor": "minorAxis", "position_angle": "angle"}
+    )
+
+
+def test_restoring_beam_is_none_without_beam(image, get_value):
+    get_value.side_effect = NULL_RESPONSE
+    assert image.restoring_beam is None
+
+
+@pytest.mark.parametrize("frequency", [230.538e9, None])
+def test_rest_frequency(image, get_value, frequency):
+    get_value.side_effect = values({"restFreqStore.restFreqInHz": frequency})
+    assert image.rest_frequency == frequency
+
+
+def test_polarization_is_none_without_polarization_axis(image, get_value):
+    get_value.side_effect = values({"requiredPolarization": None})
+    assert image.polarization is None
+
+
+@pytest.mark.parametrize(
+    "spectral_type,spectral_unit,expected",
+    [("VRAD", "km/s", (ST.VRAD, SU.KMS)), ("CHANNEL", "", (ST.CHANNEL, None)), (None, None, None)],
+)
+def test_spectral_coordinate(image, get_value, spectral_type, spectral_unit, expected):
+    get_value.side_effect = values({"spectralType": spectral_type, "spectralUnit": spectral_unit})
+    assert image.spectral_coordinate == expected
+
+
+@pytest.mark.parametrize("value,expected", [("LSRK", SS.LSRK), (None, None)])
+def test_spectral_system(image, get_value, value, expected):
+    get_value.return_value = value
+    assert image.spectral_system is expected
+
+
+@pytest.mark.parametrize("kind", ["spatial", "spectral", "raster_scaling"])
+@pytest.mark.parametrize(
+    "own_reference,session_reference,matched,is_reference",
+    [(5, 5, True, False), (None, 0, True, True), (None, 5, False, False), (None, None, False, False)],
+)
+def test_matching_and_reference(image, session, mocker, kind, own_reference, session_reference, matched, is_reference):
+    field = {
+        "spatial": "spatialReference",
+        "spectral": "spectralReference",
+        "raster_scaling": "rasterScalingReference",
+    }[kind]
+    mocker.patch.object(
+        image,
+        "get_value",
+        side_effect=values({(field, "frameInfo.fileId"): NULL_RESPONSE if own_reference is None else own_reference}),
+    )
+    mocker.patch.object(
+        session,
+        "get_value",
+        side_effect=values(
+            {(field, "frameInfo.fileId"): NULL_RESPONSE if session_reference is None else session_reference}
+        ),
+    )
+    assert getattr(image, f"{kind}_matching") is matched
+    assert getattr(image, f"is_{kind}_reference") is is_reference
+    reference = getattr(session, f"{kind}_reference")
+    assert (reference.image_id if reference else None) == session_reference
+
+
+def test_reference_reads_raise_for_other_errors(session, mocker):
+    mocker.patch.object(
+        session, "get_value", side_effect=CartaActionFailed("x", frontend_message="Missing target object")
+    )
+    with pytest.raises(CartaActionFailed, match="x"):
+        session.spatial_reference
+
+
+def test_center_and_view_bounds(image, get_value):
+    get_value.side_effect = values(
+        {"center": {"x": 10.5, "y": 20}, "requiredFrameView": {"xMin": 1, "xMax": 9, "yMin": 2, "yMax": 8, "mip": 1}}
+    )
+    assert image.center == (10.5, 20)
+    bounds = image.view_bounds
+    assert bounds == (1, 9, 2, 8)
+    assert (bounds.x_min, bounds.y_max) == (1, 8)
+
+
+@pytest.mark.parametrize("reference_zoom,expected", [(None, 2.0), (4.0, 4.0)])
+def test_zoom_level(image, get_value, reference_zoom, expected):
+    get_value.side_effect = values(
+        {
+            ("spatialReference", "zoomLevel"): NULL_RESPONSE if reference_zoom is None else reference_zoom,
+            "zoomLevel": 2.0,
+        }
+    )
+    assert image.zoom_level == expected

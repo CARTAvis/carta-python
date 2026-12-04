@@ -467,6 +467,13 @@ Properties specific to individual images can be accessed through image objects:
     img.set_center(x/2, y/2)
     img.set_zoom_level(4)
 
+    # label the axes with offsets from a source position
+    img.set_offset_coordinates(True, "16h00m00s", "-30d00m00s")
+
+    # draw a scale bar in the visible part of the image (set the view first)
+    img.add_scale_bar("1arcsec")
+    img.add_scale_bar("100 au", distance="101 pc", corner="top-right")
+
     # change colormap
     img.raster.set_colormap(Colormap.VIRIDIS)
     # more advanced options
@@ -498,6 +505,38 @@ Properties which affect the whole session can be set through the session object:
     session.wcs.global_.set_color(PaletteColor.RED)
     session.wcs.ticks.set_color(PaletteColor.VIOLET)
     session.wcs.title.show()
+
+Reading the current state
+-------------------------
+
+Each setter has a matching property, so a script can check what it set. A
+property returns the value in effect, which can differ from the value that
+was set, for example when the frontend could not match an image to the
+spatial reference:
+
+.. code-block:: python
+
+    img.set_spatial_matching(True)
+    print(img.spatial_matching)
+    print(img.raster.colormap, img.raster.clip)
+    print(img.contours.applied, img.contours.levels)
+
+``describe()`` returns the state of an image, a color blending or the
+session as one dictionary of plain JSON values, read in a few requests. The
+keys are the names of the properties, and an enum member is given by its
+name, such as ``"LOG"`` for ``Scaling.LOG``. A few large or repeated values,
+such as the header, are left out; the docstrings list them:
+
+.. code-block:: python
+
+    import json
+
+    state = img.describe()
+    print(state["zoom_level"], state["raster"]["scaling"])
+
+    # a summary of the session, or every image and color blending in full
+    print(json.dumps(session.describe(), indent=2))
+    details = session.describe(details=True)
 
 Making color blended image
 --------------------------
@@ -554,7 +593,7 @@ Manipulate properties of the color blending object and the underlying layers:
     layer3.set_colormap(Colormap.BLUES)
 
     # Inspect the colormap, inversion, and alpha of an individual layer
-    print(layer1.colormap, layer1.inverted, layer1.alpha)
+    print(layer1.colormap, layer1.colormap_inverted, layer1.alpha)
 
     # Or apply an existing colormap set
     cb.set_colormap_set(ColormapSet.RGB)

@@ -7,6 +7,7 @@ from carta.constants import ImageType
 from carta.constants import NumberFormat as NF
 from carta.constants import SpatialAxis as SA
 from carta.image import Image
+from carta.view import ViewBounds
 from carta.util import CartaActionFailed, CartaBadID, CartaValidationFailed, Macro
 
 # FIXTURES
@@ -75,16 +76,26 @@ def test_layer_repr_healthy(session, color_blending, layer_property, mocker):
     find = mocker.patch.object(session, "_find_view_index", return_value=2)
     layer_property("image_id", 42)
     layer_property("file_name", "layer1.fits")
-    layer_property("colormap", "viridis")
-    layer_property("inverted", False)
+    layer_property("colormap", CM.VIRIDIS)
+    layer_property("colormap_inverted", False)
     layer_property("alpha", 0.5)
     r = repr(Layer(color_blending, 3))
     assert r == (
         "Layer(view_index=2, color_blending_id=0, layer_id=3, "
-        "file_name='layer1.fits', colormap='viridis', inverted=False, "
+        "file_name='layer1.fits', colormap='viridis', colormap_inverted=False, "
         "alpha=0.5)"
     )
     find.assert_called_once_with(ImageType.FRAME, 42)
+
+
+def test_layer_repr_shows_custom_colormap(session, color_blending, layer_property, mocker):
+    mocker.patch.object(session, "_find_view_index", return_value=2)
+    layer_property("image_id", 42)
+    layer_property("file_name", "layer1.fits")
+    layer_property("colormap", None)
+    layer_property("colormap_inverted", False)
+    layer_property("alpha", 0.5)
+    assert "colormap='custom', colormap_inverted=False" in repr(Layer(color_blending, 3))
 
 
 def test_layer_repr_closed_when_image_not_in_views(session, color_blending, layer_property, mocker):
@@ -133,14 +144,20 @@ def test_layer_image_id_property(layer, layer_get_value):
 def test_layer_colormap_property(layer, layer_get_value):
     layer_get_value.return_value = "viridis"
 
-    assert layer.colormap == "viridis"
+    assert layer.colormap is CM.VIRIDIS
     layer_get_value.assert_called_once_with("renderConfig.colorMap")
 
 
-def test_layer_inverted_property(layer, layer_get_value):
+def test_layer_colormap_property_is_none_for_custom_colormap(layer, layer_get_value):
+    layer_get_value.return_value = "custom"
+
+    assert layer.colormap is None
+
+
+def test_layer_colormap_inverted_property(layer, layer_get_value):
     layer_get_value.return_value = True
 
-    assert layer.inverted is True
+    assert layer.colormap_inverted is True
     layer_get_value.assert_called_once_with("renderConfig.isInverted")
 
 
@@ -290,10 +307,38 @@ def test_color_blending_base_frame(color_blending, cb_get_value):
     cb_get_value.return_value = 42
     base_frame = color_blending._base_frame
 
-    cb_get_value.assert_called_once_with("frames[0].id")
+    cb_get_value.assert_called_once_with("baseFrame", return_path="frameInfo.fileId")
     assert isinstance(base_frame, Image)
     assert base_frame.session is color_blending.session
     assert base_frame.image_id == 42
+
+
+def test_color_blending_without_a_base_frame(color_blending, cb_get_value):
+    cb_get_value.side_effect = CartaActionFailed(
+        "failed", frontend_message="Cannot read response path from a non-object response: frameInfo.fileId"
+    )
+
+    assert color_blending._base_frame is None
+    assert color_blending._navigation_image is None
+
+
+@pytest.fixture
+def no_base_frame(color_blending, mocker):
+    mocker.patch.object(ColorBlending, "_base_frame", new_callable=mocker.PropertyMock, return_value=None)
+
+
+@pytest.mark.parametrize("name", ["center", "zoom_level", "view_bounds"])
+def test_navigation_getters_without_a_base_frame(color_blending, no_base_frame, name):
+    assert getattr(color_blending, name) is None
+
+
+@pytest.mark.parametrize(
+    "method, args",
+    [("set_center", (1, 2)), ("zoom_to_size", (5, "x")), ("set_zoom_level", (2,))],
+)
+def test_navigation_setters_without_a_base_frame(color_blending, no_base_frame, method, args):
+    with pytest.raises(CartaValidationFailed, match="no base image"):
+        getattr(color_blending, method)(*args)
 
 
 def test_color_blending_make_active(session, color_blending, session_call_action):
@@ -737,3 +782,40 @@ def test_color_blending_toggle_visibility_noop(
 def test_color_blending_close(session, color_blending, session_call_action):
     color_blending.close()
     session_call_action.assert_called_with("imageViewConfigStore.removeColorBlending", color_blending._frame)
+
+
+def test_navigation_getters_read_the_base_image(color_blending, mocker):
+    base = Image(color_blending.session, 3)
+    mocker.patch.object(ColorBlending, "_navigation_image", new_callable=mocker.PropertyMock, return_value=base)
+    get_value = mocker.patch.object(base, "get_value", return_value={"x": 1, "y": 2})
+    assert color_blending.center == (1, 2)
+    get_value.assert_called_with("center")
+
+
+def test_navigation_getters_read_zoom_and_bounds_of_the_base_image(color_blending, mocker):
+    base = Image(color_blending.session, 3)
+    mocker.patch.object(ColorBlending, "_navigation_image", new_callable=mocker.PropertyMock, return_value=base)
+    responses = {
+        ("spatialReference", "zoomLevel"): CartaActionFailed(
+            "failed", frontend_message="Cannot read response path from a non-object response: zoomLevel"
+        ),
+        ("zoomLevel", None): 2.5,
+        ("requiredFrameView", None): {"xMin": 0, "xMax": 10, "yMin": 1, "yMax": 11},
+    }
+
+    def get_value(path, return_path=None):
+        response = responses[path, return_path]
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    mocker.patch.object(base, "get_value", side_effect=get_value)
+    assert color_blending.zoom_level == 2.5
+    assert color_blending.view_bounds == ViewBounds(0, 10, 1, 11)
+
+
+def test_visibility_getters(color_blending, cb_get_value):
+    cb_get_value.side_effect = {"isRasterVisible": True, "isContourVisible": False, "isVectorOverlayVisible": True}.get
+    assert color_blending.raster_visible is True
+    assert color_blending.contour_visible is False
+    assert color_blending.vector_overlay_visible is True

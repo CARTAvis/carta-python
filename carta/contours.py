@@ -1,6 +1,6 @@
 """This module contains functionality for interacting with the contours of an image. The class in this module should not be instantiated directly. When an image object is created, a contours object is automatically created as a property."""
 
-from .util import BasePathMixin
+from .util import BasePathMixin, rgba_hex
 from .constants import Colormap, SmoothingMode, ContourDashMode
 from .validation import (
     validate,
@@ -58,6 +58,151 @@ class Contours(BasePathMixin):
             if smoothing_factor is None:
                 smoothing_factor = self.macro("", "smoothingFactor")
             self.call_action("setContourConfiguration", levels, smoothing_mode, smoothing_factor)
+
+    @staticmethod
+    def _state(values):
+        """The values of the properties, from the frontend values with the same keys as the paths the properties read."""
+        colormap_enabled = values["isColormapEnabled"]
+        return {
+            "applied": values["isEnabled"],
+            "levels": values["levels"],
+            "smoothing_mode": SmoothingMode(values["smoothingMode"]),
+            "smoothing_factor": values["smoothingFactor"],
+            "dash_mode": ContourDashMode(values["dashMode"]),
+            "thickness": values["thickness"],
+            "color": None if colormap_enabled else rgba_hex(values["color"]),
+            "colormap": Colormap(values["colormap"]) if colormap_enabled else None,
+            "bias": values["colormapBias"],
+            "contrast": values["colormapContrast"],
+            "visible": values["isVisible"],
+        }
+
+    @property
+    def applied(self):
+        """Whether contours have been applied.
+
+        Contours are drawn only after they are applied, with :obj:`carta.contours.Contours.apply` or :obj:`carta.contours.Contours.plot`. Configure them again and apply them to change the contours which are drawn.
+
+        Returns
+        -------
+        boolean
+            Whether contours have been applied and not cleared.
+        """
+        return self.get_value("isEnabled")
+
+    @property
+    def levels(self):
+        """The configured contour levels.
+
+        Returns
+        -------
+        list of floats
+            The levels, in the unit of the image.
+        """
+        return self.get_value("levels")
+
+    @property
+    def smoothing_mode(self):
+        """The smoothing mode.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.SmoothingMode`
+            The smoothing mode.
+        """
+        return SmoothingMode(self.get_value("smoothingMode"))
+
+    @property
+    def smoothing_factor(self):
+        """The smoothing kernel size, in pixels.
+
+        Returns
+        -------
+        integer
+            The smoothing factor.
+        """
+        return self.get_value("smoothingFactor")
+
+    @property
+    def dash_mode(self):
+        """The dash mode.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.ContourDashMode`
+            The dash mode.
+        """
+        return ContourDashMode(self.get_value("dashMode"))
+
+    @property
+    def thickness(self):
+        """The contour line thickness, in pixels.
+
+        Returns
+        -------
+        float
+            The line thickness.
+        """
+        return self.get_value("thickness")
+
+    @property
+    def color(self):
+        """The contour color, if one color is used.
+
+        Returns
+        -------
+        string or None
+            The color as a hex string, such as ``"#ff0000"``, or ``None`` if a colormap is used.
+        """
+        if self.get_value("isColormapEnabled"):
+            return None
+        return rgba_hex(self.get_value("color"))
+
+    @property
+    def colormap(self):
+        """The contour colormap, if a colormap is used.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.Colormap` or None
+            The colormap, or ``None`` if one color is used.
+        """
+        if not self.get_value("isColormapEnabled"):
+            return None
+        return Colormap(self.get_value("colormap"))
+
+    @property
+    def bias(self):
+        """The bias of the contour colormap.
+
+        Returns
+        -------
+        float
+            The bias.
+        """
+        return self.get_value("colormapBias")
+
+    @property
+    def contrast(self):
+        """The contrast of the contour colormap.
+
+        Returns
+        -------
+        float
+            The contrast.
+        """
+        return self.get_value("colormapContrast")
+
+    @property
+    def visible(self):
+        """Whether the contour is visible.
+
+        Returns
+        -------
+        boolean
+            Whether the contour is visible.
+        """
+        return self.get_value("isVisible")
 
     @validate(Constant(ContourDashMode))
     def set_dash_mode(self, dash_mode):
