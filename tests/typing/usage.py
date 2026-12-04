@@ -56,8 +56,21 @@ assert_type(auth.status(), list[LoginStatus])
 assert_type(AngularSize.from_string("2arcsec").arcsec, float)
 
 
-def report(job: Job) -> None:
+def show_progress(progress: float) -> None:
+    print(f"{progress:.0%}")
+
+
+def show_job(job: Job) -> None:
     print(job.progress)
+
+
+def wait_for(job: Job) -> None:
+    job.wait(on_progress=show_progress)
+    job.wait(on_progress=show_job)  # pyright: ignore[reportArgumentType]
+
+
+with Chrome() as browser:
+    assert_type(browser, Chrome)
 
 
 # Sessions

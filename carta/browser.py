@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable
-from typing import Any, Literal, TYPE_CHECKING
+from typing import Any, Literal, Self, TYPE_CHECKING
 
 import os
 import time
@@ -36,7 +36,7 @@ from .token import _ANY_TOKEN, _BACKEND_TOKEN
 from .validation import validate, String, Number, Constant, Boolean, NoneOr, InstanceOf, IterableOf, OneOf, LocalPath
 
 if TYPE_CHECKING:
-    from .token import BackendToken, Token
+    from .token import BackendToken, ControllerToken
 
 
 def _require_selenium():
@@ -87,11 +87,11 @@ class Browser:
     def __init__(self, driver_class: Any, **kwargs: Any) -> None:
         self.driver = driver_class(**kwargs)
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         """Return this browser, so that it can be used in a ``with`` statement."""
         return self
 
-    def __exit__(self, exc_type, exc_value, traceback):
+    def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:
         """Close this browser at the end of a ``with`` block.
 
         An exception raised in the block is not suppressed. If :obj:`carta.browser.Browser.close` also raises, the original exception is kept as the context of the new one.
@@ -111,7 +111,7 @@ class Browser:
     def new_session_from_url(
         self,
         frontend_url: str,
-        token: Token | None = None,
+        token: BackendToken | ControllerToken | None = None,
         backend: Backend | None = None,
         timeout: float = 10,
         debug_no_auth: bool = False,

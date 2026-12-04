@@ -46,9 +46,11 @@ Type annotations
 ----------------
 
 The package has a ``py.typed`` marker, so type checkers read its annotations.
-The public API is annotated. Internal modules, such as ``carta.validation``,
-``carta.protocol`` and ``carta.version``, are only partly annotated, and the
-package as a whole does not pass a type check yet. When you add or change a
+The classes and methods which scripts use are annotated. Some helper
+functions and classes, for example in ``carta.units`` and ``carta.util``, and
+internal modules, such as ``carta.validation``, ``carta.protocol`` and
+``carta.version``, are only partly annotated, and the package as a whole does
+not pass a type check yet. When you add or change a
 public method:
 
 * Start its module with ``from __future__ import annotations``, and import types

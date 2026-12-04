@@ -44,7 +44,7 @@ class ExportResult:
     height: int
     device_pixel_ratio: float
     scale: float
-    dpi: float = None
+    dpi: float | None = None
 
     @property
     def size_cm(self) -> tuple[float, float] | None:

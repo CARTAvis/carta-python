@@ -165,7 +165,7 @@ class Job:
         self,
         timeout: float | None = None,
         poll_interval: float | None = None,
-        on_progress: Callable[[Job], object] | None = None,
+        on_progress: Callable[[float], object] | None = None,
     ) -> Any:
         """Wait until the job ends, and return its result.
 
