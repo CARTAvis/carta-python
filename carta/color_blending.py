@@ -1,5 +1,10 @@
 """This module contains functionality for interacting with color blending images and their layers."""
 
+from __future__ import annotations
+
+from collections.abc import Collection, Iterable
+from typing import Any, TYPE_CHECKING
+
 from .constants import Colormap, ColormapSet, ImageType
 from .image import Image
 from .view import View, ViewBounds
@@ -25,6 +30,9 @@ from .validation import (
     validate,
 )
 
+if TYPE_CHECKING:
+    from .session import Session
+
 
 class Layer(BasePathMixin):
     """This object represents a single layer in a color blending object.
@@ -46,7 +54,7 @@ class Layer(BasePathMixin):
         The session object associated with this layer.
     """
 
-    def __init__(self, color_blending, layer_id):
+    def __init__(self, color_blending: ColorBlending, layer_id: int) -> None:
         self.color_blending = color_blending
         self.layer_id = layer_id
         self.session = color_blending.session
@@ -55,7 +63,7 @@ class Layer(BasePathMixin):
         self._frame = Macro("", self._base_path)
 
     @classmethod
-    def from_list(cls, color_blending, layer_ids):
+    def from_list(cls, color_blending: ColorBlending, layer_ids: Iterable[int]) -> list[Layer]:
         """Create a list of Layer objects from a list of layer IDs.
 
         Parameters
@@ -73,7 +81,7 @@ class Layer(BasePathMixin):
         return [cls(color_blending, layer_id) for layer_id in layer_ids]
 
     @property
-    def view_index(self):
+    def view_index(self) -> int:
         """The view index of this layer's underlying image.
 
         This is the position of the underlying image in the session's views.
@@ -120,7 +128,7 @@ class Layer(BasePathMixin):
         )
 
     @property
-    def file_name(self):
+    def file_name(self) -> str:
         """The name of the image.
 
         Returns
@@ -131,7 +139,7 @@ class Layer(BasePathMixin):
         return self.get_value("frameInfo.fileInfo.name")
 
     @property
-    def image_id(self):
+    def image_id(self) -> int:
         """The frontend image id of the layer's underlying image.
 
         Returns
@@ -142,7 +150,7 @@ class Layer(BasePathMixin):
         return self.get_value("frameInfo.fileId")
 
     @property
-    def colormap(self):
+    def colormap(self) -> Colormap | None:
         """The colormap used to render this layer.
 
         Returns
@@ -154,7 +162,7 @@ class Layer(BasePathMixin):
         return None if colormap == "custom" else Colormap(colormap)
 
     @property
-    def colormap_inverted(self):
+    def colormap_inverted(self) -> bool:
         """Whether the layer's colormap is inverted.
 
         Returns
@@ -165,7 +173,7 @@ class Layer(BasePathMixin):
         return self.get_value("renderConfig.isInverted")
 
     @property
-    def alpha(self):
+    def alpha(self) -> float:
         """The alpha value of this layer in the color blending.
 
         Returns
@@ -175,12 +183,12 @@ class Layer(BasePathMixin):
         """
         return self.color_blending.get_value(f"alpha[{self.layer_id}]")
 
-    def delete(self):
+    def delete(self) -> None:
         """Delete this layer from its parent color blending."""
         self.color_blending.delete_layer(self.layer_id)
 
     @validate(InstanceOf(Image))
-    def set_image(self, image):
+    def set_image(self, image: Image) -> None:
         """Set the image for this layer.
 
         Parameters
@@ -191,7 +199,7 @@ class Layer(BasePathMixin):
         self.color_blending.set_layer_image(self.layer_id, image)
 
     @validate(Number(0, 1))
-    def set_alpha(self, alpha):
+    def set_alpha(self, alpha: float) -> None:
         """Set the alpha value for the layer in the color blending.
 
         Parameters
@@ -202,7 +210,7 @@ class Layer(BasePathMixin):
         self.color_blending.call_action("setAlpha", self.layer_id, alpha)
 
     @validate(Constant(Colormap), Boolean())
-    def set_colormap(self, colormap, invert=False):
+    def set_colormap(self, colormap: Colormap, invert: bool = False) -> None:
         """Set the colormap for the layer in the color blending.
 
         Parameters
@@ -236,7 +244,7 @@ class ColorBlending(View, BasePathMixin):
 
     VIEW_TYPE = ImageType.COLOR_BLENDING
 
-    def __init__(self, session, color_blending_id):
+    def __init__(self, session: Session, color_blending_id: int) -> None:
         super().__init__(session)
         self.color_blending_id = color_blending_id
 
@@ -281,7 +289,7 @@ class ColorBlending(View, BasePathMixin):
         return self._base_frame
 
     @property
-    def file_name(self):
+    def file_name(self) -> str:
         """The name of the image.
 
         Returns
@@ -294,7 +302,7 @@ class ColorBlending(View, BasePathMixin):
     # LAYERS
 
     @property
-    def alphas(self):
+    def alphas(self) -> list[float]:
         """The alpha value list for the color blending layers.
 
         Returns
@@ -305,7 +313,7 @@ class ColorBlending(View, BasePathMixin):
         return self.get_value("alpha")
 
     @property
-    def depth(self):
+    def depth(self) -> int:
         """The number of layers in the color blending.
 
         Returns
@@ -316,7 +324,7 @@ class ColorBlending(View, BasePathMixin):
         return self.get_value("frames.length")
 
     @validate(Evaluate(IterableOf, Number(0, 1), Attr("depth"), Attr("depth")))
-    def set_alphas(self, alpha_list):
+    def set_alphas(self, alpha_list: Collection[float]) -> None:
         """Set the alpha value for the color blending layers.
 
         Parameters
@@ -328,7 +336,7 @@ class ColorBlending(View, BasePathMixin):
             layer.set_alpha(alpha)
 
     @validate(NoneOr(Evaluate(IterableOf, Evaluate(Number, 0, Attr("depth"), Number.INCLUDE_MIN, step=1))))
-    def layers(self, layer_ids=None):
+    def layers(self, layer_ids: Collection[int] | None = None) -> list[Layer]:
         """Return all or selected Layer objects for this color blending.
 
         When no layer IDs are supplied, all layers are returned. When layer
@@ -350,7 +358,7 @@ class ColorBlending(View, BasePathMixin):
         return Layer.from_list(self, layer_ids)
 
     @validate(InstanceOf(Image))
-    def add_layer(self, image):
+    def add_layer(self, image: Image) -> None:
         """Add a new layer to the color blending.
 
         Parameters
@@ -361,7 +369,7 @@ class ColorBlending(View, BasePathMixin):
         self.call_action("addSelectedFrame", image._frame)
 
     @validate(Evaluate(Number, 0, Attr("depth"), Number.INCLUDE_MIN, step=1))
-    def delete_layer(self, layer_index):
+    def delete_layer(self, layer_index: int) -> None:
         """Delete a layer from the color blending.
 
         Parameters
@@ -385,7 +393,7 @@ class ColorBlending(View, BasePathMixin):
         Evaluate(Number, 0, Attr("depth"), Number.INCLUDE_MIN, step=1),
         InstanceOf(Image),
     )
-    def set_layer_image(self, layer_index, image):
+    def set_layer_image(self, layer_index: int, image: Image) -> None:
         """Set the image for a layer at a specified index in the color blending.
 
         Parameters
@@ -416,7 +424,7 @@ class ColorBlending(View, BasePathMixin):
     # RENDERING
 
     @validate(Constant(ColormapSet))
-    def set_colormap_set(self, colormap_set):
+    def set_colormap_set(self, colormap_set: ColormapSet) -> None:
         """Set the colormap set for the color blending.
 
         Parameters
@@ -428,7 +436,7 @@ class ColorBlending(View, BasePathMixin):
 
     # STATE
 
-    def describe(self):
+    def describe(self) -> dict[str, Any]:
         """The current state of the color blending, in one dictionary.
 
         The keys are the names of the properties of the color blending, such as ``"raster_visible"``, ``"zoom_level"`` and ``"is_active"``, and ``"layers"`` lists the layers with the properties of :obj:`carta.color_blending.Layer`. The values are converted to plain JSON values in the same way as by :obj:`carta.image.Image.describe`. ``alphas`` and ``depth`` are left out, because the layers give them.
@@ -528,7 +536,7 @@ class ColorBlending(View, BasePathMixin):
     # VISIBILITY
 
     @property
-    def raster_visible(self):
+    def raster_visible(self) -> bool:
         """Whether the raster component is visible.
 
         Returns
@@ -539,7 +547,7 @@ class ColorBlending(View, BasePathMixin):
         return self.get_value("isRasterVisible")
 
     @property
-    def contour_visible(self):
+    def contour_visible(self) -> bool:
         """Whether the contour component is visible.
 
         Returns
@@ -550,7 +558,7 @@ class ColorBlending(View, BasePathMixin):
         return self.get_value("isContourVisible")
 
     @property
-    def vector_overlay_visible(self):
+    def vector_overlay_visible(self) -> bool:
         """Whether the vector overlay is visible.
 
         Returns
@@ -561,7 +569,7 @@ class ColorBlending(View, BasePathMixin):
         return self.get_value("isVectorOverlayVisible")
 
     @validate(Boolean())
-    def set_raster_visible(self, state):
+    def set_raster_visible(self, state: bool) -> None:
         """Set the raster component visibility.
 
         Parameters
@@ -574,7 +582,7 @@ class ColorBlending(View, BasePathMixin):
             self.call_action("toggleRasterVisible")
 
     @validate(Boolean())
-    def set_contour_visible(self, state):
+    def set_contour_visible(self, state: bool) -> None:
         """Set the contour component visibility.
 
         Parameters
@@ -587,7 +595,7 @@ class ColorBlending(View, BasePathMixin):
             self.call_action("toggleContourVisible")
 
     @validate(Boolean())
-    def set_vector_overlay_visible(self, state):
+    def set_vector_overlay_visible(self, state: bool) -> None:
         """Set the vector overlay visibility.
 
         Parameters
@@ -601,6 +609,6 @@ class ColorBlending(View, BasePathMixin):
 
     # CLOSE
 
-    def close(self):
+    def close(self) -> None:
         """Close this color blending object."""
         self.session.call_action("imageViewConfigStore.removeColorBlending", self._frame)

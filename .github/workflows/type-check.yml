@@ -1,0 +1,23 @@
+name: Type check
+
+on:
+  push:
+    branches: [ dev ]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install uv and set Python version
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.11"
+          enable-cache: true
+      - name: Sync environment
+        # The extras are installed so that the astropy and Selenium types are known.
+        run: uv sync --locked --no-group dev --group typing --extra browser --extra astropy
+      - name: Check the usage examples with Pyright
+        run: uv run --no-sync pyright

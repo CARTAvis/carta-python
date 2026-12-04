@@ -1,0 +1,92 @@
+"""Calls which type checkers check in the CI, so that the type annotations of the API stay usable in scripts.
+
+Pyright checks this file with ``uv run pyright``; it is never run. ``assert_type`` fails the check if a type is not
+the one given. Each ``# pyright: ignore[...]`` marks a call which must be reported: the check also fails if it is not.
+"""
+
+from typing import Literal, assert_type
+
+from carta.browser import Chrome
+from carta.color_blending import ColorBlending, Layer
+from carta.constants import (
+    Auto,
+    Colormap,
+    ContourDashMode,
+    Overlay,
+    PaletteColor,
+    Polarization,
+    Scaling,
+    SmoothingMode,
+    SpatialAxis,
+    VectorOverlaySource,
+)
+from carta.export import ExportResult
+from carta.image import Image
+from carta.session import Session
+from carta.spectral import SpectralAxis
+from carta.wcs_overlay import ImageWCSOverlay, Title
+
+
+class MySession(Session):
+    pass
+
+
+# Sessions
+session = Session.start_and_create(Chrome(), params=["--port", 3010])
+assert_type(session, Session)
+assert_type(MySession.create(Chrome(), "http://localhost:3002"), MySession)
+with MySession.interact("http://localhost:3002", 1) as s:
+    assert_type(s, MySession)
+assert_type(session.ls(), list[str])
+assert_type(session.images(), list[Image])
+assert_type(session.active_view, Image | ColorBlending | None)
+assert_type(session.view_by_id(image_id=1), Image)
+assert_type(session.view_by_id(color_blending_id=1), ColorBlending)
+assert_type(session.export_png("figure.png", dpi=300, background="white"), ExportResult)
+assert_type(session.wcs.title, Title)
+session.set_viewer_grid(2, 2)
+
+# Images
+image = session.open_image("image.fits")
+assert_type(image, Image)
+assert_type(image.shape, list[int])
+assert_type(image.width, int)
+assert_type(image.polarizations, list[Polarization])
+assert_type(image.set_channel(velocity="5 km/s"), int)
+assert_type(image.spectral_axis, SpectralAxis | None)
+assert_type(image.to_angular_size_points([(1.0, 2.0)]), list[tuple[float, float]])
+assert_type(image.wcs.beam, ImageWCSOverlay.ImageBeam)
+image.set_center("12h30m00s", "-30d00m00s")
+image.set_center(10, 20)
+image.zoom_to_size("2arcmin", SpatialAxis.X)
+
+# Raster, contours, vector overlay
+assert_type(image.raster.colormap, Colormap | None)
+assert_type(image.raster.clip, tuple[float, float])
+image.raster.set_colormap(Colormap.VIRIDIS, invert=True)
+image.raster.set_scaling(Scaling.LOG, alpha=1000)
+image.raster.set_bias_and_contrast(bias=Auto.AUTO, contrast=1.2)
+assert_type(session.raster.pixel_grid_color, PaletteColor | str)
+assert_type(image.contours.levels, list[float])
+image.contours.plot(levels=[1, 2, 3], smoothing_mode=SmoothingMode.GAUSSIAN_BLUR, dash_mode=ContourDashMode.DASHED)
+assert_type(image.vectors.intensity_range, tuple[float | Auto, float | Auto])
+image.vectors.plot(angular_source=VectorOverlaySource.CURRENT, rotation_offset="10deg", color="#ff0000")
+
+# Color blending
+blending = session.create_color_blending([image, session.open_image("other.fits")])
+assert_type(blending.layers(), list[Layer])
+assert_type(blending.alphas, list[float])
+
+# Enums
+assert_type(Colormap.VIRIDIS, Literal[Colormap.VIRIDIS])
+assert_type(PaletteColor.COBALT, Literal[PaletteColor.COBALT])
+assert_type(Overlay.BEAM, Literal[Overlay.BEAM])
+
+# Mistakes which must be reported
+session.open_image(42)  # pyright: ignore[reportArgumentType]
+image.set_zoom_level("big")  # pyright: ignore[reportArgumentType]
+session.export_png("figure.png", 2)  # pyright: ignore[reportCallIssue]
+session.open_images(path for path in ["a.fits", "b.fits"])  # pyright: ignore[reportArgumentType]
+image.raster.set_colormap(Scaling.LOG)  # pyright: ignore[reportArgumentType]
+image.from_world_coordinate_points([(1.0, 2.0)])  # pyright: ignore[reportArgumentType]
+print(Colormap.NOT_A_COLORMAP)  # pyright: ignore[reportAttributeAccessIssue]
