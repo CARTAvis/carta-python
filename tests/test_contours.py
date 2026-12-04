@@ -168,3 +168,31 @@ def test_hide(contours, method):
     mock_set_visible = method("set_visible", None)
     contours.hide()
     mock_set_visible.assert_called_with(False)
+
+
+@pytest.mark.parametrize("colormap_enabled", [False, True])
+def test_contour_getters(contours, mocker, colormap_enabled):
+    values = {
+        "isEnabled": True,
+        "levels": [1, 2, 3],
+        "smoothingMode": 1,
+        "smoothingFactor": 4,
+        "dashMode": "Negative only",
+        "thickness": 1.5,
+        "isColormapEnabled": colormap_enabled,
+        "color": {"r": 255, "g": 0, "b": 16, "a": 1},
+        "colormap": "magma",
+        "colormapBias": 0.1,
+        "colormapContrast": 1.2,
+        "isVisible": True,
+    }
+    mocker.patch.object(contours, "get_value", side_effect=values.__getitem__)
+    assert contours.applied is True
+    assert contours.levels == [1, 2, 3]
+    assert contours.smoothing_mode is SM(1)
+    assert contours.smoothing_factor == 4
+    assert contours.dash_mode is CDM.NEGATIVE_ONLY
+    assert contours.thickness == 1.5
+    assert contours.color == (None if colormap_enabled else "#ff0010")
+    assert contours.colormap == (CM.MAGMA if colormap_enabled else None)
+    assert (contours.bias, contours.contrast, contours.visible) == (0.1, 1.2, True)

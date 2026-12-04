@@ -29,6 +29,122 @@ class Raster(BasePathMixin):
         self.session = image.session
         self._base_path = f"{image._base_path}.renderConfig"
 
+    @property
+    def colormap(self):
+        """The colormap.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.Colormap` or None
+            The colormap, or ``None`` if the image uses a custom colormap made from one color. The frontend uses one for the layers of a color blending, and it can also be selected in the frontend.
+        """
+        colormap = self.get_value("colorMap")
+        return None if colormap == "custom" else Colormap(colormap)
+
+    @property
+    def colormap_inverted(self):
+        """Whether the colormap is inverted.
+
+        Returns
+        -------
+        boolean
+            Whether the colormap is inverted.
+        """
+        return self.get_value("isInverted")
+
+    @property
+    def scaling(self):
+        """The scaling type.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.Scaling`
+            The scaling type.
+        """
+        return Scaling(self.get_value("scaling"))
+
+    @property
+    def alpha(self):
+        """The alpha value of the current scaling type.
+
+        This is the value used by the ``LOG``, ``POWER``, ``SINH`` and ``ASINH`` scaling types; the frontend keeps one for each of them. For the other scaling types, which do not use an alpha value, this is the value of the ``LOG`` scaling type.
+
+        Returns
+        -------
+        float
+            The alpha value.
+        """
+        return self.get_value("alpha")
+
+    @property
+    def gamma(self):
+        """The gamma value, used by the ``GAMMA`` scaling type.
+
+        Returns
+        -------
+        float
+            The gamma value.
+        """
+        return self.get_value("gamma")
+
+    @property
+    def clip(self):
+        """The clip range in effect.
+
+        This is the range computed from the percentile rank, or the custom range.
+
+        Returns
+        -------
+        tuple of two floats
+            The clip minimum and maximum, in the unit of the image.
+        """
+        return self.get_value("scaleMinVal"), self.get_value("scaleMaxVal")
+
+    @property
+    def clip_rank(self):
+        """The clip percentile rank.
+
+        Returns
+        -------
+        float or None
+            The percentile rank, or ``None`` if the clip range is custom. A rank which is not one of the frontend's preset ranks also gives ``None``, because the frontend shows it as a custom range.
+        """
+        rank = self.get_value("selectedPercentileVal")
+        return None if rank is None or rank < 0 else rank
+
+    @property
+    def bias(self):
+        """The bias.
+
+        Returns
+        -------
+        float
+            The bias.
+        """
+        return self.get_value("bias")
+
+    @property
+    def contrast(self):
+        """The contrast.
+
+        Returns
+        -------
+        float
+            The contrast.
+        """
+        return self.get_value("contrast")
+
+    @property
+    def visible(self):
+        """Whether the raster is visible.
+
+        Returns
+        -------
+        boolean
+            Whether the raster is visible.
+        """
+        return self.get_value("isVisible")
+
     @validate(Constant(Colormap), Boolean())
     def set_colormap(self, colormap, invert=False):
         """Set the raster colormap.
