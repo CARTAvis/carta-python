@@ -4,6 +4,7 @@ import json
 import os
 import stat
 import sys
+import time
 import types
 
 import pytest
@@ -1746,3 +1747,50 @@ def test_login_without_a_username_from_the_controller(display, chrome, mocker):
     result = auth.login(URL)
 
     assert result.username is None and result.valid is True
+
+
+# THE LOCK ON THE STORED LOGINS
+
+
+def test_processes_which_store_logins_at_the_same_time_keep_every_login(isolated_logins):
+    import subprocess
+
+    script = (
+        "import sys, time\n"
+        "from carta import auth\n"
+        "auth._keyring_module = lambda: None\n"
+        "start = float(sys.argv[2])\n"
+        "time.sleep(max(0, start - time.time()))\n"
+        "for n in range(20):\n"
+        "    auth._save_login(f'https://carta{sys.argv[1]}-{n}.example.org', f'cookie-{sys.argv[1]}-{n}')\n"
+    )
+    start = time.time() + 1
+    processes = [
+        subprocess.Popen([sys.executable, "-c", script, str(i), str(start)], env=dict(os.environ)) for i in range(4)
+    ]
+    assert [p.wait(60) for p in processes] == [0] * 4
+
+    logins = auth._read_store()
+    assert len(logins) == 80
+    assert logins["https://carta3-19.example.org"]["cookie"] == "cookie-3-19"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="The lock is held with flock here.")
+def test_a_lock_held_too_long_is_reported(isolated_logins, monkeypatch):
+    import fcntl
+
+    monkeypatch.setattr(auth, "_STORE_LOCK_WAIT", 0.2)
+    with open(isolated_logins / ".logins.lock", "a+b") as f:
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        with pytest.raises(CartaLoginFailed, match="Another process has been changing the stored logins"):
+            auth._save_login(URL, "cookie")
+    assert auth._read_store() == {}
+
+
+def test_logout_holds_the_lock(isolated_logins, mocker):
+    auth._save_login(URL, "cookie")
+    lock = mocker.spy(auth, "_store_lock")
+
+    assert auth.logout(URL)
+
+    lock.assert_called_once_with()

@@ -167,13 +167,58 @@ def _read_store():
     return logins if isinstance(logins, dict) else {}
 
 
-def _write_store(logins):
-    """Write the stored logins to a file which only the owner can read."""
-    directory = _config_dir()
+def _private_directory(directory):
+    """Create a directory which only the owner can use, if it does not exist, and return it."""
     os.makedirs(directory, mode=0o700, exist_ok=True)
     if sys.platform != "win32":
         with contextlib.suppress(OSError):
             os.chmod(directory, 0o700)
+    return directory
+
+
+# A process waits this long for another one to finish changing the stored logins, in seconds.
+_STORE_LOCK_WAIT = 30
+
+
+@contextlib.contextmanager
+def _store_lock():
+    """Hold a lock on the stored logins, so that processes which change them at the same time do not lose a change."""
+    directory = _private_directory(_config_dir())
+    with open(os.path.join(directory, ".logins.lock"), "a+b") as f:
+        deadline = time.monotonic() + _STORE_LOCK_WAIT
+        while True:
+            try:
+                if sys.platform == "win32":
+                    import msvcrt
+
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as e:
+                if time.monotonic() > deadline:
+                    raise CartaLoginFailed(
+                        f"Another process has been changing the stored logins in {directory} for "
+                        f"{_STORE_LOCK_WAIT} seconds. Try again."
+                    ) from e
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            if sys.platform == "win32":
+                import msvcrt
+
+                f.seek(0)
+                with contextlib.suppress(OSError):
+                    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+
+def _write_store(logins):
+    """Write the stored logins to a file which only the owner can read. Call this while holding :obj:`_store_lock`."""
+    directory = _private_directory(_config_dir())
     path = _store_path()
     fd, temporary = tempfile.mkstemp(prefix=".logins-", dir=directory)
     try:
@@ -239,6 +284,11 @@ def _save_login(url, cookie, expires=None):
     """Store a login cookie for a controller and return where it was stored."""
     key = _controller_url(url)
     expires = _clean_expires(expires)
+    with _store_lock():
+        return _save_login_locked(key, cookie, expires)
+
+
+def _save_login_locked(key, cookie, expires):
     logins = _read_store()
     keyring = _keyring_module()
     entry = {"expires": expires}
@@ -1075,14 +1125,8 @@ def _open_profile(temporary):
     """Create the temporary profile, or open the kept profile and make sure that no other Chrome uses it."""
     if temporary:
         return tempfile.mkdtemp(prefix="carta-python-login-")
-    directory = _config_dir()
-    os.makedirs(directory, mode=0o700, exist_ok=True)
-    profile_dir = _profile_path()
-    os.makedirs(profile_dir, mode=0o700, exist_ok=True)
-    if sys.platform != "win32":
-        with contextlib.suppress(OSError):
-            os.chmod(directory, 0o700)
-            os.chmod(profile_dir, 0o700)
+    _private_directory(_config_dir())
+    profile_dir = _private_directory(_profile_path())
     if _profile_in_use(profile_dir):
         raise CartaLoginFailed(
             f"The Chrome profile of carta-python ({profile_dir}) is in use by another login. Finish or close that "
@@ -1416,6 +1460,11 @@ def logout(url):
         Whether a stored login was removed.
     """
     key = _controller_url(url)
+    with _store_lock():
+        return _logout_locked(key)
+
+
+def _logout_locked(key):
     logins = _read_store()
     entry = logins.pop(key, None)
     if entry is None:
