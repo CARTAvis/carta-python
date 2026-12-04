@@ -972,14 +972,23 @@ def _read_profile_cookie(profile_dir, host, path, chrome):
         _stop_chrome(devtools)
 
 
-def _remove_profile(profile_dir):
-    """Remove a Chrome profile, which may contain a login, and warn if that fails."""
-    for _ in range(5):
+# On Windows, files in a profile can stay locked for some seconds after Chrome has closed.
+_REMOVE_WAIT = 20
+
+
+def _remove_profile(profile_dir, warn=True):
+    """Remove a Chrome profile, which may contain a login, and return whether it is gone."""
+    deadline = time.monotonic() + _REMOVE_WAIT
+    while True:
         shutil.rmtree(profile_dir, ignore_errors=True)
         if not os.path.exists(profile_dir):
-            return
-        time.sleep(1)
-    logger.warning(f"Could not remove the Chrome profile {profile_dir}. It may contain a login; delete it.")
+            return True
+        if time.monotonic() > deadline:
+            break
+        time.sleep(0.5)
+    if warn:
+        logger.warning(f"Could not remove the Chrome profile {profile_dir}. It may contain a login; delete it.")
+    return False
 
 
 _PROFILE_DIR = "chrome-profile"
@@ -1079,7 +1088,7 @@ def clear_browser_profile():
     Raises
     ------
     CartaLoginFailed
-        If a login is using the profile.
+        If a login is using the profile, or if the profile could not be deleted.
     """
     profile_dir = _profile_path()
     if not os.path.exists(profile_dir):
@@ -1089,7 +1098,11 @@ def clear_browser_profile():
             f"The Chrome profile of carta-python ({profile_dir}) is in use by a login. Finish or close it first. "
             "If no login is running, delete the profile folder."
         )
-    _remove_profile(profile_dir)
+    if not _remove_profile(profile_dir, warn=False):
+        raise CartaLoginFailed(
+            f"Could not delete the Chrome profile of carta-python ({profile_dir}). Close any Chrome which uses it, "
+            "and try again, or delete the folder."
+        )
     return True
 
 

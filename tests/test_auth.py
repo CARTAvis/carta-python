@@ -1123,10 +1123,30 @@ def test_remove_profile_warns_if_it_remains(mocker, caplog):
     mocker.patch("carta.auth.shutil.rmtree")
     mocker.patch("carta.auth.os.path.exists", return_value=True)
     mocker.patch("carta.auth.time.sleep")
+    mocker.patch("carta.auth.time.monotonic", side_effect=[0, 5, 21])
 
-    auth._remove_profile("/tmp/profile")
+    assert auth._remove_profile("/tmp/profile") is False
 
     assert "Could not remove the Chrome profile /tmp/profile" in caplog.text
+
+
+def test_remove_profile_retries_while_files_are_locked(mocker):
+    mocker.patch("carta.auth.shutil.rmtree")
+    mocker.patch("carta.auth.os.path.exists", side_effect=[True, True, False])
+    sleep = mocker.patch("carta.auth.time.sleep")
+
+    assert auth._remove_profile("/tmp/profile") is True
+
+    assert sleep.call_count == 2
+
+
+def test_clear_browser_profile_which_cannot_be_deleted(mocker):
+    mocker.patch("carta.auth.os.path.exists", return_value=True)
+    mocker.patch("carta.auth._profile_in_use", return_value=False)
+    mocker.patch("carta.auth._remove_profile", return_value=False)
+
+    with pytest.raises(CartaLoginFailed, match="Could not delete the Chrome profile"):
+        auth.clear_browser_profile()
 
 
 @pytest.mark.parametrize("timeout", [0, -1, True, "10"])
