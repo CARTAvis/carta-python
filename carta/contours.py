@@ -50,7 +50,7 @@ class Contours(BasePathMixin):
         self,
         levels: Collection[float] | None = None,
         smoothing_mode: SmoothingMode | None = None,
-        smoothing_factor: float | None = None,
+        smoothing_factor: int | None = None,
     ) -> None:
         """Configure contours.
 
@@ -297,7 +297,7 @@ class Contours(BasePathMixin):
         self,
         levels: Collection[float] | None = None,
         smoothing_mode: SmoothingMode | None = None,
-        smoothing_factor: float | None = None,
+        smoothing_factor: int | None = None,
         dash_mode: ContourDashMode | None = None,
         thickness: float | None = None,
         color: str | None = None,
