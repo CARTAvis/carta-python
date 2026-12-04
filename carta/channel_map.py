@@ -1,6 +1,9 @@
 """The channel map view, which shows a grid of consecutive channels of one image. It is available as :obj:`carta.session.Session.channel_map`, and should not be created directly."""
 
-from typing import NamedTuple
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, NamedTuple
+
 
 from .constants import FontFamily, FontStyle
 from .image import Image
@@ -17,6 +20,12 @@ from .validation import (
     validate,
 )
 from .wcs_overlay import ANY_COLOR, _color, _font, _font_id
+
+if TYPE_CHECKING:
+    from ._typing import PhysicalValue
+    from .constants import PaletteColor
+    from .session import Session
+
 
 MAX_GRID_SIZE = 10
 """The largest number of rows or columns, which is also the largest which the GUI allows."""
@@ -66,7 +75,7 @@ class ChannelMap(BasePathMixin):
         The session.
     """
 
-    def __init__(self, session):
+    def __init__(self, session: Session) -> None:
         self.session = session
         self._base_path = "channelMapStore"
 
@@ -77,7 +86,7 @@ class ChannelMap(BasePathMixin):
     # ENABLING
 
     @property
-    def enabled(self):
+    def enabled(self) -> bool:
         """Whether the channel map is shown.
 
         Returns
@@ -88,7 +97,7 @@ class ChannelMap(BasePathMixin):
         return self.get_value("isChannelMapEnabled")
 
     @validate(Boolean())
-    def set_enabled(self, enabled):
+    def set_enabled(self, enabled: bool) -> None:
         """Show or hide the channel map.
 
         Parameters
@@ -98,18 +107,18 @@ class ChannelMap(BasePathMixin):
         """
         self.call_action("setChannelMapEnabled", enabled)
 
-    def enable(self):
+    def enable(self) -> None:
         """Show the channel map."""
         self.set_enabled(True)
 
-    def disable(self):
+    def disable(self) -> None:
         """Hide the channel map, and show the image view as before."""
         self.set_enabled(False)
 
     # CHANNELS
 
     @property
-    def image(self):
+    def image(self) -> Image | None:
         """The image whose channels the channel map shows.
 
         This is the first visible image. If that is a color blending, it is its base image, but the channel map view does not support color blendings, so it shows no channels and :obj:`carta.session.Session.export_png` exports no image. If the image view shows several images in panels, the channel map shows only the panel of the active image once it is enabled, so this can be another image before :obj:`enable` is called. Enable the channel map before setting :obj:`set_start_channel` in this case.
@@ -123,7 +132,7 @@ class ChannelMap(BasePathMixin):
         return None if image_id is None else Image(self.session, image_id)
 
     @property
-    def start_channel(self):
+    def start_channel(self) -> int:
         """The channel in the top-left corner.
 
         Returns
@@ -134,7 +143,7 @@ class ChannelMap(BasePathMixin):
         return self.get_value("startChannel")
 
     @property
-    def channels(self):
+    def channels(self) -> tuple[int, ...]:
         """The channels which the channel map shows, from the top-left corner along the rows.
 
         There are fewer channels than panels if the last channel of the image is shown.
@@ -151,7 +160,13 @@ class ChannelMap(BasePathMixin):
         NoneOr(PhysicalQuantity(VELOCITY)),
         NoneOr(PhysicalQuantity(FREQUENCY)),
     )
-    def set_start_channel(self, channel=None, *, velocity=None, frequency=None):
+    def set_start_channel(
+        self,
+        channel: int | None = None,
+        *,
+        velocity: PhysicalValue | None = None,
+        frequency: PhysicalValue | None = None,
+    ) -> int:
         """Set the channel in the top-left corner.
 
         Give the channel index, or a velocity or a frequency, which selects the nearest channel of :obj:`image` as :obj:`carta.image.Image.find_channel` describes.
@@ -202,7 +217,7 @@ class ChannelMap(BasePathMixin):
     # GRID
 
     @property
-    def columns(self):
+    def columns(self) -> int:
         """The number of columns.
 
         Returns
@@ -213,7 +228,7 @@ class ChannelMap(BasePathMixin):
         return self.get_value("numColumns")
 
     @property
-    def rows(self):
+    def rows(self) -> int:
         """The number of rows.
 
         Returns
@@ -225,7 +240,7 @@ class ChannelMap(BasePathMixin):
 
     @requires_any_argument()
     @validate(*all_optional(Number(1, MAX_GRID_SIZE, step=1), Number(1, MAX_GRID_SIZE, step=1)))
-    def set_grid(self, columns=None, rows=None):
+    def set_grid(self, columns: int | None = None, rows: int | None = None) -> None:
         """Set the number of columns and rows.
 
         Parameters
@@ -243,7 +258,7 @@ class ChannelMap(BasePathMixin):
     # LABELS
 
     @property
-    def labels(self):
+    def labels(self) -> ChannelMapLabels:
         """Which values the label of each channel shows.
 
         Returns
@@ -271,7 +286,14 @@ class ChannelMap(BasePathMixin):
 
     @requires_any_argument()
     @validate(*all_optional(Boolean(), Boolean(), Boolean(), Boolean(), Boolean()))
-    def set_labels(self, channel=None, frequency=None, velocity=None, frequency_unit=None, velocity_unit=None):
+    def set_labels(
+        self,
+        channel: bool | None = None,
+        frequency: bool | None = None,
+        velocity: bool | None = None,
+        frequency_unit: bool | None = None,
+        velocity_unit: bool | None = None,
+    ) -> None:
         """Set which values the label of each channel shows.
 
         By default the labels are empty. A value which is not given is not changed.
@@ -300,7 +322,7 @@ class ChannelMap(BasePathMixin):
                 self.call_action(action, value)
 
     @property
-    def label_font(self):
+    def label_font(self) -> tuple[FontFamily, FontStyle]:
         """The font of the labels.
 
         Returns
@@ -314,7 +336,7 @@ class ChannelMap(BasePathMixin):
 
     @requires_any_argument()
     @validate(*all_optional(Constant(FontFamily), Constant(FontStyle)))
-    def set_label_font(self, font_family=None, font_style=None):
+    def set_label_font(self, font_family: FontFamily | None = None, font_style: FontStyle | None = None) -> None:
         """Set the font of the labels.
 
         Parameters
@@ -331,7 +353,7 @@ class ChannelMap(BasePathMixin):
         self.call_action("setFont", _font_id(font_family, font_style))
 
     @property
-    def label_font_size(self):
+    def label_font_size(self) -> float:
         """The font size of the labels.
 
         Returns
@@ -342,7 +364,7 @@ class ChannelMap(BasePathMixin):
         return self.get_value("fontSize")
 
     @validate(Number(MIN_FONT_SIZE, MAX_FONT_SIZE))
-    def set_label_font_size(self, font_size):
+    def set_label_font_size(self, font_size: float) -> None:
         """Set the font size of the labels.
 
         Parameters
@@ -353,7 +375,7 @@ class ChannelMap(BasePathMixin):
         self.call_action("setFontSize", font_size)
 
     @property
-    def label_color(self):
+    def label_color(self) -> PaletteColor | str:
         """The custom color of the labels.
 
         It is used only if :obj:`custom_label_color` is set. Otherwise the labels are light gray, in the color of the theme.
@@ -366,7 +388,7 @@ class ChannelMap(BasePathMixin):
         return _color(self.get_value("color"))
 
     @property
-    def custom_label_color(self):
+    def custom_label_color(self) -> bool:
         """Whether the labels use :obj:`label_color`.
 
         Returns
@@ -377,7 +399,7 @@ class ChannelMap(BasePathMixin):
         return self.get_value("hasCustomColor")
 
     @validate(ANY_COLOR)
-    def set_label_color(self, color):
+    def set_label_color(self, color: PaletteColor | str) -> None:
         """Set the color of the labels.
 
         This also sets :obj:`custom_label_color`, so that the labels use the color.
@@ -391,7 +413,7 @@ class ChannelMap(BasePathMixin):
         self.set_custom_label_color(True)
 
     @validate(Boolean())
-    def set_custom_label_color(self, custom):
+    def set_custom_label_color(self, custom: bool) -> None:
         """Set whether the labels use :obj:`label_color` instead of the color of the theme.
 
         Parameters

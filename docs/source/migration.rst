@@ -36,10 +36,10 @@ What's new in 2.0
   of the block. ``Session.close`` can be called more than once.
 * The package has type annotations and a ``py.typed`` marker, so editors can
   show the parameters and return values of the methods of sessions, images,
-  color blending images, and their raster, contours and vector overlay, and
-  type checkers such as mypy and pyright can check scripts which use them.
-  The other objects, such as the WCS overlay components and regions, are not
-  annotated yet. A parameter which takes an enum is
+  color blending images, their raster, contours, vector overlay and WCS
+  overlay, the channel map and scale bars, and type checkers such as mypy and
+  pyright can check scripts which use them. Regions and the other objects
+  are not annotated yet. A parameter which takes an enum is
   annotated with the enum class, such as ``Colormap``, and a point is
   annotated as a tuple: a type checker reports a string such as
   ``"viridis"`` or a point given as a list there, although carta-python still

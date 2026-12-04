@@ -9,6 +9,12 @@ from typing import Literal, assert_type
 from carta.browser import Chrome
 from carta.color_blending import ColorBlending, Layer
 from carta.constants import (
+    BeamType,
+    ColorbarPosition,
+    CoordinateSystem,
+    FontFamily,
+    FontStyle,
+    NumberFormat,
     Auto,
     Colormap,
     ContourDashMode,
@@ -24,7 +30,10 @@ from carta.export import ExportResult
 from carta.image import Image
 from carta.session import Session
 from carta.spectral import SpectralAxis
-from carta.wcs_overlay import ImageWCSOverlay, Title
+from carta.channel_map import ChannelMapLabels
+from carta.region import LineRegion
+from carta.scale_bar import ScaleBar
+from carta.wcs_overlay import ImageWCSOverlay, OverlayComponent, Title
 
 
 class MySession(Session):
@@ -72,6 +81,29 @@ image.contours.plot(levels=[1, 2, 3], smoothing_mode=SmoothingMode.GAUSSIAN_BLUR
 assert_type(image.vectors.intensity_range, tuple[float | Auto, float | Auto])
 image.vectors.plot(angular_source=VectorOverlaySource.CURRENT, rotation_offset="10deg", color="#ff0000")
 
+# WCS overlay
+session.wcs.set_publication_style()
+session.wcs.global_.set_coordinate_system(CoordinateSystem.GALACTIC)
+assert_type(session.wcs.global_.coordinate_system, CoordinateSystem)
+assert_type(session.wcs.get(Overlay.GRID), OverlayComponent)
+assert_type(session.wcs.title.font, tuple[FontFamily, FontStyle])
+session.wcs.title.set_font(FontFamily.ARIAL, FontStyle.BOLD)
+assert_type(session.wcs.numbers.format, tuple[NumberFormat, NumberFormat])
+assert_type(session.wcs.colorbar.border.width, float)
+assert_type(session.wcs.colorbar.position, ColorbarPosition)
+assert_type(session.wcs.beam.color(), tuple[PaletteColor | str, ...])
+session.wcs.beam.set_color("#ffffff", image_ids=[image.image_id])
+assert_type(image.wcs.beam.type, BeamType)
+
+# Channel map and scale bars
+assert_type(session.channel_map.set_start_channel(velocity="5 km/s"), int)
+assert_type(session.channel_map.labels, ChannelMapLabels)
+assert_type(session.channel_map.channels, tuple[int, ...])
+bar = image.add_scale_bar("10arcsec", corner="top-left")
+assert_type(bar, ScaleBar)
+assert_type(bar.line, LineRegion)
+assert_type(bar.length, str)
+
 # Color blending
 blending = session.create_color_blending([image, session.open_image("other.fits")])
 assert_type(blending.layers(), list[Layer])
@@ -90,3 +122,5 @@ session.open_images(path for path in ["a.fits", "b.fits"])  # pyright: ignore[re
 image.raster.set_colormap(Scaling.LOG)  # pyright: ignore[reportArgumentType]
 image.from_world_coordinate_points([(1.0, 2.0)])  # pyright: ignore[reportArgumentType]
 print(Colormap.NOT_A_COLORMAP)  # pyright: ignore[reportAttributeAccessIssue]
+session.wcs.title.set_font(FontStyle.BOLD, FontFamily.ARIAL)  # pyright: ignore[reportArgumentType]
+image.add_scale_bar("10arcsec", corner="middle")  # pyright: ignore[reportArgumentType]
