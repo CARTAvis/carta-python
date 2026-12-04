@@ -1,0 +1,405 @@
+"""The channel map view, which shows a grid of consecutive channels of one image. It is available as :obj:`carta.session.Session.channel_map`, and should not be created directly."""
+
+from typing import NamedTuple
+
+from .constants import FontFamily, FontStyle, PaletteColor
+from .image import Image
+from .units import FREQUENCY, VELOCITY
+from .util import BasePathMixin, CartaValidationFailed, none_if_null
+from .validation import (
+    Boolean,
+    Color,
+    Constant,
+    NoneOr,
+    Number,
+    PhysicalQuantity,
+    Union,
+    all_optional,
+    requires_any_argument,
+    validate,
+)
+from .wcs_overlay import _font, _font_id
+
+MAX_GRID_SIZE = 10
+"""The largest number of rows or columns, which is also the largest which the GUI allows."""
+
+MIN_FONT_SIZE = 7
+"""The smallest label font size in pixels which the GUI allows."""
+
+MAX_FONT_SIZE = 96
+"""The largest label font size in pixels which the GUI allows."""
+
+
+class ChannelMapLabels(NamedTuple):
+    """Which values the label of each channel shows."""
+
+    channel: bool
+    """Whether the label shows the channel index."""
+    frequency: bool
+    """Whether the label shows the frequency, or the other spectral value which the image shows instead, such as a wavelength."""
+    velocity: bool
+    """Whether the label shows the velocity."""
+    frequency_unit: bool
+    """Whether the frequency has its unit."""
+    velocity_unit: bool
+    """Whether the velocity has its unit."""
+
+
+class ChannelMap(BasePathMixin):
+    """The channel map view of a session.
+
+    When the channel map is enabled, the image view shows one image as a grid of consecutive channels, starting with :obj:`start_channel` in the top-left corner. The image is the first visible image (:obj:`image`), and the image view has a single panel while the channel map is enabled. The settings are kept when the channel map is disabled.
+
+    Moving the image to a channel which is not shown, for example with :obj:`carta.image.Image.set_channel`, moves the channel map so that it starts with that channel. Moving the channel map so that the image's channel is not shown moves the image to the first channel shown, after a short delay.
+
+    :obj:`carta.session.Session.export_png` exports the whole grid, and waits until all the channels are drawn.
+
+    Parameters
+    ----------
+    session : :obj:`carta.session.Session`
+        The session.
+
+    Attributes
+    ----------
+    session : :obj:`carta.session.Session`
+        The session.
+    """
+
+    def __init__(self, session):
+        self.session = session
+        self._base_path = "channelMapStore"
+
+    def __repr__(self):
+        """A human-readable representation of this object."""
+        return f"{self.session.session_id}:ChannelMap"
+
+    # ENABLING
+
+    @property
+    def enabled(self):
+        """Whether the channel map is shown.
+
+        Returns
+        -------
+        boolean
+            Whether the channel map is shown.
+        """
+        return self.get_value("isChannelMapEnabled")
+
+    @validate(Boolean())
+    def set_enabled(self, enabled):
+        """Show or hide the channel map.
+
+        Parameters
+        ----------
+        enabled : {0}
+            Whether to show the channel map.
+        """
+        self.call_action("setChannelMapEnabled", enabled)
+
+    def enable(self):
+        """Show the channel map."""
+        self.set_enabled(True)
+
+    def disable(self):
+        """Hide the channel map, and show the image view as before."""
+        self.set_enabled(False)
+
+    # CHANNELS
+
+    @property
+    def image(self):
+        """The image whose channels the channel map shows.
+
+        This is the first visible image. If that is a color blending, it is its base image.
+
+        Returns
+        -------
+        :obj:`carta.image.Image` or ``None``
+            The image, or ``None`` if no image is open.
+        """
+        image_id = none_if_null(lambda: self.get_value("displayedFrame", return_path="frameInfo.fileId"))
+        return None if image_id is None else Image(self.session, image_id)
+
+    @property
+    def start_channel(self):
+        """The channel in the top-left corner.
+
+        Returns
+        -------
+        integer
+            The channel.
+        """
+        return self.get_value("startChannel")
+
+    @property
+    def channels(self):
+        """The channels which the channel map shows, from the top-left corner along the rows.
+
+        There are fewer channels than panels if the last channel of the image is shown.
+
+        Returns
+        -------
+        tuple of integers
+            The channels.
+        """
+        return tuple(self.get_value("channelArray"))
+
+    @validate(
+        NoneOr(Number(0, interval=Number.INCLUDE_MIN, step=1)),
+        NoneOr(PhysicalQuantity(VELOCITY)),
+        NoneOr(PhysicalQuantity(FREQUENCY)),
+    )
+    def set_start_channel(self, channel=None, *, velocity=None, frequency=None):
+        """Set the channel in the top-left corner.
+
+        Give the channel index, or a velocity or a frequency, which selects the nearest channel of :obj:`image` as :obj:`carta.image.Image.find_channel` describes.
+
+        Parameters
+        ----------
+        channel : {0}
+            The channel.
+        velocity : {1}
+            A velocity, instead of *channel*.
+        frequency : {2}
+            A frequency, instead of *channel*.
+
+        Returns
+        -------
+        integer
+            The channel.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If not exactly one of *channel*, *velocity* and *frequency* is given, if no image is open, if the channel is not a channel of the image, or if :obj:`carta.image.Image.find_channel` cannot find a channel for the velocity or frequency.
+        """
+        given = [
+            name
+            for name, value in (("channel", channel), ("velocity", velocity), ("frequency", frequency))
+            if value is not None
+        ]
+        if len(given) != 1:
+            raise CartaValidationFailed(
+                f"Give exactly one of channel, velocity and frequency, not {' and '.join(given) if given else 'none'}."
+            )
+        image = self.image
+        if image is None:
+            raise CartaValidationFailed("Cannot set the start channel of the channel map, because no image is open.")
+        if channel is None:
+            channel = image.find_channel(velocity=velocity, frequency=frequency)
+        else:
+            depth = image.depth
+            if channel >= depth:
+                raise CartaValidationFailed(
+                    f"Channel {channel} is not a channel of the image, which has channels 0 to {depth - 1}."
+                )
+        channel = int(channel)
+        self.call_action("setStartChannel", channel)
+        return channel
+
+    # GRID
+
+    @property
+    def columns(self):
+        """The number of columns.
+
+        Returns
+        -------
+        integer
+            The number of columns.
+        """
+        return self.get_value("numColumns")
+
+    @property
+    def rows(self):
+        """The number of rows.
+
+        Returns
+        -------
+        integer
+            The number of rows.
+        """
+        return self.get_value("numRows")
+
+    @requires_any_argument()
+    @validate(*all_optional(Number(1, MAX_GRID_SIZE, step=1), Number(1, MAX_GRID_SIZE, step=1)))
+    def set_grid(self, columns=None, rows=None):
+        """Set the number of columns and rows.
+
+        Parameters
+        ----------
+        columns : {0}
+            The number of columns.
+        rows : {1}
+            The number of rows.
+        """
+        if columns is not None:
+            self.call_action("setNumColumns", columns)
+        if rows is not None:
+            self.call_action("setNumRows", rows)
+
+    # LABELS
+
+    @property
+    def labels(self):
+        """Which values the label of each channel shows.
+
+        Returns
+        -------
+        :obj:`carta.channel_map.ChannelMapLabels`
+            The values which are shown.
+        """
+        state = self.session.get_value(
+            "channelMapStore",
+            return_path=[
+                "shouldShowChannelString",
+                "shouldShowFrequencyString",
+                "shouldShowVelocityString",
+                "shouldShowFrequencyStringUnit",
+                "shouldShowVelocityStringUnit",
+            ],
+        )
+        return ChannelMapLabels(
+            channel=state["shouldShowChannelString"],
+            frequency=state["shouldShowFrequencyString"],
+            velocity=state["shouldShowVelocityString"],
+            frequency_unit=state["shouldShowFrequencyStringUnit"],
+            velocity_unit=state["shouldShowVelocityStringUnit"],
+        )
+
+    @requires_any_argument()
+    @validate(*all_optional(Boolean(), Boolean(), Boolean(), Boolean(), Boolean()))
+    def set_labels(self, channel=None, frequency=None, velocity=None, frequency_unit=None, velocity_unit=None):
+        """Set which values the label of each channel shows.
+
+        By default the labels are empty. A value which is not given is not changed.
+
+        Parameters
+        ----------
+        channel : {0}
+            Whether to show the channel index.
+        frequency : {1}
+            Whether to show the frequency, or the other spectral value which the image shows instead, such as a wavelength.
+        velocity : {2}
+            Whether to show the velocity.
+        frequency_unit : {3}
+            Whether to show the unit of the frequency.
+        velocity_unit : {4}
+            Whether to show the unit of the velocity.
+        """
+        for action, value in (
+            ("setShowChannelString", channel),
+            ("setShowFrequencyString", frequency),
+            ("setShowVelocityString", velocity),
+            ("setShowFrequencyStringUnit", frequency_unit),
+            ("setShowVelocityStringUnit", velocity_unit),
+        ):
+            if value is not None:
+                self.call_action(action, value)
+
+    @property
+    def label_font(self):
+        """The font of the labels.
+
+        Returns
+        -------
+        member of :obj:`carta.constants.FontFamily`
+            The font family.
+        member of :obj:`carta.constants.FontStyle`
+            The font style.
+        """
+        return _font(self.get_value("font"))
+
+    @requires_any_argument()
+    @validate(*all_optional(Constant(FontFamily), Constant(FontStyle)))
+    def set_label_font(self, font_family=None, font_style=None):
+        """Set the font of the labels.
+
+        Parameters
+        ----------
+        font_family : {0}
+            The font family. By default it is not changed.
+        font_style : {1}
+            The font style. By default it is not changed.
+        """
+        if font_family is None or font_style is None:
+            current_family, current_style = self.label_font
+            font_family = current_family if font_family is None else font_family
+            font_style = current_style if font_style is None else font_style
+        self.call_action("setFont", _font_id(font_family, font_style))
+
+    @property
+    def label_font_size(self):
+        """The font size of the labels.
+
+        Returns
+        -------
+        number
+            The font size, in pixels.
+        """
+        return self.get_value("fontSize")
+
+    @validate(Number(MIN_FONT_SIZE, MAX_FONT_SIZE))
+    def set_label_font_size(self, font_size):
+        """Set the font size of the labels.
+
+        Parameters
+        ----------
+        font_size : {0}
+            The font size, in pixels.
+        """
+        self.call_action("setFontSize", font_size)
+
+    @property
+    def label_color(self):
+        """The custom color of the labels.
+
+        It is used only if :obj:`custom_label_color` is set. Otherwise the labels are light gray, in the color of the theme.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.PaletteColor`, or string
+            The palette color, or another color as an HTML color specification.
+        """
+        color = self.get_value("color")
+        try:
+            return PaletteColor(color)
+        except ValueError:
+            return color
+
+    @property
+    def custom_label_color(self):
+        """Whether the labels use :obj:`label_color`.
+
+        Returns
+        -------
+        boolean
+            Whether the labels use the custom color.
+        """
+        return self.get_value("hasCustomColor")
+
+    @validate(Union(Constant(PaletteColor), Color()))
+    def set_label_color(self, color):
+        """Set the color of the labels.
+
+        This also sets :obj:`custom_label_color`, so that the labels use the color.
+
+        Parameters
+        ----------
+        color : {0}
+            The color. A palette color changes with the theme.
+        """
+        self.call_action("setColor", color)
+        self.set_custom_label_color(True)
+
+    @validate(Boolean())
+    def set_custom_label_color(self, custom):
+        """Set whether the labels use :obj:`label_color` instead of the color of the theme.
+
+        Parameters
+        ----------
+        custom : {0}
+            Whether to use the custom color.
+        """
+        self.call_action("setCustomColor", custom)

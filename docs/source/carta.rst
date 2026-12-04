@@ -86,6 +86,14 @@ carta.browser module
    :undoc-members:
    :show-inheritance:
 
+carta.channel_map module
+------------------------
+
+.. automodule:: carta.channel_map
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 carta.color_blending module
 ---------------------------
 
