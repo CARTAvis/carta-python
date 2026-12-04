@@ -36,9 +36,9 @@ class ChannelMapLabels(NamedTuple):
     channel: bool
     """Whether the label shows the channel index."""
     frequency: bool
-    """Whether the label shows the frequency, or the other spectral value which the image shows instead, such as a wavelength."""
+    """Whether the label shows the spectral value of the channel in the coordinate of the image's file, such as a frequency, or a velocity if the file's spectral axis is a velocity. A coordinate set with :obj:`carta.image.Image.set_spectral_coordinate` does not change it."""
     velocity: bool
-    """Whether the label shows the velocity."""
+    """Whether the label shows the radio velocity. Only images whose file has a frequency axis and a rest frequency have one."""
     frequency_unit: bool
     """Whether the frequency has its unit."""
     velocity_unit: bool
@@ -114,7 +114,7 @@ class ChannelMap(BasePathMixin):
     def image(self):
         """The image whose channels the channel map shows.
 
-        This is the first visible image. If that is a color blending, it is its base image. If the image view shows several images in panels, the channel map shows only the panel of the active image once it is enabled, so this can be another image before :obj:`enable` is called. Enable the channel map before setting :obj:`set_start_channel` in this case.
+        This is the first visible image. If that is a color blending, it is its base image, but the channel map view does not support color blendings, so it shows no channels and :obj:`carta.session.Session.export_png` exports no image. If the image view shows several images in panels, the channel map shows only the panel of the active image once it is enabled, so this can be another image before :obj:`enable` is called. Enable the channel map before setting :obj:`set_start_channel` in this case.
 
         Returns
         -------
@@ -283,9 +283,9 @@ class ChannelMap(BasePathMixin):
         channel : {0}
             Whether to show the channel index.
         frequency : {1}
-            Whether to show the frequency, or the other spectral value which the image shows instead, such as a wavelength.
+            Whether to show the spectral value of the channel in the coordinate of the image's file, such as a frequency, or a velocity if the file's spectral axis is a velocity. A coordinate set with :obj:`carta.image.Image.set_spectral_coordinate` does not change it.
         velocity : {2}
-            Whether to show the velocity.
+            Whether to show the radio velocity. Only images whose file has a frequency axis and a rest frequency have one.
         frequency_unit : {3}
             Whether to show the unit of the frequency.
         velocity_unit : {4}
