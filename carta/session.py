@@ -73,6 +73,7 @@ from .validation import (
     Union,
     OneOf,
     Parameter,
+    PhysicalQuantity,
 )
 from .version import (
     action_failure_compatibility_suggestions,
@@ -82,6 +83,8 @@ from .version import (
 
 from .wcs_overlay import SessionWCSOverlay
 from .alerts import Alert
+from .lines import LineList, _search
+from .units import FREQUENCY
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .workspace import WorkspaceInfo, WorkspaceIssue, WorkspaceLoadResult, _issues
 from .export import ExportResult, _check_output_directory, pixels_from_cm, png_size, png_with_dpi
@@ -90,6 +93,7 @@ from .channel_map import ChannelMap
 from .preferences import Preferences
 
 if TYPE_CHECKING:
+    from ._typing import PhysicalValue
     from .browser import Browser
     from .protocol import Protocol
     from .token import BackendToken, ControllerToken
@@ -1760,6 +1764,89 @@ class Session:
 
         """
         self.call_action("activeFrame.setCursorPosition", Pt(x, y))
+
+    # LINE SEARCH
+
+    @overload
+    def search_lines(
+        self,
+        frequency_range: tuple[PhysicalValue, PhysicalValue],
+        *,
+        intensity_limit: float | None = None,
+        max_rows: int | None = None,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> LineList: ...
+    @overload
+    def search_lines(
+        self,
+        frequency_range: tuple[PhysicalValue, PhysicalValue],
+        *,
+        intensity_limit: float | None = None,
+        max_rows: int | None = None,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def search_lines(
+        self,
+        frequency_range: tuple[PhysicalValue, PhysicalValue],
+        *,
+        intensity_limit: float | None = None,
+        max_rows: int | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> LineList | ScriptingJob: ...
+
+    @validate(
+        IterableOf(PhysicalQuantity(FREQUENCY), min_size=2, max_size=2),
+        NoneOr(Number()),
+        NoneOr(Number(min=1, step=1)),
+        Boolean(),
+        NoneOr(Number.POSITIVE),
+    )
+    def search_lines(
+        self,
+        frequency_range: tuple[PhysicalValue, PhysicalValue],
+        *,
+        intensity_limit: float | None = None,
+        max_rows: int | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> LineList | ScriptingJob:
+        """Search Splatalogue for the spectral lines in a range of rest frequencies.
+
+        This is the search of the Spectral Line Query widget of the GUI, but the widget is not opened or changed. The frontend sends the query, so the browser which runs CARTA must be able to reach Splatalogue. :obj:`carta.image.Image.search_lines` searches the frequency range of an image.
+
+        Parameters
+        ----------
+        frequency_range : {0}
+            The lowest and the highest rest frequency, as numbers in Hz, strings with a unit such as ``"230.5 GHz"``, or astropy quantities. The range is at most 20 GHz wide.
+        intensity_limit : {1}
+            The lowest CDMS/JPL intensity, as log10(nm^2 MHz). By default lines of every intensity are listed, from every line list, as the Spectral Line Query widget does without a limit.
+        max_rows : {2}
+            The largest number of lines to return. The default is 10000. :obj:`carta.lines.LineList.truncated` says whether there were more.
+        wait : {3}
+            Whether to wait for the line list. The default is ``True``.
+        timeout : {4}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.lines.LineList` or :obj:`carta.jobs.ScriptingJob`
+            The lines if *wait* is ``True``, otherwise the job, whose :obj:`carta.jobs.Job.wait` returns them.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the range is not valid or wider than 20 GHz.
+        CartaJobFailed
+            If the search fails. The exception's ``code`` is ``"offline"`` if the browser is offline, and ``"request_failed"`` if Splatalogue cannot be reached or refuses the query.
+        CartaJobTimeout
+            If the lines are not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
+        """
+        low, high = (FREQUENCY.value_in_unit(f) for f in frequency_range)
+        return _search(self, low, high, intensity_limit, max_rows, wait, timeout)
 
     # WORKSPACES
 

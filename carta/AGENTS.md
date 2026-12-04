@@ -60,7 +60,7 @@ When you attach to a window that a person is using, the images, regions and sett
 - `Region`: a region or annotation of an image, from `image.regions.add_rectangle(...)`, `add_ellipse`,
   `add_polygon`, `add_line`, `add_point` and others.
 - `ColorBlending`: a blended view of several images, from `session.create_color_blending(images)`.
-- Long work (moment and PV images, statistics, profiles, histograms, fits, saving, opening workspaces) runs as a job. The
+- Long work (moment and PV images, statistics, profiles, histograms, fits, line searches, saving, opening workspaces) runs as a job. The
   methods wait by default and return the result; with `wait=False` they return a `carta.jobs.Job` with `wait()`,
   `cancel()`, `status` and `progress`. `timeout=` limits the wait.
 
@@ -81,6 +81,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Histogram | `image.histogram(bins=100)` |
 | One pixel value | `image.pixel_value(x, y)` (slow: use astropy for many pixels) |
 | Fit Gaussians to sources | `fit = image.fit_gaussians(2)` or `region.fit_gaussians([Gaussian(center, amplitude, fwhm, pa)])`; `fit[0].center_world`, `fit[0].fwhm_arcsec`, `fit[0].integrated_flux`, `fit[0].errors` |
+| Identify spectral lines | `cube.search_lines(intensity_limit=-5)` (the range of the channels) or `session.search_lines(("230.5 GHz", "230.6 GHz"))`; each line is a dict with `species`, `restFrequency` (MHz), `resolvedQNs` and more |
 | Channel map | `session.channel_map.set_grid(columns=4, rows=3)`, `set_start_channel(...)`, `enable()` |
 | Several images side by side | `session.set_viewer_mode(PanelMode.MULTIPLE)`, `session.set_viewer_grid(1, 2)` |
 | Match images on the sky | `first.make_spatial_reference()`, `other.set_spatial_matching(True)` |
@@ -135,9 +136,8 @@ The statistics are computed for the channel that the image shows.
   `image.save(...)` first. `image.pixel_value(x, y)` reads single pixels.
 - Statistics of another channel: move the image there first with `image.set_channel`.
 - A spectral profile of the whole image or of the cursor: use a region that covers the area.
-- Not yet in carta-python: profile fitting and smoothing, spectral line search, catalogs and PV
-  previews. Do not invent methods for them, such as `image.get_spectrum` or `image.fit_profile`; tell the user that the
-  feature is not available from scripts yet.
+- Not yet in carta-python: profile fitting and smoothing, catalogs and PV previews. Do not invent methods for them,
+  such as `image.get_spectrum` or `image.fit_profile`; tell the user that the feature is not available from scripts yet.
 
 ## Common errors
 

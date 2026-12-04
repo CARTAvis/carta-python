@@ -149,3 +149,44 @@ def _nearest_channel(axis, velocity=None, frequency=None):
             f"{axis.spectral_type.description.lower()} coordinate, and the channels go from {first:g} to {last:g}{unit}."
         )
     return min(channels, key=lambda channel: abs(channel[1] - x))[0]
+
+
+def _value_frequency(axis, value):
+    """Convert a value in the spectral coordinate and unit of *axis* to a frequency in Hz."""
+    spectral_type = axis.spectral_type
+    if spectral_type not in _CONVERTIBLE_TYPES:
+        coordinate = "the coordinate of its file" if spectral_type is None else spectral_type.description.lower()
+        raise CartaValidationFailed(
+            f"Cannot find the frequencies of the channels, because the spectral coordinate of this image is {coordinate}. "
+            "Set a velocity, frequency or vacuum wavelength coordinate with Image.set_spectral_coordinate first."
+        )
+    if axis.unit in _SQUARED_UNITS:
+        si = math.sqrt(value) * _SI_FACTORS[_SQUARED_UNITS[axis.unit]]
+    else:
+        si = value * _SI_FACTORS[axis.unit]
+    if spectral_type == SpectralType.FREQ:
+        return si
+    if spectral_type == SpectralType.WAVE:
+        return SPEED_OF_LIGHT / si
+    rest = axis.rest_frequency
+    if rest is None or not math.isfinite(rest) or rest <= 0:
+        raise CartaValidationFailed(
+            "Cannot find the frequencies of the channels, because this image has no rest frequency, "
+            "which is needed to convert velocities to frequencies."
+        )
+    if spectral_type == SpectralType.VRAD:
+        return rest * (1 - si / SPEED_OF_LIGHT)
+    return rest / (1 + si / SPEED_OF_LIGHT)
+
+
+def _frequency_range(axis):
+    """The range of frequencies in Hz which the channels of *axis* cover, including half a channel beyond the first and the last channel."""
+    channels = [(i, v) for i, v in enumerate(axis.values) if v is not None and math.isfinite(v)]
+    if len(channels) < 2:
+        raise CartaValidationFailed("This image has fewer than two channels with spectral values.")
+    (i, first), (j, second) = channels[0], channels[1]
+    (k, before_last), (n, last) = channels[-2], channels[-1]
+    start = first - (second - first) / (j - i) / 2
+    end = last + (last - before_last) / (n - k) / 2
+    frequencies = sorted((_value_frequency(axis, start), _value_frequency(axis, end)))
+    return frequencies[0], frequencies[1]

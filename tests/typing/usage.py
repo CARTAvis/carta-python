@@ -11,6 +11,7 @@ from carta.auth import LoginStatus
 from carta.browser import Chrome
 from carta.jobs import Job, ScriptingJob
 from carta.fitting import FittedGaussian, Gaussian, ImageFit
+from carta.lines import LineList
 from carta.results import RegionStatistics, SpectralProfile
 from carta.token import BackendToken
 from carta.units import AngularSize
@@ -174,6 +175,9 @@ assert_type(image.save("cut.fits", region=rectangle, channels=range(2, 5)), str)
 assert_type(image.save("cut.fits", wait=False), ScriptingJob)
 assert_type(image.pixel_value(10, 20).value, float | None)
 assert_type(image.fit_gaussians(), ImageFit)
+assert_type(image.search_lines(), LineList)
+assert_type(image.search_lines(("230.5 GHz", 230.6e9), max_rows=10, wait=False), ScriptingJob)
+assert_type(session.search_lines((230.5e9, 230.6e9), intensity_limit=-5)[0], dict[str, Any])
 assert_type(image.fit_gaussians([Gaussian((10, 20), 1, (4, 3), "30deg", fixed={"center"})], wait=False), ScriptingJob)
 assert_type(rectangle.fit_gaussians(2, model_image=True)[0], FittedGaussian)
 assert_type(rectangle.fit_gaussians().model_image, Image | None)
