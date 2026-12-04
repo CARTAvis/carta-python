@@ -56,7 +56,7 @@ def test_values_outside_the_spectral_axis_are_refused(session):
 
 def test_velocity_without_a_rest_frequency(session):
     image = session.open_image("no-rest.fits")
-    with pytest.raises(CartaValidationFailed):
+    with pytest.raises(CartaValidationFailed, match="no rest frequency"):
         image.find_channel(velocity=0)
     assert image.find_channel(frequency=data.frequency(6)) == 6
 
@@ -64,19 +64,24 @@ def test_velocity_without_a_rest_frequency(session):
 def test_cube_without_a_spectral_axis(session):
     image = session.open_image("no-spectral.fits")
     assert image.spectral_axis.values == tuple(range(data.CHANNELS))
-    with pytest.raises(CartaValidationFailed):
+    with pytest.raises(CartaValidationFailed, match="no spectral axis which CARTA can convert"):
         image.find_channel(frequency=data.REST_FREQUENCY)
 
 
-@pytest.mark.parametrize("file_name", ["swapped.fits", "single-channel.fits"])
-def test_images_whose_channels_have_no_spectral_values(session, file_name):
+@pytest.mark.parametrize(
+    "file_name,reason",
+    [("swapped.fits", "not along its spectral axis"), ("single-channel.fits", "only one channel")],
+)
+def test_images_whose_channels_have_no_spectral_values(session, file_name, reason):
     image = session.open_image(file_name)
     assert image.spectral_axis is None
-    with pytest.raises(CartaValidationFailed):
+    with pytest.raises(CartaValidationFailed, match=reason):
         image.find_channel(frequency=data.REST_FREQUENCY)
 
 
 def test_spectral_matching_by_frequency(session):
+    # Channel c of cube.fits has the frequency of channel c + MATCHING_SHIFT of matching-cube.fits.
+    assert data.frequency(6) == data.frequency(6 + data.MATCHING_SHIFT, shift=data.MATCHING_SHIFT)
     cube = session.open_image("cube.fits")
     matching = session.open_image("matching-cube.fits", append=True)
     matching.set_spectral_matching(True)

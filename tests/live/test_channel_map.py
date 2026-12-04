@@ -25,12 +25,26 @@ def channel_map(session):
     """The channel map of the shared session, set back to the frontend's defaults after the test."""
     channel_map = session.channel_map
     yield channel_map
-    channel_map.disable()
-    channel_map.set_grid(columns=2, rows=2)
-    channel_map.set_labels(channel=False, frequency=False, velocity=False, frequency_unit=True, velocity_unit=True)
-    channel_map.set_label_font(FontFamily.SANS_SERIF, FontStyle.NORMAL)
-    channel_map.set_label_font_size(12)
-    channel_map.set_custom_label_color(False)
+    failures = []
+    # Each setting is restored even if restoring another one fails.
+    for restore in (
+        channel_map.disable,
+        lambda: channel_map.set_grid(columns=2, rows=2),
+        lambda: channel_map.set_labels(
+            channel=False, frequency=False, velocity=False, frequency_unit=True, velocity_unit=True
+        ),
+        lambda: channel_map.set_label_font(FontFamily.SANS_SERIF, FontStyle.NORMAL),
+        lambda: channel_map.set_label_font_size(12),
+        # Setting a colour also turns the custom colour on, so the default colour is set first.
+        lambda: channel_map.set_label_color(PaletteColor.LIGHT_GRAY),
+        lambda: channel_map.set_custom_label_color(False),
+    ):
+        try:
+            restore()
+        except Exception as error:
+            failures.append(error)
+    if failures:
+        raise failures[0]
 
 
 def wait_for(get, expected, timeout=3):
@@ -53,7 +67,7 @@ def test_grid_and_start_channel(session, channel_map):
     # The last channels fill fewer panels than the grid has.
     channel_map.set_start_channel(data.CHANNELS - 2)
     assert channel_map.channels == (data.CHANNELS - 2, data.CHANNELS - 1)
-    with pytest.raises(CartaValidationFailed):
+    with pytest.raises(CartaValidationFailed, match="not a channel of the image"):
         channel_map.set_start_channel(data.CHANNELS)
 
 
@@ -94,8 +108,14 @@ def test_labels(session, channel_map):
     assert channel_map.label_color == PaletteColor.CERULEAN
 
 
-def test_export_png_of_the_grid(session, channel_map, tmp_path):
-    session.open_image("cube.fits")
+def test_export_png_of_the_grid(own_session, tmp_path):
+    # A session of its own, as for the other export test (see own_session in conftest.py). It is closed afterwards,
+    # so the channel map settings need not be restored.
+    session = own_session
+    channel_map = session.channel_map
+    cube = session.open_image("cube.fits")
+    # The image shows the first channel of the grid, so the exports differ only by the grid.
+    cube.set_channel(2)
     session.export_png(tmp_path / "single.png", width=400, height=300)
     channel_map.enable()
     channel_map.set_start_channel(2)
