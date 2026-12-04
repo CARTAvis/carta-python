@@ -222,6 +222,14 @@ def _clean_expires(expires):
     return expires if expires > 0 else None
 
 
+def _keyring_error(e):
+    """Describe a keyring error. A Windows error is given by its number, because its text is in the system's code page."""
+    code = getattr(e, "winerror", None)
+    if code is not None:
+        return f"{type(e).__name__}, Windows error {code}"
+    return str(e) or type(e).__name__
+
+
 def _save_login(url, cookie, expires=None):
     """Store a login cookie for a controller and return where it was stored."""
     key = _controller_url(url)
@@ -233,7 +241,9 @@ def _save_login(url, cookie, expires=None):
         try:
             keyring.set_password(_KEYRING_SERVICE, key, cookie)
         except Exception as e:
-            logger.warning(f"Could not store the login in the keyring, so it is stored in {_store_path()}: {e}")
+            logger.warning(
+                f"Could not store the login in the keyring, so it is stored in {_store_path()}: {_keyring_error(e)}"
+            )
             keyring = None
     if keyring is not None:
         entry["storage"] = "keyring"
@@ -255,7 +265,7 @@ def _load_login(key, entry):
         try:
             return keyring.get_password(_KEYRING_SERVICE, key)
         except Exception as e:
-            logger.warning(f"Could not read the login for {key} from the keyring: {e}")
+            logger.warning(f"Could not read the login for {key} from the keyring: {_keyring_error(e)}")
             return None
     cookie = entry.get("cookie")
     return cookie if isinstance(cookie, str) and cookie else None
@@ -730,6 +740,10 @@ def _find_chrome(browser_path):
         "chromium",
         "chromium-browser",
     ]
+    # Selenium Manager can be blocked on Windows by application control, such as Smart App Control.
+    for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+        if os.environ.get(variable):
+            candidates.append(os.path.join(os.environ[variable], "Google", "Chrome", "Application", "chrome.exe"))
     for candidate in candidates:
         found = candidate if os.path.isabs(candidate) and os.path.exists(candidate) else shutil.which(candidate)
         if found:
@@ -1257,7 +1271,7 @@ def logout(url):
             try:
                 keyring.delete_password(_KEYRING_SERVICE, key)
             except Exception as e:
-                logger.warning(f"Could not remove the login for {key} from the keyring: {e}")
+                logger.warning(f"Could not remove the login for {key} from the keyring: {_keyring_error(e)}")
     _write_store(logins)
     return True
 

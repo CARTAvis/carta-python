@@ -160,6 +160,28 @@ def test_keyring_failure_falls_back_to_file(monkeypatch, caplog):
     assert auth._read_store()[URL]["cookie"] == "login-cookie"
 
 
+class FakeWindowsError(Exception):
+    """Stands for pywintypes.error, whose text is in the Windows code page."""
+
+    winerror = 1783
+
+
+def test_keyring_failure_on_windows_shows_the_error_number(monkeypatch, caplog):
+    fake = FakeKeyring()
+
+    def fail(service, key, value):
+        raise FakeWindowsError(1783, "CredWrite", "\ufffd\ufffd")
+
+    fake.set_password = fail
+    monkeypatch.setattr("carta.auth._keyring_module", lambda: fake)
+
+    with caplog.at_level("WARNING", logger="carta_scripting"):
+        assert auth._save_login(URL, "login-cookie") == "file"
+
+    assert "FakeWindowsError, Windows error 1783" in caplog.text
+    assert "\ufffd" not in caplog.text
+
+
 def test_keyring_login_without_keyring_is_not_found(keyring, monkeypatch):
     auth._save_login(URL, "login-cookie")
     monkeypatch.setattr("carta.auth._keyring_module", lambda: None)
@@ -673,6 +695,22 @@ def chrome(mocker):
     fake.remove_logins = mocker.patch("carta.auth._remove_profile_logins")
     fake.refresh_url = mocker.patch("carta.auth._refresh_url", return_value=URL + "/api/auth/refresh")
     return fake
+
+
+def test_find_chrome_looks_in_the_windows_folders(monkeypatch, mocker, tmp_path):
+    mocker.patch(
+        "selenium.webdriver.common.selenium_manager.SeleniumManager.binary_paths", side_effect=OSError("blocked")
+    )
+    mocker.patch("carta.auth.shutil.which", return_value=None)
+    chrome = tmp_path / "Local" / "Google" / "Chrome" / "Application" / "chrome.exe"
+    chrome.parent.mkdir(parents=True)
+    chrome.touch()
+    monkeypatch.setenv("PROGRAMFILES", str(tmp_path / "Program Files"))
+    monkeypatch.delenv("PROGRAMFILES(X86)", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    mocker.patch("carta.auth.os.path.exists", side_effect=lambda p: p == str(chrome))
+
+    assert auth._find_chrome(None) == str(chrome)
 
 
 def test_login_stores_the_cookie_when_it_appears(display, chrome, check, mocker):
