@@ -1,0 +1,73 @@
+"""Live tests of profile smoothing and fitting, with the code of the spectral profiler."""
+
+import math
+
+import numpy as np
+import pytest
+
+from carta.constants import SpectralType, SpectralUnit
+from carta.profiles import Line
+from carta.util import CartaActionFailed
+
+pytestmark = pytest.mark.live
+
+X = np.arange(60, dtype=float)
+SIGMA = 3.0
+LINE = 2.0 * np.exp(-((X - 25.0) ** 2) / (2 * SIGMA**2))
+FWHM = SIGMA * 2 * math.sqrt(2 * math.log(2))
+
+
+def test_fit_a_gaussian_with_a_continuum(session):
+    fit = session.fit_profile(X, LINE + 0.1, [Line(23, 1.5, 5)], continuum="constant", x_unit="km/s", y_unit="Jy")
+    [line] = fit
+    assert line.center == pytest.approx(25, abs=1e-4)
+    assert line.amplitude == pytest.approx(2, rel=1e-4)
+    assert line.fwhm == pytest.approx(FWHM, rel=1e-4)
+    assert line.integral == pytest.approx(2 * SIGMA * math.sqrt(2 * math.pi), rel=1e-4)
+    assert fit.continuum == "constant" and fit.y_intercept == pytest.approx(0.1, abs=1e-5)
+    assert fit.units["integral"] == "Jy * km/s" and fit.detected_components is None
+    assert np.nanmax(np.abs(fit.residual)) < 1e-4
+    assert "km/s" in fit.log
+
+
+def test_fit_with_automatic_detection_and_fixed_values(session):
+    fit = session.fit_profile(X, LINE)
+    assert fit.detected_components == 1 and len(fit) == 1
+    assert fit[0].center == pytest.approx(25, abs=1e-3)
+    fixed = session.fit_profile(X, LINE, [Line(25, 1, FWHM, fixed={"center", "fwhm"})], function="lorentzian")
+    assert fixed[0].center == 25 and fixed[0].center_error is None and fixed.function == "lorentzian"
+
+
+def test_fit_errors_of_the_frontend(session):
+    with pytest.raises(CartaActionFailed, match="fit_failed"):
+        session.fit_profile(X, np.zeros_like(X))
+    with pytest.raises(CartaActionFailed, match="invalid_settings"):
+        session.fit_profile(X, LINE, x_range=(0, 1))
+
+
+def test_smooth_a_profile(session):
+    spike = np.zeros(11)
+    spike[5] = 1
+    x, y = session.smooth_profile(np.arange(11), spike, "boxcar", width=3)
+    assert len(x) == 11 and np.nansum(y) == pytest.approx(1)
+    x, y = session.smooth_profile(np.arange(8), np.arange(8), "binning", width=2)
+    assert list(y) == pytest.approx([0.5, 2.5, 4.5, 6.5]) and list(x) == pytest.approx([0.5, 2.5, 4.5, 6.5])
+    with pytest.raises(CartaActionFailed, match="invalid_settings"):
+        session.smooth_profile(np.arange(8), np.arange(8), "hanning", width=4)
+
+
+def test_smooth_and_fit_the_spectrum_of_a_cube(session):
+    cube = session.open_image("cube.fits")
+    cube.set_spectral_coordinate(SpectralType.VRAD, SpectralUnit.KMS)
+    box = cube.regions.add_rectangle((32, 24), (60, 40))
+    profile = box.spectral_profile()
+    smoothed = profile.smooth("gaussian", sigma=1.5)
+    assert len(smoothed) == len(profile) and list(smoothed.channels) == list(profile.channels)
+    assert smoothed.x_unit == "km/s"
+    binned = profile.smooth("binning", width=2)
+    assert binned.channels is None and len(binned) == len(profile) // 2
+    # The line is as wide as the cube, too wide for the automatic detection.
+    fit = profile.fit([Line(0, 0.2, 15)])
+    assert len(fit) >= 1 and fit.units["center"] == "km/s" and fit.units["amplitude"] == profile.y_unit
+    finite = ~np.isnan(fit.model)
+    assert np.allclose(np.asarray(profile.y)[finite] - fit.model[finite], fit.residual[finite], atol=1e-6)

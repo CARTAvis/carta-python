@@ -8,15 +8,19 @@ Arrays are numpy arrays when numpy is installed, and lists otherwise. In a numpy
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from .constants import Polarization, Statistic
-from .util import CartaBadResponse
+from .util import CartaBadResponse, CartaValidationFailed
 
 if TYPE_CHECKING:
     from astropy.table import QTable
     from astropy.units import Quantity, UnitBase
+
+    from .profiles import Line, ProfileFit
+    from .session import Session
 
 # The names of the polarizations in the scripting store of the frontend, where they differ from the member names.
 _POLARIZATION_NAMES = {
@@ -190,8 +194,8 @@ class SpectralProfile:
         The statistic of the region which each value is.
     polarization : :obj:`carta.constants.Polarization` or None
         The polarization, or ``None`` if the image has no polarization axis.
-    channels : array of integers
-        The channel of each value.
+    channels : array of integers or None
+        The channel of each value, or ``None`` for a profile which :obj:`carta.results.SpectralProfile.smooth` decimated or binned.
     x : array of numbers
         The spectral coordinate of each channel, in the spectral coordinate and system which the image shows (see :obj:`carta.image.Image.set_spectral_coordinate`).
     x_unit : string
@@ -217,9 +221,10 @@ class SpectralProfile:
     x_system: str | None
     y: Any
     y_unit: str
+    _session: Session | None = field(default=None, repr=False, compare=False)
 
     @classmethod
-    def _from_frontend(cls, result: Any) -> SpectralProfile:
+    def _from_frontend(cls, result: Any, session: Session | None = None) -> SpectralProfile:
         def read(result):
             if not (len(result["channels"]) == len(result["x"]) == len(result["y"])):
                 raise ValueError("the channels, x and y have different lengths")
@@ -235,13 +240,73 @@ class SpectralProfile:
                 x_system=result.get("xSystem"),
                 y=_array(result["y"]),
                 y_unit=result["yUnit"],
+                _session=session,
             )
 
         return _read("spectral profile", read, result)
 
     def __len__(self) -> int:
-        """The number of channels."""
-        return len(self.channels)
+        """The number of values."""
+        return len(self.x)
+
+    def _session_or_fail(self) -> Session:
+        if self._session is None:
+            raise CartaValidationFailed(
+                "This profile has no session. Use Session.smooth_profile or Session.fit_profile with its x and y."
+            )
+        return self._session
+
+    def smooth(
+        self, method: str, *, width: int | None = None, sigma: float | None = None, order: int | None = None
+    ) -> SpectralProfile:
+        """Smooth the profile, as the smoothing of the spectral profiler does.
+
+        This is :obj:`carta.session.Session.smooth_profile` with the x and y of this profile. See it for the parameters and the exceptions.
+
+        Returns
+        -------
+        :obj:`carta.results.SpectralProfile`
+            A new profile with the smoothed values. After decimation or binning it has fewer values, and its *channels* are ``None``.
+        """
+        x, y = self._session_or_fail().smooth_profile(self.x, self.y, method, width=width, sigma=sigma, order=order)
+        return replace(self, x=x, y=y, channels=self.channels if len(x) == len(self.x) else None)
+
+    def fit(
+        self,
+        components: Sequence[Line] | None = None,
+        *,
+        function: str = "gaussian",
+        continuum: str | None = None,
+        y_intercept: float | None = None,
+        slope: float | None = None,
+        fixed_continuum: Collection[str] = (),
+        detect_continuum: bool = False,
+        x_range: tuple[float, float] | None = None,
+    ) -> ProfileFit:
+        """Fit Gaussian or Lorentzian components, and a continuum, to the profile, as the fitting of the spectral profiler does.
+
+        This is :obj:`carta.session.Session.fit_profile` with the x, y and units of this profile; channels without a spectral value are left out. See it for the parameters and the exceptions.
+
+        Returns
+        -------
+        :obj:`carta.profiles.ProfileFit`
+            The fitted components, the continuum, the model, the residual and the log, in the units of the profile.
+        """
+        pairs = [(x, y) for x, y in zip(_plain_values(self.x), _plain_values(self.y)) if x is not None]
+        return self._session_or_fail().fit_profile(
+            [x for x, _ in pairs],
+            [y for _, y in pairs],
+            components,
+            function=function,
+            continuum=continuum,
+            y_intercept=y_intercept,
+            slope=slope,
+            fixed_continuum=fixed_continuum,
+            detect_continuum=detect_continuum,
+            x_range=x_range,
+            x_unit=self.x_unit,
+            y_unit=self.y_unit,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         """Return the profile as a dictionary of plain values.
@@ -257,7 +322,7 @@ class SpectralProfile:
             "region_id": self.region_id,
             "statistic": str(self.statistic),
             "polarization": None if self.polarization is None else self.polarization.name,
-            "channels": [int(c) for c in self.channels],
+            "channels": None if self.channels is None else [int(c) for c in self.channels],
             "x": _plain_values(self.x),
             "x_unit": self.x_unit,
             "x_type": self.x_type,
@@ -272,7 +337,7 @@ class SpectralProfile:
         Returns
         -------
         :obj:`astropy.table.QTable`
-            A table with the columns ``channel``, ``x`` and ``y``, where *x* and *y* have their units.
+            A table with the columns ``channel``, ``x`` and ``y``, where *x* and *y* have their units. A decimated or binned profile has no ``channel`` column.
 
         Raises
         ------
@@ -285,13 +350,10 @@ class SpectralProfile:
         def values(array):
             return np.array([np.nan if v is None else v for v in array], dtype=float)
 
-        return QTable(
-            {
-                "channel": np.array(list(self.channels), dtype=int),
-                "x": values(self.x) * _astropy_unit(self.x_unit),
-                "y": values(self.y) * _astropy_unit(self.y_unit),
-            }
-        )
+        columns = {} if self.channels is None else {"channel": np.array(list(self.channels), dtype=int)}
+        columns["x"] = values(self.x) * _astropy_unit(self.x_unit)
+        columns["y"] = values(self.y) * _astropy_unit(self.y_unit)
+        return QTable(columns)
 
 
 @dataclass(frozen=True, eq=False)

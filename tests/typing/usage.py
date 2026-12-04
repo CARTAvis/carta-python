@@ -12,6 +12,7 @@ from carta.browser import Chrome
 from carta.jobs import Job, ScriptingJob
 from carta.fitting import FittedGaussian, Gaussian, ImageFit
 from carta.lines import LineList
+from carta.profiles import FittedLine, Line, ProfileFit
 from carta.results import RegionStatistics, SpectralProfile
 from carta.token import BackendToken
 from carta.units import AngularSize
@@ -183,6 +184,11 @@ assert_type(rectangle.fit_gaussians(2, model_image=True)[0], FittedGaussian)
 assert_type(rectangle.fit_gaussians().model_image, Image | None)
 assert_type(image.spectral_profile(rectangle, Statistic.SUM), SpectralProfile)
 assert_type(rectangle.spectral_profile(wait=False), ScriptingJob)
+spectrum = rectangle.spectral_profile()
+assert_type(spectrum.smooth("boxcar", width=3), SpectralProfile)
+assert_type(spectrum.fit([Line(5, 0.4, 2, fixed={"center"})], continuum="linear"), ProfileFit)
+assert_type(session.fit_profile([1, 2, 3], [0.1, 0.5, 0.2])[0], FittedLine)
+assert_type(session.smooth_profile([1, 2, 3], [0.1, None, 0.2], "hanning"), tuple[Any, Any])
 assert_type(rectangle, RectangularRegion)
 assert_type(rectangle.wcs_size, tuple[str, str])
 assert_type(rectangle.wcs_center, tuple[WorldValue, WorldValue])

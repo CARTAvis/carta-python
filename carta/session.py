@@ -74,6 +74,7 @@ from .validation import (
     OneOf,
     Parameter,
     PhysicalQuantity,
+    Any as AnyParameter,
 )
 from .version import (
     action_failure_compatibility_suggestions,
@@ -84,6 +85,7 @@ from .version import (
 from .wcs_overlay import SessionWCSOverlay
 from .alerts import Alert
 from .lines import LineList, _search
+from .profiles import CONTINUA, FIT_FUNCTIONS, SMOOTHING_METHODS, Line, ProfileFit, _fit, _fit_settings, _smooth
 from .units import FREQUENCY
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .workspace import WorkspaceInfo, WorkspaceIssue, WorkspaceLoadResult, _issues
@@ -1764,6 +1766,146 @@ class Session:
 
         """
         self.call_action("activeFrame.setCursorPosition", Pt(x, y))
+
+    # PROFILE SMOOTHING AND FITTING
+
+    @validate(
+        IterableOf(AnyParameter()),
+        IterableOf(AnyParameter()),
+        OneOf(*SMOOTHING_METHODS),
+        NoneOr(Number(min=2, step=1)),
+        NoneOr(Number(min=1)),
+        NoneOr(Number(min=0, max=4, step=1)),
+    )
+    def smooth_profile(
+        self,
+        x: Sequence[float],
+        y: Sequence[float | None],
+        method: str,
+        *,
+        width: int | None = None,
+        sigma: float | None = None,
+        order: int | None = None,
+    ) -> tuple[Any, Any]:
+        """Smooth a profile, as the smoothing of the spectral profiler does.
+
+        The frontend smooths the profile with the code of the GUI, so the result is the same as in the spectral profiler, but no widget is used or changed. :obj:`carta.results.SpectralProfile.smooth` smooths a spectral profile.
+
+        Parameters
+        ----------
+        x : list or array of numbers
+            The x values. They must all be finite.
+        y : list or array of numbers
+            The y values. NaN or ``None`` is a missing value.
+        method : {2}
+            The smoothing method.
+        width : {3}
+            The width in values, for the boxcar, hanning, decimation, binning and savitzky_golay methods. The hanning and savitzky_golay widths are odd, at least 3 and 5. The default is the default of the GUI: 2 for boxcar and binning, 3 for hanning and decimation, and 5 for savitzky_golay.
+        sigma : {4}
+            The standard deviation in values, for the gaussian method. The default is 1.
+        order : {5}
+            The order of the polynomial, for the savitzky_golay method, from 0 to 4. The default is 0.
+
+        Returns
+        -------
+        tuple of two arrays
+            The smoothed x and y, as numpy arrays if numpy is installed and as lists otherwise. Decimation and binning return fewer values.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If x and y have different lengths, if an x value is missing, or if a parameter does not belong to the method.
+        CartaActionFailed
+            If the frontend refuses the settings, for example an even hanning width.
+        """
+        return _smooth(self, x, y, method, width, sigma, order)
+
+    @validate(
+        IterableOf(AnyParameter()),
+        IterableOf(AnyParameter()),
+        NoneOr(IterableOf(InstanceOf(Line), min_size=1)),
+        OneOf(*FIT_FUNCTIONS),
+        NoneOr(OneOf(*CONTINUA)),
+        NoneOr(Number()),
+        NoneOr(Number()),
+        AnyParameter(),
+        Boolean(),
+        NoneOr(IterableOf(Number(), min_size=2, max_size=2)),
+        String(),
+        String(),
+    )
+    def fit_profile(
+        self,
+        x: Sequence[float],
+        y: Sequence[float | None],
+        components: Sequence[Line] | None = None,
+        *,
+        function: str = "gaussian",
+        continuum: str | None = None,
+        y_intercept: float | None = None,
+        slope: float | None = None,
+        fixed_continuum: Collection[str] = (),
+        detect_continuum: bool = False,
+        x_range: tuple[float, float] | None = None,
+        x_unit: str = "",
+        y_unit: str = "",
+    ) -> ProfileFit:
+        """Fit Gaussian or Lorentzian components, and a continuum, to a profile, as the fitting of the spectral profiler does.
+
+        The frontend fits the profile with the code of the GUI, so the result is the same as in the spectral profiler, but no widget is used or changed. :obj:`carta.results.SpectralProfile.fit` fits a spectral profile.
+
+        Parameters
+        ----------
+        x : list or array of numbers
+            The x values. They must all be finite.
+        y : list or array of numbers
+            The y values. NaN or ``None`` is a missing value. As in the GUI, if the profile starts with *k* missing values, *k* values are left out at each end.
+        components : {2}
+            The initial values of the components, as :obj:`carta.profiles.Line` objects. By default the components and their initial values are detected automatically, as with the Auto detect button of the GUI.
+        function : {3}
+            The function of the components. The default is ``"gaussian"``.
+        continuum : {4}
+            The continuum, ``"constant"`` or ``"linear"``. By default the fit has no continuum.
+        y_intercept : {5}
+            The initial continuum at x = 0. The default is 0.
+        slope : {6}
+            The initial slope of a linear continuum. The default is 0.
+        fixed_continuum : collection of strings
+            The continuum parameters which keep their initial values: ``"y_intercept"`` and ``"slope"``.
+        detect_continuum : {8}
+            Whether the automatic detection also chooses the initial continuum. It needs *continuum* and no *components*. The default is ``False``.
+        x_range : {9}
+            The range of x values to fit, as ``(min, max)`` including both ends. The default is the whole profile.
+        x_unit : {10}
+            The unit of x, for the units of the result and the log.
+        y_unit : {11}
+            The unit of y, for the units of the result and the log.
+
+        Returns
+        -------
+        :obj:`carta.profiles.ProfileFit`
+            The fitted components, the continuum, the model, the residual and the log.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the profile or the settings are not valid.
+        CartaActionFailed
+            If the frontend cannot fit: ``[invalid_settings]`` for example if fewer than 3 values are in *x_range* or every value is fixed, and ``[fit_failed]`` if the automatic detection finds no component.
+        """
+        settings = _fit_settings(
+            components,
+            function,
+            continuum,
+            y_intercept,
+            slope,
+            fixed_continuum,
+            detect_continuum,
+            x_range,
+            x_unit,
+            y_unit,
+        )
+        return _fit(self, x, y, settings)
 
     # LINE SEARCH
 
