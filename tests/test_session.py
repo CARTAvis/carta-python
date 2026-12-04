@@ -31,6 +31,7 @@ from carta.constants import (
     ComplexComponent as CC,
     GridMode,
     ImageType,
+    PanelMode,
     Polarization as Pol,
     VersionMismatchAction,
 )
@@ -1715,14 +1716,20 @@ def test_start_and_interact_accepts_path_executable(mocker, tmp_path):
     assert backend_class.call_args.args[1] == executable
 
 
+@pytest.mark.parametrize("mode,enabled", [(PanelMode.SINGLE, False), (PanelMode.MULTIPLE, True)])
+def test_set_viewer_mode(session, call_action, mode, enabled):
+    session.set_viewer_mode(mode)
+    call_action.assert_called_with("imageViewConfigStore.setMultiPanelEnabled", enabled)
+
+
 def test_set_viewer_grid(session, call_action):
     session.set_viewer_grid(2, 3, GridMode.DYNAMIC)
     call_action.assert_has_calls(
         [
-            call("widgetsStore.setImageMultiPanelEnabled", True),
-            call("preferenceStore.setPreference", "imagePanelRows", 2),
-            call("preferenceStore.setPreference", "imagePanelColumns", 3),
-            call("preferenceStore.setPreference", "imagePanelMode", GridMode.DYNAMIC),
+            call("imageViewConfigStore.setMultiPanelEnabled", True),
+            call("imageViewConfigStore.setPanelRows", 2),
+            call("imageViewConfigStore.setPanelColumns", 3),
+            call("imageViewConfigStore.setMultiPanelMode", GridMode.DYNAMIC),
         ]
     )
 
@@ -1983,9 +1990,9 @@ def test_viewer_getters(session, mocker):
 
     values = {
         "imageViewConfigStore.imagePanelMode": "fixed",
-        "preferenceStore.imagePanelRows": 2,
-        "preferenceStore.imagePanelColumns": 3,
-        "preferenceStore.imagePanelMode": "fixed",
+        "imageViewConfigStore.panelRows": 2,
+        "imageViewConfigStore.panelColumns": 3,
+        "imageViewConfigStore.multiPanelMode": "fixed",
     }
     mocker.patch.object(session, "get_value", side_effect=lambda path, return_path=None: values[path])
     assert session.viewer_mode is PanelMode.MULTIPLE

@@ -1464,9 +1464,9 @@ class Session:
             The number of rows, the number of columns and the grid mode.
         """
         return (
-            self.get_value("preferenceStore.imagePanelRows"),
-            self.get_value("preferenceStore.imagePanelColumns"),
-            GridMode(self.get_value("preferenceStore.imagePanelMode")),
+            self.get_value("imageViewConfigStore.panelRows"),
+            self.get_value("imageViewConfigStore.panelColumns"),
+            GridMode(self.get_value("imageViewConfigStore.multiPanelMode")),
         )
 
     @validate(Constant(PanelMode))
@@ -1483,7 +1483,7 @@ class Session:
             multiple = False
         elif panel_mode == PanelMode.MULTIPLE:
             multiple = True
-        self.call_action("widgetsStore.setImageMultiPanelEnabled", multiple)
+        self.call_action("imageViewConfigStore.setMultiPanelEnabled", multiple)
 
     def previous_page(self) -> None:
         """Go to previous page in viewer."""
@@ -1507,10 +1507,10 @@ class Session:
         grid_mode : {2}
             The grid mode to adopt. The default is :obj:`carta.constants.GridMode.FIXED`.
         """
-        self.call_action("widgetsStore.setImageMultiPanelEnabled", True)
-        self.call_action("preferenceStore.setPreference", "imagePanelRows", rows)
-        self.call_action("preferenceStore.setPreference", "imagePanelColumns", columns)
-        self.call_action("preferenceStore.setPreference", "imagePanelMode", grid_mode)
+        self.call_action("imageViewConfigStore.setMultiPanelEnabled", True)
+        self.call_action("imageViewConfigStore.setPanelRows", rows)
+        self.call_action("imageViewConfigStore.setPanelColumns", columns)
+        self.call_action("imageViewConfigStore.setMultiPanelMode", grid_mode)
 
     # STATE
 
@@ -1689,9 +1689,9 @@ class Session:
                 "spectral_reference": "spectralReference.frameInfo.fileId?",
                 "raster_scaling_reference": "rasterScalingReference.frameInfo.fileId?",
                 "panel_mode": "imageViewConfigStore.imagePanelMode",
-                "rows": "preferenceStore.imagePanelRows",
-                "columns": "preferenceStore.imagePanelColumns",
-                "grid_mode": "preferenceStore.imagePanelMode",
+                "rows": "imageViewConfigStore.panelRows",
+                "columns": "imageViewConfigStore.panelColumns",
+                "grid_mode": "imageViewConfigStore.multiPanelMode",
                 "cursor": "activeFrame.cursorInfo.posImageSpace?",
                 "view_width": "fullViewWidth",
                 "view_height": "fullViewHeight",

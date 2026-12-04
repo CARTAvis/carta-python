@@ -4,6 +4,7 @@ import math
 
 import pytest
 
+from carta.constants import GridMode, PanelMode
 from carta.export import png_size
 from carta.util import CartaValidationFailed
 from tests.live import data
@@ -13,6 +14,20 @@ pytestmark = pytest.mark.live
 
 def test_version(session):
     assert session.carta_version
+
+
+def test_viewer_grid(session):
+    # The grid and the mode are the user's preferences, so they are restored after the test.
+    grid, mode = session.viewer_grid, session.viewer_mode
+    try:
+        session.set_viewer_grid(2, 3, GridMode.FIXED)
+        assert session.viewer_grid == (2, 3, GridMode.FIXED)
+        assert session.viewer_mode is PanelMode.MULTIPLE
+        session.set_viewer_mode(PanelMode.SINGLE)
+        assert session.viewer_mode is PanelMode.SINGLE
+    finally:
+        session.set_viewer_grid(*grid)
+        session.set_viewer_mode(mode)
 
 
 def test_open_cube(session):
