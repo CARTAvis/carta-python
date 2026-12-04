@@ -1787,8 +1787,9 @@ class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
         string
             The height.
         """
-        [size] = self.region_set.image.to_angular_size_points([self.size])
-        return size
+        # The conversion gives numbers in arcseconds; they are formatted as for the other regions.
+        [(width, height)] = self.region_set.image.to_angular_size_points([self.size])
+        return (f'{width}"', f'{height}"')
 
     # SET PROPERTIES
 

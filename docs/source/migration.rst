@@ -34,6 +34,16 @@ What's new in 2.0
   :obj:`carta.util.CartaBadID`.
 * A session can be used in a ``with`` statement, which closes it at the end
   of the block. ``Session.close`` can be called more than once.
+* The package has type annotations and a ``py.typed`` marker, so editors can
+  show the parameters and return values of the methods of sessions and
+  images, and type checkers such as mypy and pyright can check scripts which
+  use them. The other objects, such as ``image.raster`` and the WCS overlay
+  components, are not annotated yet. A parameter which takes an enum is
+  annotated with the enum class, such as ``Colormap``, and a point is
+  annotated as a tuple: a type checker reports a string such as
+  ``"viridis"`` or a point given as a list there, although carta-python still
+  accepts them. The names of the type aliases in the signatures are explained
+  in :ref:`type-aliases`.
 * **Breaking:** ``VectorOverlay.configure`` and ``VectorOverlay.plot`` take
   keyword arguments only, and ``pixel_averaging_enabled`` was removed.
 * **Breaking:** an invalid session ID or a token of the wrong type passed to

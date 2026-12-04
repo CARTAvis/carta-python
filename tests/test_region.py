@@ -52,7 +52,8 @@ def mock_to_world(image_method):
 
 @pytest.fixture
 def mock_to_angular(image_method):
-    return image_method("to_angular_size_points", lambda l: [(f'{x}"', f'{y}"') for (x, y) in l])
+    # The frontend gives the sizes as numbers in arcseconds.
+    return image_method("to_angular_size_points", lambda l: [(x / 10, y / 10) for (x, y) in l])
 
 
 # Regionset mocks
@@ -862,7 +863,7 @@ def test_wcs_size(region, get_value, property_, mock_to_angular, region_type):
 
     if region_type in {RT.ELLIPSE, RT.ANNELLIPSE}:
         mock_to_angular.assert_called_with([(20, 30)])
-        assert size == ('20"', '30"')
+        assert size == ('2.0"', '3.0"')
     else:
         reg_get_value.assert_called_with("wcsSize")
         assert size == ('20"', '30"')

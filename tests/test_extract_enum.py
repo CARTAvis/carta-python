@@ -18,34 +18,31 @@ def enum_registry():
     return TestRegistry
 
 
-def test_functional_enum_python_name_can_match_another_external_name(enum_registry):
-    first = constants._registered_enum(
-        enum_registry, IntEnum, "FirstPythonName", {"VALUE": 1}, external_name="SharedName"
-    )
+def test_python_name_can_match_another_external_name(enum_registry):
+    class FirstPythonName(enum_registry, IntEnum, external_name="SharedName"):
+        VALUE = 1
 
-    second = constants._registered_enum(
-        enum_registry, IntEnum, "SharedName", {"VALUE": 2}, external_name="SecondExternalName"
-    )
+    class SharedName(enum_registry, IntEnum, external_name="SecondExternalName"):
+        VALUE = 2
 
-    assert enum_registry.ENUMS == {"SharedName": first, "SecondExternalName": second}
-    assert second.__name__ == "SharedName"
-    assert second.EXTERNAL_NAME == "SecondExternalName"
-    assert issubclass(second, enum_registry)
-    assert second.VALUE.value == 2
-    assert "EXTERNAL_NAME" not in second.__members__
-    # No helper class appears between the registry and the enum type, for example in the API docs.
-    assert second.__bases__ == (enum_registry, IntEnum)
+    assert enum_registry.ENUMS == {"SharedName": FirstPythonName, "SecondExternalName": SharedName}
+    assert SharedName.EXTERNAL_NAME == "SecondExternalName"
+    assert SharedName.VALUE.value == 2
+    assert "EXTERNAL_NAME" not in SharedName.__members__
 
 
-def test_functional_enum_duplicate_external_name_preserves_registry(enum_registry):
-    first = constants._registered_enum(enum_registry, IntEnum, "ExistingEnum", {"VALUE": 1}, external_name="SharedName")
+def test_duplicate_external_name_preserves_registry(enum_registry):
+    class ExistingEnum(enum_registry, IntEnum, external_name="SharedName"):
+        VALUE = 1
 
     with pytest.raises(ValueError, match="Duplicate enum external name 'SharedName' in TestRegistry"):
-        constants._registered_enum(enum_registry, IntEnum, "RejectedEnum", {"VALUE": 2}, external_name="SharedName")
 
-    assert enum_registry.ENUMS == {"SharedName": first}
+        class RejectedEnum(enum_registry, IntEnum, external_name="SharedName"):
+            VALUE = 2
 
-    # The rejected external name is not used by the next enum defined with a class statement.
+    assert enum_registry.ENUMS == {"SharedName": ExistingEnum}
+
+    # The rejected external name is not used by the next enum.
     class LaterEnum(enum_registry, IntEnum):
         VALUE = 3
 
@@ -53,12 +50,12 @@ def test_functional_enum_duplicate_external_name_preserves_registry(enum_registr
 
 
 @pytest.mark.parametrize("external_name", [None, "PythonName"])
-def test_functional_enum_uses_python_name_without_an_external_alias(enum_registry, external_name):
-    enum_ = constants._registered_enum(enum_registry, IntEnum, "PythonName", {"VALUE": 1}, external_name=external_name)
+def test_python_name_is_used_without_an_external_alias(enum_registry, external_name):
+    class PythonName(enum_registry, IntEnum, external_name=external_name):
+        VALUE = 1
 
-    assert enum_registry.ENUMS == {"PythonName": enum_}
-    assert enum_.EXTERNAL_NAME == "PythonName"
-    assert enum_.VALUE.value == 1
+    assert enum_registry.ENUMS == {"PythonName": PythonName}
+    assert PythonName.EXTERNAL_NAME == "PythonName"
 
 
 def test_registry_mixins_are_not_registered_as_enums(enum_registry):
@@ -140,15 +137,6 @@ def test_enum_registry_rejects_duplicate_external_names():
 
         class DuplicateFrontendEnum(constants.FrontendEnum, IntEnum, external_name="ColorMap"):
             VALUE = 0
-
-    with pytest.raises(ValueError, match="Duplicate enum external name"):
-        constants._registered_enum(
-            constants.FrontendEnum,
-            IntEnum,
-            "DuplicateFunctionalEnum",
-            ("VALUE",),
-            external_name="ColorMap",
-        )
 
 
 def test_every_constants_enum_is_registered_once():

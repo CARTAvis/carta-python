@@ -625,7 +625,7 @@ def test_from_angular_size_points(mocker, image, method):
 
 
 def test_to_angular_size_points(mocker, image, call_action):
-    call_action.side_effect = [{"x": "1", "y": "2"}, {"x": "3", "y": "4"}]
+    call_action.side_effect = [{"x": 1.5, "y": 2}, {"x": 3, "y": 4}]
     points = image.to_angular_size_points([(1, 2), (3, 4)])
     call_action.assert_has_calls(
         [
@@ -633,7 +633,7 @@ def test_to_angular_size_points(mocker, image, call_action):
             mocker.call("getWcsSizeInArcsec", Pt(3, 4)),
         ]
     )
-    assert points == [("1", "2"), ("3", "4")]
+    assert points == [(1.5, 2), (3, 4)]
 
 
 # PER-IMAGE WCS

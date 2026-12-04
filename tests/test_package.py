@@ -123,8 +123,19 @@ def test_module_imports_in_fresh_interpreter(module):
 @pytest.mark.parametrize("module", ["session", "_launch"])
 def test_session_assembly_does_not_import_browser(module):
     source = (pathlib.Path(carta.__file__).parent / f"{module}.py").read_text()
+    tree = ast.parse(source)
+    # Imports which only type checkers run are allowed.
+    type_checking_only = {
+        id(child)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.If) and isinstance(node.test, ast.Name) and node.test.id == "TYPE_CHECKING"
+        for statement in node.body
+        for child in ast.walk(statement)
+    }
     imported = set()
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(tree):
+        if id(node) in type_checking_only:
+            continue
         if isinstance(node, ast.Import):
             imported.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):

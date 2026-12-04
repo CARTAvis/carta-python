@@ -73,6 +73,9 @@ dev = [
 [tool.setuptools]
 packages = ["carta"]
 
+[tool.setuptools.package-data]
+carta = ["py.typed"]
+
 [tool.uv]
 default-groups = ["dev"]
 

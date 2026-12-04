@@ -1,7 +1,10 @@
 """This module contains functionality for interacting with the WCS overlay. The classes in this module should not be instantiated directly. When a session object is created, an overlay object is automatically created as a property, and overlay component objects are created as its subproperties."""
 
+from __future__ import annotations
+
 import re
 from operator import attrgetter
+from typing import TYPE_CHECKING
 
 from .util import BasePathMixin, CartaValidationFailed, deprecated
 from .constants import (
@@ -58,6 +61,11 @@ def _font_id(font_family, font_style):
     return 4 * font_family + font_style
 
 
+if TYPE_CHECKING:
+    from .image import Image
+    from .session import Session
+
+
 class SessionWCSOverlay(BasePathMixin):
     """Utility object for collecting functions related to the global WCS overlay settings for the session. Most functions are additionally grouped in subcomponents, which can be accessed directly by name or looked up in a mapping by `carta.constants.Overlay` enum.
 
@@ -92,7 +100,7 @@ class SessionWCSOverlay(BasePathMixin):
         The beam settings subcomponent.
     """
 
-    def __init__(self, session):
+    def __init__(self, session: Session) -> None:
         self.session = session
         self._base_path = "overlaySettings"
 
@@ -1745,7 +1753,7 @@ class ImageWCSOverlay(BasePathMixin):
             """
             self.call_action("setType", beam_type)
 
-    def __init__(self, image):
+    def __init__(self, image: Image) -> None:
         self.title = self.ImageTitle(image)
         self.colorbar = self.ImageColorbar(image)
         self.beam = self.ImageBeam(image)

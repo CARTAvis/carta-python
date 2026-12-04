@@ -10,12 +10,12 @@ import textwrap
 
 from .backend import Backend, _stop_after_error
 from .protocol import Protocol
-from .util import CartaBadID, CartaBadSession, CartaBadUrl
+from .util import CartaBadID, CartaBadSession, CartaBadUrl, _F
 
 # These descriptions are inserted before validate formats the docstring, so write any literal { or } as {{ or }}.
 _PARAMETER_DOCS = {
     "executable_path": """\
-executable_path : string, optional
+executable_path : string or path object, optional
     A custom path to the CARTA backend executable. The default is ``"carta"``. On macOS, the default uses the CARTA desktop app in /Applications if it is installed; see :obj:`carta.backend.Backend`.""",
     "remote_host": """\
 remote_host : string, optional
@@ -51,7 +51,7 @@ version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
 _PLACEHOLDER = re.compile(r"^([ \t]*)<<(\w+)>>[ \t]*$", re.MULTILINE)
 
 
-def _document_parameters(function):
+def _document_parameters(function: _F) -> _F:
     """Replace each ``<<name>>`` line in the docstring with the shared description of that parameter.
 
     Apply this decorator before :obj:`carta.validation.validate`, which formats the docstring again.
