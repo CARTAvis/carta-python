@@ -199,7 +199,7 @@ class GenerationJob(Job):
     kind : string
         A short description of the images, such as ``"moment images"``, used in messages.
     convert_images : callable
-        A function which converts the images in the state of the job into the result of :obj:`carta.jobs.Job.wait`.
+        A function which converts the list of new images in the result of the job into the result of :obj:`carta.jobs.Job.wait`.
     settings_class : class
         :obj:`carta.generation.MomentSettings` or :obj:`carta.generation.PvSettings`, the form of :obj:`carta.generation.GenerationJob.settings`.
 
@@ -222,13 +222,10 @@ class GenerationJob(Job):
         super().__init__(job_id, self._fetch_state, self._cancel_job, convert_result=convert_images, kind=kind)
 
     def _fetch_state(self) -> dict[str, Any]:
-        state = dict(self.session.call_action("imageGenerationJobs.getJob", self.job_id, response_expected=True))
-        # The frontend gives the new images as the images of the job.
-        state["result"] = state.get("images")
-        return state
+        return self.session.call_action("scripting.getJob", self.job_id, response_expected=True)
 
     def _cancel_job(self) -> None:
-        self.session.call_action("imageGenerationJobs.cancelJob", self.job_id)
+        self.session.call_action("scripting.cancelJob", self.job_id)
 
     @property
     def settings(self) -> MomentSettings | PvSettings | None:
@@ -246,7 +243,7 @@ class GenerationJob(Job):
         CartaBadResponse
             If the frontend returns settings that this wrapper cannot read.
         """
-        request = self.state().get("request")
+        request = self.state().get("settings")
         if request is None:
             return None
         try:
@@ -275,13 +272,34 @@ class GenerationJob(Job):
         super().cancel()
         end = time.monotonic() + timeout
         # The state is read from the frontend each time, because the state which the job keeps after it ends does not change.
-        while self._fetch_state().get("isImageBusy", False):
+        while self._image_busy():
             if time.monotonic() > end:
                 raise CartaTimeout(
                     f"The {self.kind} job {self.job_id} was cancelled, but its image is still busy after {timeout} seconds. "
                     "Wait before starting another job on it."
                 )
             time.sleep(0.2)
+
+    def _image_busy(self) -> bool:
+        """Whether the image of the job is still busy with it, read from the frontend."""
+        result = self._fetch_state().get("result")
+        return bool(isinstance(result, dict) and result.get("isImageBusy", False))
+
+
+def _new_images(result: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Return the new images in the result of an image generation job."""
+    try:
+        return list((result or {}).get("images") or [])
+    except (AttributeError, TypeError) as e:
+        raise CartaBadResponse(f"The frontend returned a job result that cannot be read: {result!r}.") from e
+
+
+def _job_id(state: Any) -> int:
+    """Return the ID of a new job, from the state which the frontend returns when it starts the job."""
+    try:
+        return state["id"]
+    except (KeyError, TypeError) as e:
+        raise CartaBadResponse(f"The frontend did not return the ID of the new job: {state!r}.") from e
 
 
 def _moment_images(session: Session, images: list[dict[str, Any]] | None) -> dict[Moment, Image]:
@@ -517,12 +535,16 @@ class MomentImages(DerivedImages):
             first, last = pixel_range
             settings["pixelRange"] = {"min": first, "max": last}
         settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
-        job_id = self.session.call_action(
-            "imageGenerationJobs.startMoments", self.image.image_id, settings, response_expected=True
-        )
         session = self.session
+        job_id = _job_id(
+            session.call_action("scripting.startMoments", self.image.image_id, settings, response_expected=True)
+        )
         job = GenerationJob(
-            session, job_id, "moment images", lambda images: _moment_images(session, images), MomentSettings
+            session,
+            job_id,
+            "moment images",
+            lambda result: _moment_images(session, _new_images(result)),
+            MomentSettings,
         )
         return finish(job, wait, timeout)
 
@@ -685,9 +707,11 @@ class PvImages(DerivedImages):
         if reverse is not None:
             settings["reverse"] = bool(reverse)
         settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
-        job_id = self.session.call_action(
-            "imageGenerationJobs.startPv", self.image.image_id, settings, response_expected=True
-        )
         session = self.session
-        job = GenerationJob(session, job_id, "PV image", lambda images: _pv_image(session, images), PvSettings)
+        job_id = _job_id(
+            session.call_action("scripting.startPv", self.image.image_id, settings, response_expected=True)
+        )
+        job = GenerationJob(
+            session, job_id, "PV image", lambda result: _pv_image(session, _new_images(result)), PvSettings
+        )
         return finish(job, wait, timeout)
