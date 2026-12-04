@@ -11,6 +11,7 @@ from .util import (
     CartaValidationFailed,
     Macro,
     json_value,
+    none_if_null,
 )
 from .validation import (
     Boolean,
@@ -267,7 +268,13 @@ class ColorBlending(View, BasePathMixin):
 
     @property
     def _base_frame(self):
-        return Image(self.session, self.get_value("frames[0].id"))
+        """The base image, or ``None`` if the session has no spatial reference.
+
+        The frontend then lists the other layers as the frames of the color blending, so the base image is not read from
+        them.
+        """
+        image_id = none_if_null(lambda: self.get_value("baseFrame", return_path="frameInfo.fileId"))
+        return None if image_id is None else Image(self.session, image_id)
 
     @property
     def _navigation_image(self):
