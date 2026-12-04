@@ -890,10 +890,13 @@ def test_login_with_enter_pressed_too_early(display, chrome, check):
     finished.set()
     chrome.found = [None]
 
+    chrome.cookie = None
+
     with pytest.raises(CartaLoginFailed, match="when Enter was pressed"):
         auth._browser_login(URL, 600, None, finished)
 
-    chrome.read.assert_not_called()
+    # Chrome has written its cookies when it closed, so the profile is read too.
+    chrome.read.assert_called_once()
     assert auth._read_store() == {}
 
 
@@ -1037,6 +1040,18 @@ def test_start_chrome_which_is_not_executable(tmp_path):
         auth._start_chrome(str(not_executable), str(tmp_path), URL)
 
 
+def test_stop_chrome_ends_chrome_when_devtools_does_not_answer(mocker):
+    process = mocker.Mock(poll=mocker.Mock(return_value=None))
+    devtools = FakeDevTools(process, [])
+    devtools.call = mocker.Mock(side_effect=auth._DevToolsUnavailable("gone"))
+
+    auth._stop_chrome(devtools)
+
+    process.terminate.assert_called_once_with()
+    process.wait.assert_called_once_with(20)
+    process.kill.assert_not_called()
+
+
 def test_stop_chrome_kills_a_chrome_which_does_not_close(mocker, caplog):
     process = mocker.Mock(poll=mocker.Mock(return_value=None))
     process.wait.side_effect = [auth.subprocess.TimeoutExpired("chrome", 20), 0]
@@ -1054,13 +1069,20 @@ class FakeConnection:
     def __init__(self, replies):
         self.replies = list(replies)
         self.sent = []
+        self.timeouts = []
         self.closed = False
 
     def send(self, message):
         self.sent.append(json.loads(message))
 
+    def settimeout(self, timeout):
+        self.timeouts.append(timeout)
+
     def recv(self):
-        return json.dumps(self.replies.pop(0))
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return json.dumps(reply)
 
     def close(self):
         self.closed = True
@@ -1095,6 +1117,34 @@ def test_devtools_over_a_port(port_devtools):
     assert port_devtools.kwargs["suppress_origin"] is True
     port_devtools.devtools.close()
     assert port_devtools.connection.closed
+
+
+def test_devtools_over_a_port_waits_only_for_the_timeout_of_the_call(port_devtools):
+    port_devtools.port_file.write_text("45678\n/devtools/browser/abc\n")
+    port_devtools.connection = FakeConnection([{"id": 1, "result": {"cookies": []}}])
+
+    assert port_devtools.devtools.find_cookie("carta.example.org", "/api/auth/refresh", timeout=5) is None
+    assert 0 < port_devtools.connection.timeouts[0] <= 5
+
+
+def test_devtools_over_a_port_connects_again_after_an_error(port_devtools):
+    port_devtools.port_file.write_text("45678\n/devtools/browser/abc\n")
+    broken = FakeConnection([TimeoutError("timed out")])
+    port_devtools.connection = broken
+    with pytest.raises(auth._DevToolsUnavailable, match="timed out"):
+        port_devtools.devtools.find_cookie("carta.example.org", "/api/auth/refresh")
+    assert broken.closed
+
+    # A late reply to the first command must not be read as the reply to the next one, so a new connection is used.
+    port_devtools.connection = FakeConnection([{"id": 2, "result": {"cookies": [LOGIN_COOKIE]}}])
+    assert port_devtools.devtools.find_cookie("carta.example.org", "/api/auth/refresh") == LOGIN_COOKIE
+
+
+def test_devtools_over_a_port_without_websocket_client(port_devtools, mocker):
+    mocker.patch.dict("sys.modules", {"websocket": None})
+    port_devtools.port_file.write_text("45678\n/devtools/browser/abc\n")
+    with pytest.raises(CartaBadSession, match="websocket-client"):
+        port_devtools.devtools.find_cookie("carta.example.org", "/api/auth/refresh")
 
 
 def test_devtools_over_a_port_before_chrome_listens(port_devtools):
@@ -1620,13 +1670,30 @@ def test_cli_login_with_a_temporary_profile(mocker):
     assert login.call_args.kwargs["temporary_profile"] is True
 
 
-def test_login_without_selenium_fails_before_chrome_opens(display, chrome, mocker):
-    mocker.patch("carta.browser._require_selenium", side_effect=CartaBadSession("needs Selenium"))
+def test_login_on_windows_without_websocket_client_fails_before_chrome_opens(display, chrome, mocker):
+    mocker.patch.object(auth.sys, "platform", "win32")
+    mocker.patch.dict("sys.modules", {"websocket": None})
 
-    with pytest.raises(CartaBadSession, match="needs Selenium"):
+    with pytest.raises(CartaBadSession, match="websocket-client"):
         auth.login(URL)
 
     chrome.start.assert_not_called()
+
+
+def test_login_on_macos_and_linux_does_not_need_selenium(display, chrome, check, mocker):
+    require = mocker.patch("carta.browser._require_selenium", side_effect=CartaBadSession("needs Selenium"))
+
+    assert auth.login(URL).valid
+    require.assert_not_called()
+
+
+def test_find_chrome_without_selenium(mocker):
+    mocker.patch.dict("sys.modules", {"selenium.webdriver.common.selenium_manager": None})
+    mocker.patch("carta.auth.shutil.which", return_value=None)
+    mocker.patch("carta.auth.os.path.exists", return_value=False)
+
+    with pytest.raises(CartaLoginFailed, match=r"carta-python\[browser\]"):
+        auth._find_chrome(None)
 
 
 def test_refresh_url_refuses_a_redirect_to_https(mocker):

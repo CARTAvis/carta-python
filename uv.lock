@@ -91,6 +91,7 @@ astropy = [
 ]
 browser = [
     { name = "selenium" },
+    { name = "websocket-client" },
 ]
 keyring = [
     { name = "keyring" },
@@ -128,6 +129,7 @@ requires-dist = [
     { name = "keyring", marker = "extra == 'keyring'", specifier = ">=24" },
     { name = "requests", specifier = ">=2.28" },
     { name = "selenium", marker = "extra == 'browser'", specifier = ">=4.10" },
+    { name = "websocket-client", marker = "extra == 'browser'", specifier = ">=1.0" },
 ]
 provides-extras = ["browser", "keyring", "astropy"]
 

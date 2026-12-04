@@ -39,6 +39,8 @@ carta-python = "carta._cli:main"
 [project.optional-dependencies]
 browser = [
     "selenium>=4.10",
+    # The login reads Chrome's cookies with it on Windows. Selenium before 4.25 does not install it.
+    "websocket-client>=1.0",
 ]
 keyring = [
     "keyring>=24",

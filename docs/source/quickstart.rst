@@ -162,7 +162,7 @@ Logging in to a CARTA controller
 
 If you use CARTA through a controller (a multi-user server where you sign in on a web page), log in once with carta-python. It stores your login, and sessions use it when you do not give a token.
 
-On your own computer, run this in a shell or in a Python session or Jupyter notebook. It needs the browser dependencies (``carta-python[browser]``) and Chrome:
+On your own computer, run this in a shell or in a Python session or Jupyter notebook. It needs Chrome and the browser dependencies (``carta-python[browser]``). On macOS and Linux, the browser dependencies are needed only to find or download Chrome when it is not in its usual place:
 
 .. tabs::
 

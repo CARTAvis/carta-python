@@ -30,7 +30,7 @@ import datetime
 import getpass
 import json
 import os
-import select
+import selectors
 import shutil
 import socket
 import sqlite3
@@ -49,6 +49,7 @@ from .token import BackendToken, ControllerToken, _url_for_display
 from .util import (
     CartaBadResponse,
     CartaBadRequest,
+    CartaBadSession,
     CartaBadToken,
     CartaBadUrl,
     CartaConnectionError,
@@ -753,13 +754,30 @@ def _find_chrome(browser_path):
     # control, such as Smart App Control on Windows, can block it.
     try:
         from selenium.webdriver.common.selenium_manager import SeleniumManager
-
+    except ImportError:
+        raise CartaLoginFailed(
+            "Could not find Chrome. Install Chrome, or give its path with browser_path. With the browser extra "
+            '(pip install "carta-python[browser]"), Selenium Manager can also find Chrome or download it.'
+        ) from None
+    try:
         path = SeleniumManager().binary_paths(["--browser", "chrome"]).get("browser_path")
         if path:
             return path
     except Exception as e:
         logger.debug(f"Selenium Manager could not find Chrome: {e}")
     raise CartaLoginFailed("Could not find Chrome. Install Chrome, or give its path with browser_path.")
+
+
+def _websocket_module():
+    """The websocket-client module, which reads the login from Chrome on Windows."""
+    try:
+        import websocket
+    except ImportError as e:
+        raise CartaBadSession(
+            "Logging in on Windows needs websocket-client, which the browser extra installs: "
+            'pip install --upgrade "carta-python[browser]"'
+        ) from e
+    return websocket
 
 
 class _DevToolsUnavailable(Exception):
@@ -780,8 +798,7 @@ class _DevTools:
     def _connect(self):
         if self._pipe is not None or self._socket is not None:
             return
-        import websocket
-
+        websocket = _websocket_module()
         try:
             with open(os.path.join(self._profile_dir, "DevToolsActivePort")) as f:
                 port, path = f.read().split()[:2]
@@ -793,6 +810,13 @@ class _DevTools:
         except Exception as e:
             raise _DevToolsUnavailable(str(e)) from e
 
+    def _drop_socket(self):
+        """Close the WebSocket after an error, so that the next call connects again."""
+        if self._socket is not None:
+            with contextlib.suppress(Exception):
+                self._socket.close()
+            self._socket = None
+
     def _send(self, message):
         data = json.dumps(message)
         try:
@@ -801,24 +825,35 @@ class _DevTools:
             else:
                 self._socket.send(data)
         except Exception as e:
+            self._drop_socket()
             raise _DevToolsUnavailable(str(e)) from e
 
     def _receive(self, deadline):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise _DevToolsUnavailable("Chrome did not answer in time")
         if self._pipe is None:
             try:
+                self._socket.settimeout(remaining)
                 return json.loads(self._socket.recv())
             except Exception as e:
+                # A reply which comes after a timeout would be read as the reply to the next command.
+                self._drop_socket()
                 raise _DevToolsUnavailable(str(e)) from e
-        while b"\0" not in self._buffer:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise _DevToolsUnavailable("Chrome did not answer in time")
-            ready, _, _ = select.select([self._pipe[0]], [], [], remaining)
-            if ready:
-                chunk = os.read(self._pipe[0], 65536)
-                if not chunk:
-                    raise _DevToolsUnavailable("Chrome closed the connection")
-                self._buffer += chunk
+        with selectors.DefaultSelector() as selector:
+            selector.register(self._pipe[0], selectors.EVENT_READ)
+            while b"\0" not in self._buffer:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise _DevToolsUnavailable("Chrome did not answer in time")
+                if selector.select(remaining):
+                    try:
+                        chunk = os.read(self._pipe[0], 65536)
+                    except OSError as e:
+                        raise _DevToolsUnavailable(str(e)) from e
+                    if not chunk:
+                        raise _DevToolsUnavailable("Chrome closed the connection")
+                    self._buffer += chunk
         message, _, self._buffer = self._buffer.partition(b"\0")
         return json.loads(message)
 
@@ -845,10 +880,7 @@ class _DevTools:
         return None
 
     def close(self):
-        if self._socket is not None:
-            with contextlib.suppress(Exception):
-                self._socket.close()
-            self._socket = None
+        self._drop_socket()
         if self._pipe is not None:
             for fd in self._pipe:
                 with contextlib.suppress(OSError):
@@ -886,8 +918,8 @@ def _start_chrome(chrome, profile_dir, url, headless=False):
     if executable is None or not sys.executable:
         raise CartaLoginFailed(f"Could not start Chrome ({chrome}): it is not an executable file.")
     to_chrome, from_chrome = os.pipe(), os.pipe()
-    child_read = fcntl.fcntl(to_chrome[0], fcntl.F_DUPFD, 5)
-    child_write = fcntl.fcntl(from_chrome[1], fcntl.F_DUPFD, 5)
+    child_read = fcntl.fcntl(to_chrome[0], fcntl.F_DUPFD_CLOEXEC, 5)
+    child_write = fcntl.fcntl(from_chrome[1], fcntl.F_DUPFD_CLOEXEC, 5)
     for fd in (to_chrome[0], from_chrome[1]):
         os.close(fd)
     launcher = (
@@ -916,8 +948,11 @@ def _stop_chrome(devtools, timeout=20):
     process = devtools.process
     try:
         if process.poll() is None:
-            with contextlib.suppress(_DevToolsUnavailable, CartaLoginFailed):
+            try:
                 devtools.call("Browser.close", timeout=5)
+            except (_DevToolsUnavailable, CartaLoginFailed):
+                # On macOS and Linux, Chrome also closes normally when it is asked to end.
+                process.terminate()
             try:
                 process.wait(timeout)
             except subprocess.TimeoutExpired:
@@ -1126,7 +1161,7 @@ def login(url, timeout=600, browser_path=None, temporary_profile=False):
 
     The profile keeps your sign-in with Google or another identity provider, so the next login needs only a click on your account. It is protected by the permissions of the configuration directory, not by the system keyring. Delete it with :obj:`carta.auth.clear_browser_profile` (``carta-python auth clear-browser``), or use ``temporary_profile=True`` on a shared computer.
 
-    This needs the optional Selenium dependency (``carta-python[browser]``), Chrome, and a display. Where Python runs without a display, an error explains the alternatives: :obj:`carta.auth.import_login`, the ``CARTA_REFRESH_TOKEN`` environment variable, or :obj:`carta.auth.login_with_password`.
+    This needs Chrome and a display. On Windows it also needs the browser extra (``carta-python[browser]``), which installs websocket-client; elsewhere the browser extra is needed only if Chrome is not in its usual place, so that Selenium Manager can find Chrome or download Chrome for Testing. Where Python runs without a display, an error explains the alternatives: :obj:`carta.auth.import_login`, the ``CARTA_REFRESH_TOKEN`` environment variable, or :obj:`carta.auth.login_with_password`.
 
     The stored login gives scripts the same access as your controller login; treat it like a password.
 
@@ -1157,7 +1192,7 @@ def login(url, timeout=600, browser_path=None, temporary_profile=False):
     CartaTimeout
         If the login did not finish in time.
     CartaBadSession
-        If Selenium is not installed.
+        On Windows, if websocket-client is not installed.
     CartaBadToken
         If the controller does not accept the new login. It is then not stored.
     """
@@ -1169,15 +1204,13 @@ def _browser_login(url, timeout, browser_path, finished=None, temporary_profile=
 
     *finished* is an event which ends the wait when it is set. *on_start* is called just before Chrome opens, after everything which can be checked beforehand has been checked.
     """
-    from .browser import _require_selenium
-
     key = _controller_url(url)
     _validate_timeout(timeout)
     if not _has_display():
         raise CartaLoginFailed(_no_display_message(key))
-    # On Windows, the login is read with websocket-client, which the browser extra installs, so check before the user
-    # signs in.
-    _require_selenium()
+    if sys.platform == "win32":
+        # The login is read with websocket-client, so check for it before the user signs in.
+        _websocket_module()
     chrome = _find_chrome(browser_path)
     parsed = urllib.parse.urlsplit(key)
     host = (parsed.hostname or "").lower()
@@ -1196,8 +1229,8 @@ def _browser_login(url, timeout, browser_path, finished=None, temporary_profile=
             ended_by, cookie = _wait_for_login(devtools, host, path, timeout, finished)
         finally:
             _stop_chrome(devtools)
-        if cookie is None and ended_by == "closed":
-            # The user closed Chrome, which wrote its cookies to the profile when it closed.
+        if cookie is None and ended_by in ("closed", "finished"):
+            # Chrome has closed and written its cookies to the profile, which has the login if DevTools missed it.
             cookie = _read_profile_cookie(profile_dir, host, path, chrome)
     finally:
         if temporary_profile:
