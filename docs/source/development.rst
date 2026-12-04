@@ -24,7 +24,7 @@ scripts often meet, such as a cube without a rest frequency or without a
 spectral axis, a single channel, four polarizations, a spectral axis which is
 not the third axis, and a second cube for spectral matching
 (``tests/live/data.py``). They cover opening images, channels by index,
-velocity and frequency, spectral matching, channel maps, moment and PV images, region statistics, spectral and spatial profiles, histograms, the
+velocity and frequency, spectral matching, channel maps, moment and PV images, region statistics, spectral and spatial profiles, histograms, pixel values, the
 rest frequency, the angular sizes of regions, exporting the view, alerts, workspaces and screenshots. They are skipped unless ``CARTA_LIVE_BACKEND`` is set, so
 ``uv run pytest`` and the CI do not run them. Run them before submitting a
 change which depends on how the frontend or backend behaves:

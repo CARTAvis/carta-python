@@ -31,6 +31,7 @@ from .util import (
     none_if_null,
     sub_values,
     BasePathMixin,
+    CartaBadResponse,
     CartaScriptingException,
     CartaValidationFailed,
     Point as Pt,
@@ -80,7 +81,14 @@ from .wcs_overlay import ImageWCSOverlay
 from . import scale_bar as _scale_bar
 from .region import Region, RegionSet
 from .jobs import ScriptingJob, _scripting_job_id, finish
-from .results import Histogram, RegionStatistics, SpatialProfile, SpectralProfile, _polarization_name
+from .results import (
+    Histogram,
+    PixelValue,
+    RegionStatistics,
+    SpatialProfile,
+    SpectralProfile,
+    _polarization_name,
+)
 from .generation import MomentImages, PvImages
 
 if TYPE_CHECKING:
@@ -1953,6 +1961,62 @@ class Image(View, BasePathMixin):
             delete_when_done=True,
         )
         return finish(job, wait, timeout)
+
+    @validate(Number(min=0, step=1), Number(min=0, step=1), NoneOr(Constant(Polarization)), NoneOr(Number.POSITIVE))
+    def pixel_value(
+        self, x: int, y: int, *, polarization: Polarization | None = None, timeout: float | None = None
+    ) -> PixelValue:
+        """Read the value of one pixel, in the channel which the image shows.
+
+        The value is read as the statistics of a rectangle region of one pixel, which is deleted afterwards, so the cursor and the profiles of the GUI are not changed. The region is shown in the GUI while the value is read. To read many pixels, read the image file with astropy instead, or save a generated image first with :obj:`carta.image.Image.save`.
+
+        Parameters
+        ----------
+        x : {0}
+            The x coordinate of the pixel.
+        y : {1}
+            The y coordinate of the pixel.
+        polarization : {2}
+            The polarization. The default is the polarization which the image shows.
+        timeout : {3}
+            The longest time to wait, in seconds. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.results.PixelValue`
+            The value, with its unit.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the pixel is outside the image.
+        CartaBadResponse
+            If the region does not cover exactly one pixel.
+        CartaJobTimeout
+            If the value is not ready after *timeout* seconds.
+        """
+        if x >= self.width or y >= self.height:
+            raise CartaValidationFailed(
+                f"The pixel ({x}, {y}) is outside the image of {self.width} x {self.height} pixels."
+            )
+        region = self.regions.add_rectangle((x, y), (1, 1))
+        try:
+            stats = self.statistics(region, polarization=polarization, timeout=timeout)
+        finally:
+            region.delete()
+        if stats[Statistic.NUM_PIXELS] != 1:
+            raise CartaBadResponse(
+                f"The region of the pixel ({x}, {y}) covers {stats[Statistic.NUM_PIXELS]} pixels instead of one."
+            )
+        return PixelValue(
+            image_id=self.image_id,
+            x=x,
+            y=y,
+            channel=stats.channel,
+            polarization=stats.polarization,
+            value=stats[Statistic.MEAN],
+            unit=stats.units.get(Statistic.MEAN, ""),
+        )
 
     # CLOSE
 
