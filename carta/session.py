@@ -75,6 +75,7 @@ from .version import (
 from .wcs_overlay import SessionWCSOverlay
 from .export import ExportResult, _check_output_directory, pixels_from_cm, png_size, png_with_dpi
 from .raster import SessionRaster
+from .channel_map import ChannelMap
 from .preferences import Preferences
 
 
@@ -163,6 +164,8 @@ class Session:
         Sub-object with functions related to the WCS overlay.
     raster : :obj:`carta.raster.SessionRaster`
         Sub-object with functions related to the global raster image settings.
+    channel_map : :obj:`carta.channel_map.ChannelMap`
+        Sub-object with functions related to the channel map view.
     default_timeout : number
         The time in seconds that a request to the frontend may take when no ``timeout`` is given to the call. The default is 10 seconds.
     """
@@ -180,6 +183,7 @@ class Session:
         # Sub-objects grouping related functions
         self.wcs = SessionWCSOverlay(self)
         self.raster = SessionRaster(self)
+        self.channel_map = ChannelMap(self)
 
     def _attach_resources(self, browser=None, backend=None):
         self._browser = browser
@@ -1472,7 +1476,7 @@ class Session:
 
         Unlike the properties, the references and the active view are given by IDs: ``"spatial_reference"``, ``"spectral_reference"`` and ``"raster_scaling_reference"`` are image IDs or ``None``, and ``"active_view"`` is ``None`` or a dictionary with one key, ``"image_id"``, ``"color_blending_id"`` or ``"pv_preview_id"`` (a PV preview, which has no wrapper object).
 
-        The current directory is left out, because reading it changes the file list in the frontend's file browser; use :obj:`carta.session.Session.pwd`. The WCS overlay and pixel grid settings are also left out.
+        The current directory is left out, because reading it changes the file list in the frontend's file browser; use :obj:`carta.session.Session.pwd`. The WCS overlay, pixel grid and channel map settings are also left out.
 
         This reads the summary, or the details of all the images, in three requests, and two more for each color blending with *details*. A view which is opened or closed between the requests can give a ``"view_index"`` of ``None``, or a :obj:`carta.util.CartaBadID` error for a color blending.
 

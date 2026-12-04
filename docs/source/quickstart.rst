@@ -669,6 +669,31 @@ Manipulate properties of the color blending object and the underlying layers:
     Replacing the base layer first enables spatial matching for the new image
     and then makes it the spatial reference.
 
+Making a channel map
+--------------------
+
+The channel map shows consecutive channels of the first visible image in a grid. ``session.channel_map`` sets the first channel, the size of the grid and the labels of the channels, and ``session.export_png`` saves the whole grid:
+
+.. code-block:: python
+
+    from carta.constants import PaletteColor
+
+    img = session.open_image("data/fits/cube.fits")
+    cm = session.channel_map
+    cm.enable()
+    cm.set_grid(columns=4, rows=3)
+    # start at a channel index, or at the channel nearest to a velocity or frequency
+    cm.set_start_channel(velocity="-2 km/s")
+    print(cm.channels)  # the channels which are shown
+
+    # label each channel with its velocity, in white
+    cm.set_labels(velocity=True)
+    cm.set_label_color(PaletteColor.WHITE)
+    cm.set_label_font_size(16)
+
+    session.export_png("channel_map.png")
+    cm.disable()
+
 Saving or displaying an image
 -----------------------------
 

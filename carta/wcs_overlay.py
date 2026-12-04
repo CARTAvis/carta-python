@@ -28,6 +28,20 @@ from .validation import (
 )
 
 
+def _font(font_id):
+    """The font family and style of a font index of the frontend's font list.
+
+    The list has four styles of each family, in the order of :obj:`carta.constants.FontStyle`.
+    """
+    font_family, font_style = divmod(font_id, 4)
+    return FontFamily(font_family), FontStyle(font_style)
+
+
+def _font_id(font_family, font_style):
+    """The index in the frontend's font list of a font family and style."""
+    return 4 * font_family + font_style
+
+
 class SessionWCSOverlay(BasePathMixin):
     """Utility object for collecting functions related to the global WCS overlay settings for the session. Most functions are additionally grouped in subcomponents, which can be accessed directly by name or looked up in a mapping by `carta.constants.Overlay` enum.
 
@@ -287,14 +301,7 @@ class HasFont:
         member of :obj:`carta.constants.FontStyle`
             The font style.
         """
-        font_id = self.get_value("font")
-        # Special fix for broken pattern in frontend
-        if font_id == 9:
-            font_id = 10
-        elif font_id == 10:
-            font_id = 9
-        font_family, font_style = divmod(font_id, 4)
-        return FontFamily(font_family), FontStyle(font_style)
+        return _font(self.get_value("font"))
 
     @property
     def font_size(self):
@@ -324,13 +331,7 @@ class HasFont:
             font_family = current_family
         if font_style is None:
             font_style = current_style
-        font_id = 4 * font_family + font_style
-        # Special fix for broken pattern in frontend
-        if font_id == 9:
-            font_id = 10
-        elif font_id == 10:
-            font_id = 9
-        self.call_action("setFont", font_id)
+        self.call_action("setFont", _font_id(font_family, font_style))
 
     @validate(Number())
     def set_font_size(self, font_size):

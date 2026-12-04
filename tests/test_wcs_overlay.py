@@ -225,13 +225,13 @@ def test_set_font_arial(overlay, component_call_action, comp_enum):
     comp = overlay.get(comp_enum)
     comp_call_action = component_call_action(comp_enum)
     comp.set_font(FF.ARIAL, FS.BOLD)
-    comp_call_action.assert_called_with("setFont", 9)
+    comp_call_action.assert_called_with("setFont", 10)
 
 
 @pytest.mark.parametrize("comp_enum", [O.TITLE, O.NUMBERS, O.LABELS])
 def test_font_arial(overlay, component_get_value, comp_enum):
     comp = overlay.get(comp_enum)
-    comp_get_value = component_get_value(comp_enum, 9)
+    comp_get_value = component_get_value(comp_enum, 10)
     family, style = comp.font
     comp_get_value.assert_called_with("font")
     assert family is FF.ARIAL
@@ -731,7 +731,7 @@ def test_colorbar_set_numbers_properties(mocker, overlay, component_call_action)
             mocker.call("setNumberColor", PC.ROSE),
             mocker.call("setNumberCustomColor", True),
             mocker.call("setNumberCustomColor", False),
-            mocker.call("setNumberFont", 9),
+            mocker.call("setNumberFont", 10),
             mocker.call("setNumberFontSize", 20),
             mocker.call("setNumberRotation", 90),
         ]
@@ -740,7 +740,7 @@ def test_colorbar_set_numbers_properties(mocker, overlay, component_call_action)
 
 def test_colorbar_get_numbers_properties(mocker, overlay, component_get_value):
     colorbar_get_value = component_get_value(O.COLORBAR)
-    colorbar_get_value.side_effect = [True, 3, True, "auto-rose", True, 9, 20, 90]
+    colorbar_get_value.side_effect = [True, 3, True, "auto-rose", True, 10, 20, 90]
 
     visible = overlay.colorbar.numbers.visible
     precision = overlay.colorbar.numbers.precision
@@ -793,7 +793,7 @@ def test_colorbar_set_label_properties(mocker, overlay, component_call_action):
             mocker.call("setLabelCustomColor", True),
             mocker.call("setLabelCustomColor", False),
             mocker.call("setLabelCustomText", False),
-            mocker.call("setLabelFont", 9),
+            mocker.call("setLabelFont", 10),
             mocker.call("setLabelFontSize", 20),
             mocker.call("setLabelRotation", 90),
         ]
@@ -802,7 +802,7 @@ def test_colorbar_set_label_properties(mocker, overlay, component_call_action):
 
 def test_colorbar_get_label_properties(mocker, overlay, component_get_value):
     colorbar_get_value = component_get_value(O.COLORBAR)
-    colorbar_get_value.side_effect = [True, "auto-rose", True, True, 9, 20, 90]
+    colorbar_get_value.side_effect = [True, "auto-rose", True, True, 10, 20, 90]
 
     visible = overlay.colorbar.label.visible
     color = overlay.colorbar.label.color
