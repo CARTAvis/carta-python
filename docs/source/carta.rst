@@ -45,6 +45,10 @@ of values. The docstring of each parameter gives the details.
     :obj:`carta.units.WorldValue`, or an astropy angle.
 ``WorldPointValue``
     A pair of ``WorldCoordinateValue`` values, or an astropy ``SkyCoord``.
+``CoordinatePointValue``
+    A pair of ``CoordinateValue`` values, or an astropy ``SkyCoord``.
+``SizePointValue``
+    A pair of ``PixelOrAngleValue`` values.
 ``PixelOrAngleValue``
     A size in pixels (a number), a string with an angular size unit such as
     ``"2arcsec"``, or an astropy angle.

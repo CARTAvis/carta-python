@@ -3,6 +3,12 @@
 Region and annotation objects should not be instantiated directly, and should only be created through methods on the :obj:`carta.region.RegionSet` object.
 """
 
+from __future__ import annotations
+
+import builtins
+from collections.abc import Collection, Mapping
+from typing import Any, TYPE_CHECKING
+
 import posixpath
 import math
 
@@ -47,6 +53,18 @@ from .validation import (
 )
 from .units import ANGLE, AngularSize, angular_size_arcsec
 
+if TYPE_CHECKING:
+    from ._typing import (
+        CoordinatePointValue,
+        PhysicalValue,
+        PixelOrAngleValue,
+        SizePointValue,
+        WorldPointValue,
+    )
+    from .image import Image
+    from .units import WorldValue
+
+
 # This member exists to match the frontend contract, but adding it through
 # the wrapper is not supported yet.
 UNSUPPORTED_REGION_TYPES = (RegionType.ANNULUS,)
@@ -77,13 +95,13 @@ class RegionSet(BasePathMixin):
         The session object associated with this region set.
     """
 
-    def __init__(self, image):
+    def __init__(self, image: Image) -> None:
         self.image = image
         self.session = image.session
         self._base_path = f"{image._base_path}.regionSet"
 
     @validate(NoneOr(Boolean()))
-    def list(self, ignore_cursor=True):
+    def list(self, ignore_cursor: bool | None = True) -> builtins.list[Region]:
         """Return the list of regions associated with this image.
 
         Parameters
@@ -101,7 +119,7 @@ class RegionSet(BasePathMixin):
         return Region.from_list(self, region_list)
 
     @validate(Number())
-    def get(self, region_id):
+    def get(self, region_id: int) -> Region:
         """Return the region with the given region ID.
 
         Parameters
@@ -126,7 +144,7 @@ class RegionSet(BasePathMixin):
         return Region.existing(region_type, self, region_id)
 
     @validate(String())
-    def import_from(self, path):
+    def import_from(self, path: str) -> None:
         """Import regions into this image from a file.
 
         Parameters
@@ -151,7 +169,13 @@ class RegionSet(BasePathMixin):
         self.session.call_action("importRegion", directory, file_name, file_type, self.image._frame)
 
     @validate(String(), Constant(CoordinateType), OneOf(FileType.CRTF, FileType.DS9_REG), NoneOr(IterableOf(Number())))
-    def export_to(self, path, coordinate_type=CoordinateType.WORLD, file_type=FileType.CRTF, region_ids=None):
+    def export_to(
+        self,
+        path: str,
+        coordinate_type: CoordinateType = CoordinateType.WORLD,
+        file_type: FileType = FileType.CRTF,
+        region_ids: Collection[int] | None = None,
+    ) -> None:
         """Export regions from this image into a file.
 
         Parameters
@@ -181,7 +205,13 @@ class RegionSet(BasePathMixin):
         PhysicalQuantity(ANGLE),
         String(),
     )
-    def add_region(self, region_type, points, rotation=0, name=""):
+    def add_region(
+        self,
+        region_type: RegionType,
+        points: Collection[tuple[float, float]],
+        rotation: PhysicalValue = 0,
+        name: str = "",
+    ) -> Region:
         """Add a new region or annotation to this image.
 
         This is a generic low-level function. Also see the higher-level functions for adding regions of specific types, such as :obj:`carta.region.RegionSet.add_point`.
@@ -248,7 +278,7 @@ class RegionSet(BasePathMixin):
         return self.image.from_angular_size_points(points)
 
     @validate(Point.CoordinatePoint(), Boolean(), String())
-    def add_point(self, center, annotation=False, name=""):
+    def add_point(self, center: CoordinatePointValue, annotation: bool = False, name: str = "") -> Region:
         """Add a new point region or point annotation to this image.
 
         Parameters
@@ -270,7 +300,14 @@ class RegionSet(BasePathMixin):
         return self.add_region(region_type, [center], name=name)
 
     @validate(Point.CoordinatePoint(), Point.SizePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
-    def add_rectangle(self, center, size, rotation=0, annotation=False, name=""):
+    def add_rectangle(
+        self,
+        center: CoordinatePointValue,
+        size: SizePointValue,
+        rotation: PhysicalValue = 0,
+        annotation: bool = False,
+        name: str = "",
+    ) -> RectangularRegion:
         """Add a new rectangular region or rectangular annotation to this image with the center point and size provided.
 
         Parameters
@@ -297,7 +334,14 @@ class RegionSet(BasePathMixin):
         return self.add_region(region_type, [center, size], rotation, name)
 
     @validate(Point.CoordinatePoint(), Point.CoordinatePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
-    def add_rectangle_from_corners(self, bottom_left, top_right, rotation=0, annotation=False, name=""):
+    def add_rectangle_from_corners(
+        self,
+        bottom_left: CoordinatePointValue,
+        top_right: CoordinatePointValue,
+        rotation: PhysicalValue = 0,
+        annotation: bool = False,
+        name: str = "",
+    ) -> RectangularRegion:
         """Add a new rectangular region or rectangular annotation to this image with the bottom-left and top-right corners provided.
 
         Parameters
@@ -324,7 +368,14 @@ class RegionSet(BasePathMixin):
         return self.add_rectangle(center, size, rotation, annotation, name)
 
     @validate(Point.CoordinatePoint(), Point.SizePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
-    def add_ellipse(self, center, semi_axes, rotation=0, annotation=False, name=""):
+    def add_ellipse(
+        self,
+        center: CoordinatePointValue,
+        semi_axes: SizePointValue,
+        rotation: PhysicalValue = 0,
+        annotation: bool = False,
+        name: str = "",
+    ) -> EllipticalRegion:
         """Add a new elliptical region or elliptical annotation to this image with the center point and semi-axes provided.
 
         Parameters
@@ -352,7 +403,14 @@ class RegionSet(BasePathMixin):
         return self.add_region(region_type, [center, semi_axes], rotation, name)
 
     @validate(Point.CoordinatePoint(), Point.SizePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
-    def add_ellipse_from_size(self, center, size, rotation=0, annotation=False, name=""):
+    def add_ellipse_from_size(
+        self,
+        center: CoordinatePointValue,
+        size: SizePointValue,
+        rotation: PhysicalValue = 0,
+        annotation: bool = False,
+        name: str = "",
+    ) -> EllipticalRegion:
         """Add a new elliptical region or elliptical annotation to this image with the center point and size provided.
 
         The width and height will be used to calculate the semi-axes: the north-south semi-axis is equal to half of the height, and the east-west semi-axis is equal to half of the width.
@@ -381,7 +439,14 @@ class RegionSet(BasePathMixin):
         return self.add_ellipse(center, semi_axes, rotation, annotation, name)
 
     @validate(Point.CoordinatePoint(), Point.CoordinatePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
-    def add_ellipse_from_corners(self, bottom_left, top_right, rotation=0, annotation=False, name=""):
+    def add_ellipse_from_corners(
+        self,
+        bottom_left: CoordinatePointValue,
+        top_right: CoordinatePointValue,
+        rotation: PhysicalValue = 0,
+        annotation: bool = False,
+        name: str = "",
+    ) -> EllipticalRegion:
         """Add a new elliptical region or elliptical annotation to this image with the bottom-left and top-right corners provided.
 
         Parameters
@@ -410,7 +475,12 @@ class RegionSet(BasePathMixin):
     @validate(
         Union(IterableOf(Point.NumericPoint(), 3), IterableOf(Point.WorldCoordinatePoint(), 3)), Boolean(), String()
     )
-    def add_polygon(self, points, annotation=False, name=""):
+    def add_polygon(
+        self,
+        points: Collection[tuple[float, float]] | Collection[WorldPointValue],
+        annotation: bool = False,
+        name: str = "",
+    ) -> PolygonRegion:
         """Add a new polygonal region or polygonal annotation to this image.
 
         Parameters
@@ -432,7 +502,9 @@ class RegionSet(BasePathMixin):
         return self.add_region(region_type, points, name=name)
 
     @validate(Point.CoordinatePoint(), Point.CoordinatePoint(), Boolean(), String())
-    def add_line(self, start, end, annotation=False, name=""):
+    def add_line(
+        self, start: CoordinatePointValue, end: CoordinatePointValue, annotation: bool = False, name: str = ""
+    ) -> LineRegion:
         """Add a new line region or line annotation to this image.
 
         Parameters
@@ -459,7 +531,12 @@ class RegionSet(BasePathMixin):
     @validate(
         Union(IterableOf(Point.NumericPoint(), 3), IterableOf(Point.WorldCoordinatePoint(), 3)), Boolean(), String()
     )
-    def add_polyline(self, points, annotation=False, name=""):
+    def add_polyline(
+        self,
+        points: Collection[tuple[float, float]] | Collection[WorldPointValue],
+        annotation: bool = False,
+        name: str = "",
+    ) -> PolylineRegion:
         """Add a new polyline region or polyline annotation to this image.
 
         Parameters
@@ -481,7 +558,7 @@ class RegionSet(BasePathMixin):
         return self.add_region(region_type, points, name=name)
 
     @validate(Point.CoordinatePoint(), Point.CoordinatePoint(), String())
-    def add_vector(self, start, end, name=""):
+    def add_vector(self, start: CoordinatePointValue, end: CoordinatePointValue, name: str = "") -> VectorAnnotation:
         """Add a new vector annotation to this image.
 
         Parameters
@@ -503,7 +580,9 @@ class RegionSet(BasePathMixin):
         return self.add_region(RegionType.ANNVECTOR, [start, end], name=name)
 
     @validate(Point.CoordinatePoint(), Point.SizePoint(), String(), PhysicalQuantity(ANGLE), String())
-    def add_text(self, center, size, text, rotation=0, name=""):
+    def add_text(
+        self, center: CoordinatePointValue, size: SizePointValue, text: str, rotation: PhysicalValue = 0, name: str = ""
+    ) -> TextAnnotation:
         """Add a new text annotation to this image.
 
         Parameters
@@ -531,7 +610,7 @@ class RegionSet(BasePathMixin):
         return region
 
     @validate(Point.CoordinatePoint(), Number(), String())
-    def add_compass(self, center, length, name=""):
+    def add_compass(self, center: CoordinatePointValue, length: float, name: str = "") -> CompassAnnotation:
         """Add a new compass annotation to this image.
 
         Parameters
@@ -552,7 +631,7 @@ class RegionSet(BasePathMixin):
         return self.add_region(RegionType.ANNCOMPASS, [center, (length, length)], name=name)
 
     @validate(Point.CoordinatePoint(), Point.CoordinatePoint(), String())
-    def add_ruler(self, start, end, name=""):
+    def add_ruler(self, start: CoordinatePointValue, end: CoordinatePointValue, name: str = "") -> RulerAnnotation:
         """Add a new ruler annotation to this image.
 
         Parameters
@@ -573,7 +652,7 @@ class RegionSet(BasePathMixin):
         [end] = self._from_world_coordinates([end])  # Parsed separately in case they are mismatched
         return self.add_region(RegionType.ANNRULER, [start, end], name=name)
 
-    def clear(self):
+    def clear(self) -> None:
         """Delete all regions except for the cursor region."""
         for region in self.list():
             region.delete()
@@ -614,7 +693,7 @@ class Region(BasePathMixin):
         for t in cls.REGION_TYPES:
             Region.CUSTOM_CLASS[t] = cls
 
-    def __init__(self, region_set, region_id):
+    def __init__(self, region_set: RegionSet, region_id: int) -> None:
         self.region_set = region_set
         self.session = region_set.session
         self.region_id = region_id
@@ -630,7 +709,7 @@ class Region(BasePathMixin):
 
     @classmethod
     @validate(Constant(RegionType))
-    def region_class(cls, region_type):
+    def region_class(cls, region_type: RegionType) -> type[Region]:
         """The region class associated for this type.
 
         Not every type maps to a specific class; some types have no specific functionality and use the default :obj:`carta.region.Region` class.
@@ -650,7 +729,7 @@ class Region(BasePathMixin):
 
     @classmethod
     @validate(Constant(RegionType), InstanceOf(RegionSet), Number())
-    def existing(cls, region_type, region_set, region_id):
+    def existing(cls, region_type: RegionType, region_set: RegionSet, region_id: int) -> Region:
         """Create a region object corresponding to an existing region.
 
         This is an internal helper method which should not be used directly.
@@ -679,7 +758,14 @@ class Region(BasePathMixin):
         Number(),
         String(),
     )
-    def new(cls, region_set, region_type, points, rotation=0, name=""):
+    def new(
+        cls,
+        region_set: RegionSet,
+        region_type: RegionType,
+        points: Collection[tuple[float, float]],
+        rotation: float = 0,
+        name: str = "",
+    ) -> Region:
         """Create a new region.
 
         This is an internal helper method which should not be used directly.
@@ -711,7 +797,7 @@ class Region(BasePathMixin):
 
     @classmethod
     @validate(InstanceOf(RegionSet), IterableOf(MapOf(String(), Number(), required_keys={"type", "id"})))
-    def from_list(cls, region_set, region_list):
+    def from_list(cls, region_set: RegionSet, region_list: Collection[Mapping[str, Any]]) -> list[Region]:
         """Create region objects corresponding to a list of existing regions in a single region set.
 
         This is an internal helper method which should not be used directly.
@@ -734,7 +820,7 @@ class Region(BasePathMixin):
 
     @property
     @cached
-    def region_type(self):
+    def region_type(self) -> RegionType:
         """The region type.
 
         Returns
@@ -745,7 +831,7 @@ class Region(BasePathMixin):
         return RegionType(self.get_value("regionType"))
 
     @property
-    def center(self):
+    def center(self) -> tuple[float, float]:
         """The center position, in image coordinates.
 
         Returns
@@ -758,7 +844,7 @@ class Region(BasePathMixin):
         return Pt(**self.get_value("center")).as_tuple()
 
     @property
-    def wcs_center(self):
+    def wcs_center(self) -> tuple[WorldValue, WorldValue]:
         """The center position, in world coordinates.
 
         Returns
@@ -772,7 +858,7 @@ class Region(BasePathMixin):
         return center
 
     @property
-    def control_points(self):
+    def control_points(self) -> list[tuple[float, float]]:
         """The control points.
 
         Returns
@@ -783,7 +869,7 @@ class Region(BasePathMixin):
         return [Pt(**p).as_tuple() for p in self.get_value("controlPoints")]
 
     @property
-    def name(self):
+    def name(self) -> str:
         """The name.
 
         Returns
@@ -794,7 +880,7 @@ class Region(BasePathMixin):
         return self.get_value("name")
 
     @property
-    def color(self):
+    def color(self) -> str:
         """The color.
 
         Returns
@@ -807,7 +893,7 @@ class Region(BasePathMixin):
     # SET PROPERTIES
 
     @validate(Point.CoordinatePoint())
-    def set_center(self, center):
+    def set_center(self, center: CoordinatePointValue) -> None:
         """Set the center position.
 
         Both image and world coordinates are accepted, but both values must match.
@@ -821,7 +907,7 @@ class Region(BasePathMixin):
         self.call_action("setCenter", Pt(*center))
 
     @validate(Point.SizePoint())
-    def translate(self, delta):
+    def translate(self, delta: SizePointValue) -> None:
         """Translate the region by the measurement provided.
 
         Both pixel and angular measurements are accepted, but both values must match.
@@ -836,7 +922,7 @@ class Region(BasePathMixin):
         self.set_center((cx + dx, cy + dy))
 
     @validate(Number(), Point.NumericPoint())
-    def set_control_point(self, index, point):
+    def set_control_point(self, index: int, point: tuple[float, float]) -> None:
         """Update the value of a single control point.
 
         Parameters
@@ -849,7 +935,7 @@ class Region(BasePathMixin):
         self.call_action("setControlPoint", index, Pt(*point))
 
     @validate(IterableOf(Point.NumericPoint()))
-    def set_control_points(self, points):
+    def set_control_points(self, points: Collection[tuple[float, float]]) -> None:
         """Update all the control points.
 
         Parameters
@@ -860,7 +946,7 @@ class Region(BasePathMixin):
         self.call_action("setControlPoints", [Pt(*p) for p in points])
 
     @validate(String())
-    def set_name(self, name):
+    def set_name(self, name: str) -> None:
         """Set the name.
 
         Parameters
@@ -871,7 +957,7 @@ class Region(BasePathMixin):
         self.call_action("setName", name)
 
     @validate(Color())
-    def set_color(self, color):
+    def set_color(self, color: str) -> None:
         """Set the color.
 
         Parameters
@@ -881,22 +967,24 @@ class Region(BasePathMixin):
         """
         self.call_action("setColor", color)
 
-    def lock(self):
+    def lock(self) -> None:
         """Lock this region."""
         self.call_action("setLocked", True)
 
-    def unlock(self):
+    def unlock(self) -> None:
         """Unlock this region."""
         self.call_action("setLocked", False)
 
-    def focus(self):
+    def focus(self) -> None:
         """Center the image view on this region."""
         self.call_action("focusCenter")
 
     # IMPORT AND EXPORT
 
     @validate(String(), Constant(CoordinateType), OneOf(FileType.CRTF, FileType.DS9_REG))
-    def export_to(self, path, coordinate_type=CoordinateType.WORLD, file_type=FileType.CRTF):
+    def export_to(
+        self, path: str, coordinate_type: CoordinateType = CoordinateType.WORLD, file_type: FileType = FileType.CRTF
+    ) -> None:
         """Export this region into a file.
 
         Parameters
@@ -910,7 +998,7 @@ class Region(BasePathMixin):
         """
         self.region_set.export_to(path, coordinate_type, file_type, [self.region_id])
 
-    def delete(self):
+    def delete(self) -> None:
         """Delete this region."""
         self.region_set.call_action("deleteRegion", self._region)
 
@@ -924,7 +1012,7 @@ class HasSizeMixin:
     # GET PROPERTIES
 
     @property
-    def size(self):
+    def size(self) -> tuple[float, float]:
         """The size, in pixels.
 
         Returns
@@ -938,7 +1026,7 @@ class HasSizeMixin:
         return Pt(**size).as_tuple()
 
     @property
-    def wcs_size(self):
+    def wcs_size(self) -> tuple[str, str]:
         """The size, in angular size units.
 
         Returns
@@ -952,7 +1040,7 @@ class HasSizeMixin:
         return (f'{size["x"]}"', f'{size["y"]}"')
 
     @property
-    def line_width(self):
+    def line_width(self) -> float:
         """The line width.
 
         Returns
@@ -963,7 +1051,7 @@ class HasSizeMixin:
         return self.get_value("lineWidth")
 
     @property
-    def dash_length(self):
+    def dash_length(self) -> float:
         """The dash length.
 
         Returns
@@ -976,7 +1064,7 @@ class HasSizeMixin:
     # SET PROPERTIES
 
     @validate(Point.SizePoint())
-    def set_size(self, size):
+    def set_size(self, size: SizePointValue) -> None:
         """Set the size.
 
         Both pixel and angular sizes are accepted, but both values must match.
@@ -992,7 +1080,7 @@ class HasSizeMixin:
         self.call_action("setSize", Pt(abs(w), abs(h)))
 
     @validate(Number())
-    def scale(self, factor):
+    def scale(self, factor: float) -> None:
         """Scale by the factor provided.
 
         The sign will be ignored; only the magnitude of the value will be used.
@@ -1007,7 +1095,7 @@ class HasSizeMixin:
 
     @requires_any_argument()
     @validate(*all_optional(Number(), Number()))
-    def set_line_style(self, line_width=None, dash_length=None):
+    def set_line_style(self, line_width: float | None = None, dash_length: float | None = None) -> None:
         """Set the line style.
 
         All parameters are optional. Omitted properties will be left unmodified.
@@ -1033,7 +1121,7 @@ class HasRotationMixin:
     # GET PROPERTIES
 
     @property
-    def rotation(self):
+    def rotation(self) -> float:
         """The rotation, in degrees.
 
         Returns
@@ -1046,7 +1134,7 @@ class HasRotationMixin:
     # SET PROPERTIES
 
     @validate(PhysicalQuantity(ANGLE))
-    def set_rotation(self, angle):
+    def set_rotation(self, angle: PhysicalValue) -> None:
         """Set the rotation.
 
         Parameters
@@ -1057,7 +1145,7 @@ class HasRotationMixin:
         self.call_action("setRotation", ANGLE.value_in_unit(angle))
 
     @validate(PhysicalQuantity(ANGLE))
-    def rotate(self, rotation):
+    def rotate(self, rotation: PhysicalValue) -> None:
         """Rotate this region anticlockwise by the angle provided.
 
         The rotation provided will be added to the current rotation of the region.
@@ -1076,7 +1164,7 @@ class HasVerticesMixin:
     # GET PROPERTIES
 
     @property
-    def center(self):
+    def center(self) -> tuple[float, float]:
         """The geometric center, in image coordinates.
 
         This overrides the native behaviour of the frontend (which returns the center point of the region bounding box).
@@ -1092,7 +1180,7 @@ class HasVerticesMixin:
         return (sum(all_vx) / len(all_vx), sum(all_vy) / len(all_vy))
 
     @property
-    def vertices(self):
+    def vertices(self) -> list[tuple[float, float]]:
         """The vertices, in image coordinates.
 
         This is an alias of :obj:`carta.region.Region.control_points`.
@@ -1105,7 +1193,7 @@ class HasVerticesMixin:
         return self.control_points
 
     @property
-    def wcs_vertices(self):
+    def wcs_vertices(self) -> list[tuple[WorldValue, WorldValue]]:
         """The vertices, in world coordinates.
 
         Returns
@@ -1118,7 +1206,7 @@ class HasVerticesMixin:
     # SET PROPERTIES
 
     @validate(Number(), Point.CoordinatePoint())
-    def set_vertex(self, index, point):
+    def set_vertex(self, index: int, point: CoordinatePointValue) -> None:
         """Update the value of a single vertex.
 
         Parameters
@@ -1132,7 +1220,7 @@ class HasVerticesMixin:
         self.set_control_point(index, point)
 
     @validate(Union(IterableOf(Point.NumericPoint(), 3), IterableOf(Point.WorldCoordinatePoint(), 3)))
-    def set_vertices(self, points):
+    def set_vertices(self, points: Collection[tuple[float, float]] | Collection[WorldPointValue]) -> None:
         """Update all the vertices.
 
         Both image and world coordinates are accepted, but all values must match.
@@ -1146,7 +1234,7 @@ class HasVerticesMixin:
         self.set_control_points(points)
 
     @validate(Point.SizePoint())
-    def set_size(self, size):
+    def set_size(self, size: SizePointValue) -> None:
         """Set the size.
 
         The size of a polygon or polyline region is computed as the size of its bounding box.
@@ -1174,7 +1262,7 @@ class HasVerticesMixin:
             self.set_vertices(new_vertices)
 
     @validate(Point.CoordinatePoint())
-    def set_center(self, center):
+    def set_center(self, center: CoordinatePointValue) -> None:
         """Set the geometric center.
 
         Each vertex in the region will be translated by the difference between the current geometric center and the position provided, so that the relative positions of the vertices are preserved.
@@ -1192,7 +1280,7 @@ class HasVerticesMixin:
         self.set_vertices(new_vertices)
 
     @validate(PhysicalQuantity(ANGLE))
-    def rotate(self, rotation):
+    def rotate(self, rotation: PhysicalValue) -> None:
         """Rotate this region anticlockwise by the angle provided.
 
         Polygonal and polyline regions do not store a separate rotation property, and cannot be rotated natively. The rotation provided will be applied to each vertex relative to the geometric center of the region.
@@ -1224,7 +1312,7 @@ class HasEndpointsMixin:
     # GET PROPERTIES
 
     @property
-    def endpoints(self):
+    def endpoints(self) -> list[tuple[float, float]]:
         """The endpoints, in image coordinates.
 
         This is an alias of :obj:`carta.region.Region.control_points`.
@@ -1237,7 +1325,7 @@ class HasEndpointsMixin:
         return self.control_points
 
     @property
-    def wcs_endpoints(self):
+    def wcs_endpoints(self) -> list[tuple[WorldValue, WorldValue]]:
         """The endpoints, in world coordinates.
 
         Returns
@@ -1248,7 +1336,7 @@ class HasEndpointsMixin:
         return self.region_set.image.to_world_coordinate_points(self.control_points)
 
     @property
-    def length(self):
+    def length(self) -> float:
         """The Euclidean distance between the endpoints, in pixels.
 
         Returns
@@ -1259,12 +1347,12 @@ class HasEndpointsMixin:
         return math.hypot(*self.size)
 
     @property
-    def wcs_length(self):
+    def wcs_length(self) -> str:
         """The Euclidean distance between the endpoints, in angular size units.
 
         Returns
         -------
-        float
+        string
             The length.
         """
         arcsec_size = [AngularSize.from_string(s).arcsec for s in self.wcs_size]
@@ -1274,7 +1362,7 @@ class HasEndpointsMixin:
 
     @requires_any_argument()
     @validate(*all_optional(Point.CoordinatePoint(), Point.CoordinatePoint()))
-    def set_endpoints(self, start=None, end=None):
+    def set_endpoints(self, start: CoordinatePointValue | None = None, end: CoordinatePointValue | None = None) -> None:
         """Update the endpoints.
 
         Both parameters are optional. If an endpoint is omitted, it will not be modified.
@@ -1296,7 +1384,7 @@ class HasEndpointsMixin:
             self.set_control_point(1, end)
 
     @validate(Size())
-    def set_length(self, length):
+    def set_length(self, length: PixelOrAngleValue) -> None:
         """Update the length.
 
         Parameters
@@ -1318,7 +1406,7 @@ class HasFontMixin:
     # GET PROPERTIES
 
     @property
-    def font_size(self):
+    def font_size(self) -> float:
         """The font size.
 
         Returns
@@ -1329,7 +1417,7 @@ class HasFontMixin:
         return self.get_value("fontSize")
 
     @property
-    def font_style(self):
+    def font_style(self) -> AnnotationFontStyle:
         """The font style.
 
         Returns
@@ -1340,7 +1428,7 @@ class HasFontMixin:
         return AnnotationFontStyle(self.get_value("fontStyle"))
 
     @property
-    def font(self):
+    def font(self) -> AnnotationFont:
         """The font.
 
         Returns
@@ -1354,7 +1442,12 @@ class HasFontMixin:
 
     @requires_any_argument()
     @validate(*all_optional(Constant(AnnotationFont), Number(), Constant(AnnotationFontStyle)))
-    def set_font(self, font=None, font_size=None, font_style=None):
+    def set_font(
+        self,
+        font: AnnotationFont | None = None,
+        font_size: float | None = None,
+        font_style: AnnotationFontStyle | None = None,
+    ) -> None:
         """Set the font properties.
 
         All parameters are optional. Omitted properties will be left unmodified.
@@ -1382,7 +1475,7 @@ class HasPointerMixin:
     # GET PROPERTIES
 
     @property
-    def pointer_width(self):
+    def pointer_width(self) -> float:
         """The pointer width.
 
         Returns
@@ -1393,7 +1486,7 @@ class HasPointerMixin:
         return self.get_value("pointerWidth")
 
     @property
-    def pointer_length(self):
+    def pointer_length(self) -> float:
         """The pointer length.
 
         Returns
@@ -1407,7 +1500,7 @@ class HasPointerMixin:
 
     @requires_any_argument()
     @validate(*all_optional(Number(), Number()))
-    def set_pointer_style(self, pointer_width=None, pointer_length=None):
+    def set_pointer_style(self, pointer_width: float | None = None, pointer_length: float | None = None) -> None:
         """Set the pointer style.
 
         All parameters are optional. Omitted properties will be left unmodified.
@@ -1435,7 +1528,7 @@ class LineRegion(HasEndpointsMixin, HasRotationMixin, HasSizeMixin, Region):
     # CONVERSION
 
     @validate(*all_optional(Boolean(), Number(min=0, interval=Number.EXCLUDE), Boolean()))
-    def as_polyline(self, oversampling=False, density=10, delete=False):
+    def as_polyline(self, oversampling: bool = False, density: float = 10, delete: bool = False) -> PolylineRegion:
         """Create a new polyline region with the same dimensions and style as this line region or annotation.
 
         This function does not delete the original region by default. Also see :obj:`carta.region.LineRegion.to_polyline`.
@@ -1487,7 +1580,7 @@ class LineRegion(HasEndpointsMixin, HasRotationMixin, HasSizeMixin, Region):
         return polyline
 
     @validate(*all_optional(Boolean(), Number(min=0, interval=Number.EXCLUDE), Boolean()))
-    def to_polyline(self, oversampling=False, density=10, delete=True):
+    def to_polyline(self, oversampling: bool = False, density: float = 10, delete: bool = True) -> PolylineRegion:
         """Create a new polyline region with the same dimensions and style as this line region or annotation.
 
         This function is a convenience wrapper around :obj:`carta.region.LineRegion.as_polyline` that deletes the original region by default.
@@ -1558,7 +1651,7 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
     # GET PROPERTIES
 
     @property
-    def corners(self):
+    def corners(self) -> tuple[tuple[float, float], tuple[float, float]]:
         """The corner positions, in image coordinates.
 
         Returns
@@ -1572,7 +1665,7 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
         return ((cx - dx, cy - dy), (cx + dx, cy + dy))
 
     @property
-    def wcs_corners(self):
+    def wcs_corners(self) -> list[tuple[WorldValue, WorldValue]]:
         """The corner positions, in world coordinates.
 
         Returns
@@ -1586,7 +1679,9 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
 
     @requires_any_argument()
     @validate(*all_optional(Point.CoordinatePoint(), Point.CoordinatePoint()))
-    def set_corners(self, bottom_left=None, top_right=None):
+    def set_corners(
+        self, bottom_left: CoordinatePointValue | None = None, top_right: CoordinatePointValue | None = None
+    ) -> None:
         """Update the corner positions.
 
         Both parameters are optional. If a position is omitted, it will not be modified.
@@ -1622,7 +1717,7 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
     # CONVERSION
 
     @validate(*all_optional(Boolean(), Number(min=0, interval=Number.EXCLUDE), Boolean()))
-    def as_polygon(self, oversampling=False, density=10, delete=False):
+    def as_polygon(self, oversampling: bool = False, density: float = 10, delete: bool = False) -> PolygonRegion:
         """Create a new polygonal region with the same dimensions and style as this rectangular region or annotation.
 
         This function does not delete the original region by default. Also see :obj:`carta.region.RectangularRegion.to_polygon`.
@@ -1698,7 +1793,7 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
         return polygon
 
     @validate(*all_optional(Boolean(), Number(min=0, interval=Number.EXCLUDE), Boolean()))
-    def to_polygon(self, oversampling=False, density=10, delete=True):
+    def to_polygon(self, oversampling: bool = False, density: float = 10, delete: bool = True) -> PolygonRegion:
         """Create a new polygonal region with the same dimensions and style as this rectangular region or annotation.
 
         This function is a convenience wrapper around :obj:`carta.region.RectangularRegion.as_polygon` that deletes the original region by default.
@@ -1729,7 +1824,7 @@ class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
     # GET PROPERTIES
 
     @property
-    def semi_axes(self):
+    def semi_axes(self) -> tuple[float, float]:
         """The semi-axes, in pixels.
 
         The north-south semi-axis is equal to half of the height, and the east-west semi-axis is equal to half of the width.
@@ -1744,7 +1839,7 @@ class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
         return super().size
 
     @property
-    def wcs_semi_axes(self):
+    def wcs_semi_axes(self) -> tuple[str, str]:
         """The semi-axes, in angular size units.
 
         The north-south semi-axis is equal to half of the height, and the east-west semi-axis is equal to half of the width.
@@ -1759,7 +1854,7 @@ class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
         return super().wcs_size
 
     @property
-    def size(self):
+    def size(self) -> tuple[float, float]:
         """The size, in pixels.
 
         The width is equal to twice the east-west semi-axis, and the height is equal to twice the north-south semi-axis.
@@ -1775,7 +1870,7 @@ class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
         return (semi_ew * 2, semi_ns * 2)
 
     @property
-    def wcs_size(self):
+    def wcs_size(self) -> tuple[str, str]:
         """The size, in angular size units.
 
         The width is equal to twice the east-west semi-axis, and the height is equal to twice the north-south semi-axis.
@@ -1794,7 +1889,7 @@ class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
     # SET PROPERTIES
 
     @validate(Point.SizePoint())
-    def set_semi_axes(self, semi_axes):
+    def set_semi_axes(self, semi_axes: SizePointValue) -> None:
         """Set the semi-axes.
 
         Both pixel and angular sizes are accepted, but both values must match.
@@ -1808,7 +1903,7 @@ class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
         super().set_size(semi_axes)
 
     @validate(Point.SizePoint())
-    def set_size(self, size):
+    def set_size(self, size: SizePointValue) -> None:
         """Set the size.
 
         The width and height will be used to calculate the semi-axes: the north-south semi-axis is equal to half of the height, and the east-west semi-axis is equal to half of the width.
@@ -1827,7 +1922,7 @@ class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
     # CONVERSION
 
     @validate(*all_optional(Number(min=4), Number(min=0, interval=Number.EXCLUDE), Boolean()))
-    def as_polygon(self, num_vertices=None, density=10, delete=False):
+    def as_polygon(self, num_vertices: int | None = None, density: float = 10, delete: bool = False) -> PolygonRegion:
         """Create a new polygonal region with the same dimensions and style as this elliptical region or annotation, approximating the shape of the ellipse.
 
         This function does not delete the original region by default. Also see :obj:`carta.region.EllipticalRegion.to_polygon`.
@@ -1884,7 +1979,7 @@ class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
         return polygon
 
     @validate(*all_optional(Number(min=4), Number(min=0, interval=Number.EXCLUDE), Boolean()))
-    def to_polygon(self, num_vertices=None, density=10, delete=True):
+    def to_polygon(self, num_vertices: int | None = None, density: float = 10, delete: bool = True) -> PolygonRegion:
         """Create a new polygonal region with the same dimensions and style as this elliptical region or annotation, approximating the shape of the ellipse.
 
         This function is a convenience wrapper around :obj:`carta.region.EllipticalRegion.as_polygon` that deletes the original region by default.
@@ -1918,7 +2013,7 @@ class PointAnnotation(Region):
     # GET PROPERTIES
 
     @property
-    def point_shape(self):
+    def point_shape(self) -> PointShape:
         """The point shape.
 
         Returns
@@ -1929,7 +2024,7 @@ class PointAnnotation(Region):
         return PointShape(self.get_value("pointShape"))
 
     @property
-    def point_width(self):
+    def point_width(self) -> float:
         """The point width.
 
         Returns
@@ -1943,7 +2038,7 @@ class PointAnnotation(Region):
 
     @requires_any_argument()
     @validate(*all_optional(Constant(PointShape), Number()))
-    def set_point_style(self, point_shape=None, point_width=None):
+    def set_point_style(self, point_shape: PointShape | None = None, point_width: float | None = None) -> None:
         """Set the point style.
 
         All parameters are optional. Omitted properties will be left unmodified.
@@ -1971,7 +2066,7 @@ class TextAnnotation(HasFontMixin, HasRotationMixin, HasSizeMixin, Region):
     # GET PROPERTIES
 
     @property
-    def text(self):
+    def text(self) -> str:
         """The text content.
 
         Returns
@@ -1982,7 +2077,7 @@ class TextAnnotation(HasFontMixin, HasRotationMixin, HasSizeMixin, Region):
         return self.get_value("text")
 
     @property
-    def position(self):
+    def position(self) -> TextPosition:
         """The position of the text in this annotation.
 
         Returns
@@ -1995,7 +2090,7 @@ class TextAnnotation(HasFontMixin, HasRotationMixin, HasSizeMixin, Region):
     # SET PROPERTIES
 
     @validate(String())
-    def set_text(self, text):
+    def set_text(self, text: str) -> None:
         """Set the text content.
 
         Parameters
@@ -2006,7 +2101,7 @@ class TextAnnotation(HasFontMixin, HasRotationMixin, HasSizeMixin, Region):
         self.call_action("setText", text)
 
     @validate(Constant(TextPosition))
-    def set_text_position(self, text_position):
+    def set_text_position(self, text_position: TextPosition) -> None:
         """Set the position of the text in this annotation.
 
         Parameters
@@ -2035,7 +2130,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
     # GET PROPERTIES
 
     @property
-    def labels(self):
+    def labels(self) -> tuple[str, str]:
         """The north and east labels.
 
         Returns
@@ -2048,7 +2143,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
         return self.get_value("northLabel"), self.get_value("eastLabel")
 
     @property
-    def point_length(self):
+    def point_length(self) -> float:
         """The length of the compass points, in pixels.
 
         Returns
@@ -2059,7 +2154,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
         return self.get_value("length")
 
     @property
-    def label_offsets(self):
+    def label_offsets(self) -> tuple[tuple[float, float], tuple[float, float]]:
         """The offsets of the north and east labels.
 
         Returns
@@ -2072,7 +2167,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
         return Pt(**self.get_value("northTextOffset")).as_tuple(), Pt(**self.get_value("eastTextOffset")).as_tuple()
 
     @property
-    def arrowheads_visible(self):
+    def arrowheads_visible(self) -> tuple[bool, bool]:
         """The visibility of the north and east arrowheads.
 
         Returns
@@ -2087,7 +2182,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
     # SET PROPERTIES
 
     @validate(Point.SizePoint())
-    def set_size(self, size):
+    def set_size(self, size: SizePointValue) -> None:
         """Set the size.
 
         Both pixel and angular sizes are accepted, but both values must match.
@@ -2106,7 +2201,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
 
     @requires_any_argument()
     @validate(*all_optional(String(), String()))
-    def set_label(self, north_label=None, east_label=None):
+    def set_label(self, north_label: str | None = None, east_label: str | None = None) -> None:
         """Set the north and east labels.
 
         All parameters are optional. Omitted properties will be left unmodified.
@@ -2124,7 +2219,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
             self.call_action("setLabel", east_label, False)
 
     @validate(Size(), NoneOr(Constant(SpatialAxis)))
-    def set_point_length(self, length, spatial_axis=None):
+    def set_point_length(self, length: PixelOrAngleValue, spatial_axis: SpatialAxis | None = None) -> None:
         """Set the length of the compass points.
 
         If the length is provided in angular size units, a spatial axis must also be provided in order for the angular size to be converted to pixels.
@@ -2151,7 +2246,9 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
 
     @requires_any_argument()
     @validate(*all_optional(Point.NumericPoint(), Point.NumericPoint()))
-    def set_label_offset(self, north_offset=None, east_offset=None):
+    def set_label_offset(
+        self, north_offset: tuple[float, float] | None = None, east_offset: tuple[float, float] | None = None
+    ) -> None:
         """Set the north and east label offsets.
 
         All parameters are optional. Omitted properties will be left unmodified.
@@ -2174,7 +2271,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
 
     @requires_any_argument()
     @validate(*all_optional(Boolean(), Boolean()))
-    def set_arrowhead_visible(self, north=None, east=None):
+    def set_arrowhead_visible(self, north: bool | None = None, east: bool | None = None) -> None:
         """Set the north and east arrowhead visibility.
 
         All parameters are optional. Omitted properties will be left unmodified.
@@ -2202,7 +2299,7 @@ class RulerAnnotation(HasFontMixin, HasEndpointsMixin, HasRotationMixin, HasSize
     # GET PROPERTIES
 
     @property
-    def auxiliary_lines_visible(self):
+    def auxiliary_lines_visible(self) -> bool:
         """The visibility of the auxiliary lines.
 
         Returns
@@ -2213,7 +2310,7 @@ class RulerAnnotation(HasFontMixin, HasEndpointsMixin, HasRotationMixin, HasSize
         return self.get_value("isAuxiliaryLineVisible")
 
     @property
-    def auxiliary_lines_dash_length(self):
+    def auxiliary_lines_dash_length(self) -> float:
         """The dash length of the auxiliary lines.
 
         Returns
@@ -2224,7 +2321,7 @@ class RulerAnnotation(HasFontMixin, HasEndpointsMixin, HasRotationMixin, HasSize
         return self.get_value("auxiliaryLineDashLength")
 
     @property
-    def text_offset(self):
+    def text_offset(self) -> tuple[float, float]:
         """The X and Y text offsets.
 
         Returns
@@ -2240,7 +2337,7 @@ class RulerAnnotation(HasFontMixin, HasEndpointsMixin, HasRotationMixin, HasSize
 
     @requires_any_argument()
     @validate(*all_optional(Boolean(), Number()))
-    def set_auxiliary_lines_style(self, visible=None, dash_length=None):
+    def set_auxiliary_lines_style(self, visible: bool | None = None, dash_length: float | None = None) -> None:
         """Set the auxiliary line style.
 
         All parameters are optional. Omitted properties will be left unmodified.
@@ -2259,7 +2356,7 @@ class RulerAnnotation(HasFontMixin, HasEndpointsMixin, HasRotationMixin, HasSize
 
     @requires_any_argument()
     @validate(*all_optional(Number(), Number()))
-    def set_text_offset(self, offset_x=None, offset_y=None):
+    def set_text_offset(self, offset_x: float | None = None, offset_y: float | None = None) -> None:
         """Set the text offset.
 
         All parameters are optional. Omitted properties will be left unmodified.

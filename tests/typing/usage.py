@@ -31,7 +31,10 @@ from carta.image import Image
 from carta.session import Session
 from carta.spectral import SpectralAxis
 from carta.channel_map import ChannelMapLabels
-from carta.region import LineRegion
+from astropy.coordinates import SkyCoord
+
+from carta.region import EllipticalRegion, LineRegion, PolygonRegion, RectangularRegion, Region
+from carta.units import WorldValue
 from carta.scale_bar import ScaleBar
 from carta.wcs_overlay import ImageWCSOverlay, OverlayComponent, Title
 
@@ -104,6 +107,23 @@ assert_type(bar, ScaleBar)
 assert_type(bar.line, LineRegion)
 assert_type(bar.length, str)
 
+# Regions
+rectangle = image.regions.add_rectangle((10, 10), ("2arcsec", "3arcsec"), rotation="30deg")
+assert_type(rectangle, RectangularRegion)
+assert_type(rectangle.wcs_size, tuple[str, str])
+assert_type(rectangle.wcs_center, tuple[WorldValue, WorldValue])
+assert_type(rectangle.as_polygon(), PolygonRegion)
+ellipse = image.regions.add_ellipse(("12h30m00s", "-30d00m00s"), (2, 3), annotation=True)
+assert_type(ellipse, EllipticalRegion)
+assert_type(ellipse.semi_axes, tuple[float, float])
+polygon = image.regions.add_polygon([(1, 1), (5, 1), (3, 4)])
+assert_type(polygon.wcs_vertices, list[tuple[WorldValue, WorldValue]])
+line = image.regions.add_line((1, 1), (5, 5))
+assert_type(line.wcs_length, str)
+assert_type(image.regions.list(), list[Region])
+assert_type(image.to_world_coordinate_points([(1.0, 2.0)], output="strings"), list[tuple[str, str]])
+assert_type(image.to_world_coordinate_points([(1.0, 2.0)], output="skycoord"), list[SkyCoord])
+
 # Color blending
 blending = session.create_color_blending([image, session.open_image("other.fits")])
 assert_type(blending.layers(), list[Layer])
@@ -124,3 +144,5 @@ image.from_world_coordinate_points([(1.0, 2.0)])  # pyright: ignore[reportArgume
 print(Colormap.NOT_A_COLORMAP)  # pyright: ignore[reportAttributeAccessIssue]
 session.wcs.title.set_font(FontStyle.BOLD, FontFamily.ARIAL)  # pyright: ignore[reportArgumentType]
 image.add_scale_bar("10arcsec", corner="middle")  # pyright: ignore[reportArgumentType]
+image.regions.add_rectangle((10, 10), 2)  # pyright: ignore[reportArgumentType]
+image.to_world_coordinate_points([(1.0, 2.0)], output="degrees")  # pyright: ignore[reportCallIssue, reportArgumentType]

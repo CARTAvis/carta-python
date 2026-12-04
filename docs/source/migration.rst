@@ -37,8 +37,8 @@ What's new in 2.0
 * The package has type annotations and a ``py.typed`` marker, so editors can
   show the parameters and return values of the methods of sessions, images,
   color blending images, their raster, contours, vector overlay and WCS
-  overlay, the channel map and scale bars, and type checkers such as mypy and
-  pyright can check scripts which use them. Regions and the other objects
+  overlay, the channel map, scale bars and regions, and type checkers such
+  as mypy and pyright can check scripts which use them. The other objects
   are not annotated yet. A parameter which takes an enum is
   annotated with the enum class, such as ``Colormap``, and a point is
   annotated as a tuple: a type checker reports a string such as
