@@ -96,7 +96,9 @@ What's new in 2.0
   checkers can see them.
 * ``PaletteColor.CERULEAN`` replaces ``PaletteColor.COBALT``, which the
   frontend does not have, so a cobalt WCS overlay element was drawn in its
-  default colour. ``COBALT`` is kept as another name of ``CERULEAN``. The
+  default colour. ``COBALT`` is kept as another name of ``CERULEAN``; the
+  string ``"auto-cobalt"`` is refused, so use ``PaletteColor.CERULEAN`` or
+  ``"auto-cerulean"`` instead. The
   ``rgb_light`` and ``rgb_dark`` values of the palette colours and
   ``session.wcs.palette_to_rgb`` give the colours of the Blueprint version
   which the frontend uses.

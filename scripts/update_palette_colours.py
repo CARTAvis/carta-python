@@ -14,7 +14,10 @@ import pathlib
 import re
 import sys
 
-from carta.constants import PaletteColor
+try:
+    from carta.constants import PaletteColor
+except ImportError:
+    sys.exit("Cannot import carta. Run this script from the carta-python repository with uv run.")
 
 BLUEPRINT_COLOURS = (
     "node_modules/@blueprintjs/colors/src/colors.ts",

@@ -133,3 +133,20 @@ def test_update_palette_colours_refuses_a_missing_colour(tmp_path, monkeypatch):
 
 def test_font_tables_cover_the_enums():
     assert set(check.FONT_FAMILIES) == set(FontFamily) and set(check.FONT_STYLES) == set(FontStyle)
+
+
+def test_a_selectable_colour_which_the_enum_does_not_define(tmp_path):
+    frontend = write_frontend(tmp_path)
+    constants = frontend / "src/utilities/color/constants.ts"
+    constants.write_text(
+        constants.read_text().replace("SelectableColor.Blue,", "SelectableColor.Blue,\n    SelectableColor.Teal,")
+    )
+    with pytest.raises(ValueError, match="has SelectableColor.Teal, which this script cannot find"):
+        check.supported_colors(frontend)
+
+
+def test_loading_the_scripts_leaves_sys_path_and_sys_modules_alone():
+    import sys
+
+    assert not any(path.endswith("scripts") for path in sys.path)
+    assert "update_palette_colours" not in sys.modules

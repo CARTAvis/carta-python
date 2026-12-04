@@ -68,9 +68,6 @@ jobs:
         working-directory: carta-frontend
         run: npm ci --ignore-scripts
 
-      - name: Check palette colours and fonts
-        run: uv run --no-sync scripts/check_frontend_values.py carta-frontend
-
       - name: Build carta-frontend protobuf types
         working-directory: carta-frontend
         run: npm run build-protobuf
@@ -82,3 +79,9 @@ jobs:
       - name: Check carta-python enum manifest
         working-directory: carta-frontend
         run: npm run check-python-enum -- --manifest "$RUNNER_TEMP/carta-python-enum.json"
+
+      # Last, and also when an earlier check failed, so that a change of the Blueprint colours does not hide a
+      # change of the API or the enums.
+      - name: Check palette colours and fonts
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync scripts/check_frontend_values.py carta-frontend

@@ -13,14 +13,27 @@ Usage: uv run scripts/check_frontend_values.py <carta-frontend>
 It prints one line for each difference and exits with status 1 if there is any.
 """
 
+import importlib.util
 import pathlib
 import re
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+try:
+    from carta.constants import DARK_THEME, LIGHT_THEME, FontFamily, FontStyle, PaletteColor
+except ImportError:
+    sys.exit("Cannot import carta. Run this script from the carta-python repository with uv run.")
 
-from carta.constants import DARK_THEME, LIGHT_THEME, FontFamily, FontStyle, PaletteColor  # noqa: E402
-import update_palette_colours  # noqa: E402
+
+def _load_update_palette_colours():
+    """The update_palette_colours script next to this one, loaded without changing sys.path or sys.modules."""
+    path = pathlib.Path(__file__).resolve().with_name("update_palette_colours.py")
+    spec = importlib.util.spec_from_file_location("_update_palette_colours", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+update_palette_colours = _load_update_palette_colours()
 
 SELECTABLE_COLOR_ENUM = "src/enums/color.ts"
 COLOR_CONSTANTS = "src/utilities/color/constants.ts"
@@ -64,7 +77,14 @@ def supported_colors(frontend):
     supported = _block(constants, r"SUPPORTED_COLORS[^=]*=\s*\[(.*?)\]", "SUPPORTED_COLORS")
     if "...SELECTABLE_COLORS" not in supported:
         raise ValueError("SUPPORTED_COLORS does not contain SELECTABLE_COLORS.")
-    colors = [values[name] for name in re.findall(r"SelectableColor\.(\w+)", selectable)]
+    colors = []
+    for name in re.findall(r"SelectableColor\.(\w+)", selectable):
+        if name not in values:
+            raise ValueError(
+                f"SELECTABLE_COLORS in {COLOR_CONSTANTS} has SelectableColor.{name}, "
+                f"which this script cannot find in {SELECTABLE_COLOR_ENUM}."
+            )
+        colors.append(values[name])
     return colors + re.findall(r'"([^"]+)"', supported)
 
 

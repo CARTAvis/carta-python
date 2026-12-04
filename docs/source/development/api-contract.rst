@@ -70,9 +70,10 @@ Palette colours and fonts
 Some frontend values are copied into carta-python and are not enums of the
 frontend, so the enum check does not cover them.
 ``scripts/check_frontend_values.py`` checks them, and the
-``carta-frontend compatibility`` workflow runs it after installing the
-frontend's npm packages. To run it locally against a carta-frontend checkout
-in which ``npm ci`` has been run:
+``carta-frontend compatibility`` workflow runs it after its other checks. To
+run it locally against a carta-frontend checkout in which ``npm ci`` has been
+run, run it from the carta-python repository, so that ``uv run`` uses the
+project's environment:
 
 .. code-block:: shell
 
