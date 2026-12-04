@@ -1,0 +1,327 @@
+"""This module provides the initial values and the results of fitting 2D Gaussians to an image.
+
+:obj:`carta.image.Image.fit_gaussians` takes :obj:`carta.fitting.Gaussian` objects as initial values, and returns a :obj:`carta.fitting.ImageFit`. The result classes should not be instantiated directly.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Collection, Iterator
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from .results import _polarization, _read
+from .units import ANGLE
+from .util import CartaValidationFailed
+from .validation import PhysicalQuantity
+
+if TYPE_CHECKING:
+    from .constants import Polarization
+    from .image import Image
+    from .units import PhysicalValue
+
+SOLVERS = ("Cholesky", "QR", "SVD")
+"""The solvers which a fit can use, as the Image Fitting dialog names them."""
+
+PARAMETERS = ("center_x", "center_y", "amplitude", "fwhm_x", "fwhm_y", "pa")
+"""The parameters of a Gaussian, in the order of the backend. ``"center"`` and ``"fwhm"`` in :obj:`carta.fitting.Gaussian.fixed` stand for both of their parameters."""
+
+_GROUPS = {"center": ("center_x", "center_y"), "fwhm": ("fwhm_x", "fwhm_y")}
+
+
+def _number(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and value == value
+        and abs(value) != float("inf")
+    )
+
+
+def _pair(value: Any) -> bool:
+    try:
+        x, y = value
+    except (TypeError, ValueError):
+        return False
+    return _number(x) and _number(y)
+
+
+@dataclass(frozen=True)
+class Gaussian:
+    """The initial values of one Gaussian component of a fit.
+
+    Parameters
+    ----------
+    center : pair of numbers
+        The center, as ``(x, y)`` pixel coordinates of the image.
+    amplitude : number
+        The amplitude, in the unit of the image.
+    fwhm : pair of numbers
+        The FWHM along the position angle and across it, in pixels. Both must be positive.
+    pa : number, string or quantity
+        The position angle, in degrees, counter-clockwise from the y axis of the image. A string with a unit, such as ``"30deg"``, or an astropy quantity is accepted too.
+    fixed : collection of strings
+        The parameters which keep their initial values, from :obj:`carta.fitting.PARAMETERS`. ``"center"`` and ``"fwhm"`` fix both coordinates. By default every parameter is fitted.
+    """
+
+    center: tuple[float, float]
+    amplitude: float
+    fwhm: tuple[float, float]
+    pa: PhysicalValue = 0
+    fixed: Collection[str] = field(default=())
+
+    def _settings(self, index: int) -> dict[str, Any]:
+        """The component as the scripting store of the frontend reads it."""
+        problems = []
+        if not _pair(self.center):
+            problems.append("the center must be a pair of numbers")
+        if not _number(self.amplitude):
+            problems.append("the amplitude must be a number")
+        if not _pair(self.fwhm) or min(self.fwhm) <= 0:
+            problems.append("the FWHM must be a pair of positive numbers")
+        try:
+            PhysicalQuantity(ANGLE).validate(self.pa, None)
+        except (TypeError, ValueError):
+            problems.append(f"the P.A. must be {PhysicalQuantity(ANGLE).description}")
+        if isinstance(self.fixed, str) or not isinstance(self.fixed, Collection):
+            problems.append("the fixed parameters must be a collection of names, such as {'center'}")
+            fixed = set()
+        else:
+            fixed = set()
+            for name in self.fixed:
+                if name in _GROUPS:
+                    fixed.update(_GROUPS[name])
+                elif name in PARAMETERS:
+                    fixed.add(name)
+                else:
+                    problems.append(
+                        f"{name!r} is not a parameter: use {', '.join(repr(p) for p in ('center', 'fwhm') + PARAMETERS)}"
+                    )
+        if problems:
+            raise CartaValidationFailed(f"Gaussian {index} is not valid: {'; '.join(problems)}.")
+        (x, y), (major, minor) = self.center, self.fwhm
+        return {
+            "center": {"x": x, "y": y},
+            "amplitude": self.amplitude,
+            "fwhm": {"x": major, "y": minor},
+            "pa": ANGLE.value_in_unit(self.pa),
+            "fixed": [p in fixed for p in PARAMETERS],
+        }
+
+
+def _point(value: Any) -> tuple[Any, Any] | None:
+    return None if value is None else (value["x"], value["y"])
+
+
+@dataclass(frozen=True)
+class GaussianErrors:
+    """The errors of the fitted values of one Gaussian component. The errors of fixed parameters are 0, and an error which the backend cannot compute is ``None``.
+
+    Attributes
+    ----------
+    center : pair of floats or None
+        The error of the center, in pixels.
+    amplitude : float or None
+        The error of the amplitude.
+    fwhm : pair of floats or None
+        The error of the FWHM along the position angle and across it, in pixels.
+    fwhm_arcsec : pair of floats or None
+        The error of the FWHM in arcsec, or ``None`` if the image has no celestial coordinates.
+    pa : float or None
+        The error of the position angle, in degrees.
+    integrated_flux : float or None
+        The error of the integrated flux, in Jy, or ``None`` if the backend does not compute the flux.
+    """
+
+    center: tuple[float | None, float | None]
+    amplitude: float | None
+    fwhm: tuple[float | None, float | None]
+    fwhm_arcsec: tuple[float | None, float | None] | None
+    pa: float | None
+    integrated_flux: float | None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the errors as a dictionary of plain values."""
+        return {
+            "center": list(self.center),
+            "amplitude": self.amplitude,
+            "fwhm": list(self.fwhm),
+            "fwhm_arcsec": None if self.fwhm_arcsec is None else list(self.fwhm_arcsec),
+            "pa": self.pa,
+            "integrated_flux": self.integrated_flux,
+        }
+
+
+@dataclass(frozen=True)
+class FittedGaussian:
+    """The fitted values of one Gaussian component. A value which the backend cannot compute is ``None``.
+
+    Attributes
+    ----------
+    center : pair of floats or None
+        The center, as ``(x, y)`` pixel coordinates.
+    center_world : pair of strings or None
+        The center in world coordinates, formatted as the WCS overlay shows them, or ``None`` if the image has no celestial coordinates.
+    amplitude : float or None
+        The amplitude, in the unit of the image (:obj:`carta.fitting.ImageFit.unit`).
+    fwhm : pair of floats or None
+        The FWHM along the position angle and across it, in pixels.
+    fwhm_arcsec : pair of floats or None
+        The FWHM in arcsec, or ``None`` if the image has no celestial coordinates.
+    pa : float or None
+        The position angle, in degrees, counter-clockwise from the y axis of the image.
+    integrated_flux : float or None
+        The integrated flux, in Jy, or ``None`` if the backend does not compute it. It computes it for images in Jy/beam and Jy/pixel.
+    errors : :obj:`carta.fitting.GaussianErrors`
+        The errors of the values.
+    """
+
+    center: tuple[float | None, float | None]
+    center_world: tuple[str, str] | None
+    amplitude: float | None
+    fwhm: tuple[float | None, float | None]
+    fwhm_arcsec: tuple[float | None, float | None] | None
+    pa: float | None
+    integrated_flux: float | None
+    errors: GaussianErrors
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the component as a dictionary of plain values."""
+        return {
+            "center": list(self.center),
+            "center_world": None if self.center_world is None else list(self.center_world),
+            "amplitude": self.amplitude,
+            "fwhm": list(self.fwhm),
+            "fwhm_arcsec": None if self.fwhm_arcsec is None else list(self.fwhm_arcsec),
+            "pa": self.pa,
+            "integrated_flux": self.integrated_flux,
+            "errors": self.errors.to_dict(),
+        }
+
+
+def _component(component: Any, flux: Any) -> FittedGaussian:
+    values, errors = component["values"], component["errors"]
+    return FittedGaussian(
+        center=_point(values["center"]),
+        center_world=_point(values["centerWorld"]),
+        amplitude=values["amplitude"],
+        fwhm=_point(values["fwhm"]),
+        fwhm_arcsec=_point(values["fwhmArcsec"]),
+        pa=values["pa"],
+        integrated_flux=None if flux is None else flux["value"],
+        errors=GaussianErrors(
+            center=_point(errors["center"]),
+            amplitude=errors["amplitude"],
+            fwhm=_point(errors["fwhm"]),
+            fwhm_arcsec=_point(errors["fwhmArcsec"]),
+            pa=errors["pa"],
+            integrated_flux=None if flux is None else flux["error"],
+        ),
+    )
+
+
+@dataclass(frozen=True, eq=False)
+class ImageFit:
+    """The result of fitting 2D Gaussians to an image, in one channel.
+
+    It is a sequence of the fitted components: ``len(fit)``, ``fit[0]`` and ``for component in fit`` work.
+
+    Attributes
+    ----------
+    image_id : integer
+        The ID of the fitted image.
+    region_id : integer or None
+        The ID of the fitted region, or ``None`` for the whole image.
+    channel : integer
+        The channel.
+    polarization : :obj:`carta.constants.Polarization` or None
+        The polarization, or ``None`` if the image has no polarization axis.
+    components : list of :obj:`carta.fitting.FittedGaussian`
+        The fitted components. The backend may fit fewer components than were asked for; :obj:`carta.fitting.ImageFit.message` then says so.
+    offset : float or None
+        The background offset, in the unit of the image.
+    offset_error : float or None
+        The error of the background offset. It is 0 if the offset was fixed.
+    unit : string
+        The unit of the amplitudes and of the offset, which is the unit of the image, such as ``"Jy/beam"``.
+    model_image : :obj:`carta.image.Image` or None
+        The model image, if one was asked for.
+    residual_image : :obj:`carta.image.Image` or None
+        The residual image, if one was asked for.
+    log : string
+        The log of the backend, as the Image Fitting dialog shows it.
+    message : string or None
+        A warning of the backend, or ``None``.
+    """
+
+    image_id: int
+    region_id: int | None
+    channel: int
+    polarization: Polarization | None
+    components: list[FittedGaussian]
+    offset: float | None
+    offset_error: float | None
+    unit: str
+    model_image: Image | None
+    residual_image: Image | None
+    log: str
+    message: str | None
+
+    @classmethod
+    def _from_frontend(cls, result: Any, image_of: Callable[[int], Image]) -> ImageFit:
+        def read(result):
+            fluxes = result["integratedFlux"]
+            components = result["components"]
+            if fluxes and len(fluxes) != len(components):
+                raise ValueError("the fluxes do not match the components")
+            model, residual = result["modelImage"], result["residualImage"]
+            return cls(
+                image_id=result["fileId"],
+                region_id=None if result["regionId"] == -1 else result["regionId"],
+                channel=result["channel"],
+                polarization=_polarization(result["stokes"]),
+                components=[_component(c, fluxes[i] if fluxes else None) for i, c in enumerate(components)],
+                offset=result["offset"]["value"],
+                offset_error=result["offset"]["error"],
+                unit=result["units"]["amplitude"],
+                model_image=None if model is None else image_of(model),
+                residual_image=None if residual is None else image_of(residual),
+                log=result["log"],
+                message=result["message"],
+            )
+
+        return _read("fit result", read, result)
+
+    def __len__(self) -> int:
+        """The number of fitted components."""
+        return len(self.components)
+
+    def __getitem__(self, index: int) -> FittedGaussian:
+        """The fitted component with this index."""
+        return self.components[index]
+
+    def __iter__(self) -> Iterator[FittedGaussian]:
+        """Iterate over the fitted components."""
+        return iter(self.components)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the result as a dictionary of plain values.
+
+        Returns
+        -------
+        dict
+            The attributes, with the IDs of the model and residual images instead of image objects.
+        """
+        return {
+            "image_id": self.image_id,
+            "region_id": self.region_id,
+            "channel": self.channel,
+            "polarization": None if self.polarization is None else self.polarization.name,
+            "components": [c.to_dict() for c in self.components],
+            "offset": self.offset,
+            "offset_error": self.offset_error,
+            "unit": self.unit,
+            "model_image": None if self.model_image is None else self.model_image.image_id,
+            "residual_image": None if self.residual_image is None else self.residual_image.image_id,
+            "log": self.log,
+            "message": self.message,
+        }

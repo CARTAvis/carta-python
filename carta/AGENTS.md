@@ -51,7 +51,7 @@ When you attach to a window that a person is using, the images, regions and sett
 
 ## The object model
 
-- `Session`: one CARTA window. `session.images()` lists the open images; `session.active_frame` is the active image.
+- `Session`: one CARTA window. `session.images()` lists the open images; `session.active_view` is the active image.
   Session-wide settings: `session.wcs` (the WCS overlay: grid, labels, colorbar, beam, title), `session.raster`,
   `session.channel_map`, `session.set_viewer_mode`, `session.set_viewer_grid`.
 - `Image`: one open image. Its parts are `image.raster` (colormap, scaling, clip), `image.contours`,
@@ -60,7 +60,7 @@ When you attach to a window that a person is using, the images, regions and sett
 - `Region`: a region or annotation of an image, from `image.regions.add_rectangle(...)`, `add_ellipse`,
   `add_polygon`, `add_line`, `add_point` and others.
 - `ColorBlending`: a blended view of several images, from `session.create_color_blending(images)`.
-- Long work (moment and PV images, statistics, profiles, histograms, saving, opening workspaces) runs as a job. The
+- Long work (moment and PV images, statistics, profiles, histograms, fits, saving, opening workspaces) runs as a job. The
   methods wait by default and return the result; with `wait=False` they return a `carta.jobs.Job` with `wait()`,
   `cancel()`, `status` and `progress`. `timeout=` limits the wait.
 
@@ -80,6 +80,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Cut along a line | `line.spatial_profile()` |
 | Histogram | `image.histogram(bins=100)` |
 | One pixel value | `image.pixel_value(x, y)` (slow: use astropy for many pixels) |
+| Fit Gaussians to sources | `fit = image.fit_gaussians(2)` or `region.fit_gaussians([Gaussian(center, amplitude, fwhm, pa)])`; `fit[0].center_world`, `fit[0].fwhm_arcsec`, `fit[0].integrated_flux`, `fit[0].errors` |
 | Channel map | `session.channel_map.set_grid(columns=4, rows=3)`, `set_start_channel(...)`, `enable()` |
 | Several images side by side | `session.set_viewer_mode(PanelMode.MULTIPLE)`, `session.set_viewer_grid(1, 2)` |
 | Match images on the sky | `first.make_spatial_reference()`, `other.set_spatial_matching(True)` |
@@ -90,6 +91,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Save the state for a person | `session.save_workspace("figure 1")` |
 
 The enums are in `carta.constants`, for example `from carta.constants import Colormap, Moment, Statistic`.
+`Gaussian` is in `carta.fitting`.
 `carta.capabilities()`, where it is available, lists every public method with its parameters.
 
 ## Units and coordinates
@@ -133,8 +135,8 @@ The statistics are computed for the channel that the image shows.
   `image.save(...)` first. `image.pixel_value(x, y)` reads single pixels.
 - Statistics of another channel: move the image there first with `image.set_channel`.
 - A spectral profile of the whole image or of the cursor: use a region that covers the area.
-- Not yet in carta-python: image fitting, profile fitting and smoothing, spectral line search, catalogs and PV
-  previews. Do not invent methods for them, such as `image.get_spectrum` or `image.fit`; tell the user that the
+- Not yet in carta-python: profile fitting and smoothing, spectral line search, catalogs and PV
+  previews. Do not invent methods for them, such as `image.get_spectrum` or `image.fit_profile`; tell the user that the
   feature is not available from scripts yet.
 
 ## Common errors
