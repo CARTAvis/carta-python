@@ -201,8 +201,8 @@ def test_set_labels_needs_a_value(channel_map, call_action):
     "font_id,font",
     [
         (0, (FF.SANS_SERIF, FS.NORMAL)),
-        (9, (FF.ARIAL, FS.BOLD)),
-        (10, (FF.ARIAL, FS.ITALIC)),
+        (9, (FF.ARIAL, FS.ITALIC)),
+        (10, (FF.ARIAL, FS.BOLD)),
         (19, (FF.COURIER_NEW, FS.BOLD_ITALIC)),
     ],
 )
@@ -215,7 +215,7 @@ def test_label_font(channel_map, get_value, font_id, font):
 @pytest.mark.parametrize(
     "kwargs,font_id",
     [
-        ({"font_family": FF.ARIAL, "font_style": FS.BOLD}, 9),
+        ({"font_family": FF.ARIAL, "font_style": FS.BOLD}, 10),
         ({"font_family": FF.TIMES}, 6),
         ({"font_style": FS.ITALIC}, 1),
     ],

@@ -50,7 +50,10 @@ class ChannelMap(BasePathMixin):
 
     When the channel map is enabled, the image view shows one image as a grid of consecutive channels, starting with :obj:`start_channel` in the top-left corner. The image is the first visible image (:obj:`image`), and the image view has a single panel while the channel map is enabled. The settings are kept when the channel map is disabled.
 
-    Moving the image to a channel which is not shown, for example with :obj:`carta.image.Image.set_channel`, moves the channel map so that it starts with that channel. Moving the channel map so that the image's channel is not shown moves the image to the first channel shown, after a short delay.
+    The channel map and the channel of its image follow each other:
+
+    - Moving the image to a channel which is not shown, for example with :obj:`carta.image.Image.set_channel`, moves the channel map so that it starts with that channel, also while the channel map is disabled.
+    - While the channel map is enabled, moving it so that the image's channel is not shown moves the image, and the images which are spectrally matched to it, to the first channel shown. This happens about 0.2 seconds later, so a second change within that time can be undone by the first one.
 
     :obj:`carta.session.Session.export_png` exports the whole grid, and waits until all the channels are drawn.
 
@@ -111,7 +114,7 @@ class ChannelMap(BasePathMixin):
     def image(self):
         """The image whose channels the channel map shows.
 
-        This is the first visible image. If that is a color blending, it is its base image.
+        This is the first visible image. If that is a color blending, it is its base image. If the image view shows several images in panels, the channel map shows only the panel of the active image once it is enabled, so this can be another image before :obj:`enable` is called. Enable the channel map before setting :obj:`set_start_channel` in this case.
 
         Returns
         -------

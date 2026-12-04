@@ -29,17 +29,17 @@ from .validation import (
 
 
 def _font(font_id):
-    """The font family and style of a font index of the frontend's font list."""
-    # The frontend's list has the bold and italic Times fonts in the other order.
-    font_id = {9: 10, 10: 9}.get(font_id, font_id)
+    """The font family and style of a font index of the frontend's font list.
+
+    The list has four styles of each family, in the order of :obj:`carta.constants.FontStyle`.
+    """
     font_family, font_style = divmod(font_id, 4)
     return FontFamily(font_family), FontStyle(font_style)
 
 
 def _font_id(font_family, font_style):
     """The index in the frontend's font list of a font family and style."""
-    font_id = 4 * font_family + font_style
-    return {9: 10, 10: 9}.get(font_id, font_id)
+    return 4 * font_family + font_style
 
 
 class SessionWCSOverlay(BasePathMixin):
