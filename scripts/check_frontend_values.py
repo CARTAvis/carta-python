@@ -1,0 +1,142 @@
+#!/usr/bin/env -S uv run
+
+"""Check values which carta-python copies from carta-frontend and which the enum and API checks do not cover.
+
+Usage: uv run scripts/check_frontend_values.py <carta-frontend>
+
+<carta-frontend> is a carta-frontend checkout with its npm packages installed. The checks are:
+
+- palette members: the members of PaletteColor are the frontend's SUPPORTED_COLORS with an "auto-" prefix;
+- palette colours: LIGHT_THEME and DARK_THEME are Blueprint's colours for them (see update_palette_colours.py);
+- fonts: the frontend's font list has the font of FontFamily f and FontStyle s at index 4 * f + s.
+
+It prints one line for each difference and exits with status 1 if there is any.
+"""
+
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from carta.constants import DARK_THEME, LIGHT_THEME, FontFamily, FontStyle, PaletteColor  # noqa: E402
+import update_palette_colours  # noqa: E402
+
+SELECTABLE_COLOR_ENUM = "src/enums/color.ts"
+COLOR_CONSTANTS = "src/utilities/color/constants.ts"
+FONT_LIST = "wasm_src/ast_wrapper/post.ts"
+
+FONT_FAMILIES = {
+    FontFamily.SANS_SERIF: "sans-serif",
+    FontFamily.TIMES: "times",
+    FontFamily.ARIAL: "arial",
+    FontFamily.PALATINO: "palatino",
+    FontFamily.COURIER_NEW: "courier new",
+}
+"""The name of each font family in the frontend's font list."""
+
+FONT_STYLES = {
+    FontStyle.NORMAL: "",
+    FontStyle.ITALIC: "italic ",
+    FontStyle.BOLD: "bold ",
+    FontStyle.BOLD_ITALIC: "bold italic ",
+}
+"""The prefix of each font style in the frontend's font list."""
+
+
+def _block(text, pattern, what):
+    """The text between the braces or brackets after *pattern*."""
+    match = re.search(pattern, text, re.DOTALL)
+    if match is None:
+        raise ValueError(f"Cannot find {what}.")
+    return match.group(1)
+
+
+def supported_colors(frontend):
+    """The frontend's SUPPORTED_COLORS, read from the SelectableColor enum and the color constants."""
+    frontend = pathlib.Path(frontend)
+    enum = _block(
+        (frontend / SELECTABLE_COLOR_ENUM).read_text(), r"export enum SelectableColor \{(.*?)\}", "SelectableColor"
+    )
+    values = dict(re.findall(r'(\w+)\s*=\s*"([^"]+)"', enum))
+    constants = (frontend / COLOR_CONSTANTS).read_text()
+    selectable = _block(constants, r"SELECTABLE_COLORS[^=]*=\s*\[(.*?)\]", "SELECTABLE_COLORS")
+    supported = _block(constants, r"SUPPORTED_COLORS[^=]*=\s*\[(.*?)\]", "SUPPORTED_COLORS")
+    if "...SELECTABLE_COLORS" not in supported:
+        raise ValueError("SUPPORTED_COLORS does not contain SELECTABLE_COLORS.")
+    colors = [values[name] for name in re.findall(r"SelectableColor\.(\w+)", selectable)]
+    return colors + re.findall(r'"([^"]+)"', supported)
+
+
+def font_list(frontend):
+    """The frontend's font list."""
+    text = (pathlib.Path(frontend) / FONT_LIST).read_text()
+    return re.findall(r'"([^"]+)"', _block(text, r"Module\.fonts\s*=\s*\[(.*?)\]", "Module.fonts"))
+
+
+def check_palette_members(frontend):
+    """Differences between PaletteColor and the frontend's SUPPORTED_COLORS."""
+    frontend_colors = {f"auto-{color}" for color in supported_colors(frontend)}
+    ours = {color.value for color in PaletteColor}
+    return [
+        f"PaletteColor has {value}, which the frontend does not support." for value in sorted(ours - frontend_colors)
+    ] + [
+        f"The frontend supports {value}, which PaletteColor does not have." for value in sorted(frontend_colors - ours)
+    ]
+
+
+def check_palette_colours(frontend):
+    """Differences between LIGHT_THEME and DARK_THEME and Blueprint's colours."""
+    light, dark = update_palette_colours.themes(update_palette_colours.blueprint_colours(frontend))
+    problems = []
+    for name, ours, theirs in (("LIGHT_THEME", LIGHT_THEME, light), ("DARK_THEME", DARK_THEME, dark)):
+        for key in sorted(set(ours) | set(theirs)):
+            if ours.get(key) != theirs.get(key):
+                problems.append(f"{name}[{key!r}] is {ours.get(key)}, but Blueprint has {theirs.get(key)}.")
+    if problems:
+        problems.append("Update the palette colours with scripts/update_palette_colours.py.")
+    return problems
+
+
+def check_fonts(frontend):
+    """Differences between FontFamily and FontStyle and the frontend's font list."""
+    fonts = font_list(frontend)
+    problems = []
+    if len(fonts) != len(FontFamily) * len(FontStyle):
+        problems.append(
+            f"The frontend has {len(fonts)} fonts, but FontFamily and FontStyle give {len(FontFamily) * len(FontStyle)}."
+        )
+    for family in FontFamily:
+        for style in FontStyle:
+            index = 4 * family + style
+            expected = f"{FONT_STYLES[style]}{{size}} {FONT_FAMILIES[family]}"
+            actual = fonts[index] if index < len(fonts) else None
+            if actual != expected:
+                problems.append(
+                    f"Font {index} ({family.name}, {style.name}) is {actual!r} in the frontend, not {expected!r}."
+                )
+    return problems
+
+
+CHECKS = (check_palette_members, check_palette_colours, check_fonts)
+
+
+def main():
+    """Run all checks against a carta-frontend checkout."""
+    if len(sys.argv) != 2:
+        sys.exit(__doc__.strip().splitlines()[2])
+    problems = []
+    for check in CHECKS:
+        try:
+            problems += check(sys.argv[1])
+        except (OSError, KeyError, ValueError) as e:
+            problems.append(f"{check.__name__}: {e.args[0] if isinstance(e, KeyError) else e}")
+    for problem in problems:
+        print(problem)
+    if problems:
+        sys.exit(1)
+    print(f"The palette colours and the fonts match the frontend in {sys.argv[1]}.")
+
+
+if __name__ == "__main__":
+    main()

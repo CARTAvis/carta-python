@@ -68,6 +68,9 @@ jobs:
         working-directory: carta-frontend
         run: npm ci --ignore-scripts
 
+      - name: Check palette colours and fonts
+        run: uv run --no-sync scripts/check_frontend_values.py carta-frontend
+
       - name: Build carta-frontend protobuf types
         working-directory: carta-frontend
         run: npm run build-protobuf
