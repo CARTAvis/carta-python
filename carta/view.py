@@ -37,7 +37,7 @@ def _image_point(get_image, x, y, method, name):
         point = x
         is_pixel = False
     else:
-        if y is None:
+        if x is None or y is None:
             raise CartaValidationFailed(f"{method} needs both x and y, unless x is a SkyCoord.")
         x_is_pixel = isinstance(x, (int, float))
         y_is_pixel = isinstance(y, (int, float))
