@@ -25,7 +25,23 @@ from .validation import (
     IterableOf,
     all_optional,
     requires_any_argument,
+    Union,
+    Color,
 )
+
+ANY_COLOR = Union(Constant(PaletteColor), Color())
+"""A palette colour, which follows the GUI theme, or any HTML colour specification, such as ``"#000000"``."""
+
+
+def _color(value):
+    """A colour read from the frontend: a palette colour, or the HTML colour specification which the frontend stores.
+
+    The GUI's colour picker also stores colours which are not in the palette.
+    """
+    try:
+        return PaletteColor(value)
+    except ValueError:
+        return value
 
 
 def _font(font_id):
@@ -155,6 +171,55 @@ class SessionWCSOverlay(BasePathMixin):
             return color.rgb_dark
         return color.rgb_light
 
+    @validate(ANY_COLOR)
+    def set_publication_style(self, color=PaletteColor.BLACK):
+        """Draw the whole WCS overlay in one color, for figures in publications.
+
+        This sets the global color of the overlay, and turns off the custom colors of the title, grid, border, ticks,
+        axes, numbers, labels and colorbar, and of the colorbar's border, ticks, numbers and label, so that they all
+        use the global color. The custom colors themselves are kept, so they can be turned on again with the
+        ``set_custom_color`` method of each component. Which components are shown, their fonts and their widths do not
+        change.
+
+        Export the figure with a background in the opposite color, because exports are transparent by default::
+
+            session.wcs.set_publication_style()
+            session.export_png("figure.png", background="white")
+
+        For white overlays on a black background, use ``set_publication_style(PaletteColor.WHITE)`` and
+        ``background="black"``.
+
+        Call this after all images are open: when an image is opened or generated, such as a moment image, the frontend
+        sets the global color back to the color in the CARTA preferences (`CARTAvis/carta-frontend#3126
+        <https://github.com/CARTAvis/carta-frontend/issues/3126>`_).
+
+        Other colors are not changed: the beam of each image (:obj:`carta.wcs_overlay.Beam.set_color`), contours,
+        vector overlays, regions and annotations, the labels of the channel map, and the color of pixels without a
+        value, which is set in the CARTA preferences.
+
+        Parameters
+        ----------
+        color : {0}
+            The color. The default is the palette's black, which is #111418 in both themes; use ``"#000000"`` for pure
+            black.
+        """
+        self.global_.set_color(color)
+        for component in (
+            self.title,
+            self.grid,
+            self.border,
+            self.ticks,
+            self.axes,
+            self.numbers,
+            self.labels,
+            self.colorbar,
+            self.colorbar.border,
+            self.colorbar.ticks,
+            self.colorbar.numbers,
+            self.colorbar.label,
+        ):
+            component.set_custom_color(False)
+
     @deprecated("session.wcs.set_view_area() is deprecated; use session.set_view_size() instead.")
     @validate(Number(), Number())
     def set_view_area(self, width, height):
@@ -204,19 +269,19 @@ class HasColor:
 
         Returns
         -------
-        a member of :obj:`carta.constants.color.PaletteColor`
-            The color.
+        a member of :obj:`carta.constants.color.PaletteColor`, or string
+            The palette color, or another color as an HTML color specification.
         """
-        return PaletteColor(self.get_value("color"))
+        return _color(self.get_value("color"))
 
-    @validate(Constant(PaletteColor))
+    @validate(ANY_COLOR)
     def set_color(self, color):
         """Set the color of this component.
 
         Parameters
         ----------
         color : {0}
-            The color.
+            The color. A palette color changes with the GUI theme, apart from black and white.
         """
         self.call_action("setColor", color)
 
@@ -235,7 +300,7 @@ class HasCustomColor(HasColor):
         """
         return self.get_value("hasCustomColor")
 
-    @validate(Constant(PaletteColor))
+    @validate(ANY_COLOR)
     def set_color(self, color):
         """Set the color of this component.
 
@@ -244,7 +309,7 @@ class HasCustomColor(HasColor):
         Parameters
         ----------
         color : {0}
-            The color.
+            The color. A palette color changes with the GUI theme, apart from black and white.
         """
         self.call_action("setColor", color)
         self.set_custom_color(True)
@@ -1379,8 +1444,8 @@ class Beam(ImageWCSConnector, OverlayComponent):
 
         Returns
         -------
-        tuple of members of :obj:`carta.constants.color.PaletteColor`
-            The colors of the beam in the specified images.
+        tuple of members of :obj:`carta.constants.color.PaletteColor` or strings
+            The colors of the beam in the specified images. A color which is not in the palette is an HTML color specification.
         """
         return self._get_image_wcs_properties(image_ids, "beam.color")
 
@@ -1445,14 +1510,14 @@ class Beam(ImageWCSConnector, OverlayComponent):
         """
         self._call_image_wcs_functions(image_ids, "beam.set_type", beam_type)
 
-    @validate(Constant(PaletteColor), ImageWCSConnector.ANY_IDS)
+    @validate(ANY_COLOR, ImageWCSConnector.ANY_IDS)
     def set_color(self, color, image_ids=None):
         """Set the color of this component.
 
         Parameters
         ----------
         color : {0}
-            The color.
+            The color. A palette color changes with the GUI theme, apart from black and white.
         image_ids : {1}
             The images to configure. By default, the settings will be changed for all images.
         """

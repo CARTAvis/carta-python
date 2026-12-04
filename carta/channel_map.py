@@ -2,23 +2,21 @@
 
 from typing import NamedTuple
 
-from .constants import FontFamily, FontStyle, PaletteColor
+from .constants import FontFamily, FontStyle
 from .image import Image
 from .units import FREQUENCY, VELOCITY
 from .util import BasePathMixin, CartaValidationFailed, none_if_null
 from .validation import (
     Boolean,
-    Color,
     Constant,
     NoneOr,
     Number,
     PhysicalQuantity,
-    Union,
     all_optional,
     requires_any_argument,
     validate,
 )
-from .wcs_overlay import _font, _font_id
+from .wcs_overlay import ANY_COLOR, _color, _font, _font_id
 
 MAX_GRID_SIZE = 10
 """The largest number of rows or columns, which is also the largest which the GUI allows."""
@@ -365,11 +363,7 @@ class ChannelMap(BasePathMixin):
         a member of :obj:`carta.constants.PaletteColor`, or string
             The palette color, or another color as an HTML color specification.
         """
-        color = self.get_value("color")
-        try:
-            return PaletteColor(color)
-        except ValueError:
-            return color
+        return _color(self.get_value("color"))
 
     @property
     def custom_label_color(self):
@@ -382,7 +376,7 @@ class ChannelMap(BasePathMixin):
         """
         return self.get_value("hasCustomColor")
 
-    @validate(Union(Constant(PaletteColor), Color()))
+    @validate(ANY_COLOR)
     def set_label_color(self, color):
         """Set the color of the labels.
 

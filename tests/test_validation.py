@@ -383,3 +383,21 @@ def test_iterator_advice_is_given_once_by_a_union():
     with pytest.raises(ValueError) as e:
         Union(IterableOf(Number()), IterableOf(String())).validate((x for x in [1, 2]), None)
     assert str(e.value).count("Pass a list or a tuple instead") == 1
+
+
+@pytest.mark.parametrize("value", ["#000000", "#ABCDEF", "#abc", "black", "rgb(10, 20, 30)", "hsla(10, 20%, 30%, 0.5)"])
+def test_color_accepts_html_colors(value):
+    from carta.validation import Color
+
+    Color().validate(value, None)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["#00000", "#0000000", "#12345g", "x#000000", "#000000 ", "#000000\n", "#abc\n", "rgb(1,2,3)junk", "not a color"],
+)
+def test_color_refuses_partial_hex_triplets(value):
+    from carta.validation import Color
+
+    with pytest.raises((TypeError, ValueError)):
+        Color().validate(value, None)

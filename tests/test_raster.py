@@ -205,6 +205,12 @@ def test_pixel_grid_color(session_raster, session_get_value):
     assert color is PC.BLUE
 
 
+def test_pixel_grid_color_which_is_not_in_the_palette(session_raster, session_get_value):
+    # The GUI's color picker can store a hex triplet in the preference.
+    session_get_value.side_effect = ["#0a1b2c"]
+    assert session_raster.pixel_grid_color == "#0a1b2c"
+
+
 def test_set_pixel_grid_color(session_raster, session_call_action):
     session_raster.set_pixel_grid_color(PC.BLUE)
     session_call_action.assert_called_with("preferenceStore.setPreference", "pixelGridColor", PC.BLUE)

@@ -1008,3 +1008,100 @@ def test_header_sky_system_reads_the_frontend_defaults(session, mocker):
     get_value = mocker.patch.object(session.wcs.global_, "get_value", side_effect=values.__getitem__)
     assert session.wcs.global_._header_sky_system() == ("FK5", "1975.0007435379207", "1975.0")
     assert get_value.call_count == 3
+
+
+# HTML COLORS AND THE PUBLICATION STYLE
+
+
+@pytest.mark.parametrize("color", ["#000000", "#abc", "black", "rgb(10, 20, 30)"])
+def test_set_color_takes_html_colors(overlay, component_call_action, color):
+    global_call_action = component_call_action(O.GLOBAL)
+    overlay.global_.set_color(color)
+    global_call_action.assert_called_with("setColor", color)
+
+
+@pytest.mark.parametrize("comp_enum", set(O) - {O.GLOBAL, O.BEAM})
+def test_set_custom_color_takes_html_colors(mocker, overlay, comp_enum, component_call_action):
+    comp_call_action = component_call_action(comp_enum)
+    overlay.get(comp_enum).set_color("#000000")
+    comp_call_action.assert_has_calls([mocker.call("setColor", "#000000"), mocker.call("setCustomColor", True)])
+
+
+@pytest.mark.parametrize("color", ["#00000", "not a color", 3])
+def test_set_color_refuses_other_values(overlay, color):
+    with pytest.raises(CartaValidationFailed):
+        overlay.global_.set_color(color)
+
+
+@pytest.mark.parametrize("comp_enum", set(O) - {O.BEAM})
+def test_color_which_is_not_in_the_palette(overlay, component_get_value, comp_enum):
+    # The GUI's colour picker stores other colours as hex triplets.
+    component_get_value(comp_enum, "#0a1b2c")
+    assert overlay.get(comp_enum).color == "#0a1b2c"
+
+
+def test_beam_set_color_takes_html_colors(overlay, mock_images, image_beam_method):
+    image_beam_set_color = image_beam_method("set_color", None)
+    overlay.beam.set_color("#000000", [0])
+    image_beam_set_color.assert_called_with("#000000")
+
+
+def test_image_beam_color_which_is_not_in_the_palette(image, mocker):
+    mocker.patch.object(image.wcs.beam, "get_value", return_value="#0a1b2c")
+    assert image.wcs.beam.color == "#0a1b2c"
+
+
+def custom_color_calls(overlay, mocker):
+    """Mock the call_action of every component with a custom color flag, and return the mocks by component."""
+    components = {
+        "title": overlay.title,
+        "grid": overlay.grid,
+        "border": overlay.border,
+        "ticks": overlay.ticks,
+        "axes": overlay.axes,
+        "numbers": overlay.numbers,
+        "labels": overlay.labels,
+        "colorbar": overlay.colorbar,
+        "colorbar.border": overlay.colorbar.border,
+        "colorbar.ticks": overlay.colorbar.ticks,
+        "colorbar.numbers": overlay.colorbar.numbers,
+        "colorbar.label": overlay.colorbar.label,
+    }
+    return {name: mocker.patch.object(component, "set_custom_color") for name, component in components.items()}
+
+
+@pytest.mark.parametrize(
+    "args,expected",
+    [((), "auto-black"), ((PC.WHITE,), "auto-white"), (("#000000",), "#000000")],
+)
+def test_set_publication_style(overlay, mocker, component_call_action, args, expected):
+    global_call_action = component_call_action(O.GLOBAL)
+    custom = custom_color_calls(overlay, mocker)
+    overlay.set_publication_style(*args)
+    global_call_action.assert_called_once_with("setColor", expected)
+    for name, set_custom_color in custom.items():
+        set_custom_color.assert_called_once_with(False), name
+
+
+def test_set_publication_style_refuses_other_values(overlay, mocker, component_call_action):
+    global_call_action = component_call_action(O.GLOBAL)
+    custom = custom_color_calls(overlay, mocker)
+    with pytest.raises(CartaValidationFailed):
+        overlay.set_publication_style("not a color")
+    global_call_action.assert_not_called()
+    assert not any(mock.called for mock in custom.values())
+
+
+def test_colorbar_subcomponent_custom_color_actions(overlay, mocker, component_call_action):
+    # The colorbar's subcomponents insert their prefix into the action name.
+    colorbar_call_action = component_call_action(O.COLORBAR)
+    for name in ("border", "ticks", "numbers", "label"):
+        getattr(overlay.colorbar, name).set_custom_color(False)
+    colorbar_call_action.assert_has_calls(
+        [
+            mocker.call("setBorderCustomColor", False),
+            mocker.call("setTickCustomColor", False),
+            mocker.call("setNumberCustomColor", False),
+            mocker.call("setLabelCustomColor", False),
+        ]
+    )
