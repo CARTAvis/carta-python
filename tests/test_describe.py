@@ -411,11 +411,12 @@ def test_color_blending_describe_matches_the_properties(session, frontend):
 def test_color_blending_describe_without_a_base_image(session, frontend):
     blending = frontend.store["imageViewConfigStore"]["colorBlendingImageMap"][0]
     # Without a spatial reference, the frontend's layers are the other layers.
-    del blending["baseFrame"]
+    blending["baseFrame"] = None
     blending["frames"] = blending["frames"][1:]
     color_blending = ColorBlending(session, 0)
     described = color_blending.describe()
     assert (described["center"], described["zoom_level"], described["view_bounds"]) == (None, None, None)
+    assert (color_blending.center, color_blending.zoom_level, color_blending.view_bounds) == (None, None, None)
     assert [(layer["image_id"], layer["alpha"]) for layer in described["layers"]] == [(1, 1)]
     assert [layer["alpha"] for layer in described["layers"]] == [layer.alpha for layer in color_blending.layers()]
 

@@ -1078,6 +1078,8 @@ def test_set_offset_coordinates_world_center(image, session_get_value, property_
         (False, offset_state(isOffsetCoord=True), (1, 2), "only be given when offset coordinates are enabled"),
         (True, offset_state(), (1, "2deg"), "Cannot mix"),
         (True, offset_state(), (float("nan"), 2), "not a finite position"),
+        (True, offset_state(), (None, 5), "needs both x and y"),
+        (True, offset_state(), (None, "10deg"), "needs both x and y"),
     ],
 )
 def test_set_offset_coordinates_invalid(image, session_get_value, call_action, enabled, state, center, error):
