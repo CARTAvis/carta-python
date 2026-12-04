@@ -4,12 +4,19 @@ They are skipped unless ``CARTA_LIVE_BACKEND`` gives the path of a ``carta_backe
 development guide for the other environment variables.
 """
 
+import contextlib
 import os
 
 import pytest
 
-BACKEND = os.environ.get("CARTA_LIVE_BACKEND")
-FRONTEND = os.environ.get("CARTA_LIVE_FRONTEND")
+
+def _absolute(path):
+    """A path with a folder, made absolute, because the backend starts in another folder; a bare name is kept."""
+    return os.path.abspath(path) if path and os.path.dirname(path) else path
+
+
+BACKEND = _absolute(os.environ.get("CARTA_LIVE_BACKEND"))
+FRONTEND = os.path.abspath(os.environ["CARTA_LIVE_FRONTEND"]) if os.environ.get("CARTA_LIVE_FRONTEND") else None
 CHROMEDRIVER = os.environ.get("CARTA_LIVE_CHROMEDRIVER")
 PORT = os.environ.get("CARTA_LIVE_PORT")
 
@@ -45,16 +52,36 @@ def live_data(tmp_path_factory):
     return folder
 
 
+@contextlib.contextmanager
+def _home(folder):
+    """Set ``HOME`` to *folder* while the backend starts, so that it reads and saves the CARTA preferences there."""
+    home = os.environ.get("HOME")
+    os.environ["HOME"] = str(folder)
+    try:
+        yield
+    finally:
+        if home is None:
+            del os.environ["HOME"]
+        else:
+            os.environ["HOME"] = home
+
+
 @pytest.fixture(scope="session")
-def live_session(live_data):
-    """A session with a new backend and a new headless Chrome, shared by all live tests."""
+def live_session(live_data, tmp_path_factory):
+    """A session with a new backend and a new headless Chrome, shared by all live tests.
+
+    The backend gets an empty home folder, so that it uses the default CARTA preferences rather than those of the user
+    who runs the tests, such as the theme, the panels or the spectral matching, and does not change them.
+    """
     from carta.browser import Chrome
     from carta.session import Session
 
+    # Chrome is started first, so that Selenium Manager uses the user's own home folder.
     browser = Chrome(driver_path=CHROMEDRIVER) if CHROMEDRIVER else Chrome()
-    session = Session.start_and_create(
-        browser, executable_path=BACKEND, params=backend_params(live_data), version_mismatch_action="warn"
-    )
+    with _home(tmp_path_factory.mktemp("carta-live-home")):
+        session = Session.start_and_create(
+            browser, executable_path=BACKEND, params=backend_params(live_data), version_mismatch_action="warn"
+        )
     yield session
     session.close()
 
@@ -64,8 +91,7 @@ def session(live_session):
     """The shared live session, with no images open at the start of the test.
 
     Only the images are closed. A test which changes other state, such as color blendings, the viewer grid or the
-    CARTA preferences, must restore it, because the later tests share the session, and the backend saves the
-    preferences of the user who runs it.
+    CARTA preferences, must restore it, because the later tests share the session.
     """
     for image in live_session.images():
         image.close()

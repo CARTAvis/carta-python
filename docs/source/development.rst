@@ -43,8 +43,10 @@ The environment variables are:
 
 The backend only listens on ``127.0.0.1``, only reads the folder of the test
 images, and ignores the user's and the system's CARTA configuration files. It
-still reads the CARTA preferences of the user who runs it, such as the theme,
-so exported images can differ between users. The live tests need the
+runs with an empty temporary home folder, so it uses the default CARTA
+preferences instead of those of the user who runs the tests, and does not
+change them. Relative paths in the variables are relative to the folder in
+which the tests are run. The live tests need the
 ``browser`` and ``astropy`` extras (``uv sync --all-extras``); without them
 they fail instead of being skipped.
 
