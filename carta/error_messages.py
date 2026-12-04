@@ -5,6 +5,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 import requests
 
+from .util import _CartaScriptingRefused
+
 
 _STATUS_SUGGESTIONS = {
     400: "Check the scripting request parameters.",
@@ -99,7 +101,10 @@ def format_session_validation_error(session_id, uri, timeout, error, controller=
             "Action: fetchParameter(frontendVersion)\n"
             f"Reason: {backend_message}\n"
         )
-        suggested_action = status_suggestion(status_code, controller)
+        # A refusal of scripting by the controller already says what to do.
+        suggested_action = (
+            None if isinstance(cause, _CartaScriptingRefused) else status_suggestion(status_code, controller)
+        )
         if suggested_action:
             message += f"\nSuggested action:\n- {suggested_action}"
     else:

@@ -33,9 +33,17 @@ dependencies = [
 Source = "https://github.com/CARTAvis/carta-python"
 Documentation = "https://carta-python.readthedocs.io"
 
+[project.scripts]
+carta-python = "carta._cli:main"
+
 [project.optional-dependencies]
 browser = [
     "selenium>=4.10",
+    # The login reads Chrome's cookies with it on Windows. Selenium before 4.25 does not install it.
+    "websocket-client>=1.0",
+]
+keyring = [
+    "keyring>=24",
 ]
 astropy = [
     "astropy>=6.0",

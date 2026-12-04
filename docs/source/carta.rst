@@ -65,10 +65,20 @@ catches those two:
 
     * :obj:`carta.util.CartaJobCancelled`: the job was cancelled.
 
+  * :obj:`carta.util.CartaLoginFailed`: a login to a controller could not be
+    completed or stored.
   * :obj:`carta.util.CartaBadSession`, :obj:`carta.util.CartaBadID`,
     :obj:`carta.util.CartaBadToken`, :obj:`carta.util.CartaBadUrl` and
     :obj:`carta.util.CartaUnsupportedVersion`: a session, ID, token, URL or
     CARTA version cannot be used.
+
+carta.auth module
+-----------------
+
+.. automodule:: carta.auth
+   :members:
+   :undoc-members:
+   :show-inheritance:
 
 carta.backend module
 --------------------
