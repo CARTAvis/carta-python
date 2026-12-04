@@ -1095,8 +1095,13 @@ def test_set_publication_style_refuses_other_values(overlay, mocker, component_c
 def test_colorbar_subcomponent_custom_color_actions(overlay, mocker, component_call_action):
     # The colorbar's subcomponents insert their prefix into the action name.
     colorbar_call_action = component_call_action(O.COLORBAR)
-    overlay.colorbar.border.set_custom_color(False)
-    overlay.colorbar.label.set_custom_color(False)
+    for name in ("border", "ticks", "numbers", "label"):
+        getattr(overlay.colorbar, name).set_custom_color(False)
     colorbar_call_action.assert_has_calls(
-        [mocker.call("setBorderCustomColor", False), mocker.call("setLabelCustomColor", False)]
+        [
+            mocker.call("setBorderCustomColor", False),
+            mocker.call("setTickCustomColor", False),
+            mocker.call("setNumberCustomColor", False),
+            mocker.call("setLabelCustomColor", False),
+        ]
     )

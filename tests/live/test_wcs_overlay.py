@@ -40,20 +40,26 @@ def overlay(session):
 
 def test_publication_style(session, overlay):
     session.open_image("cube.fits")
-    overlay.grid.set_color(PaletteColor.RED)
+    components = custom_color_components(overlay)
+    # Every component starts with a custom color, so that each of them must be turned off.
+    for component in components:
+        component.set_color(PaletteColor.RED)
+    assert all(component.custom_color for component in components)
     overlay.set_publication_style()
     assert overlay.global_.color is PaletteColor.BLACK
-    assert not any(component.custom_color for component in custom_color_components(overlay))
+    assert not any(component.custom_color for component in components)
     # The custom colors are kept, only turned off.
-    assert overlay.grid.color is PaletteColor.RED
+    assert all(component.color is PaletteColor.RED for component in components)
 
 
 def test_publication_style_with_a_hex_color(session, overlay, tmp_path):
     session.open_image("cube.fits")
+    session.export_png(tmp_path / "before.png", background="white", width=400, height=300)
     overlay.set_publication_style("#000000")
     assert overlay.global_.color == "#000000"
     session.export_png(tmp_path / "figure.png", background="white", width=400, height=300)
-    assert (tmp_path / "figure.png").stat().st_size > 0
+    # The overlay is drawn in another color than before.
+    assert (tmp_path / "figure.png").read_bytes() != (tmp_path / "before.png").read_bytes()
 
 
 def test_beam_color_which_is_not_in_the_palette(session):

@@ -3,6 +3,7 @@
 from .util import BasePathMixin, CartaValidationFailed
 from .constants import Colormap, Scaling, Auto, PaletteColor
 from .validation import validate, Number, Constant, Boolean, all_optional, requires_any_argument, Union
+from .wcs_overlay import _color
 
 # The frontend does not implement these scaling types; setScaling ignores them.
 UNSUPPORTED_SCALINGS = (Scaling.EXP, Scaling.CUSTOM)
@@ -309,10 +310,10 @@ class SessionRaster:
 
         Returns
         -------
-        a member of :obj:`carta.constants.color.PaletteColor`
-            The color.
+        a member of :obj:`carta.constants.color.PaletteColor`, or string
+            The palette color, or another color as an HTML color specification, which the GUI's color picker can store.
         """
-        return PaletteColor(self.session._preferences.get("pixelGridColor"))
+        return _color(self.session._preferences.get("pixelGridColor"))
 
     @validate(Boolean())
     def set_pixel_grid_visible(self, visible):

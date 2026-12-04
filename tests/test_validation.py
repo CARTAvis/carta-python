@@ -392,7 +392,10 @@ def test_color_accepts_html_colors(value):
     Color().validate(value, None)
 
 
-@pytest.mark.parametrize("value", ["#00000", "#0000000", "#12345g", "x#000000", "#000000 ", "not a color"])
+@pytest.mark.parametrize(
+    "value",
+    ["#00000", "#0000000", "#12345g", "x#000000", "#000000 ", "#000000\n", "#abc\n", "rgb(1,2,3)junk", "not a color"],
+)
 def test_color_refuses_partial_hex_triplets(value):
     from carta.validation import Color
 

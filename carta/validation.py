@@ -961,7 +961,7 @@ class TupleColor(Parameter):
         """
         value = re.sub(r"\s", "", value)
 
-        m = re.match(r"(hsla?|rgba?)\((.*)\)", value)
+        m = re.fullmatch(r"(hsla?|rgba?)\((.*)\)", value)
         if m is None:
             raise ValueError(f"{value} is not {self.description}.")
 
@@ -989,8 +989,8 @@ class Color(Union):
     def __init__(self):
         options = (
             OneOf(*COLORNAMES, lambda v: v.lower()),  # Named color
-            String("^#[0-9a-f]{6}$", re.IGNORECASE),  # 6-digit hex
-            String("^#[0-9a-f]{3}$", re.IGNORECASE),  # 3-digit hex
+            String(r"^#[0-9a-f]{6}\Z", re.IGNORECASE),  # 6-digit hex
+            String(r"^#[0-9a-f]{3}\Z", re.IGNORECASE),  # 3-digit hex
             TupleColor(),  # RGB, RGBA, HSL, HSLA
         )
         super().__init__(*options, description="an HTML color specification")
