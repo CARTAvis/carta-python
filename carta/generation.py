@@ -109,7 +109,7 @@ class GenerationJob(Job):
     kind : string
         A short description of the images, such as ``"moment images"``, used in messages.
     convert_images : callable
-        A function which converts the images in the state of the job into the result of :obj:`carta.jobs.Job.wait`.
+        A function which converts the list of new images in the result of the job into the result of :obj:`carta.jobs.Job.wait`.
 
     Attributes
     ----------
@@ -124,13 +124,26 @@ class GenerationJob(Job):
         super().__init__(job_id, self._fetch_state, self._cancel_job, convert_result=convert_images, kind=kind)
 
     def _fetch_state(self) -> dict[str, Any]:
-        state = dict(self.session.call_action("imageGenerationJobs.getJob", self.job_id, response_expected=True))
-        # The frontend gives the new images as the images of the job.
-        state["result"] = state.get("images")
-        return state
+        return self.session.call_action("scripting.getJob", self.job_id, response_expected=True)
 
     def _cancel_job(self) -> None:
-        self.session.call_action("imageGenerationJobs.cancelJob", self.job_id)
+        self.session.call_action("scripting.cancelJob", self.job_id)
+
+
+def _new_images(result: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Return the new images in the result of an image generation job."""
+    try:
+        return list((result or {}).get("images") or [])
+    except (AttributeError, TypeError) as e:
+        raise CartaBadResponse(f"The frontend returned a job result that cannot be read: {result!r}.") from e
+
+
+def _job_id(state: Any) -> int:
+    """Return the ID of a new job, from the state which the frontend returns when it starts the job."""
+    try:
+        return state["id"]
+    except (KeyError, TypeError) as e:
+        raise CartaBadResponse(f"The frontend did not return the ID of the new job: {state!r}.") from e
 
 
 def _moment_images(session: Session, images: list[dict[str, Any]] | None) -> dict[Moment, Image]:
@@ -317,11 +330,13 @@ class MomentImages:
             first, last = pixel_range
             settings["pixelRange"] = {"min": first, "max": last}
         settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
-        job_id = self.session.call_action(
-            "imageGenerationJobs.startMoments", self.image.image_id, settings, response_expected=True
-        )
         session = self.session
-        job = GenerationJob(session, job_id, "moment images", lambda images: _moment_images(session, images))
+        job_id = _job_id(
+            session.call_action("scripting.startMoments", self.image.image_id, settings, response_expected=True)
+        )
+        job = GenerationJob(
+            session, job_id, "moment images", lambda result: _moment_images(session, _new_images(result))
+        )
         return finish(job, wait, timeout)
 
     def _open_images(self, file_ids: list[int]) -> list[Image]:
