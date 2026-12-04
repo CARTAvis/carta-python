@@ -23,7 +23,8 @@ need no data files: a cube and a 2D image, and images with the cases which
 scripts often meet, such as a cube without a rest frequency or without a
 spectral axis, a single channel, four polarizations, a spectral axis which is
 not the third axis, and a second cube for spectral matching
-(``tests/live/data.py``). They are skipped unless ``CARTA_LIVE_BACKEND`` is set, so
+(``tests/live/data.py``). They cover opening images, channels by index,
+velocity and frequency, spectral matching, channel maps and exporting the view. They are skipped unless ``CARTA_LIVE_BACKEND`` is set, so
 ``uv run pytest`` and the CI do not run them. Run them before submitting a
 change which depends on how the frontend or backend behaves:
 
@@ -50,9 +51,13 @@ which the tests are run. The live tests need the
 ``browser`` and ``astropy`` extras (``uv sync --all-extras``); without them
 they fail instead of being skipped.
 
-All live tests share one backend and one browser, and each test starts with no
+The live tests share one backend and one browser, and each test starts with no
 open images. A test which changes other state, such as color blendings, the
-viewer grid or the preferences, must restore it.
+viewer grid or the preferences, must restore it. The export test starts its
+own backend and browser, because the frontend can wait for an image tile which
+never arrives after earlier tests, and then every export times out. The channel
+map tests are skipped until the backend no longer hangs after a channel map
+(CARTAvis/carta-backend#1613 and CARTAvis/carta-frontend#2863).
 
 Development topics
 ------------------
