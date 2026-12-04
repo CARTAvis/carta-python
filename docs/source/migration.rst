@@ -94,6 +94,14 @@ What's new in 2.0
 * ``session.wcs.global_settings`` is another name for ``session.wcs.global_``.
   The WCS overlay components are ordinary attributes, so editors and type
   checkers can see them.
+* ``PaletteColor.CERULEAN`` replaces ``PaletteColor.COBALT``, which the
+  frontend does not have, so a cobalt WCS overlay element was drawn in its
+  default colour. ``COBALT`` is kept as another name of ``CERULEAN``; the
+  string ``"auto-cobalt"`` is refused, so use ``PaletteColor.CERULEAN`` or
+  ``"auto-cerulean"`` instead. The
+  ``rgb_light`` and ``rgb_dark`` values of the palette colours and
+  ``session.wcs.palette_to_rgb`` give the colours of the Blueprint version
+  which the frontend uses.
 * ``Image.set_channel`` and ``Image.set_polarization`` use the frontend's
   ``setChannel`` and ``setStokes`` actions.
 * ``Image.set_channel`` also takes a velocity or a frequency instead of the
