@@ -102,6 +102,13 @@ What's new in 2.0
   ``rgb_light`` and ``rgb_dark`` values of the palette colours and
   ``session.wcs.palette_to_rgb`` give the colours of the Blueprint version
   which the frontend uses.
+* WCS overlay and beam colours also take HTML colours, such as ``"#000000"``,
+  as the GUI's colour picker does. ``color`` returns such a colour as a string
+  instead of raising ``ValueError`` when it is not in the palette. A hex
+  colour with the wrong number of digits, such as ``"#00000"``, is refused;
+  1.x accepted it.
+* ``session.wcs.set_publication_style()`` draws the whole WCS overlay in one
+  colour, black by default, for figures in publications (#118).
 * ``Image.set_channel`` and ``Image.set_polarization`` use the frontend's
   ``setChannel`` and ``setStokes`` actions.
 * ``Image.set_channel`` also takes a velocity or a frequency instead of the

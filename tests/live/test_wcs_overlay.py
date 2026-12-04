@@ -1,0 +1,62 @@
+"""Live tests of the WCS overlay colors and the publication style."""
+
+import pytest
+
+from carta.constants import PaletteColor
+
+pytestmark = pytest.mark.live
+
+
+def custom_color_components(overlay):
+    return [
+        overlay.title,
+        overlay.grid,
+        overlay.border,
+        overlay.ticks,
+        overlay.axes,
+        overlay.numbers,
+        overlay.labels,
+        overlay.colorbar,
+        overlay.colorbar.border,
+        overlay.colorbar.ticks,
+        overlay.colorbar.numbers,
+        overlay.colorbar.label,
+    ]
+
+
+@pytest.fixture
+def overlay(session):
+    """The WCS overlay of the shared session, with its colors restored after the test."""
+    overlay = session.wcs
+    components = custom_color_components(overlay)
+    global_color = overlay.global_.color
+    custom = [(component, component.color, component.custom_color) for component in components]
+    yield overlay
+    overlay.global_.set_color(global_color)
+    for component, color, custom_color in custom:
+        component.set_color(color)
+        component.set_custom_color(custom_color)
+
+
+def test_publication_style(session, overlay):
+    session.open_image("cube.fits")
+    overlay.grid.set_color(PaletteColor.RED)
+    overlay.set_publication_style()
+    assert overlay.global_.color is PaletteColor.BLACK
+    assert not any(component.custom_color for component in custom_color_components(overlay))
+    # The custom colors are kept, only turned off.
+    assert overlay.grid.color is PaletteColor.RED
+
+
+def test_publication_style_with_a_hex_color(session, overlay, tmp_path):
+    session.open_image("cube.fits")
+    overlay.set_publication_style("#000000")
+    assert overlay.global_.color == "#000000"
+    session.export_png(tmp_path / "figure.png", background="white", width=400, height=300)
+    assert (tmp_path / "figure.png").stat().st_size > 0
+
+
+def test_beam_color_which_is_not_in_the_palette(session):
+    image = session.open_image("cube.fits")
+    image.wcs.beam.set_color("#123456")
+    assert image.wcs.beam.color == "#123456"

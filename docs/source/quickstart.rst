@@ -721,6 +721,17 @@ Or an image can be saved to a PNG with :obj:`carta.session.Session.export_png`. 
     result = session.export_png("figure.png", width_cm=8.5, dpi=300, scale=2)
     print(result.width, result.height)
 
+For a figure in a journal, :obj:`carta.wcs_overlay.SessionWCSOverlay.set_publication_style` draws the whole WCS overlay in black, and the export puts it on a white background. Call it after all images are open, because opening an image sets the overlay color back to the CARTA preferences:
+
+.. code-block:: python
+
+    session.wcs.set_publication_style()
+    session.export_png("figure.png", background="white", width_cm=8.5, dpi=300)
+
+    # white on black
+    session.wcs.set_publication_style(PaletteColor.WHITE)
+    session.export_png("figure_dark.png", background="black")
+
 The size of the image does not depend on the computer: a headless :obj:`carta.browser.Chrome` browser has a fixed window size and a device pixel ratio of 1, and uses the light color scheme. In a session attached to your own browser, the view is not resized, so use ``scale`` instead of a size.
 
 To export one image per channel, for example for an animation:
