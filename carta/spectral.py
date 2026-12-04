@@ -51,6 +51,9 @@ def _coordinate_value(axis, velocity=None, frequency=None):
     A velocity uses the convention of the coordinate if that is a velocity, and the radio convention otherwise.
     """
     kind = "velocity" if velocity is not None else "frequency"
+    given = velocity if velocity is not None else frequency
+    if not math.isfinite(given):
+        raise CartaValidationFailed(f"The {kind} must be a finite number, not {given}.")
     spectral_type = axis.spectral_type
     if spectral_type not in _CONVERTIBLE_TYPES:
         coordinate = "the coordinate of its file" if spectral_type is None else spectral_type.description.lower()

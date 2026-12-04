@@ -359,6 +359,17 @@ def test_iterable_of_refuses_iterators():
     IterableOf(Number()).validate([1, 2], None)
 
 
+def test_none_or_accepts_none_without_checking_the_descriptor():
+    from carta.validation import Evaluate, Attr
+
+    class Parent:
+        @property
+        def depth(self):
+            raise AssertionError("depth was read")
+
+    NoneOr(Evaluate(Number, 0, Attr("depth"))).validate(None, Parent())
+
+
 def test_iterator_advice_is_kept_inside_none_or():
     from carta.validation import IterableOf
 

@@ -84,6 +84,16 @@ def test_coordinate_value_refuses_non_positive_frequency(frequency):
         _coordinate_value(axis(ST.FREQ, SU.GHZ), frequency=frequency)
 
 
+@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize("kind", ["velocity", "frequency"])
+@pytest.mark.parametrize(
+    "spectral_type,unit", [(ST.VRAD, SU.KMS), (ST.VOPT, SU.KMS), (ST.FREQ, SU.GHZ), (ST.WAVE, SU.MM)]
+)
+def test_coordinate_value_refuses_values_which_are_not_finite(value, kind, spectral_type, unit):
+    with pytest.raises(CartaValidationFailed, match=f"{kind} must be a finite number"):
+        _coordinate_value(axis(spectral_type, unit), **{kind: value})
+
+
 # NEAREST CHANNEL
 
 

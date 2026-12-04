@@ -1351,11 +1351,13 @@ def test_find_channel_suggests_another_coordinate(image, session_get_value, prop
 
 @pytest.mark.parametrize("recursive", [True, False])
 def test_set_channel_by_velocity(image, property_, call_action, mocker, recursive):
-    property_("depth", 4)
+    depth = property_("depth", 4)
     find_channel = mocker.patch.object(image, "find_channel", return_value=3)
     assert image.set_channel(velocity="-5 km/s", recursive=recursive) == 3
     find_channel.assert_called_with(velocity="-5 km/s", frequency=None)
     call_action.assert_called_with("setChannel", 3, recursive)
+    # Without a channel index, the number of channels is not read.
+    depth.assert_not_called()
 
 
 def test_set_channel_by_frequency(image, property_, call_action, mocker):

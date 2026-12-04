@@ -396,7 +396,7 @@ class Image(View, BasePathMixin):
 
         The keys are the names of the properties of the image, such as ``"channel"``, ``"zoom_level"`` and ``"is_active"``, and of its :obj:`carta.image.Image.raster`, :obj:`carta.image.Image.contours` and :obj:`carta.image.Image.vectors` objects, which are nested under ``"raster"``, ``"contours"`` and ``"vectors"``. The values are those of the properties, converted to plain JSON values: an enum member becomes its name, such as ``"LOG"`` for :obj:`carta.constants.Scaling.LOG`, a named tuple becomes a dictionary, and other tuples become lists.
 
-        Some properties are left out: the header, the lists of polarizations and of supported spectral values, and the sizes which ``"shape"`` already gives (``width``, ``height``, ``depth``, ``num_polarizations`` and ``ndim``).
+        Some properties are left out: the header, the lists of polarizations and of supported spectral values, the spectral axis with the value of each channel, and the sizes which ``"shape"`` already gives (``width``, ``height``, ``depth``, ``num_polarizations`` and ``ndim``).
 
         This reads the state in two requests, so a view which is opened or closed between them can give a ``"view_index"`` of ``None``.
 
