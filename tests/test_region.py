@@ -1,7 +1,9 @@
+import astropy.units as u
 import pytest
 import math
 
 from carta.region import Region, HasSizeMixin
+from carta.units import WorldValue
 from carta.constants import (
     RegionType as RT,
     FileType as FT,
@@ -11,6 +13,8 @@ from carta.constants import (
     PointShape as PS,
     TextPosition as TP,
     SpatialAxis as SA,
+    NumberFormat as NF,
+    CoordinateSystem as CS,
 )
 from carta.util import Point as Pt, Macro, CartaActionFailed, CartaBadID, CartaBadResponse, CartaValidationFailed
 
@@ -34,14 +38,22 @@ def image_method(image, mock_method):
     return mock_method(image)
 
 
+def _number(value):
+    """The number in a mocked coordinate or size, without its unit."""
+    if isinstance(value, str):
+        value = value.removesuffix("deg").rstrip('"')
+    return int(float(value))
+
+
 @pytest.fixture
 def mock_to_world(image_method):
-    return image_method("to_world_coordinate_points", lambda l: [(str(x), str(y)) for (x, y) in l])
+    return image_method("to_world_coordinate_points", lambda l: [(f"{x}deg", f"{y}deg") for (x, y) in l])
 
 
 @pytest.fixture
 def mock_to_angular(image_method):
-    return image_method("to_angular_size_points", lambda l: [(str(x), str(y)) for (x, y) in l])
+    # The frontend gives the sizes as numbers in arcseconds.
+    return image_method("to_angular_size_points", lambda l: [(x / 10, y / 10) for (x, y) in l])
 
 
 # Regionset mocks
@@ -64,12 +76,12 @@ def regionset_method(image, mock_method):
 
 @pytest.fixture
 def mock_from_world(regionset_method):
-    return regionset_method("_from_world_coordinates", lambda l: [(int(x), int(y)) for (x, y) in l])
+    return regionset_method("_from_world_coordinates", lambda l: [(_number(x), _number(y)) for (x, y) in l])
 
 
 @pytest.fixture
 def mock_from_angular(regionset_method):
-    return regionset_method("_from_angular_sizes", lambda l: [(int(x), int(y)) for (x, y) in l])
+    return regionset_method("_from_angular_sizes", lambda l: [(_number(x), _number(y)) for (x, y) in l])
 
 
 # The region-specific mocks are all factories, so that they can be used to mock different region subclasses (specified by region type)
@@ -218,13 +230,19 @@ def test_regionset_add_annulus_is_rejected(image):
     "func,args,kwargs,expected_args,expected_kwargs",
     [
         ("add_point", [(10, 10)], {}, [RT.POINT, [(10, 10)]], {"name": ""}),
-        ("add_point", [("10", "10")], {}, [RT.POINT, [(10, 10)]], {"name": ""}),
+        ("add_point", [("10deg", "10deg")], {}, [RT.POINT, [(10, 10)]], {"name": ""}),
         ("add_point", [(10, 10)], {"annotation": True}, [RT.ANNPOINT, [(10, 10)]], {"name": ""}),
         ("add_point", [(10, 10)], {"name": "my region"}, [RT.POINT, [(10, 10)]], {"name": "my region"}),
         ("add_rectangle", [(10, 10), (20, 30)], {}, [RT.RECTANGLE, [(10, 10), (20, 30)], 0, ""], {}),
-        ("add_rectangle", [("10", "10"), ("20", "30")], {}, [RT.RECTANGLE, [(10, 10), (20, 30)], 0, ""], {}),
-        ("add_rectangle", [("10", "10"), (20, 30)], {}, [RT.RECTANGLE, [(10, 10), (20, 30)], 0, ""], {}),
-        ("add_rectangle", [(10, 10), ("20", "30")], {}, [RT.RECTANGLE, [(10, 10), (20, 30)], 0, ""], {}),
+        (
+            "add_rectangle",
+            [("10deg", "10deg"), ("20deg", "30deg")],
+            {},
+            [RT.RECTANGLE, [(10, 10), (20, 30)], 0, ""],
+            {},
+        ),
+        ("add_rectangle", [("10deg", "10deg"), (20, 30)], {}, [RT.RECTANGLE, [(10, 10), (20, 30)], 0, ""], {}),
+        ("add_rectangle", [(10, 10), ("20deg", "30deg")], {}, [RT.RECTANGLE, [(10, 10), (20, 30)], 0, ""], {}),
         (
             "add_rectangle",
             [(10, 10), (20, 30)],
@@ -243,13 +261,25 @@ def test_regionset_add_annulus_is_rejected(image):
         ("add_rectangle_from_corners", [(0, -5), (20, 25)], {}, [RT.RECTANGLE, [(10, 10), (20, 30)], 0, ""], {}),
         (
             "add_rectangle_from_corners",
-            [("0", "-5"), ("20", "25")],
+            [("0deg", "-5deg"), ("20deg", "25deg")],
             {},
             [RT.RECTANGLE, [(10, 10), (20, 30)], 0, ""],
             {},
         ),
-        ("add_rectangle_from_corners", [("0", "-5"), (20, 25)], {}, [RT.RECTANGLE, [(10, 10), (20, 30)], 0, ""], {}),
-        ("add_rectangle_from_corners", [(0, -5), ("20", "25")], {}, [RT.RECTANGLE, [(10, 10), (20, 30)], 0, ""], {}),
+        (
+            "add_rectangle_from_corners",
+            [("0deg", "-5deg"), (20, 25)],
+            {},
+            [RT.RECTANGLE, [(10, 10), (20, 30)], 0, ""],
+            {},
+        ),
+        (
+            "add_rectangle_from_corners",
+            [(0, -5), ("20deg", "25deg")],
+            {},
+            [RT.RECTANGLE, [(10, 10), (20, 30)], 0, ""],
+            {},
+        ),
         (
             "add_rectangle_from_corners",
             [(0, -5), (20, 25)],
@@ -272,9 +302,9 @@ def test_regionset_add_annulus_is_rejected(image):
             {},
         ),
         ("add_ellipse", [(10, 10), (10, 15)], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
-        ("add_ellipse", [("10", "10"), ("10", "15")], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
-        ("add_ellipse", [("10", "10"), (10, 15)], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
-        ("add_ellipse", [(10, 10), ("10", "15")], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
+        ("add_ellipse", [("10deg", "10deg"), ("10deg", "15deg")], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
+        ("add_ellipse", [("10deg", "10deg"), (10, 15)], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
+        ("add_ellipse", [(10, 10), ("10deg", "15deg")], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
         ("add_ellipse", [(10, 10), (10, 15)], {"annotation": True}, [RT.ANNELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
         (
             "add_ellipse",
@@ -285,9 +315,15 @@ def test_regionset_add_annulus_is_rejected(image):
         ),
         ("add_ellipse", [(10, 10), (10, 15)], {"rotation": 45}, [RT.ELLIPSE, [(10, 10), (10, 15)], 45, ""], {}),
         ("add_ellipse_from_size", [(10, 10), (30, 20)], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
-        ("add_ellipse_from_size", [("10", "10"), ("30", "20")], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
-        ("add_ellipse_from_size", [("10", "10"), (30, 20)], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
-        ("add_ellipse_from_size", [(10, 10), ("30", "20")], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
+        (
+            "add_ellipse_from_size",
+            [("10deg", "10deg"), ("30deg", "20deg")],
+            {},
+            [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""],
+            {},
+        ),
+        ("add_ellipse_from_size", [("10deg", "10deg"), (30, 20)], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
+        ("add_ellipse_from_size", [(10, 10), ("30deg", "20deg")], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
         (
             "add_ellipse_from_size",
             [(10, 10), (30, 20)],
@@ -310,9 +346,15 @@ def test_regionset_add_annulus_is_rejected(image):
             {},
         ),
         ("add_ellipse_from_corners", [(-5, 0), (25, 20)], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
-        ("add_ellipse_from_corners", [("-5", "0"), ("25", "20")], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
-        ("add_ellipse_from_corners", [("-5", "0"), (25, 20)], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
-        ("add_ellipse_from_corners", [(-5, 0), ("25", "20")], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
+        (
+            "add_ellipse_from_corners",
+            [("-5deg", "0deg"), ("25deg", "20deg")],
+            {},
+            [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""],
+            {},
+        ),
+        ("add_ellipse_from_corners", [("-5deg", "0deg"), (25, 20)], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
+        ("add_ellipse_from_corners", [(-5, 0), ("25deg", "20deg")], {}, [RT.ELLIPSE, [(10, 10), (10, 15)], 0, ""], {}),
         (
             "add_ellipse_from_corners",
             [(-5, 0), (25, 20)],
@@ -343,7 +385,7 @@ def test_regionset_add_annulus_is_rejected(image):
         ),
         (
             "add_polygon",
-            [[("10", "10"), ("20", "20"), ("30", "30")]],
+            [[("10deg", "10deg"), ("20deg", "20deg"), ("30deg", "30deg")]],
             {},
             [RT.POLYGON, [(10, 10), (20, 20), (30, 30)]],
             {"name": ""},
@@ -363,7 +405,7 @@ def test_regionset_add_annulus_is_rejected(image):
             {"name": "my region"},
         ),
         ("add_line", [(10, 10), (20, 20)], {}, [RT.LINE, [(10, 10), (20, 20)]], {"name": ""}),
-        ("add_line", [("10", "10"), ("20", "20")], {}, [RT.LINE, [(10, 10), (20, 20)]], {"name": ""}),
+        ("add_line", [("10deg", "10deg"), ("20deg", "20deg")], {}, [RT.LINE, [(10, 10), (20, 20)]], {"name": ""}),
         ("add_line", [(10, 10), (20, 20)], {"annotation": True}, [RT.ANNLINE, [(10, 10), (20, 20)]], {"name": ""}),
         (
             "add_line",
@@ -381,7 +423,7 @@ def test_regionset_add_annulus_is_rejected(image):
         ),
         (
             "add_polyline",
-            [[("10", "10"), ("20", "20"), ("30", "30")]],
+            [[("10deg", "10deg"), ("20deg", "20deg"), ("30deg", "30deg")]],
             {},
             [RT.POLYLINE, [(10, 10), (20, 20), (30, 30)]],
             {"name": ""},
@@ -401,7 +443,13 @@ def test_regionset_add_annulus_is_rejected(image):
             {"name": "my region"},
         ),
         ("add_vector", [(10, 10), (20, 20)], {}, [RT.ANNVECTOR, [(10, 10), (20, 20)]], {"name": ""}),
-        ("add_vector", [("10", "10"), ("20", "20")], {}, [RT.ANNVECTOR, [(10, 10), (20, 20)]], {"name": ""}),
+        (
+            "add_vector",
+            [("10deg", "10deg"), ("20deg", "20deg")],
+            {},
+            [RT.ANNVECTOR, [(10, 10), (20, 20)]],
+            {"name": ""},
+        ),
         (
             "add_vector",
             [(10, 10), (20, 20)],
@@ -410,9 +458,27 @@ def test_regionset_add_annulus_is_rejected(image):
             {"name": "my region"},
         ),
         ("add_text", [(10, 10), (20, 20), "text goes here"], {}, [RT.ANNTEXT, [(10, 10), (20, 20)], 0, ""], {}),
-        ("add_text", [("10", "10"), ("20", "20"), "text goes here"], {}, [RT.ANNTEXT, [(10, 10), (20, 20)], 0, ""], {}),
-        ("add_text", [("10", "10"), (20, 20), "text goes here"], {}, [RT.ANNTEXT, [(10, 10), (20, 20)], 0, ""], {}),
-        ("add_text", [(10, 10), ("20", "20"), "text goes here"], {}, [RT.ANNTEXT, [(10, 10), (20, 20)], 0, ""], {}),
+        (
+            "add_text",
+            [("10deg", "10deg"), ("20deg", "20deg"), "text goes here"],
+            {},
+            [RT.ANNTEXT, [(10, 10), (20, 20)], 0, ""],
+            {},
+        ),
+        (
+            "add_text",
+            [("10deg", "10deg"), (20, 20), "text goes here"],
+            {},
+            [RT.ANNTEXT, [(10, 10), (20, 20)], 0, ""],
+            {},
+        ),
+        (
+            "add_text",
+            [(10, 10), ("20deg", "20deg"), "text goes here"],
+            {},
+            [RT.ANNTEXT, [(10, 10), (20, 20)], 0, ""],
+            {},
+        ),
         (
             "add_text",
             [(10, 10), (20, 20), "text goes here"],
@@ -428,7 +494,7 @@ def test_regionset_add_annulus_is_rejected(image):
             {},
         ),
         ("add_compass", [(10, 10), 100], {}, [RT.ANNCOMPASS, [(10, 10), (100, 100)]], {"name": ""}),
-        ("add_compass", [("10", "10"), 100], {}, [RT.ANNCOMPASS, [(10, 10), (100, 100)]], {"name": ""}),
+        ("add_compass", [("10deg", "10deg"), 100], {}, [RT.ANNCOMPASS, [(10, 10), (100, 100)]], {"name": ""}),
         (
             "add_compass",
             [(10, 10), 100],
@@ -437,7 +503,7 @@ def test_regionset_add_annulus_is_rejected(image):
             {"name": "my region"},
         ),
         ("add_ruler", [(10, 10), (20, 20)], {}, [RT.ANNRULER, [(10, 10), (20, 20)]], {"name": ""}),
-        ("add_ruler", [("10", "10"), ("20", "20")], {}, [RT.ANNRULER, [(10, 10), (20, 20)]], {"name": ""}),
+        ("add_ruler", [("10deg", "10deg"), ("20deg", "20deg")], {}, [RT.ANNRULER, [(10, 10), (20, 20)]], {"name": ""}),
         (
             "add_ruler",
             [(10, 10), (20, 20)],
@@ -766,7 +832,7 @@ def test_wcs_center(region, property_, mock_to_world, region_type):
     wcs_center = reg.wcs_center
 
     mock_to_world.assert_called_with([(20, 30)])
-    assert wcs_center == ("20", "30")
+    assert wcs_center == ("20deg", "30deg")
 
 
 @pytest.mark.parametrize("region_type", {t for t in RT} - {RT.POINT, RT.ANNPOINT, RT.ANNULUS})
@@ -797,7 +863,7 @@ def test_wcs_size(region, get_value, property_, mock_to_angular, region_type):
 
     if region_type in {RT.ELLIPSE, RT.ANNELLIPSE}:
         mock_to_angular.assert_called_with([(20, 30)])
-        assert size == ("20", "30")
+        assert size == ('2.0"', '3.0"')
     else:
         reg_get_value.assert_called_with("wcsSize")
         assert size == ('20"', '30"')
@@ -846,7 +912,7 @@ def test_line_style_properties(region, get_value, region_type, method_name, valu
     "value,expected_value",
     [
         ((20, 30), Pt(20, 30)),
-        (("20", "30"), Pt(20, 30)),
+        (("20deg", "30deg"), Pt(20, 30)),
     ],
 )
 def test_set_center(region, mock_from_world, call_action, region_type, value, expected_value):
@@ -861,7 +927,7 @@ def test_set_center(region, mock_from_world, call_action, region_type, value, ex
     "value,expected_value",
     [
         ((15, 25), [(5, 15), (15, 35), (25, 25)]),
-        (("15", "25"), [(5, 15), (15, 35), (25, 25)]),
+        (("15deg", "25deg"), [(5, 15), (15, 35), (25, 25)]),
     ],
 )
 def test_set_center_poly(region, mock_from_world, method, property_, region_type, value, expected_value):
@@ -880,7 +946,7 @@ def test_set_center_poly(region, mock_from_world, method, property_, region_type
     "value,expected_value",
     [
         ((20, 30), (40, 50)),
-        (("20", "30"), (40, 50)),
+        (("20deg", "30deg"), (40, 50)),
     ],
 )
 def test_translate(region, mock_from_world, mock_from_angular, method, property_, region_type, value, expected_value):
@@ -902,8 +968,8 @@ def test_translate(region, mock_from_world, mock_from_angular, method, property_
     [
         ((20, 30), Pt(20, 30)),
         ((-20, -30), Pt(20, 30)),
-        (("20", "30"), Pt(20, 30)),
-        (("-20", "-30"), Pt(20, 30)),
+        (("20deg", "30deg"), Pt(20, 30)),
+        (("-20deg", "-30deg"), Pt(20, 30)),
     ],
 )
 def test_set_size(region, mock_from_angular, call_action, region_type, value, expected_value):
@@ -925,8 +991,8 @@ def test_set_size(region, mock_from_angular, call_action, region_type, value, ex
     [
         ((20, 30), [(10.0, 5.0), (20.0, 35.0), (30.0, 20.0)]),
         ((-20, -30), [(10.0, 5.0), (20.0, 35.0), (30.0, 20.0)]),
-        (("20", "30"), [(10.0, 5.0), (20.0, 35.0), (30.0, 20.0)]),
-        (("-20", "-30"), [(10.0, 5.0), (20.0, 35.0), (30.0, 20.0)]),
+        (("20deg", "30deg"), [(10.0, 5.0), (20.0, 35.0), (30.0, 20.0)]),
+        (("-20deg", "-30deg"), [(10.0, 5.0), (20.0, 35.0), (30.0, 20.0)]),
     ],
 )
 def test_set_size_poly(region, mock_from_angular, method, property_, region_type, value, expected_value):
@@ -984,7 +1050,6 @@ def test_set_color(region, call_action):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([2, 3], {}, [("setLineWidth", 2), ("setDashLength", 3)]),
         ([2], {"dash_length": 3}, [("setLineWidth", 2), ("setDashLength", 3)]),
         ([], {"line_width": 2}, [("setLineWidth", 2)]),
@@ -1101,14 +1166,17 @@ def test_set_rotation(region, call_action, region_type):
         RT.ANNRULER,
     },
 )
-def test_rotate(region, method, property_, region_type):
+@pytest.mark.parametrize("rotation", [10, "10deg", 10 * u.deg, "600arcmin"])
+def test_rotate(region, call_action, property_, region_type, rotation):
     reg = region(region_type)
     property_(reg)("rotation", 45)
-    mock_set_rotation = method(reg)("set_rotation", None)
+    mock_call_action = call_action(reg)
 
-    reg.rotate(10)
+    reg.rotate(rotation)
 
-    mock_set_rotation.assert_called_with(55)
+    (action, angle) = mock_call_action.call_args.args
+    assert action == "setRotation"
+    assert angle == pytest.approx(55)
 
 
 @pytest.mark.parametrize("region_type", {RT.POLYLINE, RT.POLYGON, RT.ANNPOLYLINE, RT.ANNPOLYGON})
@@ -1137,11 +1205,11 @@ def test_wcs_vertices(region, property_, mock_to_world, region_type):
     reg = region(region_type)
     property_(reg)("control_points", [(10, 10), (20, 30), (30, 20)])
     vertices = reg.wcs_vertices
-    assert vertices == [("10", "10"), ("20", "30"), ("30", "20")]
+    assert vertices == [("10deg", "10deg"), ("20deg", "30deg"), ("30deg", "20deg")]
 
 
 @pytest.mark.parametrize("region_type", {RT.POLYLINE, RT.POLYGON, RT.ANNPOLYLINE, RT.ANNPOLYGON})
-@pytest.mark.parametrize("vertex", [(30, 40), ("30", "40")])
+@pytest.mark.parametrize("vertex", [(30, 40), ("30deg", "40deg")])
 def test_set_vertex(region, method, mock_from_world, region_type, vertex):
     reg = region(region_type)
     mock_set_control_point = method(reg)("set_control_point", None)
@@ -1154,7 +1222,7 @@ def test_set_vertex(region, method, mock_from_world, region_type, vertex):
     "vertices",
     [
         [(10, 10), (20, 30), (30, 20)],
-        [("10", "10"), ("20", "30"), ("30", "20")],
+        [("10deg", "10deg"), ("20deg", "30deg"), ("30deg", "20deg")],
     ],
 )
 def test_set_vertices(region, method, mock_from_world, region_type, vertices):
@@ -1177,7 +1245,7 @@ def test_wcs_endpoints(region, property_, mock_to_world, region_type):
     reg = region(region_type)
     property_(reg)("control_points", [(10, 10), (20, 30)])
     endpoints = reg.wcs_endpoints
-    assert endpoints == [("10", "10"), ("20", "30")]
+    assert endpoints == [("10deg", "10deg"), ("20deg", "30deg")]
 
 
 @pytest.mark.parametrize("region_type", {RT.LINE, RT.ANNLINE, RT.ANNVECTOR, RT.ANNRULER})
@@ -1191,7 +1259,7 @@ def test_length(region, property_, region_type):
 @pytest.mark.parametrize("region_type", {RT.LINE, RT.ANNLINE, RT.ANNVECTOR, RT.ANNRULER})
 def test_wcs_length(region, property_, region_type):
     reg = region(region_type)
-    property_(reg)("wcs_size", ("30", "40"))
+    property_(reg)("wcs_size", ('30"', '40"'))
     length = reg.wcs_length
     assert length == '50"'
 
@@ -1200,10 +1268,9 @@ def test_wcs_length(region, property_, region_type):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([(10, 10), (20, 30)], {}, [(0, (10, 10)), (1, (20, 30))]),
-        ([("10", "10"), ("20", "30")], {}, [(0, (10, 10)), (1, (20, 30))]),
-        ([(10, 10), ("20", "30")], {}, [(0, (10, 10)), (1, (20, 30))]),
+        ([("10deg", "10deg"), ("20deg", "30deg")], {}, [(0, (10, 10)), (1, (20, 30))]),
+        ([(10, 10), ("20deg", "30deg")], {}, [(0, (10, 10)), (1, (20, 30))]),
         ([], {"start": (10, 10)}, [(0, (10, 10))]),
         ([], {"end": (20, 30)}, [(1, (20, 30))]),
     ],
@@ -1216,12 +1283,12 @@ def test_set_endpoints(mocker, region, method, mock_from_world, region_type, arg
 
 
 @pytest.mark.parametrize("region_type", {RT.LINE, RT.ANNLINE, RT.ANNVECTOR, RT.ANNRULER})
-@pytest.mark.parametrize("length", [math.sqrt(800), str(math.sqrt(800))])
+@pytest.mark.parametrize("length", [math.sqrt(800), f'{math.sqrt(800)}"', math.sqrt(800) * u.arcsec])
 def test_set_length(mocker, region, property_, region_type, length):
     reg = region(region_type)
 
     property_(reg)("length", 100)
-    property_(reg)("wcs_length", "100")
+    property_(reg)("wcs_length", '100"')
     property_(reg)("rotation", 45)
     mock_region_set_size = mocker.patch.object(HasSizeMixin, "set_size")
 
@@ -1254,7 +1321,6 @@ def test_font_properties(region, get_value, region_type, method_name, value_name
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([AF.COURIER, 20, AFS.BOLD], {}, [("setFont", AF.COURIER), ("setFontSize", 20), ("setFontStyle", AFS.BOLD)]),
         (
             [],
@@ -1292,7 +1358,6 @@ def test_pointer_properties(region, get_value, region_type, method_name, value_n
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([2, 20], {}, [("setPointerWidth", 2), ("setPointerLength", 20)]),
         ([], {"pointer_length": 20}, [("setPointerLength", 20)]),
     ],
@@ -1323,15 +1388,14 @@ def test_wcs_corners(region, property_, mock_to_world, region_type):
 
     bottom_left, top_right = reg.wcs_corners
 
-    assert bottom_left == ("85", "180")
-    assert top_right == ("115", "220")
+    assert bottom_left == ("85deg", "180deg")
+    assert top_right == ("115deg", "220deg")
 
 
 @pytest.mark.parametrize("region_type", {RT.RECTANGLE, RT.ANNRECTANGLE})
 @pytest.mark.parametrize(
     "args,kwargs,expected_args",
     [
-        ([], {}, None),
         ([(75, 170), (135, 240)], {}, [(105.0, 205.0), (60, 70)]),
         ([(75, 170)], {}, [(95.0, 195.0), (40, 50)]),
         ([], {"top_right": (135, 240)}, [(110.0, 210.0), (50, 60)]),
@@ -1363,15 +1427,17 @@ def test_semi_axes(mocker, region, region_type):
 @pytest.mark.parametrize("region_type", {RT.ELLIPSE, RT.ANNELLIPSE})
 def test_wcs_semi_axes(mocker, region, region_type):
     reg = region(region_type)
-    mocker.patch("carta.region.HasSizeMixin.wcs_size", new_callable=mocker.PropertyMock, return_value=("20", "30"))
+    mocker.patch(
+        "carta.region.HasSizeMixin.wcs_size", new_callable=mocker.PropertyMock, return_value=("20deg", "30deg")
+    )
 
     semi_axes = reg.wcs_semi_axes
 
-    assert semi_axes == ("20", "30")
+    assert semi_axes == ("20deg", "30deg")
 
 
 @pytest.mark.parametrize("region_type", {RT.ELLIPSE, RT.ANNELLIPSE})
-@pytest.mark.parametrize("semi_axes", [(20, 30), ("20", "30")])
+@pytest.mark.parametrize("semi_axes", [(20, 30), ("20deg", "30deg")])
 def test_set_semi_axes(mocker, region, mock_from_angular, region_type, semi_axes):
     reg = region(region_type)
     mock_region_set_size = mocker.patch.object(HasSizeMixin, "set_size")
@@ -1399,7 +1465,6 @@ def test_point_properties(region, get_value, method_name, value_name, mocked_val
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([PS.CIRCLE, 5], {}, [("setPointShape", PS.CIRCLE), ("setPointWidth", 5)]),
         ([], {"point_shape": PS.CIRCLE}, [("setPointShape", PS.CIRCLE)]),
         ([], {"point_width": 5}, [("setPointWidth", 5)]),
@@ -1466,7 +1531,6 @@ def test_compass_properties(region, mocker, method_name, value_names, mocked_val
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         (
             ["N", "E"],
             {},
@@ -1490,9 +1554,10 @@ def test_set_label(mocker, region, call_action, args, kwargs, expected_calls):
     "args,kwargs,expected_calls,error_contains",
     [
         ([100], {}, [("setLength", 100)], None),
-        (["100", SA.X], {}, [("setLength", 100)], None),
-        (["100"], {"spatial_axis": SA.X}, [("setLength", 100)], None),
-        (["100"], {}, [], "Please specify a spatial axis"),
+        (['100"', SA.X], {}, [("setLength", 100)], None),
+        (['100"'], {"spatial_axis": SA.X}, [("setLength", 100)], None),
+        ([100 * u.arcsec, SA.X], {}, [("setLength", 100)], None),
+        (['100"'], {}, [], "Please specify a spatial axis"),
     ],
 )
 def test_set_point_length(mocker, region, call_action, image_method, args, kwargs, expected_calls, error_contains):
@@ -1504,7 +1569,7 @@ def test_set_point_length(mocker, region, call_action, image_method, args, kwarg
         reg.set_point_length(*args, **kwargs)
         mock_action_caller.assert_has_calls([mocker.call(*c) for c in expected_calls])
     else:
-        with pytest.raises(ValueError) as e:
+        with pytest.raises(CartaValidationFailed) as e:
             reg.set_point_length(*args, **kwargs)
         assert error_contains in str(e.value)
 
@@ -1512,7 +1577,6 @@ def test_set_point_length(mocker, region, call_action, image_method, args, kwarg
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         (
             [(1, 2), (3, 4)],
             {},
@@ -1537,7 +1601,6 @@ def test_set_label_offset(mocker, region, call_action, args, kwargs, expected_ca
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([True, False], {}, [("setNorthArrowhead", True), ("setEastArrowhead", False)]),
         ([True], {}, [("setNorthArrowhead", True)]),
         ([], {"east": False}, [("setEastArrowhead", False)]),
@@ -1569,7 +1632,6 @@ def test_ruler_properties(region, get_value, method_name, value_name, mocked_val
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([True, 5], {}, [("setAuxiliaryLineVisible", True), ("setAuxiliaryLineDashLength", 5)]),
         ([True], {}, [("setAuxiliaryLineVisible", True)]),
         ([], {"dash_length": 5}, [("setAuxiliaryLineDashLength", 5)]),
@@ -1585,7 +1647,6 @@ def test_set_auxiliary_lines_style(mocker, region, call_action, args, kwargs, ex
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([1, 2], {}, [("setTextOffset", 1, True), ("setTextOffset", 2, False)]),
         ([1], {}, [("setTextOffset", 1, True)]),
         ([], {"offset_y": 2}, [("setTextOffset", 2, False)]),
@@ -1596,3 +1657,84 @@ def test_set_text_offset(mocker, region, call_action, args, kwargs, expected_cal
     mock_action_caller = call_action(reg)
     reg.set_text_offset(*args, **kwargs)
     mock_action_caller.assert_has_calls([mocker.call(*c) for c in expected_calls])
+
+
+@pytest.mark.parametrize("angle,expected", [(30, 30), ("30deg", 30), (math.pi / 6 * u.rad, 30), ('1800"', 0.5)])
+def test_set_rotation_units(region, call_action, angle, expected):
+    reg = region(RT.RECTANGLE)
+    mock_call_action = call_action(reg)
+    reg.set_rotation(angle)
+    (action, value) = mock_call_action.call_args.args
+    assert action == "setRotation"
+    assert value == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("angle", ["30", "30px", 30 * u.Jy])
+def test_set_rotation_rejects_values_without_an_angle_unit(region, call_action, angle):
+    reg = region(RT.RECTANGLE)
+    mock_call_action = call_action(reg)
+    with pytest.raises(CartaValidationFailed):
+        reg.set_rotation(angle)
+    mock_call_action.assert_not_called()
+
+
+def test_set_rotation_in_strict_mode(region, call_action, strict_mode):
+    reg = region(RT.RECTANGLE)
+    mock_call_action = call_action(reg)
+    with pytest.raises(CartaValidationFailed, match="Strict units are enabled"):
+        reg.set_rotation(30)
+    reg.set_rotation("30deg")
+    reg.set_rotation(0)
+    assert [c.args for c in mock_call_action.call_args_list] == [("setRotation", 30.0), ("setRotation", 0.0)]
+
+
+def test_add_region_converts_rotation(mocker, image):
+    mock_new = mocker.patch.object(Region, "new")
+    image.regions.add_region(RT.RECTANGLE, [(10, 10), (100, 100)], "90deg", "name")
+    mock_new.assert_called_with(image.regions, RT.RECTANGLE, [(10, 10), (100, 100)], 90.0, "name")
+
+
+@pytest.mark.parametrize(
+    "points,error",
+    [
+        ([("100deg", "95deg")], "outside the permitted latitude range"),
+        ([(WorldValue(1, SA.X, CS.ICRS), WorldValue(2, SA.Y, CS.ICRS))], "is in the ICRS system"),
+    ],
+)
+def test_from_world_coordinates_raises_conversion_errors(mocker, image, points, error):
+    mocker.patch.object(image, "_world_settings", return_value=(NF.DEGREES, NF.DEGREES, CS.GALACTIC))
+    with pytest.raises(CartaValidationFailed, match=error):
+        image.regions._from_world_coordinates(points)
+
+
+def test_from_world_coordinates_returns_pixels_unchanged(image, mocker):
+    convert = mocker.patch.object(image, "from_world_coordinate_points")
+    assert image.regions._from_world_coordinates([(1, 2), (3.5, 4)]) == [(1, 2), (3.5, 4)]
+    convert.assert_not_called()
+
+
+def test_from_angular_sizes_returns_pixels_unchanged(image, mocker):
+    convert = mocker.patch.object(image, "from_angular_size_points")
+    assert image.regions._from_angular_sizes([(1, 2)]) == [(1, 2)]
+    convert.assert_not_called()
+
+
+def test_point_set_center_reports_a_latitude_out_of_range(region, call_action, mocker, image):
+    mocker.patch.object(image, "_world_settings", return_value=(NF.DEGREES, NF.DEGREES, CS.ICRS))
+    reg = region(RT.POINT)
+    mock_call_action = call_action(reg)
+    with pytest.raises(CartaValidationFailed, match="latitude"):
+        reg.set_center(("100deg", "95deg"))
+    mock_call_action.assert_not_called()
+
+
+def test_add_ellipse_from_corners_accepts_sexagesimal_top_right(image, mocker):
+    from_world = mocker.patch.object(
+        image.regions,
+        "_from_world_coordinates",
+        side_effect=lambda points: [(0, 0)] if points[0][0] == 0 else [(20, 10)],
+    )
+    add_ellipse = mocker.patch.object(image.regions, "add_ellipse_from_size")
+    image.regions.add_ellipse_from_corners((0, 0), ("12h30m00s", "-30d00m00s"))
+    from_world.assert_called_with([("12h30m00s", "-30d00m00s")])
+    add_ellipse.assert_called_with((10, 5), (20, 10), 0, False, "")

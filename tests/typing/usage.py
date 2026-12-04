@@ -1,0 +1,185 @@
+"""Calls which type checkers check in the CI, so that the type annotations of the API stay usable in scripts.
+
+Pyright checks this file with ``uv run pyright``; it is never run. ``assert_type`` fails the check if a type is not
+the one given. Each ``# pyright: ignore[...]`` marks a call which must be reported: the check also fails if it is not.
+"""
+
+from typing import Literal, assert_type
+
+from carta import auth
+from carta.auth import LoginStatus
+from carta.browser import Chrome
+from carta.jobs import Job
+from carta.token import BackendToken
+from carta.units import AngularSize
+from carta.color_blending import ColorBlending, Layer
+from carta.constants import (
+    BeamType,
+    ColorbarPosition,
+    CoordinateSystem,
+    FontFamily,
+    FontStyle,
+    NumberFormat,
+    Auto,
+    Colormap,
+    ContourDashMode,
+    Overlay,
+    PaletteColor,
+    Polarization,
+    Scaling,
+    SmoothingMode,
+    SpatialAxis,
+    VectorOverlaySource,
+)
+from carta.export import ExportResult
+from carta.image import Image
+from carta.session import Session
+from carta.spectral import SpectralAxis
+from carta.channel_map import ChannelMapLabels
+from astropy.coordinates import SkyCoord
+
+from carta.region import EllipticalRegion, LineRegion, PointAnnotation, PolygonRegion, RectangularRegion, Region
+from carta.units import WorldValue
+from carta.scale_bar import ScaleBar
+from carta.wcs_overlay import ImageWCSOverlay, OverlayComponent, Title
+
+
+class MySession(Session):
+    pass
+
+
+# Browsers, tokens and logins
+chrome = Chrome(headless=False, window_size=(1280, 800), color_scheme="dark")
+assert_type(chrome.new_session_from_url("http://localhost:3002"), Session)
+assert_type(BackendToken.split_token_from_url("http://localhost:3002/?token=abc"), tuple[str, BackendToken | None])
+assert_type(auth.status(), list[LoginStatus])
+assert_type(AngularSize.from_string("2arcsec").arcsec, float)
+
+
+def show_progress(progress: float) -> None:
+    print(f"{progress:.0%}")
+
+
+def show_job(job: Job) -> None:
+    print(job.progress)
+
+
+def wait_for(job: Job) -> None:
+    job.wait(on_progress=show_progress)
+    job.wait(on_progress=show_job)  # pyright: ignore[reportArgumentType]
+
+
+with Chrome() as browser:
+    assert_type(browser, Chrome)
+
+
+# Sessions
+session = Session.start_and_create(Chrome(), params=["--port", 3010])
+assert_type(session, Session)
+assert_type(MySession.create(Chrome(), "http://localhost:3002"), MySession)
+with MySession.interact("http://localhost:3002", 1) as s:
+    assert_type(s, MySession)
+assert_type(session.ls(), list[str])
+assert_type(session.images(), list[Image])
+assert_type(session.active_view, Image | ColorBlending | None)
+assert_type(session.view_by_id(image_id=1), Image)
+assert_type(session.view_by_id(color_blending_id=1), ColorBlending)
+assert_type(session.export_png("figure.png", dpi=300, background="white"), ExportResult)
+assert_type(session.wcs.title, Title)
+session.set_viewer_grid(2, 2)
+
+# Images
+image = session.open_image("image.fits")
+assert_type(image, Image)
+assert_type(image.shape, list[int])
+assert_type(image.width, int)
+assert_type(image.polarizations, list[Polarization])
+assert_type(image.set_channel(velocity="5 km/s"), int)
+assert_type(image.spectral_axis, SpectralAxis | None)
+assert_type(image.to_angular_size_points([(1.0, 2.0)]), list[tuple[float, float]])
+assert_type(image.wcs.beam, ImageWCSOverlay.ImageBeam)
+image.set_center("12h30m00s", "-30d00m00s")
+image.set_center(10, 20)
+image.zoom_to_size("2arcmin", SpatialAxis.X)
+
+# Raster, contours, vector overlay
+assert_type(image.raster.colormap, Colormap | None)
+assert_type(image.raster.clip, tuple[float, float])
+image.raster.set_colormap(Colormap.VIRIDIS, invert=True)
+image.raster.set_scaling(Scaling.LOG, alpha=1000)
+image.raster.set_bias_and_contrast(bias=Auto.AUTO, contrast=1.2)
+assert_type(session.raster.pixel_grid_color, PaletteColor | str)
+assert_type(image.contours.levels, list[float])
+image.contours.plot(levels=[1, 2, 3], smoothing_mode=SmoothingMode.GAUSSIAN_BLUR, dash_mode=ContourDashMode.DASHED)
+assert_type(image.vectors.intensity_range, tuple[float | Auto, float | Auto])
+image.vectors.plot(angular_source=VectorOverlaySource.CURRENT, rotation_offset="10deg", color="#ff0000")
+
+# WCS overlay
+session.wcs.set_publication_style()
+session.wcs.global_.set_coordinate_system(CoordinateSystem.GALACTIC)
+assert_type(session.wcs.global_.coordinate_system, CoordinateSystem)
+assert_type(session.wcs.get(Overlay.GRID), OverlayComponent)
+assert_type(session.wcs.title.font, tuple[FontFamily, FontStyle])
+session.wcs.title.set_font(FontFamily.ARIAL, FontStyle.BOLD)
+assert_type(session.wcs.numbers.format, tuple[NumberFormat | None, NumberFormat | None])
+assert_type(session.wcs.colorbar.border.width, float)
+assert_type(session.wcs.colorbar.position, ColorbarPosition)
+assert_type(session.wcs.beam.color(), tuple[PaletteColor | str, ...])
+session.wcs.beam.set_color("#ffffff", image_ids=[image.image_id])
+assert_type(image.wcs.beam.type, BeamType)
+
+# Channel map and scale bars
+assert_type(session.channel_map.set_start_channel(velocity="5 km/s"), int)
+assert_type(session.channel_map.labels, ChannelMapLabels)
+assert_type(session.channel_map.channels, tuple[int, ...])
+assert_type(session.channel_map.channel_step, int)
+assert_type(session.channel_map.set_channel_step(2), None)
+bar = image.add_scale_bar("10arcsec", corner="top-left")
+assert_type(bar, ScaleBar)
+assert_type(bar.line, LineRegion)
+assert_type(bar.length, str)
+
+# Regions
+rectangle = image.regions.add_rectangle((10, 10), ("2arcsec", "3arcsec"), rotation="30deg")
+assert_type(rectangle, RectangularRegion)
+assert_type(rectangle.wcs_size, tuple[str, str])
+assert_type(rectangle.wcs_center, tuple[WorldValue, WorldValue])
+assert_type(rectangle.as_polygon(), PolygonRegion)
+ellipse = image.regions.add_ellipse(("12h30m00s", "-30d00m00s"), (2, 3), annotation=True)
+assert_type(ellipse, EllipticalRegion)
+assert_type(ellipse.semi_axes, tuple[float, float])
+polygon = image.regions.add_polygon([(1, 1), (5, 1), (3, 4)])
+assert_type(polygon.wcs_vertices, list[tuple[WorldValue, WorldValue]])
+line = image.regions.add_line((1, 1), (5, 5))
+assert_type(line.wcs_length, str)
+assert_type(image.regions.list(), list[Region])
+assert_type(image.regions.add_point((1, 1)), Region)
+assert_type(image.regions.add_point((1, 1), annotation=True), PointAnnotation)
+assert_type(image.to_world_coordinate_points([(1.0, 2.0)], output="strings"), list[tuple[str, str]])
+assert_type(image.to_world_coordinate_points([(1.0, 2.0)], output="skycoord"), list[SkyCoord])
+
+# Color blending
+blending = session.create_color_blending([image, session.open_image("other.fits")])
+assert_type(blending.layers(), list[Layer])
+assert_type(blending.alphas, list[float])
+
+# Enums
+assert_type(Colormap.VIRIDIS, Literal[Colormap.VIRIDIS])
+assert_type(PaletteColor.COBALT, Literal[PaletteColor.COBALT])
+assert_type(Overlay.BEAM, Literal[Overlay.BEAM])
+
+# Mistakes which must be reported
+Chrome(color_scheme="blue")  # pyright: ignore[reportArgumentType]
+session.open_image(42)  # pyright: ignore[reportArgumentType]
+image.set_zoom_level("big")  # pyright: ignore[reportArgumentType]
+session.export_png("figure.png", 2)  # pyright: ignore[reportCallIssue]
+session.open_images(path for path in ["a.fits", "b.fits"])  # pyright: ignore[reportArgumentType]
+image.raster.set_colormap(Scaling.LOG)  # pyright: ignore[reportArgumentType]
+image.from_world_coordinate_points([(1.0, 2.0)])  # pyright: ignore[reportArgumentType]
+print(Colormap.NOT_A_COLORMAP)  # pyright: ignore[reportAttributeAccessIssue]
+session.wcs.title.set_font(FontStyle.BOLD, FontFamily.ARIAL)  # pyright: ignore[reportArgumentType]
+image.add_scale_bar("10arcsec", corner="middle")  # pyright: ignore[reportArgumentType]
+image.regions.add_rectangle((10, 10), 2)  # pyright: ignore[reportArgumentType]
+image.regions.add_rectangle((10, "-30d00m00s"), (2, 3))  # pyright: ignore[reportArgumentType]
+image.regions.add_rectangle((10, 10), (2, "3arcsec"))  # pyright: ignore[reportArgumentType]
+image.to_world_coordinate_points([(1.0, 2.0)], output="degrees")  # pyright: ignore[reportCallIssue, reportArgumentType]

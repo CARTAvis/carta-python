@@ -2,25 +2,62 @@
 
 import getpass
 import http.cookiejar
+import time
 
 import requests
 import urllib.parse
 import json
 
-from .error_messages import _redact_url
+from . import auth
+from .error_messages import _redact_parameters, _redact_url, status_suggestion
 from .token import BackendToken, ControllerToken
 from .util import (
     logger,
     CartaBadRequest,
+    CartaConnectionError,
     CartaRequestFailed,
+    CartaTimeout,
     CartaActionFailed,
+    _CartaScriptingRefused,
     CartaBadResponse,
     CartaMissingResponse,
     CartaBadToken,
     CartaBadUrl,
     CartaEncoder,
+    deprecated,
     split_action_path,
 )
+
+
+def _request_error(description, error, timeout=None):
+    """Convert an exception raised by ``requests`` into the matching carta-python exception.
+
+    Parameters
+    ----------
+    description : string
+        A description of the request, used at the start of the error message.
+    error : :obj:`requests.exceptions.RequestException`
+        The exception raised by ``requests``.
+    timeout : number, optional
+        The timeout of the request, in seconds, if it had one.
+
+    Returns
+    -------
+    :obj:`carta.util.CartaScriptingException`
+        A :obj:`carta.util.CartaTimeout` if the request timed out, a :obj:`carta.util.CartaConnectionError` if the server could not be reached, and a :obj:`carta.util.CartaBadRequest` otherwise.
+    """
+    # A connection timeout is both a timeout and a connection error; it is reported as a timeout.
+    if isinstance(error, requests.exceptions.Timeout):
+        if timeout is None:
+            return CartaTimeout(f"{description} did not finish: the server did not answer in time.")
+        return CartaTimeout(
+            f"{description} did not finish within {timeout} seconds. The frontend may still be working on it. "
+            "Use a longer `timeout`, or set `session.default_timeout`, if the action is expected to take longer."
+        )
+    reason = _redact_parameters(str(error))
+    if isinstance(error, requests.exceptions.ConnectionError):
+        return CartaConnectionError(f"{description} failed: could not connect to the server: {reason}")
+    return CartaBadRequest(f"{description} failed: {reason}")
 
 
 class AuthType:
@@ -39,7 +76,7 @@ class Protocol:
     frontend_url : string
         The URL of the frontend.
     token : :obj:`carta.token.Token`, optional
-        The security token used by the CARTA instance. May be omitted if the URL contains a token. If this is a controller token, it will be assumed to be a refresh token, and controller authentication will be enabled. If it's a backend token, backend authentication will be enabled.
+        The security token used by the CARTA instance. If it is a backend token, backend authentication is enabled. If it is a controller token, it is used as the user's controller login, and controller authentication is enabled. If it is omitted, a token in the URL is used as a backend token; if the URL contains no token, the controller login in the ``CARTA_REFRESH_TOKEN`` environment variable or the login stored for this URL by :obj:`carta.auth.login` is used.
     debug_no_auth : boolean
         Disable authentication. This should be set if the backend has been started with the ``--debug_no_auth`` option. This is provided for debugging purposes only and should not be used under normal circumstances.
 
@@ -52,21 +89,21 @@ class Protocol:
     auth : integer
         The authentication type. One of :obj:`carta.protocol.AuthType.BACKEND`,  :obj:`carta.protocol.AuthType.CONTROLLER` or  :obj:`carta.protocol.AuthType.NONE`.
     refresh_token : :obj:`carta.token.ControllerToken`, optional
-        The controller refresh token. Will be set to the ``token`` parameter if it is a controller token.
+        The user's controller login (the controller's login cookie), if controller authentication is enabled. It is exchanged for short-lived access tokens, which are renewed automatically. If the controller sends an updated login, this attribute is updated, and a stored login is updated as well.
     backend_token : :obj:`carta.token.BackendToken`, optional
         The backend token. Will be set to the ``token`` parameter if it is a backend token. If the ``token`` parameter is omitted, and a token string can be parsed from the URL, it will be created from that string.
 
     Raises
     ------
     CartaBadToken
-        If an invalid token was provided.
+        If an invalid token was provided, if no token was provided and none was found, or if the controller did not accept the login.
     CartaBadUrl
         If an invalid URL was provided.
     """
 
     ACTION_PATH = "/api/scripting/action"
-    REFRESH_TOKEN_PATH = "/api/auth/login"
-    SCRIPTING_TOKEN_PATH = "/api/auth/refresh"
+    REFRESH_TOKEN_PATH = auth.PASSWORD_LOGIN_PATH
+    SCRIPTING_TOKEN_PATH = auth.REFRESH_PATH
 
     def __init__(self, frontend_url, token=None, debug_no_auth=False):
         self.frontend_url = frontend_url
@@ -82,24 +119,24 @@ class Protocol:
                 self.auth = AuthType.NONE
             else:
                 if isinstance(token, ControllerToken):
-                    if not token.refresh:
-                        raise CartaBadToken(
-                            "A long-lived controller refresh token was expected, but a different controller token was provided."
-                        )
-                    self.auth = AuthType.CONTROLLER
-                    self.refresh_token = token
-                    self.check_refresh_token()
-                    self.request_scripting_token()
+                    self._use_controller_login(token, stored=False)
                 elif isinstance(token, BackendToken):
                     self.auth = AuthType.BACKEND
                     self.backend_token = token
                 elif token is None:
-                    if token_from_url is None:
-                        raise CartaBadToken(
-                            "No token was provided, and no token could be parsed from the frontend URL."
-                        )
-                    self.auth = AuthType.BACKEND
-                    self.backend_token = token_from_url
+                    if token_from_url is not None:
+                        self.auth = AuthType.BACKEND
+                        self.backend_token = token_from_url
+                    else:
+                        found = auth._find_login(self.base_url)
+                        if found is None:
+                            raise CartaBadToken(
+                                "No token was provided, no token could be parsed from the frontend URL, and no "
+                                "controller login is stored for this URL. To use a CARTA controller, log in first with "
+                                "carta.auth.login(URL) or `carta-python auth login URL`. To use a CARTA backend, "
+                                "include the token in the URL or pass a BackendToken."
+                            )
+                        self._use_controller_login(*found)
                 else:
                     raise CartaBadToken("Unrecognised token.")
         except BaseException:
@@ -107,10 +144,18 @@ class Protocol:
             raise
 
     @classmethod
+    @deprecated(
+        "Protocol.request_refresh_token is deprecated and will be removed in 3.0. Use carta.auth.login, which works "
+        "with every login method, or carta.auth.login_with_password. Both store the login, so that later sessions "
+        "can use it without a token."
+    )
     def request_refresh_token(cls, frontend_url, username, path=None):
-        """Request a refresh token from a controller and optionally save it to a file.
+        """Log in to a controller with a username and password, and optionally save the login to a file.
 
-        This function must be run interactively. It securely prompts the user to enter a password.
+        .. deprecated:: 2.0
+           Use :obj:`carta.auth.login`, which works with every login method, or :obj:`carta.auth.login_with_password`. Both store the login, so that later sessions can use it without a token.
+
+        This function must be run interactively. It securely prompts the user to enter a password. It works only with controllers which use local (PAM or LDAP) authentication.
 
         Parameters
         ----------
@@ -119,59 +164,29 @@ class Protocol:
         username : string
             The username to use to authenticate with the controller.
         path : string, optional
-            A path to a file where the refresh token should be saved.
+            A path to a file where the login should be saved.
 
         Returns
         -------
         :obj:`carta.token.ControllerToken` object
-            The token object created using the returned refresh token.
+            The controller login.
 
         Raises
         ------
         CartaBadRequest
             If the request was invalid.
+        CartaConnectionError
+            If the controller could not be reached.
+        CartaLoginFailed
+            If the controller did not accept the username and password.
         CartaRequestFailed
             If the request failed.
         CartaBadResponse
-            If the response could not be decoded.
+            If the response did not contain the login.
         """
         password = getpass.getpass(f"Please enter the CARTA password for user {username}: ")
-
-        payload = json.dumps({"username": username, "password": password})
-        headers = {
-            "Content-Type": "application/json",
-        }
-
-        try:
-            response = requests.post(
-                url=frontend_url.rstrip("/") + cls.REFRESH_TOKEN_PATH, headers=headers, data=payload
-            )
-        except requests.exceptions.RequestException as e:
-            raise CartaBadRequest(f"Request for refresh token was invalid: {e}") from e
-
-        try:
-            response_data = response.json()
-        except requests.exceptions.JSONDecodeError as e:
-            raise CartaBadResponse(
-                f"Request for refresh token received a response which could not be decoded.\nError: {e}"
-            ) from e
-
-        if response.status_code != 200:
-            raise CartaRequestFailed(
-                f"Request for refresh token failed with status code {response.status_code}: {response_data['message']}."
-            )
-
-        token_string = None
-
-        for c in response.cookies:
-            if c.name == "Refresh-Token":
-                token_string = c.value
-                break
-
-        if not token_string:
-            raise CartaBadResponse("Request for refresh token did not receive a response with the expected cookie.")
-
-        token = ControllerToken(token_string)
+        cookie, _ = auth._password_login(frontend_url, username, password)
+        token = ControllerToken(cookie)
 
         if path:
             token.save(path)
@@ -235,63 +250,62 @@ class Protocol:
         self._requests_session.close()
 
     def cookie(self):
-        """The refresh token in the form of a cookie."""
-        return self.refresh_token.as_cookie(self.domain)
+        """The controller login in the form of a cookie for the controller's host, as the controller sets it."""
+        refresh_url = auth._refresh_url(self._requests_session, self.base_url)
+        return self.refresh_token.as_cookie(
+            path=urllib.parse.urlsplit(refresh_url).path or "/",
+            secure=self.base_url.startswith("https://"),
+        )
 
-    def check_refresh_token(self):
-        """Check whether the refresh token has expired.
+    def _use_controller_login(self, token, stored):
+        """Enable controller authentication with a login, and request the first access token."""
+        self.auth = AuthType.CONTROLLER
+        self.refresh_token = token
+        self._store_updated_login = stored
+        self._scripting_token = None
+        self._scripting_token_renew_at = None
+        self.request_scripting_token()
+
+    def request_scripting_token(self):
+        """Exchange the controller login for a short-lived scripting access token and cache it on this object.
+
+        This is done automatically when the access token is about to expire. If the controller sends an updated login, :obj:`refresh_token` is updated, and so is the stored login, if it was used.
 
         Raises
         ------
         CartaBadToken
-            If the refresh token has expired.
-        """
-        if not self.refresh_token.valid():
-            raise CartaBadToken(
-                "Long-lived controller token has expired. Please use `Protocol.request_refresh_token` to log in and save a new token."
-            )
-
-    def request_scripting_token(self):
-        """Request a scripting token from the controller and cache it on this object.
-
-        Raises
-        ------
+            If the controller did not accept the login.
         CartaBadRequest
             If the request was invalid.
+        CartaTimeout
+            If the controller did not answer in time.
+        CartaConnectionError
+            If the controller could not be reached.
         CartaRequestFailed
             If the request failed.
         CartaBadResponse
             If the response could not be decoded.
         """
-        self.check_refresh_token()
+        result = auth._exchange_login(self._requests_session, self.base_url, self.refresh_token, scripting=True)
 
-        payload = json.dumps({"scripting": True})
+        self._scripting_token = ControllerToken(result["access_token"])
+        expires_in = result["expires_in"]
+        if expires_in is None:
+            # Without an expiry time the token is renewed only when the controller refuses it.
+            self._scripting_token_renew_at = None
+        else:
+            self._scripting_token_renew_at = time.monotonic() + expires_in - min(30, expires_in * 0.1)
 
-        headers = {
-            "Content-Type": "application/json",
-            "Cookie": f"Refresh-Token={self.refresh_token.string}",
-        }
+        cookie = result["cookie"]
+        if cookie and cookie != self.refresh_token.string:
+            self.refresh_token = ControllerToken(cookie)
+            if self._store_updated_login:
+                auth._update_login(self.base_url, cookie, result["cookie_expires"])
 
-        try:
-            response = self._requests_session.post(
-                url=self.base_url + self.SCRIPTING_TOKEN_PATH, headers=headers, data=payload
-            )
-        except requests.exceptions.RequestException as e:
-            raise CartaBadRequest(f"Request for scripting token was invalid: {e}") from e
-
-        try:
-            response_data = response.json()
-        except requests.exceptions.JSONDecodeError as e:
-            raise CartaBadResponse(
-                f"Request for scripting token received a response which could not be decoded.\nError: {e}"
-            ) from e
-
-        if response.status_code != 200:
-            raise CartaRequestFailed(
-                f"Request for scripting token failed with status code {response.status_code}: {response_data['message']}."
-            )
-
-        self._scripting_token = ControllerToken(response_data["access_token"])
+    def _scripting_token_expired(self):
+        if self._scripting_token is None:
+            return True
+        return self._scripting_token_renew_at is not None and time.monotonic() >= self._scripting_token_renew_at
 
     def request_scripting_action(self, session_id, path, *args, **kwargs):
         """Call an action on the frontend through the backend's scripting interface.
@@ -303,7 +317,7 @@ class Protocol:
         *args
             A variable-length list of parameters to pass to the action. :obj:`carta.util.Macro` objects may be used to refer to frontend objects which will be evaluated dynamically. This parameter list will be serialized into a JSON string with :obj:`carta.util.CartaEncoder`.
         **kwargs
-            Arbitrary keyword arguments. At present only three are used: *async* (boolean) is passed to indicate that the request should return a response as soon as the action is called, without waiting for the action to complete. *response_expected* (boolean) indicates that the action should return a JSON object. This is set automatically if *return_path* is set. *return_path* specifies a subobject of the action's response which should be returned instead of the whole response. It may be a string path, a list of paths to select from each returned object, or a mapping of output names to paths. *timeout* (boolean) is the maximum time in seconds to wait for an action request to complete (the default is 10).
+            Arbitrary keyword arguments. At present only three are used: *async* (boolean) is passed to indicate that the request should return a response as soon as the action is called, without waiting for the action to complete. *response_expected* (boolean) indicates that the action should return a JSON object. This is set automatically if *return_path* is set. *return_path* specifies a subobject of the action's response which should be returned instead of the whole response. It may be a string path, a list of paths to select from each returned object, or a mapping of output names to paths. *timeout* (number) is the maximum time in seconds to wait for an action request to complete (the default is 10).
 
         Returns
         -------
@@ -313,7 +327,11 @@ class Protocol:
         Raises
         ------
         CartaBadRequest
-            If the request was invalid.
+            If the request could not be built or sent.
+        CartaTimeout
+            If the request did not finish before the timeout.
+        CartaConnectionError
+            If the backend or controller could not be reached.
         CartaRequestFailed
             If the backend could not send the request to the frontend.
         CartaActionFailed
@@ -324,10 +342,6 @@ class Protocol:
         timeout = kwargs.pop("timeout", 10)
         response_expected = kwargs.pop("response_expected", False)
         path, action = split_action_path(path)
-
-        logger.debug(
-            f"Sending action request to backend; path: {path}; action: {action}; args: {args}, kwargs: {kwargs}"
-        )
 
         request_kwargs = {
             "session_id": session_id,
@@ -344,29 +358,51 @@ class Protocol:
         request_data = json.dumps(request_kwargs, cls=CartaEncoder)
 
         action_path = f"{path}.{action}" if path else action
-        carta_action_description = f"CARTA scripting action {action_path} called with parameters {args}"
+        redacted_parameters = _redact_parameters(args)
+        carta_action_description = f"CARTA scripting action {action_path} called with parameters {redacted_parameters}"
+
+        logger.info(f"Calling {action_path} with parameters {redacted_parameters}")
+        logger.debug(f"Request options: {kwargs}")
 
         headers = {
             "Content-Type": "application/json",
         }
 
-        if self.controller_auth:
-            if not self._scripting_token.valid():
-                self.check_refresh_token()
-                self.request_scripting_token()
-            headers["Authorization"] = f"Bearer {self._scripting_token.string}"
-        elif self.backend_auth:
-            headers["Authorization"] = f"Bearer {self.backend_token.string}"
+        if self.controller_auth and self._scripting_token_expired():
+            self.request_scripting_token()
 
-        try:
-            response = self._requests_session.post(
-                url=self.base_url + self.ACTION_PATH, data=request_data, headers=headers, timeout=timeout
-            )
-        except requests.exceptions.RequestException as e:
-            raise CartaBadRequest(f"{carta_action_description} failed: {e}") from e
+        # With controller authentication, a refused access token is renewed once and the request is sent again.
+        for attempt in (1, 2):
+            request_headers = dict(headers)
+            if self.controller_auth:
+                request_headers["Authorization"] = f"Bearer {self._scripting_token.string}"
+            elif self.backend_auth:
+                request_headers["Authorization"] = f"Bearer {self.backend_token.string}"
+
+            try:
+                response = self._requests_session.post(
+                    url=self.base_url + self.ACTION_PATH, data=request_data, headers=request_headers, timeout=timeout
+                )
+            except requests.exceptions.RequestException as e:
+                raise _request_error(carta_action_description, e, timeout) from e
+
+            error_code = auth._response_code(response) if response.status_code != 200 else None
+            refused = auth._scripting_refused_message(error_code, None) if self.controller_auth else None
+            if refused:
+                raise _CartaScriptingRefused(
+                    f"{carta_action_description} failed with status {response.status_code}: {refused}",
+                    status_code=response.status_code,
+                    backend_message=refused[0].upper() + refused[1:],
+                )
+            if attempt == 1 and self.controller_auth and response.status_code in (401, 403):
+                logger.info("The controller refused the scripting access token; requesting a new one.")
+                self.request_scripting_token()
+                continue
+            break
 
         known_errors = {
             400: "The backend could not parse the request.",
+            401: "Could not authenticate.",
             403: "Could not authenticate.",
             404: f"No session with ID {session_id} could be found.",
             500: "An internal error occurred, or the client cancelled the request.",
@@ -375,8 +411,12 @@ class Protocol:
 
         if response.status_code != 200:
             backend_message = known_errors.get(response.status_code, "Unknown error.")
+            suggestion = status_suggestion(response.status_code, self.controller_auth)
+            message = f"{carta_action_description} failed with status {response.status_code}. {backend_message}"
+            if suggestion:
+                message += f" {suggestion}"
             raise CartaRequestFailed(
-                f"{carta_action_description} failed with status {response.status_code}. {backend_message}",
+                message,
                 status_code=response.status_code,
                 backend_message=backend_message,
             )
@@ -391,8 +431,15 @@ class Protocol:
         logger.debug(f"Got response: {response_data}")
 
         if not response_data["success"]:
+            frontend_message = response_data.get("message")
+            if frontend_message is not None and not isinstance(frontend_message, str):
+                frontend_message = str(frontend_message)
             raise CartaActionFailed(
-                f"{carta_action_description} failed: {response_data.get('message', 'No error message received.')}"
+                f"{carta_action_description} failed: {frontend_message or 'No error message received.'}",
+                path=action_path,
+                parameters=redacted_parameters,
+                frontend_message=frontend_message,
+                code=response_data.get("code"),
             )
 
         if "response" not in response_data:

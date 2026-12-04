@@ -1,9 +1,13 @@
 """This module contains functionality for interacting with the WCS overlay. The classes in this module should not be instantiated directly. When a session object is created, an overlay object is automatically created as a property, and overlay component objects are created as its subproperties."""
 
-import re
-from operator import attrgetter
+from __future__ import annotations
 
-from .util import BasePathMixin
+import re
+from collections.abc import Collection
+from operator import attrgetter
+from typing import TYPE_CHECKING, Any
+
+from .util import BasePathMixin, CartaValidationFailed, deprecated
 from .constants import (
     CoordinateSystem,
     LabelType,
@@ -15,7 +19,52 @@ from .constants import (
     FontStyle,
     ColorbarPosition,
 )
-from .validation import validate, String, Number, Constant, Boolean, NoneOr, IterableOf, all_optional
+from .validation import (
+    validate,
+    String,
+    Number,
+    Constant,
+    Boolean,
+    NoneOr,
+    IterableOf,
+    all_optional,
+    requires_any_argument,
+    Union,
+    Color,
+)
+
+ANY_COLOR = Union(Constant(PaletteColor), Color())
+"""A palette colour, which follows the GUI theme, or any HTML colour specification, such as ``"#000000"``."""
+
+
+def _color(value):
+    """A colour read from the frontend: a palette colour, or the HTML colour specification which the frontend stores.
+
+    The GUI's colour picker also stores colours which are not in the palette.
+    """
+    try:
+        return PaletteColor(value)
+    except ValueError:
+        return value
+
+
+def _font(font_id):
+    """The font family and style of a font index of the frontend's font list.
+
+    The list has four styles of each family, in the order of :obj:`carta.constants.FontStyle`.
+    """
+    font_family, font_style = divmod(font_id, 4)
+    return FontFamily(font_family), FontStyle(font_style)
+
+
+def _font_id(font_family, font_style):
+    """The index in the frontend's font list of a font family and style."""
+    return 4 * font_family + font_style
+
+
+if TYPE_CHECKING:
+    from .image import Image
+    from .session import Session
 
 
 class SessionWCSOverlay(BasePathMixin):
@@ -31,7 +80,7 @@ class SessionWCSOverlay(BasePathMixin):
     session : :obj:`carta.session.Session` object
         The session object associated with this overlay object.
     global\\_ : :obj:`carta.wcs_overlay.Global` object
-        The global settings subcomponent.
+        The global settings subcomponent. It is also available as ``global_settings``.
     title : :obj:`carta.wcs_overlay.Title` object
         The title settings subcomponent.
     grid : :obj:`carta.wcs_overlay.Grid` object
@@ -52,22 +101,50 @@ class SessionWCSOverlay(BasePathMixin):
         The beam settings subcomponent.
     """
 
-    def __init__(self, session):
+    def __init__(self, session: Session) -> None:
         self.session = session
         self._base_path = "overlaySettings"
 
-        self._components = {}
-        for component in Overlay:
-            comp = OverlayComponent.CLASS[component](self)
-            self._components[component] = comp
-            name = component.name.lower()
-            # This is a reserved word.
-            if name == "global":
-                name += "_"
-            setattr(self, f"{name}", comp)
+        # The components are assigned one by one, so that editors, type checkers and readers of the source can see them.
+        self.global_ = Global(self)
+        self.title = Title(self)
+        self.grid = Grid(self)
+        self.border = Border(self)
+        self.ticks = Ticks(self)
+        self.axes = Axes(self)
+        self.numbers = Numbers(self)
+        self.labels = Labels(self)
+        self.colorbar = Colorbar(self)
+        self.beam = Beam(self)
+
+        self._components = {
+            Overlay.GLOBAL: self.global_,
+            Overlay.TITLE: self.title,
+            Overlay.GRID: self.grid,
+            Overlay.BORDER: self.border,
+            Overlay.TICKS: self.ticks,
+            Overlay.AXES: self.axes,
+            Overlay.NUMBERS: self.numbers,
+            Overlay.LABELS: self.labels,
+            Overlay.COLORBAR: self.colorbar,
+            Overlay.BEAM: self.beam,
+        }
+
+    @property
+    def global_settings(self) -> Global:
+        """The global settings subcomponent.
+
+        This is the same object as ``global_``, under a name which is easier to find. (``global`` is a reserved word in Python.)
+
+        Returns
+        -------
+        :obj:`carta.wcs_overlay.Global`
+            The global settings subcomponent.
+        """
+        return self.global_
 
     @validate(Constant(Overlay))
-    def get(self, component):
+    def get(self, component: Overlay) -> OverlayComponent:
         """Access an overlay component subobject by name.
 
         Parameters
@@ -83,7 +160,7 @@ class SessionWCSOverlay(BasePathMixin):
         return self._components[component]
 
     @validate(Constant(PaletteColor))
-    def palette_to_rgb(self, color):
+    def palette_to_rgb(self, color: PaletteColor) -> str:
         """Convert a palette colour to RGB.
 
         The RGB value depends on whether the session is using the light theme or the dark theme.
@@ -103,9 +180,61 @@ class SessionWCSOverlay(BasePathMixin):
             return color.rgb_dark
         return color.rgb_light
 
+    @validate(ANY_COLOR)
+    def set_publication_style(self, color: PaletteColor | str = PaletteColor.BLACK) -> None:
+        """Draw the whole WCS overlay in one color, for figures in publications.
+
+        This sets the global color of the overlay, and turns off the custom colors of the title, grid, border, ticks,
+        axes, numbers, labels and colorbar, and of the colorbar's border, ticks, numbers and label, so that they all
+        use the global color. The custom colors themselves are kept, so they can be turned on again with the
+        ``set_custom_color`` method of each component. Which components are shown, their fonts and their widths do not
+        change.
+
+        Export the figure with a background in the opposite color, because exports are transparent by default::
+
+            session.wcs.set_publication_style()
+            session.export_png("figure.png", background="white")
+
+        For white overlays on a black background, use ``set_publication_style(PaletteColor.WHITE)`` and
+        ``background="black"``.
+
+        Call this after all images are open: when an image is opened or generated, such as a moment image, the frontend
+        sets the global color back to the color in the CARTA preferences (`CARTAvis/carta-frontend#3126
+        <https://github.com/CARTAvis/carta-frontend/issues/3126>`_).
+
+        Other colors are not changed: the beam of each image (:obj:`carta.wcs_overlay.Beam.set_color`), contours,
+        vector overlays, regions and annotations, the labels of the channel map, and the color of pixels without a
+        value, which is set in the CARTA preferences.
+
+        Parameters
+        ----------
+        color : {0}
+            The color. The default is the palette's black, which is #111418 in both themes; use ``"#000000"`` for pure
+            black.
+        """
+        self.global_.set_color(color)
+        for component in (
+            self.title,
+            self.grid,
+            self.border,
+            self.ticks,
+            self.axes,
+            self.numbers,
+            self.labels,
+            self.colorbar,
+            self.colorbar.border,
+            self.colorbar.ticks,
+            self.colorbar.numbers,
+            self.colorbar.label,
+        ):
+            component.set_custom_color(False)
+
+    @deprecated("session.wcs.set_view_area() is deprecated; use session.set_view_size() instead.")
     @validate(Number(), Number())
-    def set_view_area(self, width, height):
+    def set_view_area(self, width: float, height: float) -> None:
         """Set the dimensions of the view area.
+
+        This method is deprecated and will be removed in 3.0. Use :obj:`carta.session.Session.set_view_size`.
 
         Parameters
         ----------
@@ -135,7 +264,7 @@ class OverlayComponent(BasePathMixin):
 
         OverlayComponent.CLASS[cls.COMPONENT] = cls
 
-    def __init__(self, overlay):
+    def __init__(self, overlay: SessionWCSOverlay) -> None:
         self._base_path = f"overlaySettings.{self.COMPONENT}"
         self.session = overlay.session
 
@@ -144,24 +273,24 @@ class HasColor:
     """Components which inherit this class have a palette color setting."""
 
     @property
-    def color(self):
+    def color(self) -> PaletteColor | str:
         """The color of this component.
 
         Returns
         -------
-        a member of :obj:`carta.constants.color.PaletteColor`
-            The color.
+        a member of :obj:`carta.constants.color.PaletteColor`, or string
+            The palette color, or another color as an HTML color specification.
         """
-        return PaletteColor(self.get_value("color"))
+        return _color(self.get_value("color"))
 
-    @validate(Constant(PaletteColor))
-    def set_color(self, color):
+    @validate(ANY_COLOR)
+    def set_color(self, color: PaletteColor | str) -> None:
         """Set the color of this component.
 
         Parameters
         ----------
         color : {0}
-            The color.
+            The color. A palette color changes with the GUI theme, apart from black and white.
         """
         self.call_action("setColor", color)
 
@@ -170,7 +299,7 @@ class HasCustomColor(HasColor):
     """Components which inherit this class have a palette color setting and a custom color flag."""
 
     @property
-    def custom_color(self):
+    def custom_color(self) -> bool:
         """Whether a custom color is applied to this component.
 
         Returns
@@ -180,8 +309,8 @@ class HasCustomColor(HasColor):
         """
         return self.get_value("hasCustomColor")
 
-    @validate(Constant(PaletteColor))
-    def set_color(self, color):
+    @validate(ANY_COLOR)
+    def set_color(self, color: PaletteColor | str) -> None:
         """Set the color of this component.
 
         This automatically enables the use of a custom color.
@@ -189,13 +318,13 @@ class HasCustomColor(HasColor):
         Parameters
         ----------
         color : {0}
-            The color.
+            The color. A palette color changes with the GUI theme, apart from black and white.
         """
         self.call_action("setColor", color)
         self.set_custom_color(True)
 
     @validate(Boolean())
-    def set_custom_color(self, state):
+    def set_custom_color(self, state: bool) -> None:
         """Set whether a custom color should be applied to this component.
 
         Parameters
@@ -210,7 +339,7 @@ class HasCustomText:
     """Components which inherit this class have a custom text flag. Different components have different text properties, which are set separately."""
 
     @property
-    def custom_text(self):
+    def custom_text(self) -> bool:
         """Whether custom text is applied to this component.
 
         Returns
@@ -221,7 +350,7 @@ class HasCustomText:
         return self.get_value("hasCustomText")
 
     @validate(Boolean())
-    def set_custom_text(self, state):
+    def set_custom_text(self, state: bool) -> None:
         """Set whether custom text should be applied to this component.
 
         Parameters
@@ -236,7 +365,7 @@ class HasFont:
     """Components which inherit this class have a font setting."""
 
     @property
-    def font(self):
+    def font(self) -> tuple[FontFamily, FontStyle]:
         """The font of this component.
 
         Returns
@@ -246,17 +375,10 @@ class HasFont:
         member of :obj:`carta.constants.FontStyle`
             The font style.
         """
-        font_id = self.get_value("font")
-        # Special fix for broken pattern in frontend
-        if font_id == 9:
-            font_id = 10
-        elif font_id == 10:
-            font_id = 9
-        font_family, font_style = divmod(font_id, 4)
-        return FontFamily(font_family), FontStyle(font_style)
+        return _font(self.get_value("font"))
 
     @property
-    def font_size(self):
+    def font_size(self) -> float:
         """The font size of this component.
 
         Returns
@@ -267,7 +389,7 @@ class HasFont:
         return self.get_value("fontSize")
 
     @validate(*all_optional(Constant(FontFamily), Constant(FontStyle)))
-    def set_font(self, font_family, font_style):
+    def set_font(self, font_family: FontFamily | None, font_style: FontStyle | None) -> None:
         """Set the font of this component.
 
         Parameters
@@ -283,16 +405,10 @@ class HasFont:
             font_family = current_family
         if font_style is None:
             font_style = current_style
-        font_id = 4 * font_family + font_style
-        # Special fix for broken pattern in frontend
-        if font_id == 9:
-            font_id = 10
-        elif font_id == 10:
-            font_id = 9
-        self.call_action("setFont", font_id)
+        self.call_action("setFont", _font_id(font_family, font_style))
 
     @validate(Number())
-    def set_font_size(self, font_size):
+    def set_font_size(self, font_size: float) -> None:
         """Set the font size of this component.
 
         Parameters
@@ -307,7 +423,7 @@ class HasVisibility:
     """Components which inherit this class have a visibility setting, including ``show`` and ``hide`` aliases."""
 
     @property
-    def visible(self):
+    def visible(self) -> bool:
         """The visibility of this component.
 
         Returns
@@ -318,7 +434,7 @@ class HasVisibility:
         return self.get_value("isVisible")
 
     @validate(Boolean())
-    def set_visible(self, state):
+    def set_visible(self, state: bool) -> None:
         """Set the visibility of this component.
 
         Parameters
@@ -328,11 +444,11 @@ class HasVisibility:
         """
         self.call_action("setVisible", state)
 
-    def show(self):
+    def show(self) -> None:
         """Show this component."""
         self.set_visible(True)
 
-    def hide(self):
+    def hide(self) -> None:
         """Hide this component."""
         self.set_visible(False)
 
@@ -341,18 +457,18 @@ class HasWidth:
     """Components which inherit this class have a width setting."""
 
     @property
-    def width(self):
+    def width(self) -> float:
         """The width of this component.
 
         Returns
         -------
-        boolean
+        number
             The width.
         """
         return self.get_value("width")
 
     @validate(Number.POSITIVE)
-    def set_width(self, width):
+    def set_width(self, width: float) -> None:
         """Set the width of this component.
 
         Parameters
@@ -367,7 +483,7 @@ class HasRotation:
     """Components which inherit this class have a rotation setting."""
 
     @property
-    def rotation(self):
+    def rotation(self) -> float:
         """The rotation of this component.
 
         Returns
@@ -378,7 +494,7 @@ class HasRotation:
         return self.get_value("rotation")
 
     @validate(Number(min=-90, max=90, step=90))
-    def set_rotation(self, rotation):
+    def set_rotation(self, rotation: float) -> None:
         """Set the rotation of this component.
 
         Parameters
@@ -393,7 +509,7 @@ class HasCustomPrecision:
     """Components which inherit this class have a precision setting and a custom precision flag."""
 
     @property
-    def precision(self):
+    def precision(self) -> int:
         """The precision of this component.
 
         Returns
@@ -404,7 +520,7 @@ class HasCustomPrecision:
         return self.get_value("precision")
 
     @property
-    def custom_precision(self):
+    def custom_precision(self) -> bool:
         """Whether a custom precision is applied to this component.
 
         Returns
@@ -415,7 +531,7 @@ class HasCustomPrecision:
         return self.get_value("hasCustomPrecision")
 
     @validate(Number(min=0))
-    def set_precision(self, precision):
+    def set_precision(self, precision: int) -> None:
         """Set the precision of this component.
 
         This also automatically enables the custom precision.
@@ -429,7 +545,7 @@ class HasCustomPrecision:
         self.set_custom_precision(True)
 
     @validate(Boolean())
-    def set_custom_precision(self, state):
+    def set_custom_precision(self, state: bool) -> None:
         """Set whether a custom precision should be applied to this component.
 
         Parameters
@@ -470,7 +586,7 @@ class Global(HasColor, OverlayComponent):
     FRONTEND_RUNTIME_TYPE = "OverlayGlobalSettings"
 
     @property
-    def tolerance(self):
+    def tolerance(self) -> float:
         """The tolerance.
 
         Returns
@@ -481,7 +597,7 @@ class Global(HasColor, OverlayComponent):
         return self.get_value("tolerance")
 
     @property
-    def coordinate_system(self):
+    def coordinate_system(self) -> CoordinateSystem:
         """The coordinate system.
 
         Returns
@@ -492,7 +608,40 @@ class Global(HasColor, OverlayComponent):
         return CoordinateSystem(self.get_value("system"))
 
     @property
-    def labelling(self):
+    def effective_coordinate_system(self) -> CoordinateSystem | None:
+        """The coordinate system which the frontend uses for world coordinates.
+
+        This is the same as :obj:`carta.wcs_overlay.Global.coordinate_system`, except that :obj:`carta.constants.CoordinateSystem.AUTO` is replaced by a system such as :obj:`carta.constants.CoordinateSystem.ICRS`. In AUTO, the frontend uses the system from the header which gives the session's WCS settings, usually that of the image with WCS information which was loaded last, not of the active image. This is ``None`` when the session has no WCS settings, for example after an image without WCS information is loaded (see `CARTAvis/carta-frontend#3108 <https://github.com/CARTAvis/carta-frontend/issues/3108>`_).
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.CoordinateSystem` or ``None``
+            The coordinate system, or ``None`` if the frontend has none, for example when no image is open.
+        """
+        system = self.get_value("explicitSystem")
+        try:
+            return CoordinateSystem(system)
+        except ValueError:
+            return None
+
+    def _header_sky_system(self):
+        """The sky coordinate system, equinox and epoch from the header of the last image loaded.
+
+        The frontend uses this equinox and epoch for conversions in the header's own system.
+
+        Returns
+        -------
+        string or ``None``
+            The coordinate system, such as ``"FK5"``.
+        string or ``None``
+            The equinox, as AST reports it.
+        string or ``None``
+            The epoch, as AST reports it.
+        """
+        return self.get_value("defaultSystem"), self.get_value("defaultEquinox"), self.get_value("defaultEpoch")
+
+    @property
+    def labelling(self) -> LabelType:
         """The labelling (internal or external).
 
         Returns
@@ -503,7 +652,7 @@ class Global(HasColor, OverlayComponent):
         return LabelType(self.get_value("labelType"))
 
     @validate(Number.PERCENTAGE)
-    def set_tolerance(self, tolerance):
+    def set_tolerance(self, tolerance: float) -> None:
         """Set the tolerance.
 
         Parameters
@@ -514,7 +663,7 @@ class Global(HasColor, OverlayComponent):
         self.call_action("setTolerance", tolerance)
 
     @validate(Constant(CoordinateSystem))
-    def set_coordinate_system(self, coordinate_system):
+    def set_coordinate_system(self, coordinate_system: CoordinateSystem) -> None:
         """Set the coordinate system.
 
         Parameters
@@ -525,7 +674,7 @@ class Global(HasColor, OverlayComponent):
         self.call_action("setSystem", coordinate_system)
 
     @validate(Constant(LabelType))
-    def set_labelling(self, labelling):
+    def set_labelling(self, labelling: LabelType) -> None:
         """Set the type of labelling (internal or external).
 
         Parameters
@@ -549,7 +698,7 @@ class Title(HasCustomColor, HasCustomText, HasFont, HasVisibility, ImageWCSConne
     FRONTEND_RUNTIME_TYPE = "OverlayTitleSettings"
 
     @validate(ImageWCSConnector.ANY_IDS)
-    def text(self, image_ids=None):
+    def text(self, image_ids: Collection[int] | None = None) -> tuple[str, ...]:
         """The custom title text for the specified images.
 
         Parameters
@@ -565,7 +714,7 @@ class Title(HasCustomColor, HasCustomText, HasFont, HasVisibility, ImageWCSConne
         return self._get_image_wcs_properties(image_ids, "title.text")
 
     @validate(String(), ImageWCSConnector.ANY_IDS)
-    def set_text(self, title_text, image_ids=None):
+    def set_text(self, title_text: str, image_ids: Collection[int] | None = None) -> None:
         """Set the custom title text for the specified images.
 
         This also automatically enables custom title text for all images. It can be disabled with :obj:`carta.wcs_overlay.Title.set_custom_text`.
@@ -593,7 +742,7 @@ class Grid(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
     FRONTEND_RUNTIME_TYPE = "OverlayGridSettings"
 
     @property
-    def gap(self):
+    def gap(self) -> tuple[float, float]:
         """The gap.
 
         Returns
@@ -606,7 +755,7 @@ class Grid(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
         return self.get_value("gapX"), self.get_value("gapY")
 
     @property
-    def custom_gap(self):
+    def custom_gap(self) -> bool:
         """Whether a custom gap is applied to this component.
 
         Returns
@@ -616,8 +765,9 @@ class Grid(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
         """
         return self.get_value("hasCustomGap")
 
+    @requires_any_argument()
     @validate(*all_optional(Number.POSITIVE, Number.POSITIVE))
-    def set_gap(self, gap_x, gap_y):
+    def set_gap(self, gap_x: float | None = None, gap_y: float | None = None) -> None:
         """Set the gap.
 
         This also automatically enables the custom gap.
@@ -637,7 +787,7 @@ class Grid(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
             self.set_custom_gap(True)
 
     @validate(Boolean())
-    def set_custom_gap(self, state):
+    def set_custom_gap(self, state: bool) -> None:
         """Set whether a custom gap should be applied to this component.
 
         Parameters
@@ -687,7 +837,7 @@ class Numbers(HasCustomColor, HasFont, HasVisibility, HasCustomPrecision, Overla
     FRONTEND_RUNTIME_TYPE = "OverlayNumberSettings"
 
     @property
-    def format(self):
+    def format(self) -> tuple[NumberFormat | None, NumberFormat | None]:
         """The X and Y number format.
 
         If the image has no WCS information, both the X and Y formats will be ``None``.
@@ -703,10 +853,13 @@ class Numbers(HasCustomColor, HasFont, HasVisibility, HasCustomPrecision, Overla
         """
         format_x = self.get_value("formatTypeX")
         format_y = self.get_value("formatTypeY")
-        return NumberFormat(format_x), NumberFormat(format_y)
+        return (
+            None if format_x is None else NumberFormat(format_x),
+            None if format_y is None else NumberFormat(format_y),
+        )
 
     @property
-    def custom_format(self):
+    def custom_format(self) -> bool:
         """Whether a custom format is applied to the numbers.
 
         Returns
@@ -716,8 +869,9 @@ class Numbers(HasCustomColor, HasFont, HasVisibility, HasCustomPrecision, Overla
         """
         return self.get_value("hasCustomFormat")
 
+    @requires_any_argument()
     @validate(*all_optional(Constant(NumberFormat), Constant(NumberFormat)))
-    def set_format(self, format_x=None, format_y=None):
+    def set_format(self, format_x: NumberFormat | None = None, format_y: NumberFormat | None = None) -> None:
         """Set the X and/or Y number format.
 
         This also automatically enables the custom number format, if either of the format parameters is set. If only one format is provided, the other will be set to the last previously used custom format, or to the system default.
@@ -737,7 +891,7 @@ class Numbers(HasCustomColor, HasFont, HasVisibility, HasCustomPrecision, Overla
             self.set_custom_format(True)
 
     @validate(Boolean())
-    def set_custom_format(self, state):
+    def set_custom_format(self, state: bool) -> None:
         """Set whether a custom format should be applied to the numbers.
 
         Parameters
@@ -761,7 +915,7 @@ class Labels(HasCustomColor, HasCustomText, HasFont, HasVisibility, OverlayCompo
     FRONTEND_RUNTIME_TYPE = "OverlayLabelSettings"
 
     @property
-    def text(self):
+    def text(self) -> tuple[str, str]:
         """The label text.
 
         If a custom label text has not been set, these values will be blank.
@@ -775,8 +929,9 @@ class Labels(HasCustomColor, HasCustomText, HasFont, HasVisibility, OverlayCompo
         """
         return self.get_value("customLabelX"), self.get_value("customLabelY")
 
+    @requires_any_argument()
     @validate(*all_optional(String(), String()))
-    def set_text(self, label_x=None, label_y=None):
+    def set_text(self, label_x: str | None = None, label_y: str | None = None) -> None:
         """Set the label text.
 
         This also automatically enables the custom label text.
@@ -809,7 +964,7 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
     FRONTEND_RUNTIME_TYPE = "OverlayTickSettings"
 
     @property
-    def density(self):
+    def density(self) -> tuple[float, float]:
         """The density.
 
         Returns
@@ -822,7 +977,7 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
         return self.get_value("densityX"), self.get_value("densityY")
 
     @property
-    def custom_density(self):
+    def custom_density(self) -> bool:
         """Whether a custom density is applied to the ticks.
 
         Returns
@@ -833,7 +988,7 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
         return self.get_value("hasCustomDensity")
 
     @property
-    def draw_on_all_edges(self):
+    def draw_on_all_edges(self) -> bool:
         """Whether the ticks are drawn on all edges.
 
         Returns
@@ -844,7 +999,7 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
         return self.get_value("shouldDrawAll")
 
     @property
-    def minor_length(self):
+    def minor_length(self) -> float:
         """The minor tick length.
 
         Returns
@@ -855,7 +1010,7 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
         return self.get_value("length")
 
     @property
-    def major_length(self):
+    def major_length(self) -> float:
         """The major tick length.
 
         Returns
@@ -865,8 +1020,9 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
         """
         return self.get_value("majorLength")
 
+    @requires_any_argument()
     @validate(*all_optional(Number.POSITIVE, Number.POSITIVE))
-    def set_density(self, density_x=None, density_y=None):
+    def set_density(self, density_x: float | None = None, density_y: float | None = None) -> None:
         """Set the density.
 
         This also automatically enables the custom density.
@@ -879,7 +1035,7 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
             self.set_custom_density(True)
 
     @validate(Boolean())
-    def set_custom_density(self, state):
+    def set_custom_density(self, state: bool) -> None:
         """Set whether a custom density should be applied to the ticks.
 
         Parameters
@@ -890,7 +1046,7 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
         self.call_action("setCustomDensity", state)
 
     @validate(Boolean())
-    def set_draw_on_all_edges(self, state):
+    def set_draw_on_all_edges(self, state: bool) -> None:
         """Set whether the ticks should be drawn on all edges.
 
         Parameters
@@ -901,7 +1057,7 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
         self.call_action("setDrawAll", state)
 
     @validate(Number.PERCENTAGE)
-    def set_minor_length(self, length):
+    def set_minor_length(self, length: float) -> None:
         """Set the minor tick length.
 
         Parameters
@@ -912,7 +1068,7 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
         self.call_action("setLength", length)
 
     @validate(Number.PERCENTAGE)
-    def set_major_length(self, length):
+    def set_major_length(self, length: float) -> None:
         """Set the major tick length.
 
         Parameters
@@ -936,11 +1092,11 @@ class ColorbarComponent:
 
     FRONTEND_RUNTIME_TYPE = "OverlayColorbarSettings"
 
-    def __init__(self, colorbar):
+    def __init__(self, colorbar: Colorbar) -> None:
         self.colorbar = colorbar
         self.session = colorbar.session
 
-    def call_action(self, path, *args, **kwargs):
+    def call_action(self, path: str, *args: Any, **kwargs: Any) -> Any:
         """Convenience wrapper for the colorbar object's generic action method.
 
         This method calls :obj:`carta.wcs_overlay.Colorbar.call_action` after inserting this subcomponent's name prefix into the path parameter. It assumes that the action name starts with a lowercase word, and that the prefix should be inserted after this word with a leading capital letter.
@@ -961,14 +1117,14 @@ class ColorbarComponent:
 
         Raises
         ------
-        ValueError
+        CartaValidationFailed
             If the path contains a ``.``.
         """
         self._check_path(path)
         path = re.sub(r"^(.*?)([A-Z].*)", rf"\1{self.PREFIX.title()}\2", path)
-        self.colorbar.call_action(path, *args, **kwargs)
+        return self.colorbar.call_action(path, *args, **kwargs)
 
-    def get_value(self, path, return_path=None):
+    def get_value(self, path: str, return_path: str | list[str] | dict[str, str] | None = None) -> Any:
         """Convenience wrapper for the colorbar object's generic method for retrieving attribute values.
 
         This method calls :obj:`carta.wcs_overlay.Colorbar.get_value` after inserting this subcomponent's name into the attribute name. For simple names, the prefix is prepended and the first letter of the attribute is capitalised, for example ``width`` becomes ``borderWidth`` for the border subcomponent.
@@ -989,7 +1145,7 @@ class ColorbarComponent:
 
         Raises
         ------
-        ValueError
+        CartaValidationFailed
             If the path contains a ``.``.
         """
         self._check_path(path)
@@ -1003,7 +1159,7 @@ class ColorbarComponent:
     @staticmethod
     def _check_path(path):
         if "." in path:
-            raise ValueError(f"Colorbar component paths must be a single name, not a dotted path: {path!r}.")
+            raise CartaValidationFailed(f"Colorbar component paths must be a single name, not a dotted path: {path!r}.")
 
 
 class ColorbarBorder(HasVisibility, HasWidth, HasCustomColor, ColorbarComponent):
@@ -1030,7 +1186,7 @@ class ColorbarTicks(HasVisibility, HasWidth, HasCustomColor, ColorbarComponent):
     PREFIX = "tick"
 
     @property
-    def density(self):
+    def density(self) -> float:
         """The colorbar ticks density.
 
         Returns
@@ -1041,7 +1197,7 @@ class ColorbarTicks(HasVisibility, HasWidth, HasCustomColor, ColorbarComponent):
         return self.get_value("density")
 
     @property
-    def length(self):
+    def length(self) -> float:
         """The colorbar ticks length.
 
         Returns
@@ -1052,7 +1208,7 @@ class ColorbarTicks(HasVisibility, HasWidth, HasCustomColor, ColorbarComponent):
         return self.get_value("len")
 
     @validate(Number.POSITIVE)
-    def set_density(self, density):
+    def set_density(self, density: float) -> None:
         """Set the colorbar ticks density.
 
         Parameters
@@ -1063,7 +1219,7 @@ class ColorbarTicks(HasVisibility, HasWidth, HasCustomColor, ColorbarComponent):
         self.call_action("setDensity", density)
 
     @validate(Number.POSITIVE)
-    def set_length(self, length):
+    def set_length(self, length: float) -> None:
         """Set the colorbar ticks length.
 
         Parameters
@@ -1100,7 +1256,7 @@ class ColorbarLabel(
     PREFIX = "label"
 
     @validate(ImageWCSConnector.ANY_IDS)
-    def text(self, image_ids=None):
+    def text(self, image_ids: Collection[int] | None = None) -> tuple[str, ...]:
         """The custom colorbar label text for the specified images.
 
         Parameters
@@ -1116,7 +1272,7 @@ class ColorbarLabel(
         return self._get_image_wcs_properties(image_ids, "colorbar.label.text")
 
     @validate(String(), ImageWCSConnector.ANY_IDS)
-    def set_text(self, label_text, image_ids=None):
+    def set_text(self, label_text: str, image_ids: Collection[int] | None = None) -> None:
         """Set the custom colorbar label text for the specified images.
 
         This also automatically enables custom title text for all images. It can be disabled with :obj:`carta.wcs_overlay.Title.set_custom_text`.
@@ -1168,7 +1324,7 @@ class Colorbar(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
     COMPONENT = Overlay.COLORBAR
     FRONTEND_RUNTIME_TYPE = "OverlayColorbarSettings"
 
-    def __init__(self, overlay):
+    def __init__(self, overlay: SessionWCSOverlay) -> None:
         super().__init__(overlay)
         self.border = ColorbarBorder(self)
         self.ticks = ColorbarTicks(self)
@@ -1177,7 +1333,7 @@ class Colorbar(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
         self.gradient = ColorbarGradient(self)
 
     @property
-    def interactive(self):
+    def interactive(self) -> bool:
         """Whether the colorbar is interactive.
 
         Returns
@@ -1188,7 +1344,7 @@ class Colorbar(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
         return self.get_value("isInteractive")
 
     @property
-    def offset(self):
+    def offset(self) -> float:
         """The colorbar offset.
 
         Returns
@@ -1199,7 +1355,7 @@ class Colorbar(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
         return self.get_value("offset")
 
     @property
-    def position(self):
+    def position(self) -> ColorbarPosition:
         """The colorbar position.
 
         Returns
@@ -1210,7 +1366,7 @@ class Colorbar(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
         return ColorbarPosition(self.get_value("position"))
 
     @validate(Boolean())
-    def set_interactive(self, state):
+    def set_interactive(self, state: bool) -> None:
         """Set whether the colorbar should be interactive.
 
         Parameters
@@ -1221,7 +1377,7 @@ class Colorbar(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
         self.call_action("setInteractive", state)
 
     @validate(Number(min=0))
-    def set_offset(self, offset):
+    def set_offset(self, offset: float) -> None:
         """Set the colorbar offset.
 
         Parameters
@@ -1232,7 +1388,7 @@ class Colorbar(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
         self.call_action("setOffset", offset)
 
     @validate(Constant(ColorbarPosition))
-    def set_position(self, position):
+    def set_position(self, position: ColorbarPosition) -> None:
         """Set the colorbar position.
 
         Parameters
@@ -1258,7 +1414,7 @@ class Beam(ImageWCSConnector, OverlayComponent):
     FRONTEND_RUNTIME_TYPE = "OverlayBeamSettings"
 
     @validate(ImageWCSConnector.ANY_IDS)
-    def position(self, image_ids=None):
+    def position(self, image_ids: Collection[int] | None = None) -> tuple[tuple[float, float], ...]:
         """The beam position.
 
         Parameters
@@ -1274,7 +1430,7 @@ class Beam(ImageWCSConnector, OverlayComponent):
         return self._get_image_wcs_properties(image_ids, "beam.position")
 
     @validate(ImageWCSConnector.ANY_IDS)
-    def type(self, image_ids=None):
+    def type(self, image_ids: Collection[int] | None = None) -> tuple[BeamType, ...]:
         """The beam type.
 
         Parameters
@@ -1290,7 +1446,7 @@ class Beam(ImageWCSConnector, OverlayComponent):
         return self._get_image_wcs_properties(image_ids, "beam.type")
 
     @validate(ImageWCSConnector.ANY_IDS)
-    def color(self, image_ids=None):
+    def color(self, image_ids: Collection[int] | None = None) -> tuple[PaletteColor | str, ...]:
         """The color of this component.
 
         Parameters
@@ -1300,13 +1456,13 @@ class Beam(ImageWCSConnector, OverlayComponent):
 
         Returns
         -------
-        tuple of members of :obj:`carta.constants.color.PaletteColor`
-            The colors of the beam in the specified images.
+        tuple of members of :obj:`carta.constants.color.PaletteColor` or strings
+            The colors of the beam in the specified images. A color which is not in the palette is an HTML color specification.
         """
         return self._get_image_wcs_properties(image_ids, "beam.color")
 
     @validate(ImageWCSConnector.ANY_IDS)
-    def visible(self, image_ids=None):
+    def visible(self, image_ids: Collection[int] | None = None) -> tuple[bool, ...]:
         """The visibility of this component.
 
         Parameters
@@ -1322,7 +1478,7 @@ class Beam(ImageWCSConnector, OverlayComponent):
         return self._get_image_wcs_properties(image_ids, "beam.visible")
 
     @validate(ImageWCSConnector.ANY_IDS)
-    def width(self, image_ids=None):
+    def width(self, image_ids: Collection[int] | None = None) -> tuple[float, ...]:
         """The width of this component.
 
         Parameters
@@ -1332,13 +1488,16 @@ class Beam(ImageWCSConnector, OverlayComponent):
 
         Returns
         -------
-        tuple of boolean
+        tuple of numbers
             The width of the beam in the specified images.
         """
         return self._get_image_wcs_properties(image_ids, "beam.width")
 
+    @requires_any_argument(ignore=("image_ids",))
     @validate(*all_optional(Number(), Number(), ImageWCSConnector.ANY_IDS))
-    def set_position(self, position_x=None, position_y=None, image_ids=None):
+    def set_position(
+        self, position_x: float | None = None, position_y: float | None = None, image_ids: Collection[int] | None = None
+    ) -> None:
         """Set the beam position.
 
         Parameters
@@ -1353,7 +1512,7 @@ class Beam(ImageWCSConnector, OverlayComponent):
         self._call_image_wcs_functions(image_ids, "beam.set_position", position_x, position_y)
 
     @validate(Constant(BeamType), ImageWCSConnector.ANY_IDS)
-    def set_type(self, beam_type, image_ids=None):
+    def set_type(self, beam_type: BeamType, image_ids: Collection[int] | None = None) -> None:
         """Set the beam type.
 
         Parameters
@@ -1365,21 +1524,21 @@ class Beam(ImageWCSConnector, OverlayComponent):
         """
         self._call_image_wcs_functions(image_ids, "beam.set_type", beam_type)
 
-    @validate(Constant(PaletteColor), ImageWCSConnector.ANY_IDS)
-    def set_color(self, color, image_ids=None):
+    @validate(ANY_COLOR, ImageWCSConnector.ANY_IDS)
+    def set_color(self, color: PaletteColor | str, image_ids: Collection[int] | None = None) -> None:
         """Set the color of this component.
 
         Parameters
         ----------
         color : {0}
-            The color.
+            The color. A palette color changes with the GUI theme, apart from black and white.
         image_ids : {1}
             The images to configure. By default, the settings will be changed for all images.
         """
         self._call_image_wcs_functions(image_ids, "beam.set_color", color)
 
     @validate(Boolean(), ImageWCSConnector.ANY_IDS)
-    def set_visible(self, state, image_ids=None):
+    def set_visible(self, state: bool, image_ids: Collection[int] | None = None) -> None:
         """Set the visibility of this component.
 
         Parameters
@@ -1392,7 +1551,7 @@ class Beam(ImageWCSConnector, OverlayComponent):
         self._call_image_wcs_functions(image_ids, "beam.set_visible", state)
 
     @validate(ImageWCSConnector.ANY_IDS)
-    def show(self, image_ids=None):
+    def show(self, image_ids: Collection[int] | None = None) -> None:
         """Show this component.
 
         Parameters
@@ -1403,7 +1562,7 @@ class Beam(ImageWCSConnector, OverlayComponent):
         self.set_visible(True, image_ids)
 
     @validate(ImageWCSConnector.ANY_IDS)
-    def hide(self, image_ids=None):
+    def hide(self, image_ids: Collection[int] | None = None) -> None:
         """Hide this component.
 
         Parameters
@@ -1414,7 +1573,7 @@ class Beam(ImageWCSConnector, OverlayComponent):
         self.set_visible(False, image_ids)
 
     @validate(Number.POSITIVE, ImageWCSConnector.ANY_IDS)
-    def set_width(self, width, image_ids=None):
+    def set_width(self, width: float, image_ids: Collection[int] | None = None) -> None:
         """Set the width of this component.
 
         Parameters
@@ -1456,11 +1615,11 @@ class ImageWCSOverlay(BasePathMixin):
             The image object associated with this overlay component.
         """
 
-        def __init__(self, image):
+        def __init__(self, image: Image) -> None:
             self.image = image
 
         @property
-        def text(self):
+        def text(self) -> str:
             """The custom title text for this image.
 
             Returns
@@ -1471,7 +1630,7 @@ class ImageWCSOverlay(BasePathMixin):
             return self.image.get_value("titleCustomText")
 
         @validate(String())
-        def set_text(self, title_text):
+        def set_text(self, title_text: str) -> None:
             """Set the custom title text for this image.
 
             This also automatically enables custom title text for all images. It can be disabled with :obj:`carta.wcs_overlay.Title.set_custom_text`.
@@ -1502,11 +1661,11 @@ class ImageWCSOverlay(BasePathMixin):
                 The image object associated with this overlay component.
             """
 
-            def __init__(self, image):
+            def __init__(self, image: Image) -> None:
                 self.image = image
 
             @property
-            def text(self):
+            def text(self) -> str:
                 """The custom colorbar label text for this image.
 
                 Returns
@@ -1517,7 +1676,7 @@ class ImageWCSOverlay(BasePathMixin):
                 return self.image.get_value("colorbarLabelCustomText")
 
             @validate(String())
-            def set_text(self, label_text):
+            def set_text(self, label_text: str) -> None:
                 """Set the custom colorbar label text for this image.
 
                 This also automatically enables custom colorbar label text for all images. It can be disabled with :obj:`carta.wcs_overlay.ColorbarLabel.set_custom_text`.
@@ -1530,7 +1689,7 @@ class ImageWCSOverlay(BasePathMixin):
                 self.image.call_action("setColorbarLabelCustomText", label_text)
                 self.image.session.wcs.colorbar.label.set_custom_text(True)
 
-        def __init__(self, image):
+        def __init__(self, image: Image) -> None:
             self.label = self.ImageColorbarLabel(image)
 
     class ImageBeam(HasColor, HasVisibility, HasWidth, BasePathMixin):
@@ -1544,12 +1703,12 @@ class ImageWCSOverlay(BasePathMixin):
             The session object associated with this overlay component.
         """
 
-        def __init__(self, image):
+        def __init__(self, image: Image) -> None:
             self._base_path = f"{image._base_path}.overlayBeamSettings"
             self.session = image.session
 
         @property
-        def position(self):
+        def position(self) -> tuple[float, float]:
             """The beam position.
 
             Returns
@@ -1562,7 +1721,7 @@ class ImageWCSOverlay(BasePathMixin):
             return self.get_value("shiftX"), self.get_value("shiftY")
 
         @property
-        def type(self):
+        def type(self) -> BeamType:
             """The beam type.
 
             Returns
@@ -1572,8 +1731,9 @@ class ImageWCSOverlay(BasePathMixin):
             """
             return BeamType(self.get_value("type"))
 
+        @requires_any_argument()
         @validate(*all_optional(Number(), Number()))
-        def set_position(self, position_x=None, position_y=None):
+        def set_position(self, position_x: float | None = None, position_y: float | None = None) -> None:
             """Set the beam position.
 
             Parameters
@@ -1589,7 +1749,7 @@ class ImageWCSOverlay(BasePathMixin):
                 self.call_action("setShiftY", position_y)
 
         @validate(Constant(BeamType))
-        def set_type(self, beam_type):
+        def set_type(self, beam_type: BeamType) -> None:
             """Set the beam type.
 
             Parameters
@@ -1599,14 +1759,13 @@ class ImageWCSOverlay(BasePathMixin):
             """
             self.call_action("setType", beam_type)
 
-    def __init__(self, image):
-        self._components = {}
-        for component, clazz in {
-            Overlay.TITLE: self.ImageTitle,
-            Overlay.COLORBAR: self.ImageColorbar,
-            Overlay.BEAM: self.ImageBeam,
-        }.items():
-            comp = clazz(image)
-            self._components[component] = comp
-            name = component.name.lower()
-            setattr(self, f"{name}", comp)
+    def __init__(self, image: Image) -> None:
+        self.title = self.ImageTitle(image)
+        self.colorbar = self.ImageColorbar(image)
+        self.beam = self.ImageBeam(image)
+
+        self._components = {
+            Overlay.TITLE: self.title,
+            Overlay.COLORBAR: self.colorbar,
+            Overlay.BEAM: self.beam,
+        }

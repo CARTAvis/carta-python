@@ -1,12 +1,24 @@
 """This module provides miscellaneous utility classes and functions used by the wrapper."""
 
+from __future__ import annotations
+
+import enum
 import logging
 import json
 import functools
 import re
 import warnings
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
-from .units import AngularSize, WorldCoordinate
+from .units import AngularSize, is_angle_quantity, is_world_value
+
+if TYPE_CHECKING:
+    from .jobs import Job
+
+
+_F = TypeVar("_F", bound=Callable[..., Any])
+"""A function or method, for decorators which keep its signature."""
 
 logger = logging.getLogger("carta_scripting")
 logger.setLevel(logging.WARNING)
@@ -44,14 +56,44 @@ class CartaBadUrl(CartaScriptingException):
     pass
 
 
-class CartaValidationFailed(CartaScriptingException):
-    """A user-supplied parameter or requirement is invalid."""
+class CartaLoginFailed(CartaScriptingException):
+    """A login to a CARTA controller could not be completed or stored."""
+
+    pass
+
+
+class CartaValidationFailed(CartaScriptingException, ValueError):
+    """A user-supplied parameter or requirement is invalid.
+
+    This is also a subclass of :obj:`ValueError`, so code which catches :obj:`ValueError` also catches it.
+    """
 
     pass
 
 
 class CartaBadRequest(CartaScriptingException):
-    """A request sent to the CARTA backend was rejected."""
+    """A request to the CARTA backend or controller could not be built or sent.
+
+    Requests which time out raise :obj:`carta.util.CartaTimeout`, and requests which cannot reach the server raise :obj:`carta.util.CartaConnectionError`.
+    """
+
+    pass
+
+
+class CartaTimeout(CartaScriptingException, TimeoutError):
+    """A request to the CARTA backend or controller did not finish before its timeout.
+
+    The frontend may still be working on the request. This is also a subclass of :obj:`TimeoutError`, so code which catches :obj:`TimeoutError` also catches it.
+    """
+
+    pass
+
+
+class CartaConnectionError(CartaScriptingException, ConnectionError):
+    """The CARTA backend or controller could not be reached.
+
+    This is also a subclass of :obj:`ConnectionError`, so code which catches :obj:`ConnectionError` also catches it.
+    """
 
     pass
 
@@ -69,17 +111,57 @@ class CartaRequestFailed(CartaScriptingException):
         A human-readable description of the backend failure.
     """
 
-    def __init__(self, *args, status_code=None, backend_message=None):
+    def __init__(self, *args: object, status_code: int | None = None, backend_message: str | None = None) -> None:
         super().__init__(*args)
         self.status_code = status_code
         self.backend_message = backend_message
 
 
-class CartaActionFailed(CartaScriptingException):
-    """An action request received a failure response from the CARTA frontend."""
+class _CartaScriptingRefused(CartaRequestFailed):
+    """The controller does not allow scripting for the user. *backend_message* says what the user can do."""
 
-    def __init__(self, *args):
+
+class CartaActionFailed(CartaScriptingException):
+    """An action request received a failure response from the CARTA frontend.
+
+    Parameters
+    ----------
+    *args
+        Positional arguments passed to :class:`Exception`.
+    path : str, optional
+        The full path of the frontend action, for example ``"activeFrame.setZoom"``.
+    parameters : tuple, optional
+        The parameters which were passed to the action, with authentication tokens removed.
+    frontend_message : str, optional
+        The error message returned by the frontend, if any.
+    code : str, optional
+        A machine-readable error code returned by the frontend, if any. Current CARTA versions do not return codes, so this is usually ``None``.
+
+    Attributes
+    ----------
+    path : str or None
+        The full path of the frontend action.
+    parameters : tuple or None
+        The parameters which were passed to the action, with authentication tokens removed.
+    frontend_message : str or None
+        The error message returned by the frontend.
+    code : str or None
+        The machine-readable error code returned by the frontend.
+    """
+
+    def __init__(
+        self,
+        *args: object,
+        path: str | None = None,
+        parameters: Any = None,
+        frontend_message: str | None = None,
+        code: str | None = None,
+    ) -> None:
         super().__init__(*args)
+        self.path = path
+        self.parameters = parameters
+        self.frontend_message = frontend_message
+        self.code = code
         self._compatibility_suggestions = None
 
     def _add_compatibility_suggestions(self, suggestions):
@@ -117,9 +199,58 @@ class CartaMissingResponse(CartaBadResponse):
 
 
 class CartaJobFailed(CartaScriptingException):
-    """A job that makes images in the background failed or was cancelled."""
+    """A job which runs in the frontend failed. See :obj:`carta.jobs.Job`.
+
+    Parameters
+    ----------
+    *args
+        Positional arguments passed to :class:`Exception`.
+    job : :obj:`carta.jobs.Job`, optional
+        The job which failed.
+    frontend_message : str, optional
+        The reason given by the frontend, if any.
+
+    Attributes
+    ----------
+    job : :obj:`carta.jobs.Job` or None
+        The job which failed.
+    frontend_message : str or None
+        The reason given by the frontend.
+    """
+
+    def __init__(self, *args: object, job: Job | None = None, frontend_message: str | None = None) -> None:
+        super().__init__(*args)
+        self.job = job
+        self.frontend_message = frontend_message
+
+
+class CartaJobCancelled(CartaJobFailed):
+    """A job which runs in the frontend was cancelled, by the script or by the user in the GUI. See :obj:`carta.jobs.Job`."""
 
     pass
+
+
+class CartaJobTimeout(CartaTimeout):
+    """A job which runs in the frontend was still running when the time given to wait for it ran out. See :obj:`carta.jobs.Job`.
+
+    The job is not cancelled. A timeout of a single request, for example while reading the status of the job, raises :obj:`carta.util.CartaTimeout` instead, so the two cases can be told apart.
+
+    Parameters
+    ----------
+    *args
+        Positional arguments passed to :class:`Exception`.
+    job : :obj:`carta.jobs.Job`, optional
+        The job which is still running.
+
+    Attributes
+    ----------
+    job : :obj:`carta.jobs.Job` or None
+        The job which is still running, so that a script can wait for it again or cancel it.
+    """
+
+    def __init__(self, *args: object, job: Job | None = None) -> None:
+        super().__init__(*args)
+        self.job = job
 
 
 class Macro:
@@ -140,7 +271,7 @@ class Macro:
         The variable on the target object.
     """
 
-    def __init__(self, target, variable):
+    def __init__(self, target: str, variable: str) -> None:
         self.target = target
         self.variable = variable
 
@@ -176,7 +307,7 @@ class CartaEncoder(json.JSONEncoder):
         return json.JSONEncoder.default(self, obj)
 
 
-def deprecated(message):
+def deprecated(message: str) -> Callable[[_F], _F]:
     """Mark a callable as deprecated and warn when it is called.
 
     Parameters
@@ -185,18 +316,18 @@ def deprecated(message):
         The message to include in the :obj:`DeprecationWarning`.
     """
 
-    def decorator(func):
+    def decorator(func: _F) -> _F:
         @functools.wraps(func)
         def newfunc(*args, **kwargs):
             warnings.warn(message, DeprecationWarning, stacklevel=2)
             return func(*args, **kwargs)
 
-        return newfunc
+        return cast(_F, newfunc)
 
     return decorator
 
 
-def cached(func):
+def cached(func: _F) -> _F:
     """A decorator which transparently caches the return value of the decorated method on the parent object.
 
     This should only be used on methods with return values which are not expected to change for the lifetime of the object.
@@ -217,7 +348,74 @@ def cached(func):
             r"($|\n)", r" This value is transparently cached on the parent object.\1", newfunc.__doc__, count=1
         )
 
-    return newfunc
+    return cast(_F, newfunc)
+
+
+def rgba_hex(color):
+    """Convert a color from the frontend, such as ``{"r": 255, "g": 0, "b": 0, "a": 1}``, to a hex string such as ``"#ff0000"``.
+
+    The alpha channel is included, as in ``"#ff000080"``, only if the color is not opaque. The string can be passed to the methods which set colors.
+    """
+    hex_color = "#" + "".join(f"{round(color[c]):02x}" for c in "rgb")
+    alpha = color.get("a", 1)
+    return hex_color if alpha >= 1 else hex_color + f"{round(alpha * 255):02x}"
+
+
+def json_value(value):
+    """Convert a value returned by a property to plain JSON values, for the ``describe`` methods.
+
+    An enum member becomes its name, such as ``"LOG"`` for :obj:`carta.constants.Scaling.LOG`; a named tuple becomes a dictionary; other tuples become lists. Dictionaries and lists are converted recursively.
+
+    Parameters
+    ----------
+    value : object
+        The value.
+
+    Returns
+    -------
+    object
+        The value, made only of dictionaries, lists, strings, numbers, booleans and ``None``.
+    """
+    if isinstance(value, enum.Enum):
+        return value.name
+    if isinstance(value, tuple) and hasattr(value, "_asdict"):
+        return {key: json_value(item) for key, item in value._asdict().items()}
+    if isinstance(value, (list, tuple)):
+        return [json_value(item) for item in value]
+    if isinstance(value, dict):
+        return {key: json_value(item) for key, item in value.items()}
+    return value
+
+
+def sub_values(values, prefix):
+    """Select the values of a list return path whose paths start with a prefix, and remove the prefix from the keys."""
+    return {key[len(prefix) :]: value for key, value in values.items() if key.startswith(prefix)}
+
+
+_NULL_RESPONSE_MESSAGE = "Cannot read response path from a non-object response"
+
+
+def none_if_null(read):
+    """Call a function which reads a value with a response path, and return ``None`` if the attribute is ``null``.
+
+    The frontend refuses a response path on a ``null`` attribute with a message of its own, so a missing reference image, for example, can be told apart from a wrong path, which still raises an error.
+
+    Parameters
+    ----------
+    read : function
+        A function without parameters which calls ``get_value`` with a *return_path*.
+
+    Returns
+    -------
+    object or None
+        The value, or ``None`` if the attribute is ``null``.
+    """
+    try:
+        return read()
+    except CartaActionFailed as e:
+        if (e.frontend_message or "").startswith(_NULL_RESPONSE_MESSAGE):
+            return None
+        raise
 
 
 def split_action_path(path):
@@ -234,7 +432,7 @@ class BasePathMixin:
     A class inheriting from this mixin must define a `_base_path` attribute (the string prefix) and a `session` attribute (a :obj:`carta.session.Session` object).
     """
 
-    def call_action(self, path, *args, **kwargs):
+    def call_action(self, path: str, *args: Any, **kwargs: Any) -> Any:
         """Convenience wrapper for the session object's generic action method.
 
         This method calls :obj:`carta.session.Session.call_action` after prepending this object's base path to the path parameter.
@@ -255,7 +453,7 @@ class BasePathMixin:
         """
         return self.session.call_action(f"{self._base_path}.{path}", *args, **kwargs)
 
-    def get_value(self, path, return_path=None):
+    def get_value(self, path: str, return_path: str | list[str] | dict[str, str] | None = None) -> Any:
         """Convenience wrapper for the session object's generic method for retrieving attribute values.
 
         This method calls :obj:`carta.session.Session.get_value` after prepending this object's base path to the *path* parameter.
@@ -274,7 +472,7 @@ class BasePathMixin:
         """
         return self.session.get_value(f"{self._base_path}.{path}", return_path=return_path)
 
-    def macro(self, target, variable):
+    def macro(self, target: str, variable: str) -> Macro:
         """Convenience wrapper for creating a :obj:`carta.util.Macro` for an object property.
 
         This method prepends this object's base path to the *target* parameter. If *target* is the empty string, the base path will be substituted.
@@ -338,9 +536,9 @@ class Point:
         Returns
         -------
         boolean
-            Whether both values are strings and can be parsed as valid world coordinates.
+            Whether both values are world coordinates: strings with a unit, :obj:`carta.units.WorldValue` objects or angle quantities.
         """
-        return isinstance(x, str) and isinstance(y, str) and WorldCoordinate.valid(x) and WorldCoordinate.valid(y)
+        return is_world_value(x) and is_world_value(y)
 
     @classmethod
     def is_angular_size(cls, x, y):
@@ -349,9 +547,9 @@ class Point:
         Returns
         -------
         boolean
-            Whether both values are strings and can be parsed as valid angular sizes.
+            Whether both values are angular sizes: strings with a unit, or angle quantities.
         """
-        return isinstance(x, str) and isinstance(y, str) and AngularSize.valid(x) and AngularSize.valid(y)
+        return all((isinstance(v, str) and AngularSize.valid(v)) or is_angle_quantity(v) for v in (x, y))
 
     def json(self):
         """The JSON serialization of this object.

@@ -59,8 +59,6 @@ def expected_configuration(**values):
 @pytest.mark.parametrize(
     "kwargs,expected",
     [
-        # Nothing
-        ({}, None),
         # Everything
         (
             {
@@ -206,7 +204,6 @@ def test_set_thickness(vector_overlay, call_action):
     "args,kwargs,expected_args",
     [
         # Nothing
-        ((), {}, None),
         # Everything
         ((2, 3), {}, ("setIntensityRange", 2, 3)),
         # No intensity min; auto intensity max
@@ -257,15 +254,23 @@ def test_set_colormap(mocker, vector_overlay, call_action):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([0.5, 1.5], {}, [("setColormapBias", 0.5), ("setColormapContrast", 1.5)]),
         ([], {"bias": 0.5}, [("setColormapBias", 0.5)]),
         ([], {"contrast": 1.5}, [("setColormapContrast", 1.5)]),
+        ([], {"contrast": 2.5}, [("setColormapContrast", 2.5)]),
+        ([-1, 3], {}, [("setColormapBias", -1), ("setColormapContrast", 3)]),
     ],
 )
 def test_set_bias_and_contrast(mocker, vector_overlay, call_action, args, kwargs, expected_calls):
     vector_overlay.set_bias_and_contrast(*args, **kwargs)
     call_action.assert_has_calls([mocker.call(*call) for call in expected_calls])
+
+
+@pytest.mark.parametrize("kwargs", [{"bias": -1.5}, {"bias": 1.5}, {"contrast": -0.5}, {"contrast": 3.5}])
+def test_set_bias_and_contrast_invalid(vector_overlay, call_action, kwargs):
+    with pytest.raises(CartaValidationFailed):
+        vector_overlay.set_bias_and_contrast(**kwargs)
+    call_action.assert_not_called()
 
 
 def test_apply(vector_overlay, image_call_action):
@@ -295,7 +300,6 @@ CONFIGURATION_NONE = {
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         (
             [],
             {
@@ -408,3 +412,54 @@ def test_hide(vector_overlay, method):
     mock_set_visible = method("set_visible", None)
     vector_overlay.hide()
     mock_set_visible.assert_called_with(False)
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_vector_overlay_getters(vector_overlay, image, mocker, enabled):
+    values = {
+        "isEnabled": enabled,
+        "angularSource": 1,
+        "intensitySource": 0,
+        "pixelAveraging": 4,
+        "isFractionalIntensity": enabled,
+        "isThresholdEnabled": enabled,
+        "threshold": 0.5,
+        "thresholdOption": Pol.PLINEAR.value,
+        "isDebiasing": enabled,
+        "qError": 0.1,
+        "uError": 0.2,
+        "lengthMin": 0,
+        "lengthMax": 20,
+        "rotationOffset": 15,
+        "thickness": 1,
+        "isColormapEnabled": False,
+        "color": {"r": 0, "g": 0, "b": 0, "a": 0.5},
+        "colormapBias": 0,
+        "colormapContrast": 1,
+        "isVisible": True,
+    }
+    mocker.patch.object(vector_overlay, "get_value", side_effect=values.__getitem__)
+    image_get_value = mocker.patch.object(image, "get_value", return_value={"min": None, "max": 3.0})
+    assert vector_overlay.applied is enabled
+    assert vector_overlay.angular_source is VOS(1)
+    assert vector_overlay.intensity_source is VOS(0)
+    assert vector_overlay.pixel_averaging == 4
+    assert vector_overlay.fractional_intensity is enabled
+    assert vector_overlay.threshold == (0.5 if enabled else None)
+    assert vector_overlay.threshold_option is Pol.PLINEAR
+    assert vector_overlay.debiasing == ((0.1, 0.2) if enabled else None)
+    assert vector_overlay.intensity_range == (Auto.AUTO, 3.0)
+    image_get_value.assert_called_with(
+        "vectorOverlayConfig", return_path={"min": "intensityMin", "max": "intensityMax"}
+    )
+    assert vector_overlay.length_range == (0, 20)
+    assert vector_overlay.rotation_offset == 15
+    assert vector_overlay.thickness == 1
+    assert vector_overlay.color == "#00000080"
+    assert vector_overlay.colormap is None
+    assert (vector_overlay.bias, vector_overlay.contrast) == (0, 1)
+    assert vector_overlay.visible is True
+
+    values.update({"isColormapEnabled": True, "colormap": "viridis"})
+    assert vector_overlay.color is None
+    assert vector_overlay.colormap is CM.VIRIDIS

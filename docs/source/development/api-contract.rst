@@ -64,6 +64,37 @@ for contract parity, which the wrapper cannot use yet, are kept in
 :obj:`carta.constants` but excluded by the validators of the functions which
 would accept them.
 
+Palette colours and fonts
+-------------------------
+
+Some frontend values are copied into carta-python and are not enums of the
+frontend, so the enum check does not cover them.
+``scripts/check_frontend_values.py`` checks them, and the
+``carta-frontend compatibility`` workflow runs it after its other checks. To
+run it locally against a carta-frontend checkout in which ``npm ci`` has been
+run, run it from the carta-python repository, so that ``uv run`` uses the
+project's environment:
+
+.. code-block:: shell
+
+   uv run scripts/check_frontend_values.py ../carta-frontend
+
+* :obj:`carta.constants.PaletteColor`: its members must be the frontend's
+  ``SUPPORTED_COLORS`` (``src/utilities/color/constants.ts``) with an
+  ``auto-`` prefix, and its ``rgb_light`` and ``rgb_dark`` values, from
+  ``LIGHT_THEME`` and ``DARK_THEME`` in :obj:`carta.constants`, the Blueprint
+  colours ``Colors.<NAME>2`` and ``Colors.<NAME>4`` which
+  ``getColorForTheme`` uses. When the frontend upgrades Blueprint, replace
+  ``LIGHT_THEME`` and ``DARK_THEME`` with the output of:
+
+  .. code-block:: shell
+
+     uv run scripts/update_palette_colours.py ../carta-frontend
+
+* :obj:`carta.constants.FontFamily` and :obj:`carta.constants.FontStyle`: the
+  frontend's font list, ``Module.fonts`` in ``wasm_src/ast_wrapper/post.ts``,
+  must have the font of family ``f`` and style ``s`` at index ``4 * f + s``.
+
 Response projections
 --------------------
 

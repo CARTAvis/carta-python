@@ -29,6 +29,7 @@ from carta.constants import NumberFormat as NF, SpatialAxis as SA
         ("123cm", False),
         ("abc", False),
         ("123px", False),
+        ("123", False),
     ],
 )
 def test_degrees_size_valid(size, valid):
@@ -74,10 +75,10 @@ def test_arcmin_size_valid(size, valid):
         ("123 arcsecond", True),
         ("123 arcsec", True),
         ("123 asec", True),
-        ("123", True),
+        ("123", False),
         ('123"', True),
         ("123″", True),
-        ("-123", True),
+        ("-123", False),
         ("123 degrees", False),
         ("123cm", False),
         ("abc", False),
@@ -172,10 +173,8 @@ def test_arcmin_size_from_string(size, norm):
         ("123 arcsecond", '123"'),
         ("123 arcsec", '123"'),
         ("123 asec", '123"'),
-        ("123", '123"'),
         ('123"', '123"'),
         ("123″", '123"'),
-        ("-123", '-123"'),
     ],
 )
 def test_arcsec_size_from_string(size, norm):
@@ -510,3 +509,39 @@ def test_dms_coordinate_from_string(coord, axis, norm, error):
 )
 def test_world_coordinate_with_format(fmt, expected_child):
     assert WorldCoordinate.with_format(fmt) == expected_child
+
+
+@pytest.mark.parametrize(
+    "size,expected",
+    [
+        (ArcsecSize(0.00005), '0.00005"'),
+        (ArcsecSize(-0.00005), '-0.00005"'),
+        (ArcsecSize(1234567.5), '1234567.5"'),
+        (ArcsecSize(0), '0"'),
+    ],
+)
+def test_angular_size_string_has_no_exponent(size, expected):
+    assert str(size) == expected
+
+
+@pytest.mark.parametrize("cls", [DegreesSize, MilliarcsecSize, MicroarcsecSize])
+def test_angular_size_without_symbol_units_rejects_unitless_strings(cls):
+    assert not cls.valid("123")
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [("5 km/s", 5), ("5.0 km / s", 5), ("5 km s-1", 5), ("-2500 m/s", -2.5), ("2500.0 m / s", 2.5), ("3 m s-1", 0.003)],
+)
+def test_velocity_strings(value, expected):
+    from carta.units import VELOCITY
+
+    assert VELOCITY.value_in_unit(value) == pytest.approx(expected)
+
+
+def test_velocity_accepts_astropy_strings():
+    u = pytest.importorskip("astropy.units")
+    from carta.units import VELOCITY
+
+    assert VELOCITY.value_in_unit(str(5 * u.km / u.s)) == 5
+    assert VELOCITY.value_in_unit(str(2500 * u.m / u.s)) == 2.5

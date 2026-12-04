@@ -1,5 +1,7 @@
 import pytest
 
+from carta.util import CartaValidationFailed
+
 from carta.contours import Contours
 from carta.constants import Colormap as CM, SmoothingMode as SM, ContourDashMode as CDM
 
@@ -30,7 +32,6 @@ def image_call_action(image, mock_call_action):
 @pytest.mark.parametrize(
     "args,kwargs,expected_args",
     [
-        ([], {}, None),
         ([[1, 2, 3], SM.GAUSSIAN_BLUR, 4], {}, [[1, 2, 3], SM.GAUSSIAN_BLUR, 4]),
         ([], {"levels": [1, 2, 3]}, [[1, 2, 3], "M(smoothingMode)", "M(smoothingFactor)"]),
         ([], {"smoothing_mode": SM.GAUSSIAN_BLUR}, ["M(levels)", SM.GAUSSIAN_BLUR, "M(smoothingFactor)"]),
@@ -79,15 +80,23 @@ def test_set_colormap(mocker, contours, call_action):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([0.5, 1.5], {}, [("setColormapBias", 0.5), ("setColormapContrast", 1.5)]),
         ([], {"bias": 0.5}, [("setColormapBias", 0.5)]),
         ([], {"contrast": 1.5}, [("setColormapContrast", 1.5)]),
+        ([], {"contrast": 2.5}, [("setColormapContrast", 2.5)]),
+        ([-1, 3], {}, [("setColormapBias", -1), ("setColormapContrast", 3)]),
     ],
 )
 def test_set_bias_and_contrast(mocker, contours, call_action, args, kwargs, expected_calls):
     contours.set_bias_and_contrast(*args, **kwargs)
     call_action.assert_has_calls([mocker.call(*call) for call in expected_calls])
+
+
+@pytest.mark.parametrize("kwargs", [{"bias": -1.5}, {"bias": 1.5}, {"contrast": -0.5}, {"contrast": 3.5}])
+def test_set_bias_and_contrast_invalid(contours, call_action, kwargs):
+    with pytest.raises(CartaValidationFailed):
+        contours.set_bias_and_contrast(**kwargs)
+    call_action.assert_not_called()
 
 
 def test_apply(contours, image_call_action):
@@ -103,7 +112,6 @@ def test_clear(contours, image_call_action):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         (
             [[1, 2, 3], SM.GAUSSIAN_BLUR, 4, CDM.DASHED, 2, "blue", CM.VIRIDIS, 0.5, 1.5],
             {},
@@ -160,3 +168,31 @@ def test_hide(contours, method):
     mock_set_visible = method("set_visible", None)
     contours.hide()
     mock_set_visible.assert_called_with(False)
+
+
+@pytest.mark.parametrize("colormap_enabled", [False, True])
+def test_contour_getters(contours, mocker, colormap_enabled):
+    values = {
+        "isEnabled": True,
+        "levels": [1, 2, 3],
+        "smoothingMode": 1,
+        "smoothingFactor": 4,
+        "dashMode": "Negative only",
+        "thickness": 1.5,
+        "isColormapEnabled": colormap_enabled,
+        "color": {"r": 255, "g": 0, "b": 16, "a": 1},
+        "colormap": "magma",
+        "colormapBias": 0.1,
+        "colormapContrast": 1.2,
+        "isVisible": True,
+    }
+    mocker.patch.object(contours, "get_value", side_effect=values.__getitem__)
+    assert contours.applied is True
+    assert contours.levels == [1, 2, 3]
+    assert contours.smoothing_mode is SM(1)
+    assert contours.smoothing_factor == 4
+    assert contours.dash_mode is CDM.NEGATIVE_ONLY
+    assert contours.thickness == 1.5
+    assert contours.color == (None if colormap_enabled else "#ff0010")
+    assert contours.colormap == (CM.MAGMA if colormap_enabled else None)
+    assert (contours.bias, contours.contrast, contours.visible) == (0.1, 1.2, True)

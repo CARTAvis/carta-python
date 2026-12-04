@@ -4,8 +4,10 @@ from carta.color_blending import ColorBlending, Layer
 from carta.constants import Colormap as CM
 from carta.constants import ColormapSet as CMS
 from carta.constants import ImageType
+from carta.constants import NumberFormat as NF
 from carta.constants import SpatialAxis as SA
 from carta.image import Image
+from carta.view import ViewBounds
 from carta.util import CartaActionFailed, CartaBadID, CartaValidationFailed, Macro
 
 # FIXTURES
@@ -74,16 +76,26 @@ def test_layer_repr_healthy(session, color_blending, layer_property, mocker):
     find = mocker.patch.object(session, "_find_view_index", return_value=2)
     layer_property("image_id", 42)
     layer_property("file_name", "layer1.fits")
-    layer_property("colormap", "viridis")
-    layer_property("inverted", False)
+    layer_property("colormap", CM.VIRIDIS)
+    layer_property("colormap_inverted", False)
     layer_property("alpha", 0.5)
     r = repr(Layer(color_blending, 3))
     assert r == (
         "Layer(view_index=2, color_blending_id=0, layer_id=3, "
-        "file_name='layer1.fits', colormap='viridis', inverted=False, "
+        "file_name='layer1.fits', colormap='viridis', colormap_inverted=False, "
         "alpha=0.5)"
     )
     find.assert_called_once_with(ImageType.FRAME, 42)
+
+
+def test_layer_repr_shows_custom_colormap(session, color_blending, layer_property, mocker):
+    mocker.patch.object(session, "_find_view_index", return_value=2)
+    layer_property("image_id", 42)
+    layer_property("file_name", "layer1.fits")
+    layer_property("colormap", None)
+    layer_property("colormap_inverted", False)
+    layer_property("alpha", 0.5)
+    assert "colormap='custom', colormap_inverted=False" in repr(Layer(color_blending, 3))
 
 
 def test_layer_repr_closed_when_image_not_in_views(session, color_blending, layer_property, mocker):
@@ -132,14 +144,20 @@ def test_layer_image_id_property(layer, layer_get_value):
 def test_layer_colormap_property(layer, layer_get_value):
     layer_get_value.return_value = "viridis"
 
-    assert layer.colormap == "viridis"
+    assert layer.colormap is CM.VIRIDIS
     layer_get_value.assert_called_once_with("renderConfig.colorMap")
 
 
-def test_layer_inverted_property(layer, layer_get_value):
+def test_layer_colormap_property_is_none_for_custom_colormap(layer, layer_get_value):
+    layer_get_value.return_value = "custom"
+
+    assert layer.colormap is None
+
+
+def test_layer_colormap_inverted_property(layer, layer_get_value):
     layer_get_value.return_value = True
 
-    assert layer.inverted is True
+    assert layer.colormap_inverted is True
     layer_get_value.assert_called_once_with("renderConfig.isInverted")
 
 
@@ -289,10 +307,38 @@ def test_color_blending_base_frame(color_blending, cb_get_value):
     cb_get_value.return_value = 42
     base_frame = color_blending._base_frame
 
-    cb_get_value.assert_called_once_with("frames[0].id")
+    cb_get_value.assert_called_once_with("baseFrame", return_path="frameInfo.fileId")
     assert isinstance(base_frame, Image)
     assert base_frame.session is color_blending.session
     assert base_frame.image_id == 42
+
+
+def test_color_blending_without_a_base_frame(color_blending, cb_get_value):
+    cb_get_value.side_effect = CartaActionFailed(
+        "failed", frontend_message="Cannot read response path from a non-object response: frameInfo.fileId"
+    )
+
+    assert color_blending._base_frame is None
+    assert color_blending._navigation_image is None
+
+
+@pytest.fixture
+def no_base_frame(color_blending, mocker):
+    mocker.patch.object(ColorBlending, "_base_frame", new_callable=mocker.PropertyMock, return_value=None)
+
+
+@pytest.mark.parametrize("name", ["center", "zoom_level", "view_bounds"])
+def test_navigation_getters_without_a_base_frame(color_blending, no_base_frame, name):
+    assert getattr(color_blending, name) is None
+
+
+@pytest.mark.parametrize(
+    "method, args",
+    [("set_center", (1, 2)), ("zoom_to_size", (5, "x")), ("set_zoom_level", (2,))],
+)
+def test_navigation_setters_without_a_base_frame(color_blending, no_base_frame, method, args):
+    with pytest.raises(CartaValidationFailed, match="no base image"):
+        getattr(color_blending, method)(*args)
 
 
 def test_color_blending_make_active(session, color_blending, session_call_action):
@@ -496,57 +542,137 @@ def test_color_blending_set_base_layer_image(color_blending, cb_call_action, cb_
     cb_call_action.assert_not_called()
 
 
-def test_color_blending_set_center(color_blending, mocker):
-    base_frame = mocker.create_autospec(Image, instance=True)
+@pytest.fixture
+def base_frame(session, color_blending, mocker):
+    base_frame = Image(session, 7)
     mocker.patch(
         "carta.color_blending.ColorBlending._base_frame",
         new_callable=mocker.PropertyMock,
         return_value=base_frame,
     )
+    return base_frame
 
+
+@pytest.fixture
+def base_call_action(base_frame, mock_call_action):
+    return mock_call_action(base_frame)
+
+
+@pytest.fixture
+def image_property(mock_property):
+    return mock_property("carta.image.Image")
+
+
+def test_color_blending_navigation_image_is_base_frame(color_blending, base_frame):
+    assert color_blending._navigation_image is base_frame
+
+
+@pytest.mark.parametrize("name", ["set_center", "zoom_to_size", "set_zoom_level"])
+def test_color_blending_navigation_methods_are_shared_with_image(name):
+    assert getattr(ColorBlending, name) is getattr(Image, name)
+
+
+def test_color_blending_set_center(color_blending, cb_call_action, base_call_action):
     color_blending.set_center(1, 2)
-    base_frame.set_center.assert_called_once_with(1, 2)
+    base_call_action.assert_called_once_with("setCenter", 1, 2)
+    cb_call_action.assert_not_called()
 
 
-@pytest.mark.parametrize("size,axis", [(123, SA.X), ("123arcsec", SA.Y)])
-def test_color_blending_zoom_to_size(color_blending, mocker, size, axis):
-    base_frame = mocker.create_autospec(Image, instance=True)
-    mocker.patch(
-        "carta.color_blending.ColorBlending._base_frame",
-        new_callable=mocker.PropertyMock,
-        return_value=base_frame,
+def test_color_blending_set_center_wcs(color_blending, cb_call_action, base_call_action, image_property, mocker):
+    image_property("valid_wcs", True)
+    mocker.patch("carta.image.Image._world_settings", return_value=(NF.HMS, NF.DMS, "ICRS"))
+
+    base_call_action.side_effect = lambda action, *a, **k: (
+        [{"x": 5, "y": 6}] if action == "getImagePosFromWCS" else None
     )
+
+    color_blending.set_center("12h34m56.789s", "12d34m56.789s")
+    (action, [point]), _ = base_call_action.call_args_list[0]
+    assert (action, point.x, point.y) == ("getImagePosFromWCS", "12:34:56.789", "12:34:56.789")
+    base_call_action.assert_called_with("setCenter", 5, 6)
+    cb_call_action.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "x,y,wcs,error_contains",
+    [
+        ("abc", "def", True, "Invalid function parameter"),
+        ("123deg", "12deg", False, "does not contain valid WCS information"),
+        (123, "12deg", True, "Cannot mix image and world coordinates"),
+    ],
+)
+def test_color_blending_set_center_invalid(
+    color_blending, cb_call_action, base_call_action, image_property, mock_property, x, y, wcs, error_contains
+):
+    image_property("valid_wcs", wcs)
+    mock_property("carta.wcs_overlay.Numbers")("format", (NF.DEGREES, NF.DEGREES))
+
+    with pytest.raises(CartaValidationFailed, match=error_contains):
+        color_blending.set_center(x, y)
+
+    base_call_action.assert_not_called()
+    cb_call_action.assert_not_called()
+
+
+@pytest.mark.parametrize("x,y", [(123, "12deg"), ("123deg", 12)])
+def test_color_blending_set_center_mixed_coordinates_does_not_read_base_frame(color_blending, cb_get_value, x, y):
+    with pytest.raises(CartaValidationFailed, match="Cannot mix image and world coordinates"):
+        color_blending.set_center(x, y)
+
+    cb_get_value.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "size,axis,action,norm",
+    [
+        (123, SA.X, "zoomToSizeX", 123),
+        ("123arcsec", SA.Y, "zoomToSizeYWcs", '123"'),
+    ],
+)
+def test_color_blending_zoom_to_size(
+    color_blending, cb_call_action, base_call_action, image_property, size, axis, action, norm
+):
+    image_property("valid_wcs", True)
 
     color_blending.zoom_to_size(size, axis)
-    base_frame.zoom_to_size.assert_called_once_with(size, axis)
+    base_call_action.assert_called_once_with(action, norm)
+    cb_call_action.assert_not_called()
 
 
-@pytest.mark.parametrize("size,axis", [("123px", SA.X), (123, "z")])
-def test_color_blending_zoom_to_size_invalid(color_blending, mocker, size, axis):
-    base_frame = mocker.create_autospec(Image, instance=True)
-    mocker.patch(
-        "carta.color_blending.ColorBlending._base_frame",
-        new_callable=mocker.PropertyMock,
-        return_value=base_frame,
-    )
+@pytest.mark.parametrize(
+    "size,axis,wcs,error_contains",
+    [
+        ("123px", SA.X, True, "Invalid function parameter"),
+        (123, "z", True, "Invalid function parameter"),
+        ("123arcsec", SA.X, False, "does not contain valid WCS information"),
+    ],
+)
+def test_color_blending_zoom_to_size_invalid(
+    color_blending, cb_call_action, base_call_action, image_property, size, axis, wcs, error_contains
+):
+    image_property("valid_wcs", wcs)
 
-    with pytest.raises(CartaValidationFailed):
+    with pytest.raises(CartaValidationFailed, match=error_contains):
         color_blending.zoom_to_size(size, axis)
 
-    base_frame.zoom_to_size.assert_not_called()
+    base_call_action.assert_not_called()
+    cb_call_action.assert_not_called()
 
 
-@pytest.mark.parametrize("zoom,absolute", [(2, True), (3.5, False)])
-def test_color_blending_set_zoom_level(color_blending, mocker, zoom, absolute):
-    base_frame = mocker.create_autospec(Image, instance=True)
-    mocker.patch(
-        "carta.color_blending.ColorBlending._base_frame",
-        new_callable=mocker.PropertyMock,
-        return_value=base_frame,
-    )
+@pytest.mark.parametrize("args,expected", [((2,), (2, True)), ((3.5, False), (3.5, False))])
+def test_color_blending_set_zoom_level(color_blending, cb_call_action, base_call_action, args, expected):
+    color_blending.set_zoom_level(*args)
+    base_call_action.assert_called_once_with("setZoom", *expected)
+    cb_call_action.assert_not_called()
 
-    color_blending.set_zoom_level(zoom, absolute)
-    base_frame.set_zoom_level.assert_called_once_with(zoom, absolute)
+
+@pytest.mark.parametrize("zoom,absolute", [("2", True), (2, "yes")])
+def test_color_blending_set_zoom_level_invalid(color_blending, cb_call_action, base_call_action, zoom, absolute):
+    with pytest.raises(CartaValidationFailed, match="Invalid function parameter"):
+        color_blending.set_zoom_level(zoom, absolute)
+
+    base_call_action.assert_not_called()
+    cb_call_action.assert_not_called()
 
 
 def test_color_blending_set_colormap_set(color_blending, cb_call_action):
@@ -656,3 +782,40 @@ def test_color_blending_toggle_visibility_noop(
 def test_color_blending_close(session, color_blending, session_call_action):
     color_blending.close()
     session_call_action.assert_called_with("imageViewConfigStore.removeColorBlending", color_blending._frame)
+
+
+def test_navigation_getters_read_the_base_image(color_blending, mocker):
+    base = Image(color_blending.session, 3)
+    mocker.patch.object(ColorBlending, "_navigation_image", new_callable=mocker.PropertyMock, return_value=base)
+    get_value = mocker.patch.object(base, "get_value", return_value={"x": 1, "y": 2})
+    assert color_blending.center == (1, 2)
+    get_value.assert_called_with("center")
+
+
+def test_navigation_getters_read_zoom_and_bounds_of_the_base_image(color_blending, mocker):
+    base = Image(color_blending.session, 3)
+    mocker.patch.object(ColorBlending, "_navigation_image", new_callable=mocker.PropertyMock, return_value=base)
+    responses = {
+        ("spatialReference", "zoomLevel"): CartaActionFailed(
+            "failed", frontend_message="Cannot read response path from a non-object response: zoomLevel"
+        ),
+        ("zoomLevel", None): 2.5,
+        ("requiredFrameView", None): {"xMin": 0, "xMax": 10, "yMin": 1, "yMax": 11},
+    }
+
+    def get_value(path, return_path=None):
+        response = responses[path, return_path]
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    mocker.patch.object(base, "get_value", side_effect=get_value)
+    assert color_blending.zoom_level == 2.5
+    assert color_blending.view_bounds == ViewBounds(0, 10, 1, 11)
+
+
+def test_visibility_getters(color_blending, cb_get_value):
+    cb_get_value.side_effect = {"isRasterVisible": True, "isContourVisible": False, "isVectorOverlayVisible": True}.get
+    assert color_blending.raster_visible is True
+    assert color_blending.contour_visible is False
+    assert color_blending.vector_overlay_visible is True

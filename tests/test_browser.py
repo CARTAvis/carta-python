@@ -60,9 +60,9 @@ def make_browser(browser_class, session_id="123", close_error=None):
 
 @pytest.fixture
 def protocol(mocker):
-    """A backend-auth Protocol mock returned by ``carta.browser.Protocol``."""
+    """A backend-auth Protocol mock returned by ``carta._launch.Protocol``."""
     protocol = mocker.Mock(controller_auth=False, frontend_url="http://localhost:3000")
-    mocker.patch("carta.browser.Protocol", return_value=protocol)
+    mocker.patch("carta._launch.Protocol", return_value=protocol)
     return protocol
 
 
@@ -76,14 +76,14 @@ def session(mocker):
 
 @pytest.fixture
 def make_backend(mocker):
-    """Return a factory for a started Backend mock returned by ``carta.browser.Backend``."""
+    """Return a factory for a started Backend mock returned by ``carta._launch.Backend``."""
 
     def make_backend(**attributes):
         values = dict(frontend_url="http://localhost:3000", token=BackendToken("token"), debug_no_auth=False, errors=[])
         values.update(attributes)
         backend = mocker.Mock(spec=Backend, **values)
         backend.start.return_value = True
-        mocker.patch("carta.browser.Backend", return_value=backend)
+        mocker.patch("carta._launch.Backend", return_value=backend)
         return backend
 
     return make_backend
@@ -178,7 +178,7 @@ def test_new_session_from_url_keeps_error_when_protocol_close_fails(browser_modu
 
 def test_new_session_from_url_closes_browser_when_protocol_fails(mocker, browser_module):
     browser = make_browser(browser_module.Browser)
-    mocker.patch("carta.browser.Protocol", side_effect=CartaBadToken("bad token"))
+    mocker.patch("carta._launch.Protocol", side_effect=CartaBadToken("bad token"))
 
     with pytest.raises(CartaBadToken):
         browser.new_session_from_url("http://localhost:3000")
@@ -196,32 +196,27 @@ def test_new_session_from_url_preserves_validation_error_when_close_fails(browse
 
 @pytest.mark.parametrize("error", [CartaBadSession("startup failed"), KeyboardInterrupt()])
 def test_new_session_with_backend_stops_backend_when_session_creation_fails(
-    mocker, browser_module, make_backend, error
+    browser_module, make_backend, protocol, session, error
 ):
     browser = make_browser(browser_module.Browser)
     backend = make_backend()
-    mocker.patch.object(browser, "new_session_from_url", side_effect=error)
+    session._validate_session.side_effect = error
 
     with pytest.raises(type(error)):
         browser.new_session_with_backend()
 
     backend.stop.assert_called_once_with()
-    browser.new_session_from_url.assert_called_once_with(
-        "http://localhost:3000",
-        backend.token,
-        backend=backend,
-        timeout=10,
-        debug_no_auth=False,
-        connection_check_timeout=10,
-        version_mismatch_action=VersionMismatchAction.ERROR,
-    )
+    protocol.close.assert_called_once_with()
+    assert browser.driver.closed is True
 
 
-def test_new_session_with_backend_preserves_error_when_backend_stop_fails(mocker, browser_module, make_backend):
+def test_new_session_with_backend_preserves_error_when_backend_stop_fails(
+    browser_module, make_backend, protocol, session
+):
     browser = make_browser(browser_module.Browser)
     backend = make_backend()
     backend.stop.side_effect = RuntimeError("stop failed")
-    mocker.patch.object(browser, "new_session_from_url", side_effect=CartaBadSession("startup failed"))
+    session._validate_session.side_effect = CartaBadSession("startup failed")
 
     with pytest.raises(CartaBadSession, match="startup failed"):
         browser.new_session_with_backend()
@@ -248,26 +243,19 @@ def test_new_session_with_backend_attaches_resources_only_after_validation(mocke
     backend.stop.assert_called_once_with()
 
 
-def test_new_session_with_backend_passes_version_options(mocker, browser_module, make_backend):
+def test_new_session_with_backend_passes_version_options(mocker, browser_module, make_backend, protocol, session):
     browser = make_browser(browser_module.Browser)
     backend = make_backend()
-    session = mocker.Mock()
-    new_session = mocker.patch.object(browser, "new_session_from_url", return_value=session)
+    protocol_class = mocker.patch("carta._launch.Protocol", return_value=protocol)
 
     result = browser.new_session_with_backend(
         connection_check_timeout=4, version_mismatch_action=VersionMismatchAction.WARN
     )
 
     assert result is session
-    new_session.assert_called_once_with(
-        "http://localhost:3000",
-        backend.token,
-        backend=backend,
-        timeout=10,
-        debug_no_auth=False,
-        connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.WARN,
-    )
+    protocol_class.assert_called_once_with("http://localhost:3000", backend.token, debug_no_auth=False)
+    session._validate_session.assert_called_once_with(timeout=4, version_mismatch_action=VersionMismatchAction.WARN)
+    session._attach_resources.assert_called_once_with(browser=browser, backend=backend)
 
 
 @pytest.mark.parametrize("stop_error", [None, RuntimeError("stop failed")])
@@ -332,8 +320,8 @@ def test_new_session_with_backend_closes_browser_when_backend_stop_is_interrupte
 def test_browser_creation_rejects_options_before_side_effects(
     method, args, options, positional, mocker, browser_module
 ):
-    backend = mocker.patch("carta.browser.Backend")
-    protocol = mocker.patch("carta.browser.Protocol")
+    backend = mocker.patch("carta._launch.Backend")
+    protocol = mocker.patch("carta._launch.Protocol")
     browser = make_browser(browser_module.Browser)
     browser.driver = mocker.Mock()
 
@@ -371,8 +359,8 @@ def test_browser_creation_rejects_options_before_side_effects(
 def test_browser_creation_validates_all_parameters_before_side_effects(
     method, options, positional, mocker, browser_module
 ):
-    backend = mocker.patch("carta.browser.Backend")
-    protocol = mocker.patch("carta.browser.Protocol")
+    backend = mocker.patch("carta._launch.Backend")
+    protocol = mocker.patch("carta._launch.Protocol")
     browser = make_browser(browser_module.Browser)
     browser.driver = mocker.Mock()
     values = {"frontend_url": "http://localhost:3000?token=x"} if method == "new_session_from_url" else {}
@@ -393,21 +381,21 @@ def test_browser_creation_validates_all_parameters_before_side_effects(
 
 
 @pytest.mark.parametrize("params_kind", ["tuple", "list", "generator"])
-def test_browser_startup_accepts_numeric_params_and_zero_waits(params_kind, mocker, browser_module):
+def test_browser_startup_accepts_numeric_params_and_zero_waits(params_kind, mocker, browser_module, protocol, session):
     token = BackendToken("token")
     backend = mocker.Mock(spec=Backend, frontend_url="http://localhost:3000", token=token, debug_no_auth=False)
     backend.start.return_value = True
-    backend_class = mocker.patch("carta.browser.Backend", return_value=backend)
+    backend_class = mocker.patch("carta._launch.Backend", return_value=backend)
+    protocol_class = mocker.patch("carta._launch.Protocol", return_value=protocol)
     browser = make_browser(browser_module.Browser)
-    expected = mocker.Mock()
-    new_session = mocker.patch.object(browser, "new_session_from_url", return_value=expected)
+    wait_for_session_id = mocker.patch.object(browser, "_wait_for_session_id", return_value=123)
     params = {"tuple": ("--verbosity", 5), "list": ["--verbosity", 5], "generator": iter(("--verbosity", 5))}[
         params_kind
     ]
 
     result = browser.new_session_with_backend(params=params, token=token, timeout=0, frontend_url_timeout=0)
 
-    assert result is expected
+    assert result is session
     backend_class.assert_called_once_with(
         ("--no_browser", "--enable_scripting", "--verbosity", 5),
         "carta",
@@ -416,15 +404,9 @@ def test_browser_startup_accepts_numeric_params_and_zero_waits(params_kind, mock
         frontend_url_timeout=0,
         session_creation_timeout=0,
     )
-    new_session.assert_called_once_with(
-        "http://localhost:3000",
-        token,
-        backend=backend,
-        timeout=0,
-        debug_no_auth=False,
-        connection_check_timeout=10,
-        version_mismatch_action=VersionMismatchAction.ERROR,
-    )
+    protocol_class.assert_called_once_with("http://localhost:3000", token, debug_no_auth=False)
+    wait_for_session_id.assert_called_once_with(0)
+    session._validate_session.assert_called_once_with(timeout=10, version_mismatch_action=VersionMismatchAction.ERROR)
 
 
 @pytest.mark.parametrize("token_class", [BackendToken, ControllerToken])
@@ -432,7 +414,7 @@ def test_new_session_from_url_accepts_token_types_and_backend(token_class, mocke
     token = token_class("token")
     backend = mocker.Mock(spec=Backend)
     protocol = mocker.Mock(controller_auth=False, frontend_url="http://localhost:3000")
-    protocol_class = mocker.patch("carta.browser.Protocol", return_value=protocol)
+    protocol_class = mocker.patch("carta._launch.Protocol", return_value=protocol)
     session = mocker.Mock()
     mocker.patch("carta.browser.Session", return_value=session)
     browser = make_browser(browser_module.Browser)
@@ -444,6 +426,37 @@ def test_new_session_from_url_accepts_token_types_and_backend(token_class, mocke
     assert result is session
     protocol_class.assert_called_once_with("http://localhost:3000", token, debug_no_auth=False)
     session._attach_resources.assert_called_once_with(browser=browser, backend=backend)
+
+
+def test_browser_with_block_returns_browser_and_closes_it(browser_module):
+    browser = make_browser(browser_module.Browser)
+
+    with browser as result:
+        assert result is browser
+        assert browser.driver.closed is False
+
+    assert browser.driver.closed is True
+
+
+def test_browser_with_block_closes_browser_and_propagates_exception(browser_module):
+    browser = make_browser(browser_module.Browser)
+
+    with pytest.raises(RuntimeError, match="script failed"):
+        with browser:
+            raise RuntimeError("script failed")
+
+    assert browser.driver.closed is True
+
+
+def test_browser_with_block_keeps_original_exception_when_close_fails(browser_module):
+    browser = make_browser(browser_module.Browser, close_error=RuntimeError("driver is gone"))
+    error = RuntimeError("script failed")
+
+    with pytest.raises(RuntimeError, match="driver is gone") as raised:
+        with browser:
+            raise error
+
+    assert raised.value.__context__ is error
 
 
 @pytest.fixture
@@ -471,3 +484,98 @@ def test_chrome_without_driver_path_uses_default_service(browser_module, chrome_
     service.assert_not_called()
     assert "service" not in chrome_driver.call_args.kwargs
     assert "executable_path" not in chrome_driver.call_args.kwargs
+
+
+def test_browser_close_twice_quits_the_driver_once(browser_module, mocker):
+    browser = make_browser(browser_module.Browser)
+    quit = mocker.spy(browser.driver, "quit")
+
+    browser.close()
+    browser.close()
+
+    quit.assert_called_once_with()
+
+
+def chrome_arguments(chrome_driver):
+    return chrome_driver.call_args.kwargs["options"].arguments
+
+
+def test_chrome_headless_defaults(browser_module, chrome_driver):
+    chrome = browser_module.Chrome()
+
+    assert chrome_arguments(chrome_driver) == [
+        "--headless",
+        "--window-size=1920,1080",
+        "--force-device-scale-factor=1",
+        "--hide-scrollbars",
+        "--force-color-profile=srgb",
+        "--use-gl=angle",
+    ]
+    chrome.driver.execute_cdp_cmd.assert_called_once_with(
+        "Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": "light"}]}
+    )
+
+
+def test_chrome_headless_options(browser_module, chrome_driver):
+    chrome = browser_module.Chrome(
+        window_size=(800, 600),
+        device_scale_factor=2,
+        color_scheme="dark",
+        software_rendering=True,
+        options=["--lang=en"],
+    )
+
+    arguments = chrome_arguments(chrome_driver)
+    assert "--window-size=800,600" in arguments
+    assert "--force-device-scale-factor=2" in arguments
+    assert arguments[-3:] == ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--lang=en"]
+    chrome.driver.execute_cdp_cmd.assert_called_once_with(
+        "Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": "dark"}]}
+    )
+
+
+def test_chrome_without_color_scheme(browser_module, chrome_driver):
+    chrome = browser_module.Chrome(color_scheme=None)
+    chrome.driver.execute_cdp_cmd.assert_not_called()
+
+
+def test_chrome_not_headless_keeps_the_screen_settings(browser_module, chrome_driver):
+    chrome = browser_module.Chrome(headless=False)
+    assert chrome_arguments(chrome_driver) == []
+    chrome.driver.execute_cdp_cmd.assert_not_called()
+
+
+def test_chrome_not_headless_with_software_rendering(browser_module, chrome_driver):
+    browser_module.Chrome(headless=False, software_rendering=True)
+    assert chrome_arguments(chrome_driver) == [
+        "--use-gl=angle",
+        "--use-angle=swiftshader",
+        "--enable-unsafe-swiftshader",
+    ]
+
+
+def test_chrome_closes_the_driver_when_the_color_scheme_cannot_be_set(browser_module, chrome_driver):
+    chrome_driver.return_value.execute_cdp_cmd.side_effect = RuntimeError("no CDP")
+    with pytest.raises(RuntimeError, match="no CDP"):
+        browser_module.Chrome()
+    chrome_driver.return_value.quit.assert_called_once_with()
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"window_size": (800,)}, {"window_size": (0, 600)}, {"device_scale_factor": 0}, {"color_scheme": "blue"}],
+)
+def test_chrome_rejects_invalid_settings(browser_module, chrome_driver, kwargs):
+    from carta.util import CartaValidationFailed
+
+    with pytest.raises(CartaValidationFailed):
+        browser_module.Chrome(**kwargs)
+    chrome_driver.assert_not_called()
+
+
+def test_chrome_accepts_path_objects(browser_module, chrome_driver, mocker):
+    from pathlib import Path
+
+    service = mocker.patch.object(browser_module, "Service")
+    browser_module.Chrome(driver_path=Path("/opt/chromedriver"), browser_path=Path("/opt/chrome"))
+    service.assert_called_once_with(executable_path="/opt/chromedriver")

@@ -1,14 +1,14 @@
 """This module provides classes and functions for managing backend and controller tokens."""
 
-import math
-import base64
-import datetime
-import json
+from __future__ import annotations
+
+from typing import Any
+
 import os
 import stat
 import urllib.parse
 
-from .util import CartaBadToken, CartaBadUrl, logger
+from .util import CartaBadUrl, logger
 from .validation import InstanceOf, Parameter
 
 
@@ -50,7 +50,7 @@ class Token:
         The token string.
     """
 
-    def __init__(self, string):
+    def __init__(self, string: str) -> None:
         self.string = string
 
 
@@ -63,11 +63,11 @@ class BackendToken(Token):
         The token string.
     """
 
-    def __init__(self, string):
+    def __init__(self, string: str) -> None:
         super().__init__(string)
 
     @staticmethod
-    def split_token_from_url(url):
+    def split_token_from_url(url: str) -> tuple[str, BackendToken | None]:
         """Extract a backend token from a frontend URL.
 
         Parameters
@@ -108,115 +108,26 @@ class BackendToken(Token):
 
 
 class ControllerToken(Token):
-    """An object representing a security token used by the controller. These tokens are JWTs (JSON Web Tokens) which encode additional information such as an expiration date. The controller uses multiple types of tokens. This interface makes use of long-lived refresh tokens (used to log into the controller and to obtain scripting tokens) and short-lived scripting tokens (used to make scripting requests).
+    """The user's login to a CARTA controller.
+
+    This is the value of the controller's login cookie (``Refresh-Token``). carta-python treats it as an opaque string: it does not decode it, so it works with every login method of the controller, including logins with Google or another single sign-on provider, whose cookies cannot be decoded. The controller decides how long the login is valid.
+
+    carta-python exchanges the login for short-lived access tokens when it makes requests. Usually you do not need to create this object: :obj:`carta.auth.login` stores the login, and the session creation methods use it when no token is given.
+
+    The login gives the same access as the user's controller login; treat it like a password.
 
     Parameters
     ----------
     string : string
-        The token string.
+        The login cookie value.
     """
 
-    def __init__(self, string):
+    def __init__(self, string: str) -> None:
         super().__init__(string)
 
-    def _decode_jwt(self):
-        try:
-            payload = self.string.split(".")[1]
-
-            payload = payload.ljust(4 * math.ceil(len(payload) / 4), "=")
-
-            decoded_payload = base64.urlsafe_b64decode(payload)
-            decoded_dict = json.loads(decoded_payload.decode("utf-8"))
-
-            expires = datetime.datetime.fromtimestamp(int(decoded_dict["exp"]))
-            username = decoded_dict["username"]
-            refresh = bool(decoded_dict.get("refresh", False))
-            scripting = bool(decoded_dict.get("scripting", False))
-
-        except Exception as e:
-            raise CartaBadToken(f"The token string cannot be converted to a controller token: {e}") from e
-
-        # Set the attributes only after the whole payload was read, so that a failed decode sets none of them.
-        self._expires = expires
-        self._username = username
-        self._refresh = refresh
-        self._scripting = scripting
-
-    @property
-    def expires(self):
-        """The expiration date of this token.
-
-        Returns
-        -------
-        :obj:`datetime.datetime` object
-            The expiration date.
-
-        Raises
-        ------
-        CartaBadToken
-            If the token string is not a valid JWT.
-        """
-        if not hasattr(self, "_expires"):
-            self._decode_jwt()
-        return self._expires
-
-    @property
-    def username(self):
-        """The username encoded in this token.
-
-        Returns
-        -------
-        string
-            The username.
-
-        Raises
-        ------
-        CartaBadToken
-            If the token string is not a valid JWT.
-        """
-        if not hasattr(self, "_username"):
-            self._decode_jwt()
-        return self._username
-
-    @property
-    def refresh(self):
-        """Is this a refresh token?
-
-        Returns
-        -------
-        boolean
-            Whether this is a refresh token.
-
-        Raises
-        ------
-        CartaBadToken
-            If the token string is not a valid JWT.
-        """
-        if not hasattr(self, "_refresh"):
-            self._decode_jwt()
-        return self._refresh
-
-    @property
-    def scripting(self):
-        """Is this a scripting token?
-
-        Returns
-        -------
-        boolean
-            Whether this is a scripting token.
-
-        Raises
-        ------
-        CartaBadToken
-            If the token string is not a valid JWT.
-        """
-        if not hasattr(self, "_scripting"):
-            self._decode_jwt()
-        return self._scripting
-
     @classmethod
-    def from_file(cls, path):
-        """Load a controller token from a file.
+    def from_file(cls, path: str | os.PathLike[str]) -> ControllerToken:
+        """Load a controller login from a file.
 
         Parameters
         ----------
@@ -233,24 +144,7 @@ class ControllerToken(Token):
 
         return cls(string)
 
-    def valid(self):
-        """Is this token valid?
-
-        Returns
-        -------
-        boolean
-            Whether this token is valid.
-
-        Raises
-        ------
-        CartaBadToken
-            If the token string is not a valid JWT.
-        """
-        if datetime.datetime.now() > self.expires:
-            return False
-        return True
-
-    def save(self, path):
+    def save(self, path: str | os.PathLike[str]) -> None:
         """Save this token to a file.
 
         Parameters
@@ -275,27 +169,36 @@ class ControllerToken(Token):
                 f.truncate()
             f.write(self.string.strip())
 
-    def as_cookie(self, domain):
-        """Create a refresh token cookie from this token.
+    def as_cookie(self, domain: str | None = None, path: str = "/", secure: bool = False) -> dict[str, Any]:
+        """Create the controller's login cookie from this token, in the form which Selenium accepts.
 
-        The token string is used as the cookie value as it is. It is not decoded, and its
-        type and expiration date are not checked.
+        The token string is used as the cookie value as it is. Like the cookie which the controller sets, the cookie cannot be read by scripts and is not sent with requests from other sites.
 
         Parameters
         ----------
-        domain : string
-            The domain to use in the cookie.
+        domain : string, optional
+            The domain of the cookie, without a port. By default the cookie belongs only to the host of the page which is open, as the controller's cookie does.
+        path : string, optional
+            The path of the cookie. The controller uses the path of its login renewal address.
+        secure : boolean, optional
+            Send the cookie only over HTTPS.
 
         Returns
         -------
         dict
-            The cookie as a dictionary of string keys and values.
+            The cookie as a dictionary.
         """
-        return {
+        cookie = {
             "name": "Refresh-Token",
             "value": self.string,
-            "domain": domain,
+            "path": path,
+            "httpOnly": True,
+            "secure": bool(secure),
+            "sameSite": "Strict",
         }
+        if domain is not None:
+            cookie["domain"] = domain
+        return cookie
 
 
 class _OptionalToken(Parameter):

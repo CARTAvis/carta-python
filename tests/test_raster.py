@@ -61,7 +61,6 @@ def test_set_colormap(mocker, raster, call_action, colormap, invert):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         (
             (SC.LINEAR, 5, 0.5),
             {},
@@ -105,12 +104,9 @@ def test_set_scaling_rejects_unsupported_scaling(raster, call_action, scaling):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ((99, 10, 1000), {}, [("setPercentileRank", 99)]),
         ([], {"rank": 98}, [("setPercentileRank", 98), ("setPercentileRank", -1)]),
         ([], {"min": 10, "max": 1000}, [("setCustomScale", 10, 1000)]),
-        ([], {"min": 10}, []),
-        ([], {"max": 1000}, []),
     ],
 )
 def test_set_clip_valid(mocker, raster, call_action, args, kwargs, expected_calls):
@@ -133,7 +129,6 @@ def test_set_clip_invalid(raster, kwargs):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         ([0.5, 0.5], {}, [("setBias", 0.5), ("setContrast", 0.5)]),
         ([], {"bias": Auto.AUTO, "contrast": Auto.AUTO}, [("resetBias",), ("resetContrast",)]),
     ],
@@ -210,6 +205,12 @@ def test_pixel_grid_color(session_raster, session_get_value):
     assert color is PC.BLUE
 
 
+def test_pixel_grid_color_which_is_not_in_the_palette(session_raster, session_get_value):
+    # The GUI's color picker can store a hex triplet in the preference.
+    session_get_value.side_effect = ["#0a1b2c"]
+    assert session_raster.pixel_grid_color == "#0a1b2c"
+
+
 def test_set_pixel_grid_color(session_raster, session_call_action):
     session_raster.set_pixel_grid_color(PC.BLUE)
     session_call_action.assert_called_with("preferenceStore.setPreference", "pixelGridColor", PC.BLUE)
@@ -218,7 +219,6 @@ def test_set_pixel_grid_color(session_raster, session_call_action):
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ([], {}, []),
         (
             [True, PC.BLUE],
             {},
@@ -234,3 +234,44 @@ def test_set_pixel_grid_color(session_raster, session_call_action):
 def test_set_pixel_grid(mocker, session_raster, session_call_action, args, kwargs, expected_calls):
     session_raster.set_pixel_grid(*args, **kwargs)
     session_call_action.assert_has_calls([mocker.call(*call) for call in expected_calls])
+
+
+@pytest.mark.parametrize("kwargs", [{"min": 10}, {"max": 1000}])
+def test_set_clip_with_only_one_bound_raises(raster, call_action, kwargs):
+    with pytest.raises(CartaValidationFailed, match="needs both min and max"):
+        raster.set_clip(**kwargs)
+    call_action.assert_not_called()
+
+
+def test_set_clip_with_rank_ignores_a_single_bound(mocker, raster, call_action):
+    raster.set_clip(rank=99, min=10)
+    call_action.assert_has_calls([mocker.call("setPercentileRank", 99)])
+
+
+def test_raster_getters(raster, mocker):
+    values = {
+        "colorMap": "viridis",
+        "isInverted": True,
+        "scaling": 1,
+        "alpha": 1000,
+        "gamma": 1.5,
+        "scaleMinVal": -0.1,
+        "scaleMaxVal": 2.5,
+        "selectedPercentileVal": 99.5,
+        "bias": 0.2,
+        "contrast": 1.3,
+        "isVisible": False,
+    }
+    get_value = mocker.patch.object(raster, "get_value", side_effect=values.__getitem__)
+    assert raster.colormap is CM.VIRIDIS
+    assert raster.colormap_inverted is True
+    values["colorMap"] = "custom"
+    assert raster.colormap is None
+    assert raster.scaling is SC.LOG
+    assert (raster.alpha, raster.gamma) == (1000, 1.5)
+    assert raster.clip == (-0.1, 2.5)
+    assert raster.clip_rank == 99.5
+    assert (raster.bias, raster.contrast, raster.visible) == (0.2, 1.3, False)
+    values["selectedPercentileVal"] = -1
+    assert raster.clip_rank is None
+    assert get_value.call_count == 13
