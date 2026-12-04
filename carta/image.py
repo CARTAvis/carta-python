@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, overload
 
 from .constants import (
     CoordinateSystem,
+    FrequencyUnit,
     ImageType,
     Polarization,
     SpatialAxis,
@@ -76,6 +77,7 @@ from .vector_overlay import VectorOverlay
 from .wcs_overlay import ImageWCSOverlay
 from . import scale_bar as _scale_bar
 from .region import RegionSet
+from .generation import MomentImages
 
 if TYPE_CHECKING:
     from astropy.coordinates import SkyCoord
@@ -144,6 +146,8 @@ class Image(View, BasePathMixin):
         Sub-object with functions related to the WCS overlay.
     regions : :obj:`carta.region.RegionSet` object
         Functions for manipulating regions associated with this image.
+    moments : :obj:`carta.generation.MomentImages` object
+        Functions for making moment images of this image.
     """
 
     VIEW_TYPE = ImageType.FRAME
@@ -161,6 +165,7 @@ class Image(View, BasePathMixin):
         self.vectors = VectorOverlay(self)
         self.wcs = ImageWCSOverlay(self)
         self.regions = RegionSet(self)
+        self.moments = MomentImages(self)
 
     @property
     def _stable_id(self):
@@ -1130,6 +1135,26 @@ class Image(View, BasePathMixin):
 
         spectral_coordinate_string = description if spectral_unit is None else f"{description} ({spectral_unit})"
         self.call_action("setSpectralCoordinate", spectral_coordinate_string)
+
+    @validate(Number.POSITIVE, Constant(FrequencyUnit))
+    def set_rest_frequency(self, value: float, unit: FrequencyUnit = FrequencyUnit.GHZ) -> None:
+        """Set the rest frequency of this image.
+
+        This works like the rest frequency field in the GUI. The rest frequency is used to convert between frequencies and velocities, for example for a velocity range of moments or for velocity moments. A workspace saves the rest frequency with the image.
+
+        Parameters
+        ----------
+        value : {0}
+            The rest frequency.
+        unit : {1}
+            The unit of the rest frequency. The default is GHz.
+        """
+        self.call_action("restFreqStore.setCustomUnit", unit)
+        self.call_action("restFreqStore.setCustomVal", value)
+
+    def reset_rest_frequency(self) -> None:
+        """Reset the rest frequency of this image to the value in the image header."""
+        self.call_action("restFreqStore.restoreDefaults")
 
     # EXPORT
 
