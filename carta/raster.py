@@ -29,6 +29,23 @@ class Raster(BasePathMixin):
         self.session = image.session
         self._base_path = f"{image._base_path}.renderConfig"
 
+    @staticmethod
+    def _state(values):
+        """The values of the properties, from the frontend values with the same keys as the paths the properties read."""
+        rank = values["selectedPercentileVal"]
+        return {
+            "colormap": None if values["colorMap"] == "custom" else Colormap(values["colorMap"]),
+            "colormap_inverted": values["isInverted"],
+            "scaling": Scaling(values["scaling"]),
+            "alpha": values["alpha"],
+            "gamma": values["gamma"],
+            "clip": (values["scaleMinVal"], values["scaleMaxVal"]),
+            "clip_rank": None if rank is None or rank < 0 else rank,
+            "bias": values["bias"],
+            "contrast": values["contrast"],
+            "visible": values["isVisible"],
+        }
+
     @property
     def colormap(self):
         """The colormap.

@@ -119,6 +119,19 @@ class View(ABC):
         """
         return self.session._find_view_index(self.VIEW_TYPE, self._stable_id)
 
+    @property
+    def is_active(self):
+        """Whether this view is the active view.
+
+        Returns
+        -------
+        boolean
+            Whether this view is the active view. A color blending is active when the color blending is selected, not when its base image is.
+        """
+        session = self.session
+        active = none_if_null(lambda: session.get_value("activeImage", return_path={"type": "type", "id": "store.id"}))
+        return active is not None and (active["type"], active["id"]) == (self.VIEW_TYPE, self._stable_id)
+
     def make_active(self):
         """Make this view the active view."""
         self.session.call_action("setActiveImageById", self.VIEW_TYPE, self._stable_id)

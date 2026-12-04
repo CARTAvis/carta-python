@@ -440,6 +440,38 @@ Properties which affect the whole session can be set through the session object:
     session.wcs.ticks.set_color(PaletteColor.VIOLET)
     session.wcs.title.show()
 
+Reading the current state
+-------------------------
+
+Each setter has a matching property, so a script can check what it set. A
+property returns the value in effect, which can differ from the value that
+was set, for example when the frontend could not match an image to the
+spatial reference:
+
+.. code-block:: python
+
+    img.set_spatial_matching(True)
+    print(img.spatial_matching)
+    print(img.raster.colormap, img.raster.clip)
+    print(img.contours.applied, img.contours.levels)
+
+``describe()`` returns the state of an image, a color blending or the
+session as one dictionary of plain JSON values, read in a few requests. The
+keys are the names of the properties, and an enum member is given by its
+name, such as ``"LOG"`` for ``Scaling.LOG``. A few large or repeated values,
+such as the header, are left out; the docstrings list them:
+
+.. code-block:: python
+
+    import json
+
+    state = img.describe()
+    print(state["zoom_level"], state["raster"]["scaling"])
+
+    # a summary of the session, or every image and color blending in full
+    print(json.dumps(session.describe(), indent=2))
+    details = session.describe(details=True)
+
 Making color blended image
 --------------------------
 
