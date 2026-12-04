@@ -1,10 +1,18 @@
 """This module provides helper objects for unit conversion."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import re
 import math
 from decimal import Decimal
 
 from .constants import NumberFormat, SpatialAxis
+
+if TYPE_CHECKING:
+    from astropy.units import Quantity
+    from .constants import CoordinateSystem
 
 
 def _fixed_point(value):
@@ -33,7 +41,7 @@ class AngularSize:
     WORD_UNIT_REGEX = ""
     """All recognised input units which are multiple characters long."""
 
-    def __init__(self, value):
+    def __init__(self, value: float) -> None:
         self.value = value
 
     def __init_subclass__(cls, **kwargs):
@@ -57,7 +65,7 @@ class AngularSize:
         cls.WORD_UNIT_REGEX = rf"^(-?\d+(?:\.\d+)?)\s*({'|'.join(words)})$"
 
     @classmethod
-    def valid(cls, value):
+    def valid(cls, value: str) -> bool:
         """Whether the input string is a numeric value followed by an angular size unit.
 
         A number without a unit is not accepted. Permitted unit strings and their mappings to normalized units are stored in subclasses of :obj:`carta.util.AngularSize`. Whitespace is permitted after the number and before a unit which is a word, but not before a single-character unit.
@@ -79,7 +87,7 @@ class AngularSize:
         )
 
     @classmethod
-    def from_string(cls, value):
+    def from_string(cls, value: str) -> AngularSize:
         """Construct an angular size object from a string.
 
         A number without a unit is not accepted. Permitted unit strings and their mappings to normalized units are stored in subclasses of :obj:`carta.util.AngularSize`. Whitespace is permitted after the number and before a unit which is a word, but not before a single-character unit.
@@ -112,7 +120,7 @@ class AngularSize:
         return cls(float(value))
 
     @classmethod
-    def from_arcsec(cls, arcsec):
+    def from_arcsec(cls, arcsec: float) -> AngularSize:
         """Construct an angular size object from a numeric value in arcseconds.
 
         If this method is called on the parent :obj:`carta.units.AngularSize` class, it will automatically guess the most appropriate unit subclass. If it is called on a unit subclass, it will return an instance of that subclass.
@@ -150,7 +158,7 @@ class AngularSize:
         return f"{_fixed_point(value)}{self.OUTPUT_UNIT}"
 
     @property
-    def arcsec(self):
+    def arcsec(self) -> float:
         """The numeric value in arcseconds.
 
         Returns
@@ -506,7 +514,7 @@ class DMSCoordinate(SexagesimalCoordinate):
 _strict_units = False
 
 
-def set_strict_units(enabled=True):
+def set_strict_units(enabled: bool = True) -> None:
     """Require a unit for every physical quantity.
 
     By default, a parameter which is documented with one fixed unit, such as a rotation in degrees, also accepts a plain number in that unit. In strict mode, plain numbers other than zero are refused for these parameters, and the value must be given as a string with a unit (for example ``"30deg"``) or as an :obj:`astropy.units.Quantity`. This avoids mistakes such as passing a value in the wrong unit. Pixel positions and pixel sizes are not physical quantities, and are still given as plain numbers.
@@ -522,7 +530,7 @@ def set_strict_units(enabled=True):
     _strict_units = bool(enabled)
 
 
-def strict_units():
+def strict_units() -> bool:
     """Whether strict mode for units is enabled.
 
     See :obj:`carta.units.set_strict_units`. This is available as ``carta.strict_units``.
@@ -540,7 +548,7 @@ def strict_units():
 # astropy is optional, so its objects are recognised by their attributes instead of their classes.
 
 
-def is_quantity(value):
+def is_quantity(value: object) -> bool:
     """Whether a value looks like an :obj:`astropy.units.Quantity` (or an :obj:`astropy.coordinates.Angle`).
 
     Parameters
@@ -556,7 +564,7 @@ def is_quantity(value):
     return not isinstance(value, (str, bytes)) and hasattr(value, "unit") and callable(getattr(value, "to_value", None))
 
 
-def is_skycoord(value):
+def is_skycoord(value: object) -> bool:
     """Whether a value looks like a scalar :obj:`astropy.coordinates.SkyCoord`.
 
     Parameters
@@ -574,7 +582,7 @@ def is_skycoord(value):
     return getattr(value, "isscalar", True)
 
 
-def is_angle_quantity(value):
+def is_angle_quantity(value: object) -> bool:
     """Whether a value looks like an astropy quantity with an angle unit.
 
     Parameters
@@ -779,7 +787,7 @@ class WorldValue:
         The coordinate system in which the value is given, if known.
     """
 
-    def __init__(self, degrees, axis, system=None):
+    def __init__(self, degrees: float, axis: SpatialAxis, system: CoordinateSystem | None = None) -> None:
         self.degrees = float(degrees)
         self.axis = SpatialAxis(axis)
         self.system = system
@@ -803,7 +811,7 @@ class WorldValue:
         """Hash the value, the axis and the coordinate system."""
         return hash((self.degrees, self.axis, self.system))
 
-    def to_quantity(self):
+    def to_quantity(self) -> Quantity:
         """The value as an :obj:`astropy.units.Quantity` in degrees.
 
         Returns

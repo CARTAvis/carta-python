@@ -23,6 +23,9 @@ How long a login lasts depends on the controller. With single sign-on (OIDC), a 
 By default the stored logins are kept in ``carta-python`` in the user's configuration directory (``$XDG_CONFIG_HOME`` or ``~/.config`` on Linux and macOS, ``%APPDATA%`` on Windows). Set ``CARTA_PYTHON_CONFIG_DIR`` to use another directory.
 """
 
+from __future__ import annotations
+
+
 import base64
 import contextlib
 import dataclasses
@@ -1171,7 +1174,7 @@ def _remove_profile_logins(profile_dir, host):
                     time.sleep(1)
 
 
-def clear_browser_profile():
+def clear_browser_profile() -> bool:
     """Delete the Chrome profile which :obj:`carta.auth.login` keeps between logins.
 
     The profile keeps your sign-in with Google or another identity provider, so that the next login needs only a click. Delete it to sign out of the identity provider on this computer, for example on a shared computer. Stored controller logins are not affected.
@@ -1207,7 +1210,9 @@ def _validate_timeout(timeout):
         raise CartaValidationFailed(f"timeout must be a positive number of seconds, but {timeout!r} was provided.")
 
 
-def login(url, timeout=600, browser_path=None, temporary_profile=False):
+def login(
+    url: str, timeout: float = 600, browser_path: str | os.PathLike[str] | None = None, temporary_profile: bool = False
+) -> LoginStatus:
     """Log in to a controller in Chrome and store the login on this computer.
 
     Chrome opens the controller in a separate profile, which carta-python keeps in its configuration directory. Sign in with the controller's usual login method. Chrome is started as an ordinary program, not under automation, so that sign-in with Google and other identity providers works. carta-python asks Chrome for its cookies through Chrome's DevTools protocol, and the function returns as soon as Chrome has the controller's login cookie, usually when you see CARTA, or when you quit Chrome (on macOS, with Chrome ▸ Quit). Chrome is then closed, the login is stored, and the controller's cookie is removed from the profile. No key press is needed, so this also works in a Jupyter notebook.
@@ -1339,7 +1344,7 @@ def _check_and_store(key, cookie, expires, check=True):
     return LoginStatus(key, storage, _expires_datetime(_clean_expires(expires)), username, valid)
 
 
-def login_with_password(url, username):
+def login_with_password(url: str, username: str) -> LoginStatus:
     """Log in to a controller with a username and password and store the login on this computer.
 
     This works only with controllers which use local (PAM or LDAP) authentication. You are asked for the password; it is not stored.
@@ -1386,7 +1391,7 @@ def login_with_password(url, username):
     return LoginStatus(key, storage, _expires_datetime(_clean_expires(expires)), username, True)
 
 
-def status(url=None, check=True):
+def status(url: str | None = None, check: bool = True) -> list[LoginStatus]:
     """Show the logins stored on this computer.
 
     A login in the ``CARTA_REFRESH_TOKEN`` environment variable is included too. An exported login is shown with its controller URL, and a bare login cookie, which is used for every controller, is shown as ``"(every controller)"`` and is checked only when ``url`` is given.
@@ -1466,7 +1471,7 @@ def _status_for(key, storage, expires, cookie, check):
     return LoginStatus(key, storage, expires, username, True)
 
 
-def logout(url):
+def logout(url: str) -> bool:
     """Remove the login for a controller from this computer.
 
     This removes only the copy stored by carta-python. It does not change the ``CARTA_REFRESH_TOKEN`` environment variable or logins in your own browser.
@@ -1502,7 +1507,7 @@ def _logout_locked(key):
     return True
 
 
-def export_login(url):
+def export_login(url: str) -> str:
     """Export the stored login for a controller as one line of text, to import it on another computer.
 
     The line contains the login itself, so treat it like a password: paste it only where you would type your password, and do not save it in a notebook or in a file which other people can read.
@@ -1532,7 +1537,7 @@ def export_login(url):
     return _EXPORT_PREFIX + encoded.rstrip("=")
 
 
-def import_login(line=None, check=True):
+def import_login(line: str | None = None, check: bool = True) -> LoginStatus:
     """Store a login which was exported with :obj:`carta.auth.export_login`.
 
     Parameters

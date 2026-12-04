@@ -1,5 +1,8 @@
 """This module provides a backend object which corresponds to a CARTA backend process. It is used by the wrapper to manage a local or remote backend process directly when creating a headless browser session."""
 
+from __future__ import annotations
+
+
 import time
 import re
 import os
@@ -125,13 +128,13 @@ class Backend:
 
     def __init__(
         self,
-        params,
-        executable_path="carta",
-        remote_host=None,
-        token=None,
-        frontend_url_timeout=10,
-        session_creation_timeout=0,
-    ):
+        params: Iterable[object],
+        executable_path: str | os.PathLike[str] = "carta",
+        remote_host: str | None = None,
+        token: BackendToken | None = None,
+        frontend_url_timeout: float = 10,
+        session_creation_timeout: float = 0,
+    ) -> None:
         self.proc = None
         self.frontend_url = None
         self.token = token
@@ -200,7 +203,7 @@ class Backend:
             remaining = deadline - time.monotonic()
             done = event.wait(timeout=max(0, min(0.1, remaining))) or remaining <= 0
 
-    def start(self):
+    def start(self) -> None:
         """Start the backend process.
 
         This method creates the subprocess object and parses the backend host and the frontend URL from the process output.
@@ -249,7 +252,7 @@ class Backend:
 
         return True
 
-    def stop(self):
+    def stop(self) -> None:
         """Stop the backend process.
 
         This method terminates the backend process if it exists and is running.

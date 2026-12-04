@@ -46,11 +46,12 @@ Type annotations
 ----------------
 
 The package has a ``py.typed`` marker, so type checkers read its annotations.
-``Session``, ``View``, ``Image``, ``ColorBlending``, the raster, contour,
-vector overlay and WCS overlay objects, the channel map, scale bars and
-regions are annotated; the other modules are not yet (#216). When you annotate a module:
+The public API is annotated. Internal modules, such as ``carta.validation``,
+``carta.protocol`` and ``carta.version``, are only partly annotated, and the
+package as a whole does not pass a type check yet. When you add or change a
+public method:
 
-* Start it with ``from __future__ import annotations``, and import types
+* Start its module with ``from __future__ import annotations``, and import types
   which only the annotations need in an ``if TYPE_CHECKING:`` block, so that
   the import does not change which modules are loaded. ``carta.session``
   must not import ``carta.browser`` at run time.
