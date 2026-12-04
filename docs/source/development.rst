@@ -19,7 +19,11 @@ Live tests
 
 The tests in ``tests/live`` run carta-python against a real CARTA backend and
 frontend in headless Chrome. They make their own small FITS images, so they
-need no data files. They are skipped unless ``CARTA_LIVE_BACKEND`` is set, so
+need no data files: a cube and a 2D image, and images with the cases which
+scripts often meet, such as a cube without a rest frequency or without a
+spectral axis, a single channel, four polarizations, a spectral axis which is
+not the third axis, and a second cube for spectral matching
+(``tests/live/data.py``). They are skipped unless ``CARTA_LIVE_BACKEND`` is set, so
 ``uv run pytest`` and the CI do not run them. Run them before submitting a
 change which depends on how the frontend or backend behaves:
 

@@ -41,8 +41,7 @@ def live_data(tmp_path_factory):
     from tests.live import data
 
     folder = tmp_path_factory.mktemp("carta-live-data")
-    data.write_cube(folder / "cube.fits")
-    data.write_image(folder / "image.fits")
+    data.write_all(folder)
     return folder
 
 
