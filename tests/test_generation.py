@@ -9,11 +9,12 @@ from carta.constants import (
     SpectralType as ST,
     SpectralUnit as SU,
 )
-from carta.generation import GenerationJob, MomentImages, MomentJob, channel_settings
+from carta.generation import GenerationJob, MomentImages, channel_settings
+from carta.jobs import Job
 from carta.image import Image
 from carta.region import Region
 from carta.session import Session
-from carta.util import CartaBadResponse, CartaJobFailed, CartaValidationFailed
+from carta.util import CartaBadResponse, CartaJobCancelled, CartaJobFailed, CartaJobTimeout, CartaValidationFailed
 
 # FIXTURES
 
@@ -80,14 +81,14 @@ def test_channel_settings_invalid(args, message):
 
 def test_generate_over_whole_image(moments, session_call_action):
     session_call_action.return_value = 4
-    job = moments.generate([M.INTEGRATED, M.MAX])
+    job = moments.generate([M.INTEGRATED, M.MAX], wait=False)
     session_call_action.assert_called_with(
         "imageGenerationJobs.startMoments",
         0,
         {"moments": [M.INTEGRATED, M.MAX], "mask": MM.NONE, "keep": True},
         response_expected=True,
     )
-    assert isinstance(job, MomentJob)
+    assert isinstance(job, GenerationJob) and isinstance(job, Job)
     assert job.job_id == 4
 
 
@@ -101,6 +102,7 @@ def test_generate_with_all_settings(moments, session_call_action, region):
         mask=MM.INCLUDE,
         pixel_range=(0.01, 1),
         keep=False,
+        wait=False,
     )
     session_call_action.assert_called_with(
         "imageGenerationJobs.startMoments",
@@ -127,7 +129,7 @@ def test_generate_needs_closed_region(moments, session_call_action, region, regi
 
 def test_generate_with_region_of_matched_image(moments, session, session_call_action, region):
     """A spatially matched image shares the regions of its spatial reference, so the frontend checks the region."""
-    moments.generate([M.MAX], region=region(RT.RECTANGLE, 5, owner=Image(session, 1)))
+    moments.generate([M.MAX], region=region(RT.RECTANGLE, 5, owner=Image(session, 1)), wait=False)
     assert session_call_action.call_args.args[2]["regionId"] == 5
 
 
@@ -140,7 +142,7 @@ def test_generate_needs_region_of_same_session(moments, session_call_action, reg
 
 
 def test_generate_sends_keep_as_boolean(moments, session_call_action):
-    moments.generate([M.MAX], keep=0)
+    moments.generate([M.MAX], keep=0, wait=False)
     assert session_call_action.call_args.args[2]["keep"] is False
 
 
@@ -183,8 +185,12 @@ def test_close_all(moments, image, session, mocker):
     assert close.call_count == 2
 
 
+def moment_job(session, job_id=2):
+    return GenerationJob(session, job_id, "moment images", lambda images: images)
+
+
 def test_job_state(session, session_call_action):
-    job = GenerationJob(session, 2)
+    job = moment_job(session)
     session_call_action.return_value = {
         "status": "failed",
         "progress": 0,
@@ -198,75 +204,82 @@ def test_job_state(session, session_call_action):
 
 
 def test_job_cancel(session, session_call_action):
-    GenerationJob(session, 2).cancel()
+    session_call_action.return_value = {"status": "running", "progress": 0, "images": []}
+    job = moment_job(session)
+    job.cancel()
     session_call_action.assert_called_with("imageGenerationJobs.cancelJob", 2)
 
 
-def test_moment_job_wait(session, session_call_action, mocker):
-    sleep = mocker.patch("carta.generation.time.sleep")
-    session_call_action.side_effect = job_states(
-        {"status": "done", "progress": 1, "images": [{"fileId": 3, "moment": 1}, {"fileId": 4, "moment": 9}]}
-    )
-    images = MomentJob(session, 2).wait(poll_interval=0.5)
-    sleep.assert_called_once_with(0.5)
-    assert list(images) == [M.INTEGRATED, M.MAX]
-    assert [i.image_id for i in images.values()] == [3, 4]
-
-
-@pytest.mark.parametrize(
-    "state,message",
-    [
-        (
-            {"status": "failed", "progress": 0, "images": [], "error": "the region was deleted"},
-            "The job failed: the region was deleted.",
+def test_generate_waits_for_the_images(moments, session_call_action, mocker):
+    sleep = mocker.patch("carta.jobs.time.sleep")
+    session_call_action.side_effect = [
+        4,
+        *job_states(
+            {"status": "done", "progress": 1, "images": [{"fileId": 3, "moment": 1}, {"fileId": 4, "moment": 9}]}
         ),
-        ({"status": "cancelled", "progress": 0, "images": []}, "The job was cancelled."),
-    ],
-)
-def test_job_wait_raises(session, session_call_action, mocker, state, message):
-    mocker.patch("carta.generation.time.sleep")
-    session_call_action.side_effect = job_states(state)
-    with pytest.raises(CartaJobFailed) as e:
-        MomentJob(session, 2).wait()
-    assert str(e.value) == message
+    ]
+    images = moments.generate([M.INTEGRATED, M.MAX])
+    sleep.assert_called_once()
+    assert list(images) == [M.INTEGRATED, M.MAX]
+    assert all(isinstance(i, Image) for i in images.values())
+    assert [i.image_id for i in images.values()] == [3, 4]
+    assert session_call_action.call_args.args == ("imageGenerationJobs.getJob", 4)
 
 
-@pytest.mark.parametrize("kwargs", [{"poll_interval": 0}, {"timeout": 0}, {"timeout": -1}])
-def test_job_wait_invalid(session, session_call_action, kwargs):
-    with pytest.raises(CartaValidationFailed):
-        GenerationJob(session, 2).wait(**kwargs)
-    session_call_action.assert_not_called()
-
-
-@pytest.mark.parametrize("job_class", [GenerationJob, MomentJob])
-def test_job_wait_timeout(session, session_call_action, mocker, job_class):
-    mocker.patch("carta.generation.time.sleep")
-    mocker.patch("carta.generation.time.monotonic", side_effect=[0, 1, 6])
-    running = {"status": "running", "progress": 0.5, "images": []}
-    session_call_action.side_effect = [running, running]
-    with pytest.raises(TimeoutError, match="still running after 5 seconds"):
-        job_class(session, 2).wait(timeout=5)
-    # The job is not cancelled.
-    assert all(c.args[0] == "imageGenerationJobs.getJob" for c in session_call_action.call_args_list)
-
-
-def test_job_wait_ends_before_timeout(session, session_call_action, mocker):
-    mocker.patch("carta.generation.time.sleep")
-    mocker.patch("carta.generation.time.monotonic", side_effect=[0, 1])
+def test_job_wait_returns_the_moment_images(moments, session_call_action, mocker):
+    mocker.patch("carta.jobs.time.sleep")
+    session_call_action.return_value = 4
+    job = moments.generate([M.MAX], wait=False)
+    session_call_action.return_value = None
     session_call_action.side_effect = job_states(
         {"status": "done", "progress": 1, "images": [{"fileId": 9, "moment": 9}]}
     )
-    assert MomentJob(session, 2).wait(timeout=5)[M.MAX].image_id == 9
+    assert job.wait(timeout=5)[M.MAX].image_id == 9
+    # The result is kept once the job is done.
+    assert job.result()[M.MAX].image_id == 9
 
 
-def test_job_failed_is_also_in_generation():
-    import carta.generation
+@pytest.mark.parametrize(
+    "state,error,message",
+    [
+        (
+            {"status": "failed", "progress": 0, "images": [], "error": "the region was deleted"},
+            CartaJobFailed,
+            "failed: the region was deleted.",
+        ),
+        ({"status": "cancelled", "progress": 0, "images": []}, CartaJobCancelled, "was cancelled."),
+    ],
+)
+def test_generate_raises_when_the_job_ends_without_images(moments, session_call_action, mocker, state, error, message):
+    mocker.patch("carta.jobs.time.sleep")
+    session_call_action.side_effect = [4, *job_states(state)]
+    with pytest.raises(error) as e:
+        moments.generate([M.MAX])
+    assert str(e.value) == f"The moment images job 4 {message}"
+    assert e.value.job.job_id == 4
 
-    assert carta.generation.CartaJobFailed is CartaJobFailed
+
+def test_generate_timeout(moments, session_call_action, mocker):
+    mocker.patch("carta.jobs.time.sleep")
+    mocker.patch("carta.jobs.time.monotonic", side_effect=[0, 1, 6])
+    running = {"status": "running", "progress": 0.5, "images": []}
+    session_call_action.side_effect = [4, running, running]
+    with pytest.raises(CartaJobTimeout, match="still running after 5 seconds") as e:
+        moments.generate([M.MAX], timeout=5)
+    assert e.value.job.job_id == 4
+    # The job is not cancelled.
+    assert all(c.args[0] != "imageGenerationJobs.cancelJob" for c in session_call_action.call_args_list)
+
+
+@pytest.mark.parametrize("kwargs", [{"timeout": 0}, {"timeout": -1}, {"wait": "yes"}])
+def test_generate_invalid_wait(moments, session_call_action, kwargs):
+    with pytest.raises(CartaValidationFailed):
+        moments.generate([M.MAX], **kwargs)
+    session_call_action.assert_not_called()
 
 
 def test_generate_asks_for_each_moment_once(moments, session_call_action):
-    moments.generate([M.MAX, M.INTEGRATED, M.MAX])
+    moments.generate([M.MAX, M.INTEGRATED, M.MAX], wait=False)
     assert session_call_action.call_args.args[2]["moments"] == [M.MAX, M.INTEGRATED]
 
 
@@ -274,12 +287,12 @@ def test_generate_asks_for_each_moment_once(moments, session_call_action):
     "state,message",
     [
         ({"status": "done", "progress": 1, "images": [{"fileId": 3}]}, "could not tell which moment"),
-        ({"status": "paused", "progress": 0, "images": []}, "unknown status: paused"),
+        ({"status": "paused", "progress": 0, "images": []}, "unknown status"),
     ],
 )
-def test_moment_job_wait_bad_response(session, session_call_action, mocker, state, message):
-    mocker.patch("carta.generation.time.sleep")
-    session_call_action.side_effect = job_states(state)
+def test_generate_bad_response(moments, session_call_action, mocker, state, message):
+    mocker.patch("carta.jobs.time.sleep")
+    session_call_action.side_effect = [4, *job_states(state)]
     with pytest.raises(CartaBadResponse) as e:
-        MomentJob(session, 2).wait()
+        moments.generate([M.MAX])
     assert message in str(e.value)

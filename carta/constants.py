@@ -690,4 +690,3 @@ class MomentMask(ProtobufEnum, IntEnum):
     NONE = 0
     INCLUDE = 1
     EXCLUDE = 2
-
