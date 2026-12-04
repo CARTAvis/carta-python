@@ -983,6 +983,13 @@ def test_active_view_uses_structured_lookup_for_color_blending(session, get_valu
     )
 
 
+def test_active_view_is_none_without_images(session, get_value):
+    get_value.side_effect = CartaActionFailed(
+        "failed", frontend_message="Cannot read response path from a non-object response: {}"
+    )
+    assert session.active_view is None
+
+
 def test_active_view_raises_on_unsupported_type(session, get_value):
     get_value.return_value = {"type": ImageType.PV_PREVIEW, "id": -2}
     with pytest.raises(NotImplementedError):

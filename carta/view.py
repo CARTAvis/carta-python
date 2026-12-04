@@ -7,10 +7,11 @@ can share a common protocol without one having to import the other.
 
 import math
 from abc import ABC, abstractmethod
+from typing import NamedTuple
 
 from .constants import ImageType, SpatialAxis
 from .units import AngularSize, angular_size_arcsec, is_skycoord
-from .util import CartaActionFailed, CartaValidationFailed
+from .util import CartaActionFailed, CartaValidationFailed, none_if_null
 from .validation import Boolean, Constant, Coordinate, NoneOr, Number, Size, SkyCoordParameter, Union, validate
 
 
@@ -21,6 +22,22 @@ def _check_accepted(accepted, image, action, parameters, message):
     """
     if accepted is False:
         raise CartaActionFailed(message, path=f"{image._base_path}.{action}", parameters=parameters)
+
+
+class ViewBounds(NamedTuple):
+    """The area of an image which the view shows, in image coordinates (pixels).
+
+    The area can extend beyond the image.
+    """
+
+    x_min: float
+    """The left edge."""
+    x_max: float
+    """The right edge."""
+    y_min: float
+    """The bottom edge."""
+    y_max: float
+    """The top edge."""
 
 
 class View(ABC):
@@ -56,9 +73,19 @@ class View(ABC):
     def _navigation_image(self):
         """The image which the navigation methods of this view act on.
 
-        This is the image itself, or the base image of a color blending.
+        This is the image itself, or the base image of a color blending, which is ``None`` if the session has no spatial reference.
         """
         raise NotImplementedError  # pragma: no cover
+
+    def _require_navigation_image(self):
+        """The image which the navigation methods act on, or an error if a color blending has no base image."""
+        image = self._navigation_image
+        if image is None:
+            raise CartaValidationFailed(
+                "This color blending has no base image, because the session has no spatial reference. "
+                "Make an image the spatial reference first, with Image.make_spatial_reference."
+            )
+        return image
 
     @classmethod
     @validate(Constant(ImageType))
@@ -118,7 +145,7 @@ class View(ABC):
         Raises
         ------
         CartaValidationFailed
-            If a mix of image and world coordinates is provided, if *y* is missing or given with a ``SkyCoord``, if image coordinates are not finite numbers, if world coordinates are provided and the image has no valid WCS information, or if a world coordinate cannot be converted or has no position in the image.
+            If a mix of image and world coordinates is provided, if *y* is missing or given with a ``SkyCoord``, if image coordinates are not finite numbers, if world coordinates are provided and the image has no valid WCS information, if a world coordinate cannot be converted or has no position in the image, or if a color blending has no base image.
         CartaActionFailed
             If the frontend does not accept the center.
         """
@@ -137,7 +164,7 @@ class View(ABC):
             point = (x, y)
             is_pixel = x_is_pixel
 
-        image = self._navigation_image
+        image = self._require_navigation_image()
 
         if is_pixel:
             # Image coordinates
@@ -181,11 +208,11 @@ class View(ABC):
         Raises
         ------
         CartaValidationFailed
-            If an angular size is provided and the image has no valid WCS information.
+            If an angular size is provided and the image has no valid WCS information, or if a color blending has no base image.
         CartaActionFailed
             If the frontend could not zoom to the size.
         """
-        image = self._navigation_image
+        image = self._require_navigation_image()
         if isinstance(size, (int, float)):
             accepted = image.call_action(f"zoomToSize{axis.upper()}", size)
             _check_accepted(
@@ -209,6 +236,57 @@ class View(ABC):
                 "The frontend could not zoom to this angular size.",
             )
 
+    @property
+    def center(self):
+        """The center of the view.
+
+        For a color blending, this is the center on its base image.
+
+        Returns
+        -------
+        tuple of two floats, or None
+            The center, in image coordinates (pixels), or ``None`` for a color blending without a base image. Convert it with :obj:`carta.image.Image.to_world_coordinate_points` for world coordinates.
+        """
+        image = self._navigation_image
+        if image is None:
+            return None
+        center = image.get_value("center")
+        return center["x"], center["y"]
+
+    @property
+    def zoom_level(self):
+        """The zoom level.
+
+        For a spatially matched image, this is the zoom level of its spatial reference, which :obj:`carta.view.View.set_zoom_level` sets. For an image with separate zoom levels for the two axes, such as a position-velocity image, it is the larger of the two. For a color blending, it is the zoom level of its base image.
+
+        Returns
+        -------
+        float or None
+            The zoom level, or ``None`` for a color blending without a base image.
+        """
+        image = self._navigation_image
+        if image is None:
+            return None
+        reference_zoom = none_if_null(lambda: image.get_value("spatialReference", return_path="zoomLevel"))
+        return image.get_value("zoomLevel") if reference_zoom is None else reference_zoom
+
+    @property
+    def view_bounds(self):
+        """The area of the image which the view shows.
+
+        For a color blending, this is the area of its base image. Convert the corners with :obj:`carta.image.Image.to_world_coordinate_points` for world coordinates.
+
+        Returns
+        -------
+        :obj:`carta.view.ViewBounds` or None
+            The edges of the area, in image coordinates (pixels), or ``None`` for a color blending without a base image.
+        """
+        image = self._navigation_image
+        if image is None:
+            return None
+        bounds = image.get_value("requiredFrameView")
+        return ViewBounds(bounds["xMin"], bounds["xMax"], bounds["yMin"], bounds["yMax"])
+
     @validate(Number(), Boolean())
     def set_zoom_level(self, zoom, absolute=True):
         """Set the zoom level.
@@ -223,6 +301,11 @@ class View(ABC):
             The zoom level.
         absolute : {1}
             Whether the zoom level should be treated as absolute. By default it is adjusted by a scaling factor.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If a color blending has no base image.
         """
-        image = self._navigation_image
+        image = self._require_navigation_image()
         image.call_action("setZoom", zoom, absolute)

@@ -994,3 +994,106 @@ def test_world_value_for_the_wrong_axis_uses_the_right_article(image, world_sett
     world_settings()
     with pytest.raises(CartaValidationFailed, match="is an X coordinate"):
         image.from_world_coordinate_points([("1deg", WorldValue(1, SA.X, CS.ICRS))])
+
+
+# GETTERS
+
+NULL_RESPONSE = CartaActionFailed(
+    "failed", frontend_message="Cannot read response path from a non-object response: frameInfo.fileId"
+)
+
+
+def values(mapping):
+    """A get_value side effect which looks up the path, and raises the value if it is an exception."""
+
+    def get(path, return_path=None):
+        value = mapping[(path, return_path) if (path, return_path) in mapping else path]
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    return get
+
+
+def test_channel_and_polarization(image, get_value):
+    get_value.side_effect = values({"requiredChannel": 7, "requiredPolarization": 2})
+    assert image.channel == 7
+    assert image.polarization is Pol.Q
+
+
+def test_polarization_is_none_without_polarization_axis(image, get_value):
+    get_value.side_effect = values({"requiredPolarization": None})
+    assert image.polarization is None
+
+
+@pytest.mark.parametrize(
+    "spectral_type,spectral_unit,expected",
+    [("VRAD", "km/s", (ST.VRAD, SU.KMS)), ("CHANNEL", "", (ST.CHANNEL, None)), (None, None, None)],
+)
+def test_spectral_coordinate(image, get_value, spectral_type, spectral_unit, expected):
+    get_value.side_effect = values({"spectralType": spectral_type, "spectralUnit": spectral_unit})
+    assert image.spectral_coordinate == expected
+
+
+@pytest.mark.parametrize("value,expected", [("LSRK", SS.LSRK), (None, None)])
+def test_spectral_system(image, get_value, value, expected):
+    get_value.return_value = value
+    assert image.spectral_system is expected
+
+
+@pytest.mark.parametrize("kind", ["spatial", "spectral", "raster_scaling"])
+@pytest.mark.parametrize(
+    "own_reference,session_reference,matched,is_reference",
+    [(5, 5, True, False), (None, 0, True, True), (None, 5, False, False), (None, None, False, False)],
+)
+def test_matching_and_reference(image, session, mocker, kind, own_reference, session_reference, matched, is_reference):
+    field = {
+        "spatial": "spatialReference",
+        "spectral": "spectralReference",
+        "raster_scaling": "rasterScalingReference",
+    }[kind]
+    mocker.patch.object(
+        image,
+        "get_value",
+        side_effect=values({(field, "frameInfo.fileId"): NULL_RESPONSE if own_reference is None else own_reference}),
+    )
+    mocker.patch.object(
+        session,
+        "get_value",
+        side_effect=values(
+            {(field, "frameInfo.fileId"): NULL_RESPONSE if session_reference is None else session_reference}
+        ),
+    )
+    assert getattr(image, f"{kind}_matching") is matched
+    assert getattr(image, f"is_{kind}_reference") is is_reference
+    reference = getattr(session, f"{kind}_reference")
+    assert (reference.image_id if reference else None) == session_reference
+
+
+def test_reference_reads_raise_for_other_errors(session, mocker):
+    mocker.patch.object(
+        session, "get_value", side_effect=CartaActionFailed("x", frontend_message="Missing target object")
+    )
+    with pytest.raises(CartaActionFailed, match="x"):
+        session.spatial_reference
+
+
+def test_center_and_view_bounds(image, get_value):
+    get_value.side_effect = values(
+        {"center": {"x": 10.5, "y": 20}, "requiredFrameView": {"xMin": 1, "xMax": 9, "yMin": 2, "yMax": 8, "mip": 1}}
+    )
+    assert image.center == (10.5, 20)
+    bounds = image.view_bounds
+    assert bounds == (1, 9, 2, 8)
+    assert (bounds.x_min, bounds.y_max) == (1, 8)
+
+
+@pytest.mark.parametrize("reference_zoom,expected", [(None, 2.0), (4.0, 4.0)])
+def test_zoom_level(image, get_value, reference_zoom, expected):
+    get_value.side_effect = values(
+        {
+            ("spatialReference", "zoomLevel"): NULL_RESPONSE if reference_zoom is None else reference_zoom,
+            "zoomLevel": 2.0,
+        }
+    )
+    assert image.zoom_level == expected

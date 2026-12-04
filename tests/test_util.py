@@ -88,3 +88,20 @@ def test_point_json():
 def test_point_tuple():
     assert Pt(1, 2).as_tuple() == (1, 2)
     assert Pt("1", "2").as_tuple() == ("1", "2")
+
+
+def test_none_if_null():
+    from carta.util import CartaActionFailed, none_if_null
+
+    def fail(message):
+        def read():
+            raise CartaActionFailed("failed", frontend_message=message)
+
+        return read
+
+    assert none_if_null(lambda: 3) == 3
+    assert none_if_null(fail("Cannot read response path from a non-object response: x")) is None
+    with pytest.raises(CartaActionFailed):
+        none_if_null(fail("Response path not found: x"))
+    with pytest.raises(CartaActionFailed):
+        none_if_null(fail(None))

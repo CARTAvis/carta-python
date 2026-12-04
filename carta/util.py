@@ -322,6 +322,32 @@ def cached(func):
     return newfunc
 
 
+_NULL_RESPONSE_MESSAGE = "Cannot read response path from a non-object response"
+
+
+def none_if_null(read):
+    """Call a function which reads a value with a response path, and return ``None`` if the attribute is ``null``.
+
+    The frontend refuses a response path on a ``null`` attribute with a message of its own, so a missing reference image, for example, can be told apart from a wrong path, which still raises an error.
+
+    Parameters
+    ----------
+    read : function
+        A function without parameters which calls ``get_value`` with a *return_path*.
+
+    Returns
+    -------
+    object or None
+        The value, or ``None`` if the attribute is ``null``.
+    """
+    try:
+        return read()
+    except CartaActionFailed as e:
+        if (e.frontend_message or "").startswith(_NULL_RESPONSE_MESSAGE):
+            return None
+        raise
+
+
 def split_action_path(path):
     """Extracts a path to a frontend object store and an action from a combined path."""
     parts = path.split(".")

@@ -7,6 +7,7 @@ from carta.constants import ImageType
 from carta.constants import NumberFormat as NF
 from carta.constants import SpatialAxis as SA
 from carta.image import Image
+from carta.view import ViewBounds
 from carta.util import CartaActionFailed, CartaBadID, CartaValidationFailed, Macro
 
 # FIXTURES
@@ -290,10 +291,38 @@ def test_color_blending_base_frame(color_blending, cb_get_value):
     cb_get_value.return_value = 42
     base_frame = color_blending._base_frame
 
-    cb_get_value.assert_called_once_with("frames[0].id")
+    cb_get_value.assert_called_once_with("baseFrame", return_path="frameInfo.fileId")
     assert isinstance(base_frame, Image)
     assert base_frame.session is color_blending.session
     assert base_frame.image_id == 42
+
+
+def test_color_blending_without_a_base_frame(color_blending, cb_get_value):
+    cb_get_value.side_effect = CartaActionFailed(
+        "failed", frontend_message="Cannot read response path from a non-object response: frameInfo.fileId"
+    )
+
+    assert color_blending._base_frame is None
+    assert color_blending._navigation_image is None
+
+
+@pytest.fixture
+def no_base_frame(color_blending, mocker):
+    mocker.patch.object(ColorBlending, "_base_frame", new_callable=mocker.PropertyMock, return_value=None)
+
+
+@pytest.mark.parametrize("name", ["center", "zoom_level", "view_bounds"])
+def test_navigation_getters_without_a_base_frame(color_blending, no_base_frame, name):
+    assert getattr(color_blending, name) is None
+
+
+@pytest.mark.parametrize(
+    "method, args",
+    [("set_center", (1, 2)), ("zoom_to_size", (5, "x")), ("set_zoom_level", (2,))],
+)
+def test_navigation_setters_without_a_base_frame(color_blending, no_base_frame, method, args):
+    with pytest.raises(CartaValidationFailed, match="no base image"):
+        getattr(color_blending, method)(*args)
 
 
 def test_color_blending_make_active(session, color_blending, session_call_action):
@@ -737,3 +766,33 @@ def test_color_blending_toggle_visibility_noop(
 def test_color_blending_close(session, color_blending, session_call_action):
     color_blending.close()
     session_call_action.assert_called_with("imageViewConfigStore.removeColorBlending", color_blending._frame)
+
+
+def test_navigation_getters_read_the_base_image(color_blending, mocker):
+    base = Image(color_blending.session, 3)
+    mocker.patch.object(ColorBlending, "_navigation_image", new_callable=mocker.PropertyMock, return_value=base)
+    get_value = mocker.patch.object(base, "get_value", return_value={"x": 1, "y": 2})
+    assert color_blending.center == (1, 2)
+    get_value.assert_called_with("center")
+
+
+def test_navigation_getters_read_zoom_and_bounds_of_the_base_image(color_blending, mocker):
+    base = Image(color_blending.session, 3)
+    mocker.patch.object(ColorBlending, "_navigation_image", new_callable=mocker.PropertyMock, return_value=base)
+    responses = {
+        ("spatialReference", "zoomLevel"): CartaActionFailed(
+            "failed", frontend_message="Cannot read response path from a non-object response: zoomLevel"
+        ),
+        ("zoomLevel", None): 2.5,
+        ("requiredFrameView", None): {"xMin": 0, "xMax": 10, "yMin": 1, "yMax": 11},
+    }
+
+    def get_value(path, return_path=None):
+        response = responses[path, return_path]
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    mocker.patch.object(base, "get_value", side_effect=get_value)
+    assert color_blending.zoom_level == 2.5
+    assert color_blending.view_bounds == ViewBounds(0, 10, 1, 11)

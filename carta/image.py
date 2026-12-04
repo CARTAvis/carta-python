@@ -18,7 +18,15 @@ from .constants import (
 )
 from .view import View
 from .export import _check_output_directory
-from .util import Macro, cached, BasePathMixin, CartaScriptingException, CartaValidationFailed, Point as Pt
+from .util import (
+    Macro,
+    cached,
+    none_if_null,
+    BasePathMixin,
+    CartaScriptingException,
+    CartaValidationFailed,
+    Point as Pt,
+)
 from .units import (
     WorldValue,
     _ASTROPY_FRAMES,
@@ -373,7 +381,113 @@ class Image(View, BasePathMixin):
         """
         self.session.call_action("setRasterScalingMatchingEnabled", self._frame, state)
 
+    @property
+    def is_spatial_reference(self):
+        """Whether this image is the spatial reference.
+
+        Returns
+        -------
+        boolean
+            Whether this image is the spatial reference.
+        """
+        reference = self.session.spatial_reference
+        return reference is not None and reference.image_id == self.image_id
+
+    @property
+    def spatial_matching(self):
+        """Whether this image is spatially matched.
+
+        This is true if the image follows the spatial reference, or is the spatial reference. :obj:`carta.image.Image.set_spatial_matching` can fail without an error, for example if no transformation to the reference is found, so this shows whether it took effect.
+
+        Returns
+        -------
+        boolean
+            Whether this image is spatially matched.
+        """
+        if none_if_null(lambda: self.get_value("spatialReference", return_path="frameInfo.fileId")) is not None:
+            return True
+        return self.is_spatial_reference
+
+    @property
+    def is_spectral_reference(self):
+        """Whether this image is the spectral reference.
+
+        Returns
+        -------
+        boolean
+            Whether this image is the spectral reference.
+        """
+        reference = self.session.spectral_reference
+        return reference is not None and reference.image_id == self.image_id
+
+    @property
+    def spectral_matching(self):
+        """Whether this image is spectrally matched.
+
+        This is true if the image follows the spectral reference, or is the spectral reference.
+
+        Returns
+        -------
+        boolean
+            Whether this image is spectrally matched.
+        """
+        if none_if_null(lambda: self.get_value("spectralReference", return_path="frameInfo.fileId")) is not None:
+            return True
+        return self.is_spectral_reference
+
+    @property
+    def is_raster_scaling_reference(self):
+        """Whether this image is the raster scaling reference.
+
+        Returns
+        -------
+        boolean
+            Whether this image is the raster scaling reference.
+        """
+        reference = self.session.raster_scaling_reference
+        return reference is not None and reference.image_id == self.image_id
+
+    @property
+    def raster_scaling_matching(self):
+        """Whether the raster scaling of this image is matched.
+
+        This is true if the image follows the raster scaling reference, or is the raster scaling reference.
+
+        Returns
+        -------
+        boolean
+            Whether the raster scaling of this image is matched.
+        """
+        if none_if_null(lambda: self.get_value("rasterScalingReference", return_path="frameInfo.fileId")) is not None:
+            return True
+        return self.is_raster_scaling_reference
+
     # NAVIGATION
+
+    @property
+    def channel(self):
+        """The current channel.
+
+        This is the channel requested by the last change, which the image shows once its data has arrived.
+
+        Returns
+        -------
+        integer
+            The channel.
+        """
+        return self.get_value("requiredChannel")
+
+    @property
+    def polarization(self):
+        """The current polarization.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.Polarization` or ``None``
+            The polarization, or ``None`` if the image has no polarization axis.
+        """
+        polarization = self.get_value("requiredPolarization")
+        return None if polarization is None else Polarization(polarization)
 
     @validate(Evaluate(Number, 0, Attr("depth"), Number.INCLUDE_MIN, step=1), Boolean())
     def set_channel(self, channel, recursive=True):
@@ -451,6 +565,33 @@ class Image(View, BasePathMixin):
         """
         types = {v["type"] for v in self.get_value("spectralCoordsSupported").values()} - {"CHANNEL", "NATIVE", None}
         return {SpectralType(t) for t in types}
+
+    @property
+    def spectral_system(self):
+        """The coordinate system used for the spectral axis.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.SpectralSystem` or ``None``
+            The spectral system, or ``None`` if the image has none.
+        """
+        spectral_system = self.get_value("spectralSystem")
+        return SpectralSystem(spectral_system) if spectral_system else None
+
+    @property
+    def spectral_coordinate(self):
+        """The coordinate type and unit used for the spectral axis.
+
+        Returns
+        -------
+        tuple of a member of :obj:`carta.constants.SpectralType` and a member of :obj:`carta.constants.SpectralUnit` or ``None``, or ``None``
+            The spectral type and unit, or ``None`` if the image uses its native spectral coordinate or has no spectral axis. The unit is ``None`` for a type without units.
+        """
+        spectral_type = self.get_value("spectralType")
+        if not spectral_type:
+            return None
+        spectral_unit = self.get_value("spectralUnit")
+        return SpectralType(spectral_type), SpectralUnit(spectral_unit) if spectral_unit else None
 
     @validate(Constant(SpectralSystem))
     def set_spectral_system(self, spectral_system):

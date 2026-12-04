@@ -35,6 +35,7 @@ from .error_messages import (
 )
 from .util import (
     Macro,
+    none_if_null,
     split_action_path,
     CartaActionFailed,
     CartaBadResponse,
@@ -1217,8 +1218,8 @@ class Session:
 
         Returns
         -------
-        :obj:`carta.image.Image` or :obj:`carta.color_blending.ColorBlending`
-            The currently active view.
+        :obj:`carta.image.Image`, :obj:`carta.color_blending.ColorBlending` or ``None``
+            The currently active view, or ``None`` if no image is open.
 
         Raises
         ------
@@ -1226,7 +1227,11 @@ class Session:
             If the active view is of a type that is not yet wrapped on
             the Python side.
         """
-        active_view = self.get_value("activeImage", return_path={"type": "type", "id": "store.id"})
+        active_view = none_if_null(
+            lambda: self.get_value("activeImage", return_path={"type": "type", "id": "store.id"})
+        )
+        if active_view is None:
+            return None
         return View.view_class(active_view["type"])(self, active_view["id"])
 
     @deprecated("Session.active_frame() is deprecated; use Session.active_view instead.")
@@ -1325,6 +1330,42 @@ class Session:
         else:
             cb.set_colormap_set(ColormapSet.RAINBOW)
         return cb
+
+    @property
+    def spatial_reference(self):
+        """The spatial reference image.
+
+        Returns
+        -------
+        :obj:`carta.image.Image` or ``None``
+            The spatial reference, or ``None`` if there is none.
+        """
+        image_id = none_if_null(lambda: self.get_value("spatialReference", return_path="frameInfo.fileId"))
+        return None if image_id is None else Image(self, image_id)
+
+    @property
+    def spectral_reference(self):
+        """The spectral reference image.
+
+        Returns
+        -------
+        :obj:`carta.image.Image` or ``None``
+            The spectral reference, or ``None`` if there is none.
+        """
+        image_id = none_if_null(lambda: self.get_value("spectralReference", return_path="frameInfo.fileId"))
+        return None if image_id is None else Image(self, image_id)
+
+    @property
+    def raster_scaling_reference(self):
+        """The raster scaling reference image.
+
+        Returns
+        -------
+        :obj:`carta.image.Image` or ``None``
+            The raster scaling reference, or ``None`` if there is none.
+        """
+        image_id = none_if_null(lambda: self.get_value("rasterScalingReference", return_path="frameInfo.fileId"))
+        return None if image_id is None else Image(self, image_id)
 
     def clear_spatial_reference(self):
         """Clear the spatial reference."""
