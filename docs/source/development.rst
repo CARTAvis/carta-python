@@ -20,5 +20,6 @@ Development topics
 .. toctree::
    :maxdepth: 1
 
+   development/api-conventions
    development/api-contract
    development/release-cycle

@@ -963,7 +963,7 @@ def test_view_by_id_uses_targeted_frontend_lookups(session, get_value):
 
 def test_active_view_uses_structured_lookup_for_image(session, get_value):
     get_value.return_value = {"type": ImageType.FRAME, "id": 12}
-    active = session.active_view()
+    active = session.active_view
     assert isinstance(active, Image)
     assert active.image_id == 12
     get_value.assert_called_once_with(
@@ -974,7 +974,7 @@ def test_active_view_uses_structured_lookup_for_image(session, get_value):
 
 def test_active_view_uses_structured_lookup_for_color_blending(session, get_value):
     get_value.return_value = {"type": ImageType.COLOR_BLENDING, "id": 3}
-    active = session.active_view()
+    active = session.active_view
     assert isinstance(active, ColorBlending)
     assert active.color_blending_id == 3
     get_value.assert_called_once_with(
@@ -986,16 +986,16 @@ def test_active_view_uses_structured_lookup_for_color_blending(session, get_valu
 def test_active_view_raises_on_unsupported_type(session, get_value):
     get_value.return_value = {"type": ImageType.PV_PREVIEW, "id": -2}
     with pytest.raises(NotImplementedError):
-        session.active_view()
+        session.active_view
 
 
 def test_active_frame_is_deprecated_and_returns_active_image(session, mocker):
     active = Image(session, 12)
-    active_view = mocker.patch.object(session, "active_view", return_value=active)
+    active_view = mocker.patch.object(Session, "active_view", new_callable=mocker.PropertyMock, return_value=active)
 
     with pytest.warns(
         DeprecationWarning,
-        match=r"Session.active_frame\(\) is deprecated; use Session.active_view\(\) instead\.",
+        match=r"Session.active_frame\(\) is deprecated; use Session.active_view instead\.",
     ):
         assert session.active_frame() is active
 
@@ -1003,7 +1003,9 @@ def test_active_frame_is_deprecated_and_returns_active_image(session, mocker):
 
 
 def test_active_frame_raises_for_non_image_active_view(session, mocker):
-    active_view = mocker.patch.object(session, "active_view", return_value=ColorBlending(session, 3))
+    active_view = mocker.patch.object(
+        Session, "active_view", new_callable=mocker.PropertyMock, return_value=ColorBlending(session, 3)
+    )
 
     with pytest.warns(DeprecationWarning):
         with pytest.raises(TypeError, match="currently active view is not an image"):
