@@ -4,7 +4,7 @@ Pyright checks this file with ``uv run pyright``; it is never run. ``assert_type
 the one given. Each ``# pyright: ignore[...]`` marks a call which must be reported: the check also fails if it is not.
 """
 
-from typing import Literal, assert_type
+from typing import Any, Literal, assert_type
 
 from carta import auth
 from carta.auth import LoginStatus
@@ -151,6 +151,9 @@ rectangle = image.regions.add_rectangle((10, 10), ("2arcsec", "3arcsec"), rotati
 assert_type(image.statistics(), RegionStatistics)
 assert_type(image.statistics(rectangle, wait=False), ScriptingJob)
 assert_type(rectangle.statistics()[Statistic.RMS], float | None)
+assert_type(image.histogram(bins=10).counts, Any)
+assert_type(rectangle.histogram(wait=False), ScriptingJob)
+assert_type(image.spatial_profile(rectangle).x_unit, str)
 assert_type(image.spectral_profile(rectangle, Statistic.SUM), SpectralProfile)
 assert_type(rectangle.spectral_profile(wait=False), ScriptingJob)
 assert_type(rectangle, RectangularRegion)

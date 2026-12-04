@@ -7,7 +7,7 @@ from carta.constants import Polarization as Pol, Statistic as S
 from carta.image import Image
 from carta.jobs import ScriptingJob
 from carta.region import Region
-from carta.results import RegionStatistics, SpectralProfile, _astropy_unit
+from carta.results import Histogram, RegionStatistics, SpatialProfile, SpectralProfile, _astropy_unit
 from carta.session import Session
 from carta.util import CartaBadResponse, CartaJobFailed, CartaValidationFailed
 
@@ -242,3 +242,110 @@ def test_spectral_profile_to_dict_and_astropy():
 def test_spectral_profile_that_cannot_be_read(result):
     with pytest.raises(CartaBadResponse, match="spectral profile which cannot be read"):
         SpectralProfile._from_frontend(result)
+
+
+# SPATIAL PROFILES
+
+SPATIAL_RESULT = {
+    "fileId": 0,
+    "regionId": 3,
+    "channel": 2,
+    "stokes": "I",
+    "x": [-1.0, 0.0, 1.0],
+    "xUnit": "arcsec",
+    "xType": "Offset",
+    "y": [0.1, None, 0.3],
+    "yUnit": "Jy/beam",
+    "width": 3,
+}
+
+
+def test_spatial_profile(image, region, session_call_action, no_sleep):
+    session_call_action.side_effect = [{"id": 8, "status": "running"}, done(SPATIAL_RESULT), None]
+    profile = image.spatial_profile(region, polarization=Pol.I)
+    assert session_call_action.call_args_list[0].args == ("scripting.startSpatialProfile", 0, 3, {"stokes": "I"})
+    assert session_call_action.call_args_list[2].args == ("scripting.deleteJob", 8)
+    assert len(profile) == 3
+    assert (profile.channel, profile.x_unit, profile.x_type, profile.y_unit, profile.width) == (
+        2,
+        "arcsec",
+        "Offset",
+        "Jy/beam",
+        3,
+    )
+    assert np.isnan(profile.y[1])
+    plain = profile.to_dict()
+    assert plain["y"] == [0.1, None, 0.3] and plain["polarization"] == "I"
+    table = profile.to_astropy()
+    assert table.colnames == ["x", "y"] and table["x"].unit.to_string() == "arcsec"
+
+
+def test_region_spatial_profile(region, session_call_action):
+    session_call_action.return_value = {"id": 8, "status": "running"}
+    assert isinstance(region.spatial_profile(wait=False), ScriptingJob)
+    assert session_call_action.call_args.args == ("scripting.startSpatialProfile", 0, 3, {})
+
+
+def test_spatial_profile_needs_a_region(image, session_call_action):
+    with pytest.raises(CartaValidationFailed):
+        image.spatial_profile(None)
+    session_call_action.assert_not_called()
+
+
+def test_spatial_profile_that_cannot_be_read():
+    with pytest.raises(CartaBadResponse, match="spatial profile which cannot be read"):
+        SpatialProfile._from_frontend({**SPATIAL_RESULT, "y": [1.0]})
+
+
+# HISTOGRAMS
+
+HISTOGRAM_RESULT = {
+    "fileId": 0,
+    "regionId": -1,
+    "channel": 0,
+    "stokes": None,
+    "binWidth": 0.5,
+    "firstBinCenter": 0.25,
+    "bins": [4, 10, 2],
+    "mean": 0.6,
+    "stdDev": None,
+    "unit": "Jy/beam",
+}
+
+
+def test_histogram_of_the_whole_image(image, session_call_action, no_sleep):
+    session_call_action.side_effect = [{"id": 9, "status": "running"}, done(HISTOGRAM_RESULT), None]
+    histogram = image.histogram(bins=3, bounds=(0, 1.5))
+    assert session_call_action.call_args_list[0].args == (
+        "scripting.startHistogram",
+        0,
+        -1,
+        {"bins": 3, "bounds": [0, 1.5]},
+    )
+    assert isinstance(histogram, Histogram)
+    assert histogram.region_id is None and histogram.polarization is None
+    assert list(histogram.counts) == [4, 10, 2] and len(histogram) == 3
+    assert list(histogram.bin_centers) == [0.25, 0.75, 1.25]
+    assert list(histogram.bin_edges) == [0.0, 0.5, 1.0, 1.5]
+    assert histogram.std_dev is None
+    assert histogram.to_dict()["counts"] == [4, 10, 2]
+
+
+def test_region_histogram(region, session_call_action):
+    session_call_action.return_value = {"id": 9, "status": "running"}
+    assert isinstance(region.histogram(polarization=Pol.Q, wait=False), ScriptingJob)
+    assert session_call_action.call_args.args == ("scripting.startHistogram", 0, 3, {"stokes": "Q"})
+
+
+@pytest.mark.parametrize(
+    "kwargs", [{"bins": 0}, {"bins": 2.5}, {"bounds": (1,)}, {"bounds": (2, 1)}, {"bounds": (1, 1)}]
+)
+def test_histogram_invalid(image, session_call_action, kwargs):
+    with pytest.raises(CartaValidationFailed):
+        image.histogram(**kwargs)
+    session_call_action.assert_not_called()
+
+
+def test_histogram_that_cannot_be_read():
+    with pytest.raises(CartaBadResponse, match="histogram which cannot be read"):
+        Histogram._from_frontend({**HISTOGRAM_RESULT, "bins": None})
