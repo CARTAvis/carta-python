@@ -697,6 +697,29 @@ def chrome(mocker):
     return fake
 
 
+def test_find_chrome_does_not_start_selenium_manager_when_chrome_is_installed(mocker):
+    manager = mocker.patch("selenium.webdriver.common.selenium_manager.SeleniumManager.binary_paths")
+    mocker.patch(
+        "carta.auth.shutil.which",
+        side_effect=lambda name: "/usr/bin/google-chrome" if name == "google-chrome" else None,
+    )
+    mocker.patch("carta.auth.os.path.exists", return_value=False)
+
+    assert auth._find_chrome(None) == "/usr/bin/google-chrome"
+    manager.assert_not_called()
+
+
+def test_find_chrome_falls_back_to_selenium_manager(mocker):
+    mocker.patch(
+        "selenium.webdriver.common.selenium_manager.SeleniumManager.binary_paths",
+        return_value={"browser_path": "/cache/chrome"},
+    )
+    mocker.patch("carta.auth.shutil.which", return_value=None)
+    mocker.patch("carta.auth.os.path.exists", return_value=False)
+
+    assert auth._find_chrome(None) == "/cache/chrome"
+
+
 def test_find_chrome_looks_in_the_windows_folders(monkeypatch, mocker, tmp_path):
     mocker.patch(
         "selenium.webdriver.common.selenium_manager.SeleniumManager.binary_paths", side_effect=OSError("blocked")
@@ -720,7 +743,7 @@ def test_login_stores_the_cookie_when_it_appears(display, chrome, check, mocker)
     assert url == URL + "/"
     assert chrome.process.terminated
     # The login is read with the same Chrome in which the user signed in.
-    chrome.read.assert_called_once_with(profile_dir, "carta.example.org", "/api/auth/refresh", "chrome", None)
+    chrome.read.assert_called_once_with(profile_dir, "carta.example.org", "/api/auth/refresh", "chrome")
     assert result.username == "alice" and result.valid and result.storage == "file"
     assert auth._read_store()[URL] == {"storage": "file", "cookie": "login-cookie", "expires": 4102444800}
     check.assert_called_once_with(URL, "login-cookie")
@@ -809,7 +832,7 @@ def test_login_ends_when_enter_is_pressed(display, chrome, check):
     # Chrome saves the cookie a little after Enter is pressed, so it is waited for before Chrome is stopped.
     chrome.in_database = [False, False, False, True]
 
-    result = auth._browser_login(URL, 600, None, None, finished)
+    result = auth._browser_login(URL, 600, None, finished)
 
     assert chrome.process.terminated
     assert result.valid
@@ -826,7 +849,7 @@ def test_login_with_enter_pressed_too_early(display, chrome, check, mocker):
     mocker.patch("carta.auth.time.monotonic", side_effect=[0, 0, 1, 30, 61])
 
     with pytest.raises(CartaLoginFailed, match="when Enter was pressed"):
-        auth._browser_login(URL, 600, None, None, finished)
+        auth._browser_login(URL, 600, None, finished)
 
     assert auth._read_store() == {}
 
@@ -929,34 +952,111 @@ def test_cookie_database_missing_or_unreadable(tmp_path):
     assert auth._cookie_database_has_login(str(tmp_path), "carta.example.org") is False
 
 
-class FakeDriver:
-    def __init__(self, cookies, storage_fails=False):
-        self.cookies = cookies
-        self.storage_fails = storage_fails
-        self.commands = []
+class FakeConnection:
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.sent = []
+        self.closed = False
 
-    def execute_cdp_cmd(self, command, parameters):
-        self.commands.append(command)
-        if self.storage_fails and command == "Storage.getCookies":
-            raise RuntimeError("unknown command")
-        return {"cookies": self.cookies}
+    def send(self, message):
+        self.sent.append(json.loads(message))
+
+    def recv(self):
+        return json.dumps(self.replies.pop(0))
+
+    def close(self):
+        self.closed = True
 
 
-@pytest.mark.parametrize("storage_fails", [False, True])
-def test_read_profile_cookie(mocker, storage_fails):
+class DevtoolsProcess:
+    def __init__(self, ended=False):
+        self.ended = ended
+        self.killed = False
+
+    def poll(self):
+        return 0 if self.ended else None
+
+    def wait(self, timeout=None):
+        return 0
+
+
+@pytest.fixture
+def devtools(mocker, tmp_path):
+    """A headless Chrome which writes DevToolsActivePort and answers over a fake connection."""
+    process = DevtoolsProcess()
+    started = []
+
+    def popen(args, **kwargs):
+        started.append(args)
+        (tmp_path / "DevToolsActivePort").write_text("45678\n/devtools/browser/abc\n")
+        return process
+
+    mocker.patch("carta.auth.subprocess.Popen", side_effect=popen)
+    fake = types.SimpleNamespace(process=process, started=started, connection=None, address=None, profile=tmp_path)
+
+    def connect(address, **kwargs):
+        fake.address = address
+        fake.connect_kwargs = kwargs
+        return fake.connection
+
+    mocker.patch("websocket.create_connection", side_effect=connect)
+    return fake
+
+
+def test_read_profile_cookie(devtools):
     other = dict(LOGIN_COOKIE, domain="other.example.org", value="other-cookie")
-    driver = FakeDriver([other, LOGIN_COOKIE], storage_fails)
-    browser = types.SimpleNamespace(driver=driver, _close_after_error=mocker.Mock())
-    chrome = mocker.patch("carta.browser.Chrome", return_value=browser)
+    (devtools.profile / "DevToolsActivePort").write_text("1\n/stale\n")
+    devtools.connection = FakeConnection(
+        [{"method": "Target.targetCreated"}, {"id": 1, "result": {"cookies": [other, LOGIN_COOKIE]}}]
+    )
 
-    cookie = auth._read_profile_cookie("/tmp/profile", "carta.example.org", "/api/auth/refresh", None, None)
+    cookie = auth._read_profile_cookie(str(devtools.profile), "carta.example.org", "/api/auth/refresh", "chrome")
 
     assert cookie == LOGIN_COOKIE
-    assert chrome.call_args.kwargs["headless"] is True
-    assert "--user-data-dir=/tmp/profile" in chrome.call_args.kwargs["options"]
-    browser._close_after_error.assert_called_once_with()
-    expected = ["Storage.getCookies", "Network.getAllCookies"] if storage_fails else ["Storage.getCookies"]
-    assert driver.commands == expected
+    args = devtools.started[0]
+    assert args[0] == "chrome"
+    assert f"--user-data-dir={devtools.profile}" in args
+    assert "--headless=new" in args and "--remote-debugging-port=0" in args
+    assert devtools.address == "ws://127.0.0.1:45678/devtools/browser/abc"
+    assert devtools.connect_kwargs["suppress_origin"] is True
+    assert [m["method"] for m in devtools.connection.sent] == ["Storage.getCookies", "Browser.close"]
+    assert devtools.connection.closed
+
+
+def test_read_profile_cookie_without_a_login(devtools):
+    devtools.connection = FakeConnection([{"id": 1, "result": {"cookies": []}}])
+
+    assert auth._read_profile_cookie(str(devtools.profile), "carta.example.org", "/api/auth/refresh", "chrome") is None
+
+
+def test_read_profile_cookie_reports_a_devtools_error(devtools):
+    devtools.connection = FakeConnection([{"id": 1, "error": {"message": "not allowed"}}])
+
+    with pytest.raises(CartaLoginFailed, match="not allowed"):
+        auth._read_profile_cookie(str(devtools.profile), "carta.example.org", "/api/auth/refresh", "chrome")
+    assert devtools.connection.closed
+
+
+def test_read_profile_cookie_when_chrome_ends_at_once(mocker, tmp_path):
+    mocker.patch("carta.auth.subprocess.Popen", return_value=DevtoolsProcess(ended=True))
+
+    with pytest.raises(CartaLoginFailed, match="Chrome ended before the login could be read"):
+        auth._read_profile_cookie(str(tmp_path), "carta.example.org", "/api/auth/refresh", "chrome")
+
+
+def test_read_profile_cookie_when_chrome_cannot_start(mocker, tmp_path):
+    mocker.patch("carta.auth.subprocess.Popen", side_effect=OSError("blocked"))
+
+    with pytest.raises(CartaLoginFailed, match="Could not start Chrome"):
+        auth._read_profile_cookie(str(tmp_path), "carta.example.org", "/api/auth/refresh", "chrome")
+
+
+def test_read_profile_cookie_times_out(mocker, monkeypatch, tmp_path):
+    mocker.patch("carta.auth.subprocess.Popen", return_value=DevtoolsProcess())
+    monkeypatch.setattr("carta.auth._DEVTOOLS_TIMEOUT", 0.2)
+
+    with pytest.raises(CartaLoginFailed, match="did not start within"):
+        auth._read_profile_cookie(str(tmp_path), "carta.example.org", "/api/auth/refresh", "chrome")
 
 
 def test_remove_profile_warns_if_it_remains(mocker, caplog):
@@ -1095,7 +1195,7 @@ def test_cli_login_with_browser(mocker, monkeypatch, capsys):
 
     assert _cli.main(["auth", "login", URL, "--timeout", "30", "--browser-path", "/opt/chrome"]) == 0
 
-    assert login.call_args.args == (URL, 30.0, "/opt/chrome", None, None)
+    assert login.call_args.args == (URL, 30.0, "/opt/chrome", None)
     assert login.call_args.kwargs["temporary_profile"] is False
     out, err = capsys.readouterr()
     assert "logged in as alice" in out
@@ -1130,7 +1230,7 @@ def test_cli_login_waits_for_enter_in_a_terminal(mocker, monkeypatch, capsys):
 
     assert _cli.main(["auth", "login", URL]) == 0
 
-    url, timeout, browser_path, driver_path, finished = login.call_args.args
+    url, timeout, browser_path, finished = login.call_args.args
     assert (url, timeout) == (URL, 600)
     assert finished.wait(5)
     assert "press Enter here" in capsys.readouterr().err

@@ -671,7 +671,10 @@ def _check(url, cookie):
 #
 # Chrome is started as an ordinary program, not through chromedriver, because identity providers such as Google refuse
 # to sign in in a browser which is controlled by automation. The login cookie is read from the profile afterwards, with
-# a headless Chrome which chromedriver starts.
+# a headless Chrome which is asked through its DevTools protocol. chromedriver is not used, so that the login also works
+# where it cannot run, for example on Windows with Smart App Control.
+
+_DEVTOOLS_TIMEOUT = 30
 
 
 def _has_display():
@@ -710,9 +713,9 @@ def _cookie_matches(cookie, host, path):
 
 
 def _chrome_cookie_flags():
-    """Chrome options which make Chrome encrypt cookies as it does when chromedriver starts it.
+    """Chrome options which make Chrome encrypt cookies with a key of its own instead of the system's.
 
-    chromedriver adds these options itself. Without them, the headless Chrome which reads the login cannot decrypt the cookies written by the Chrome in which the user signed in.
+    Both Chrome processes get them. Otherwise the headless Chrome which reads the login may not be able to decrypt the cookies written by the Chrome in which the user signed in.
     """
     if sys.platform == "darwin":
         return ["--use-mock-keychain"]
@@ -725,6 +728,22 @@ def _find_chrome(browser_path):
     """The path of the Chrome executable."""
     if browser_path is not None:
         return os.fspath(browser_path)
+    candidates = [
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "google-chrome",
+        "google-chrome-stable",
+        "chromium",
+        "chromium-browser",
+    ]
+    for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+        if os.environ.get(variable):
+            candidates.append(os.path.join(os.environ[variable], "Google", "Chrome", "Application", "chrome.exe"))
+    for candidate in candidates:
+        found = candidate if os.path.isabs(candidate) and os.path.exists(candidate) else shutil.which(candidate)
+        if found:
+            return found
+    # Selenium Manager finds Chrome elsewhere, or downloads Chrome for Testing. It is tried last because application
+    # control, such as Smart App Control on Windows, can block it.
     try:
         from selenium.webdriver.common.selenium_manager import SeleniumManager
 
@@ -733,21 +752,6 @@ def _find_chrome(browser_path):
             return path
     except Exception as e:
         logger.debug(f"Selenium Manager could not find Chrome: {e}")
-    candidates = [
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        "google-chrome",
-        "google-chrome-stable",
-        "chromium",
-        "chromium-browser",
-    ]
-    # Selenium Manager can be blocked on Windows by application control, such as Smart App Control.
-    for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
-        if os.environ.get(variable):
-            candidates.append(os.path.join(os.environ[variable], "Google", "Chrome", "Application", "chrome.exe"))
-    for candidate in candidates:
-        found = candidate if os.path.isabs(candidate) and os.path.exists(candidate) else shutil.which(candidate)
-        if found:
-            return found
     raise CartaLoginFailed("Could not find Chrome. Install Chrome, or give its path with browser_path.")
 
 
@@ -843,29 +847,68 @@ def _wait_for_saved_login(process, profile_dir, host):
     return "finished"
 
 
-def _read_profile_cookie(profile_dir, host, path, browser_path, driver_path):
-    """Read the login cookie from the profile with a headless Chrome, or return ``None``."""
-    from .browser import Chrome
-
-    browser = Chrome(
-        headless=True,
-        browser_path=browser_path,
-        driver_path=driver_path,
-        options=[
-            f"--user-data-dir={profile_dir}",
-            "--no-first-run",
-            "--no-default-browser-check",
-            *_chrome_cookie_flags(),
-        ],
-    )
-    try:
-        driver = browser.driver
+def _wait_for_devtools(process, profile_dir):
+    """Wait until Chrome listens for DevTools connections, and return the address of its browser endpoint."""
+    port_file = os.path.join(profile_dir, "DevToolsActivePort")
+    deadline = time.monotonic() + _DEVTOOLS_TIMEOUT
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise CartaLoginFailed("Chrome ended before the login could be read from its profile.")
         try:
-            cookies = driver.execute_cdp_cmd("Storage.getCookies", {})["cookies"]
-        except Exception:
-            cookies = driver.execute_cdp_cmd("Network.getAllCookies", {})["cookies"]
+            with open(port_file) as f:
+                port, path = f.read().split()[:2]
+            return f"ws://127.0.0.1:{int(port)}{path}"
+        except (OSError, ValueError):
+            time.sleep(0.1)
+    raise CartaLoginFailed(f"Chrome did not start within {_DEVTOOLS_TIMEOUT} seconds, so the login could not be read.")
+
+
+def _devtools_cookies(address):
+    """Return all cookies of the browser at a DevTools address."""
+    import websocket
+
+    connection = websocket.create_connection(address, timeout=_DEVTOOLS_TIMEOUT, suppress_origin=True)
+    try:
+        connection.send(json.dumps({"id": 1, "method": "Storage.getCookies"}))
+        while True:
+            reply = json.loads(connection.recv())
+            if reply.get("id") == 1:
+                break
+        if "error" in reply:
+            raise CartaLoginFailed(f"Chrome could not list the cookies of its profile: {reply['error'].get('message')}")
+        with contextlib.suppress(Exception):
+            connection.send(json.dumps({"id": 2, "method": "Browser.close"}))
+        return reply["result"]["cookies"]
     finally:
-        browser._close_after_error()
+        connection.close()
+
+
+def _read_profile_cookie(profile_dir, host, path, chrome):
+    """Read the login cookie from the profile with a headless Chrome, or return ``None``."""
+    with contextlib.suppress(OSError):
+        os.remove(os.path.join(profile_dir, "DevToolsActivePort"))
+    args = [
+        chrome,
+        f"--user-data-dir={profile_dir}",
+        "--headless=new",
+        "--remote-debugging-port=0",
+        "--no-first-run",
+        "--no-default-browser-check",
+        *_chrome_cookie_flags(),
+        "about:blank",
+    ]
+    try:
+        process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        raise CartaLoginFailed(f"Could not start Chrome ({chrome}): {e}") from e
+    try:
+        cookies = _devtools_cookies(_wait_for_devtools(process, profile_dir))
+    finally:
+        try:
+            process.wait(_DEVTOOLS_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
     for cookie in cookies:
         if _cookie_matches(cookie, host, path):
             return cookie
@@ -998,7 +1041,7 @@ def _validate_timeout(timeout):
         raise CartaValidationFailed(f"timeout must be a positive number of seconds, but {timeout!r} was provided.")
 
 
-def login(url, timeout=600, browser_path=None, driver_path=None, temporary_profile=False):
+def login(url, timeout=600, browser_path=None, temporary_profile=False):
     """Log in to a controller in Chrome and store the login on this computer.
 
     Chrome opens the controller in a separate profile, which carta-python keeps in its configuration directory. Sign in with the controller's usual login method. Chrome is started as an ordinary program, not under automation, so that sign-in with Google and other identity providers works. The function returns when the controller's login cookie has been saved in the profile, which can take up to about half a minute after you see CARTA, or when you quit Chrome (on macOS, with Chrome ▸ Quit). Chrome is then closed, the login is read from the profile and stored, and the controller's cookie is removed from the profile. No key press is needed, so this also works in a Jupyter notebook.
@@ -1017,8 +1060,6 @@ def login(url, timeout=600, browser_path=None, driver_path=None, temporary_profi
         How many seconds to wait for the login to finish. The default is 600.
     browser_path : string or path object, optional
         A path to a custom Chrome or Chromium executable.
-    driver_path : string or path object, optional
-        A path to a custom chromedriver executable, used to read the login from the profile.
     temporary_profile : boolean, optional
         Use a new profile which is deleted afterwards, so that no sign-in is kept. The default is ``False``.
 
@@ -1042,10 +1083,10 @@ def login(url, timeout=600, browser_path=None, driver_path=None, temporary_profi
     CartaBadToken
         If the controller does not accept the new login. It is then not stored.
     """
-    return _browser_login(url, timeout, browser_path, driver_path, temporary_profile=temporary_profile)
+    return _browser_login(url, timeout, browser_path, temporary_profile=temporary_profile)
 
 
-def _browser_login(url, timeout, browser_path, driver_path, finished=None, temporary_profile=False, on_start=None):
+def _browser_login(url, timeout, browser_path, finished=None, temporary_profile=False, on_start=None):
     """Log in as :obj:`carta.auth.login` does.
 
     *finished* is an event which ends the wait when it is set. *on_start* is called just before Chrome opens, after everything which can be checked beforehand has been checked.
@@ -1056,7 +1097,7 @@ def _browser_login(url, timeout, browser_path, driver_path, finished=None, tempo
     _validate_timeout(timeout)
     if not _has_display():
         raise CartaLoginFailed(_no_display_message(key))
-    # Selenium reads the login from the profile afterwards, so check for it before the user signs in.
+    # The login is read afterwards with websocket-client, which the browser extra installs, so check before the user signs in.
     _require_selenium()
     chrome = _find_chrome(browser_path)
     parsed = urllib.parse.urlsplit(key)
@@ -1076,7 +1117,7 @@ def _browser_login(url, timeout, browser_path, driver_path, finished=None, tempo
             ended_by = _wait_for_login(process, profile_dir, host, timeout, finished)
         finally:
             _stop_chrome(process)
-        cookie = _read_profile_cookie(profile_dir, host, path, chrome, driver_path)
+        cookie = _read_profile_cookie(profile_dir, host, path, chrome)
     finally:
         if temporary_profile:
             _remove_profile(profile_dir)

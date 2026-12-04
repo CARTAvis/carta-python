@@ -61,7 +61,6 @@ def _login(args):
             args.url,
             args.timeout,
             args.browser_path,
-            args.driver_path,
             finished,
             temporary_profile=args.temporary_profile,
             on_start=started,
@@ -134,7 +133,6 @@ def _parser():
         help="use a new Chrome profile and delete it afterwards, so that no Google or other sign-in is kept",
     )
     login.add_argument("--browser-path", help="the path of Chrome or Chromium, if it is not found")
-    login.add_argument("--driver-path", help="the path of chromedriver, if Selenium Manager cannot provide it")
     login.set_defaults(func=_login)
 
     status = actions.add_parser("status", help="show the stored logins")
