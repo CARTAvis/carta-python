@@ -3,7 +3,7 @@ import pytest
 from astropy.coordinates import FK5, Angle, SkyCoord
 from astropy.time import Time
 
-from carta.image import Image
+from carta.image import Image, RestoringBeam
 from carta.view import View
 from carta.units import WorldValue
 from carta.util import CartaActionFailed, CartaBadID, CartaValidationFailed, Point as Pt
@@ -1025,6 +1025,25 @@ def test_channel_and_polarization(image, get_value):
 def test_unit(image, get_value, unit, expected):
     get_value.side_effect = values({"requiredUnit": unit})
     assert image.unit == expected
+
+
+def test_restoring_beam(image, get_value):
+    get_value.return_value = {"major": 0.5, "minor": 0.25, "position_angle": -30.0}
+    assert image.restoring_beam == RestoringBeam(major=0.5, minor=0.25, position_angle=-30.0)
+    get_value.assert_called_with(
+        "beamProperties", return_path={"major": "majorAxis", "minor": "minorAxis", "position_angle": "angle"}
+    )
+
+
+def test_restoring_beam_is_none_without_beam(image, get_value):
+    get_value.side_effect = NULL_RESPONSE
+    assert image.restoring_beam is None
+
+
+@pytest.mark.parametrize("frequency", [230.538e9, None])
+def test_rest_frequency(image, get_value, frequency):
+    get_value.side_effect = values({"restFreqStore.restFreqInHz": frequency})
+    assert image.rest_frequency == frequency
 
 
 def test_polarization_is_none_without_polarization_axis(image, get_value):

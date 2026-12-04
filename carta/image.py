@@ -6,6 +6,7 @@ Image objects should not be instantiated directly, and should only be created th
 import logging
 import math
 import os
+from typing import NamedTuple
 
 from .constants import (
     CoordinateSystem,
@@ -81,6 +82,17 @@ UNSUPPORTED_SPECTRAL_UNITS = (
 
 _AST_BAD_LIMIT = 1e300
 """Coordinates at least this large are AST's marker for an undefined position."""
+
+
+class RestoringBeam(NamedTuple):
+    """The restoring beam of an image, from the beam table of the image file."""
+
+    major: float
+    """The full width at half maximum of the major axis, in arcseconds."""
+    minor: float
+    """The full width at half maximum of the minor axis, in arcseconds."""
+    position_angle: float
+    """The position angle of the major axis, in degrees."""
 
 
 class Image(View, BasePathMixin):
@@ -337,6 +349,37 @@ class Image(View, BasePathMixin):
         """
         return self.get_value("requiredUnit") or None
 
+    @property
+    def restoring_beam(self):
+        """The restoring beam for the current channel and polarization.
+
+        An image with one beam per channel gives the beam of the current channel. This is the beam size from the image file. How the beam is drawn is set with ``image.wcs.beam``.
+
+        Returns
+        -------
+        :obj:`carta.image.RestoringBeam` or None
+            The beam, or ``None`` if the image has no beam or no spatial axes in arcseconds, as in a PV image.
+        """
+        beam = none_if_null(
+            lambda: self.get_value(
+                "beamProperties", return_path={"major": "majorAxis", "minor": "minorAxis", "position_angle": "angle"}
+            )
+        )
+        return None if beam is None else RestoringBeam(**beam)
+
+    @property
+    def rest_frequency(self):
+        """The rest frequency, in Hz.
+
+        This is the rest frequency used to convert between frequencies and velocities. It is the value in the image header unless it was changed, for example in the GUI.
+
+        Returns
+        -------
+        float or None
+            The rest frequency, or ``None`` if the image header has none and none was set.
+        """
+        return self.get_value("restFreqStore.restFreqInHz")
+
     # STATE
 
     def describe(self):
@@ -373,6 +416,7 @@ class Image(View, BasePathMixin):
         spectral_unit = frame["spectralUnit"]
         reference_zoom = frame["spatialReference.zoomLevel"]
         bounds = frame["requiredFrameView"]
+        beam = frame["beamProperties.majorAxis"]
         active = app["active_view"]
 
         state = {
@@ -382,6 +426,10 @@ class Image(View, BasePathMixin):
             "directory": frame["frameInfo.directory"],
             "shape": list(reversed(sizes[:ndim])),
             "unit": frame["requiredUnit"] or None,
+            "restoring_beam": None
+            if beam is None
+            else RestoringBeam(beam, frame["beamProperties.minorAxis"], frame["beamProperties.angle"]),
+            "rest_frequency": frame["restFreqStore.restFreqInHz"],
             "is_active": active == (ImageType.FRAME, image_id),
             "channel": frame["requiredChannel"],
             "polarization": None if polarization is None else Polarization(polarization),
