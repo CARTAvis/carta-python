@@ -46,9 +46,12 @@ of values. The docstring of each parameter gives the details.
 ``WorldPointValue``
     A pair of ``WorldCoordinateValue`` values, or an astropy ``SkyCoord``.
 ``CoordinatePointValue``
-    A pair of ``CoordinateValue`` values, or an astropy ``SkyCoord``.
+    A pair of pixel coordinates (numbers), a ``WorldPointValue``, or an
+    astropy ``SkyCoord``. Pixel and world coordinates cannot be mixed in one
+    pair.
 ``SizePointValue``
-    A pair of ``PixelOrAngleValue`` values.
+    A pair of sizes in pixels (numbers), or a pair of ``AngleValue`` values.
+    Pixel and angular sizes cannot be mixed in one pair.
 ``PixelOrAngleValue``
     A size in pixels (a number), a string with an angular size unit such as
     ``"2arcsec"``, or an astropy angle.

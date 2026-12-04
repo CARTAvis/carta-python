@@ -30,8 +30,8 @@ PhysicalValue: TypeAlias = "float | str | Quantity"
 WorldPointValue: TypeAlias = "tuple[WorldCoordinateValue, WorldCoordinateValue] | SkyCoord"
 """A pair of world coordinates, or an astropy ``SkyCoord``."""
 
-CoordinatePointValue: TypeAlias = "tuple[CoordinateValue, CoordinateValue] | SkyCoord"
-"""A pair of coordinates in pixels, a pair of world coordinates, or an astropy ``SkyCoord``."""
+CoordinatePointValue: TypeAlias = "tuple[float, float] | WorldPointValue"
+"""A pair of coordinates in pixels, a pair of world coordinates, or an astropy ``SkyCoord``. The two values cannot be mixed."""
 
-SizePointValue: TypeAlias = "tuple[PixelOrAngleValue, PixelOrAngleValue]"
-"""A pair of sizes in pixels, or a pair of angular sizes."""
+SizePointValue: TypeAlias = "tuple[float, float] | tuple[AngleValue, AngleValue]"
+"""A pair of sizes in pixels, or a pair of angular sizes. The two values cannot be mixed."""

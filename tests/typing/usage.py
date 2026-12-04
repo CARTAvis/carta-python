@@ -33,7 +33,7 @@ from carta.spectral import SpectralAxis
 from carta.channel_map import ChannelMapLabels
 from astropy.coordinates import SkyCoord
 
-from carta.region import EllipticalRegion, LineRegion, PolygonRegion, RectangularRegion, Region
+from carta.region import EllipticalRegion, LineRegion, PointAnnotation, PolygonRegion, RectangularRegion, Region
 from carta.units import WorldValue
 from carta.scale_bar import ScaleBar
 from carta.wcs_overlay import ImageWCSOverlay, OverlayComponent, Title
@@ -121,6 +121,8 @@ assert_type(polygon.wcs_vertices, list[tuple[WorldValue, WorldValue]])
 line = image.regions.add_line((1, 1), (5, 5))
 assert_type(line.wcs_length, str)
 assert_type(image.regions.list(), list[Region])
+assert_type(image.regions.add_point((1, 1)), Region)
+assert_type(image.regions.add_point((1, 1), annotation=True), PointAnnotation)
 assert_type(image.to_world_coordinate_points([(1.0, 2.0)], output="strings"), list[tuple[str, str]])
 assert_type(image.to_world_coordinate_points([(1.0, 2.0)], output="skycoord"), list[SkyCoord])
 
@@ -145,4 +147,6 @@ print(Colormap.NOT_A_COLORMAP)  # pyright: ignore[reportAttributeAccessIssue]
 session.wcs.title.set_font(FontStyle.BOLD, FontFamily.ARIAL)  # pyright: ignore[reportArgumentType]
 image.add_scale_bar("10arcsec", corner="middle")  # pyright: ignore[reportArgumentType]
 image.regions.add_rectangle((10, 10), 2)  # pyright: ignore[reportArgumentType]
+image.regions.add_rectangle((10, "-30d00m00s"), (2, 3))  # pyright: ignore[reportArgumentType]
+image.regions.add_rectangle((10, 10), (2, "3arcsec"))  # pyright: ignore[reportArgumentType]
 image.to_world_coordinate_points([(1.0, 2.0)], output="degrees")  # pyright: ignore[reportCallIssue, reportArgumentType]
