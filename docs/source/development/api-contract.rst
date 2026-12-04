@@ -64,6 +64,26 @@ for contract parity, which the wrapper cannot use yet, are kept in
 :obj:`carta.constants` but excluded by the validators of the functions which
 would accept them.
 
+Values the checks do not cover
+------------------------------
+
+Some frontend values are copied into carta-python without a check, so they
+must be compared by hand when the frontend changes them:
+
+* :obj:`carta.constants.PaletteColor` is a carta-python enum. Its members must
+  be the frontend's ``SUPPORTED_COLORS`` (``src/utilities/color/constants.ts``)
+  with an ``auto-`` prefix, and their ``rgb_light`` and ``rgb_dark`` values are
+  the Blueprint colours ``Colors.<NAME>2`` and ``Colors.<NAME>4`` which
+  ``getColorForTheme`` uses. When the frontend upgrades Blueprint, replace
+  ``LIGHT_THEME`` and ``DARK_THEME`` in :obj:`carta.constants` with the output
+  of ``uv run python scripts/update_palette_colours.py
+  <carta-frontend>/node_modules/@blueprintjs/colors/src/colors.ts``, which
+  prints the colours of the members of :obj:`carta.constants.PaletteColor`
+  and fails if Blueprint has no colour for one of them.
+* :obj:`carta.constants.FontFamily` and :obj:`carta.constants.FontStyle` give
+  the index of a font in the frontend's font list, ``Module.fonts`` in
+  ``wasm_src/ast_wrapper/post.ts``, as four styles of each family.
+
 Response projections
 --------------------
 
