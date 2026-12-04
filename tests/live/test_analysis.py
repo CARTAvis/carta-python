@@ -103,3 +103,59 @@ def test_spectral_profile_of_a_2d_image_is_refused(session):
     region = whole_image(image)
     with pytest.raises(CartaActionFailed, match="not_a_cube"):
         image.spectral_profile(region)
+
+
+def test_histogram_of_the_whole_image(session):
+    import numpy as np
+
+    cube = session.open_image("cube.fits")
+    cube.set_channel(3)
+    plane = cube_data()[0, 3]
+    bounds = (float(plane.min()), float(plane.max()))
+    histogram = cube.histogram(bins=10, bounds=bounds, timeout=60)
+    assert histogram.region_id is None and histogram.channel == 3
+    assert len(histogram) == 10
+    assert sum(histogram.counts) == data.WIDTH * data.HEIGHT
+    expected, edges = np.histogram(plane, bins=10, range=bounds)
+    assert list(histogram.counts) == list(expected)
+    assert list(histogram.bin_edges) == pytest.approx(list(edges), rel=1e-5, abs=1e-9)
+    assert histogram.mean == pytest.approx(plane.mean(), rel=1e-5)
+    assert histogram.unit == "Jy/beam"
+
+
+def test_histogram_of_a_region(session):
+    cube = session.open_image("cube.fits")
+    region = cube.regions.add_rectangle((16, 24), (9, 9))
+    histogram = region.histogram(timeout=60)
+    assert histogram.region_id == region.region_id
+    assert sum(histogram.counts) == 81
+
+
+def test_spatial_profile_of_a_line(session):
+    cube = session.open_image("cube.fits")
+    line = cube.regions.add_line((4, 24), (28, 24))
+    profile = line.spatial_profile(timeout=60)
+    assert profile.region_id == line.region_id
+    assert (profile.x_type, profile.x_unit, profile.width) == ("Offset", "arcsec", 3)
+    # The line is 24 pixels long, centred on 0, with one value for each pixel.
+    assert len(profile) == 25
+    assert profile.x[0] == pytest.approx(-profile.x[-1])
+    # The source is a round Gaussian centred on the line, so the profile is symmetric, and at the centre the mean of
+    # the 3 pixels across the line equals the mean of the 3 pixels along it. The backend averages over boxes along
+    # the line; this test does not fix their direction.
+    assert list(profile.y) == pytest.approx(list(reversed(profile.y)), rel=1e-6)
+    assert profile.y[12] == pytest.approx(cube_data()[0, 0, 23:26, 16].mean(), rel=1e-5)
+
+
+def test_spatial_profile_of_a_polyline(session):
+    cube = session.open_image("cube.fits")
+    polyline = cube.regions.add_polyline([(4, 4), (20, 4), (20, 20)])
+    profile = polyline.spatial_profile(timeout=60)
+    assert profile.x_type == "Distance"
+    assert profile.x[0] == pytest.approx(0, abs=1e-9)
+
+
+def test_spatial_profile_of_a_rectangle_is_refused(session):
+    cube = session.open_image("cube.fits")
+    with pytest.raises(CartaActionFailed, match="unsupported_region"):
+        cube.regions.add_rectangle((16, 24), (9, 9)).spatial_profile()

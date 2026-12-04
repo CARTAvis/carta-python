@@ -80,7 +80,7 @@ from .wcs_overlay import ImageWCSOverlay
 from . import scale_bar as _scale_bar
 from .region import Region, RegionSet
 from .jobs import ScriptingJob, _scripting_job_id, finish
-from .results import RegionStatistics, SpectralProfile, _polarization_name
+from .results import Histogram, RegionStatistics, SpatialProfile, SpectralProfile, _polarization_name
 from .generation import MomentImages, PvImages
 
 if TYPE_CHECKING:
@@ -1758,6 +1758,198 @@ class Image(View, BasePathMixin):
             _scripting_job_id(state),
             "spectral profile",
             convert_result=SpectralProfile._from_frontend,
+            delete_when_done=True,
+        )
+        return finish(job, wait, timeout)
+
+    @overload
+    def spatial_profile(
+        self,
+        region: Region,
+        *,
+        polarization: Polarization | None = None,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> SpatialProfile: ...
+    @overload
+    def spatial_profile(
+        self,
+        region: Region,
+        *,
+        polarization: Polarization | None = None,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def spatial_profile(
+        self,
+        region: Region,
+        *,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> SpatialProfile | ScriptingJob: ...
+
+    @validate(InstanceOf(Region), NoneOr(Constant(Polarization)), Boolean(), NoneOr(Number.POSITIVE))
+    def spatial_profile(
+        self,
+        region: Region,
+        *,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> SpatialProfile | ScriptingJob:
+        """Compute the values along a line or polyline region, in the channel which the image shows.
+
+        CARTA computes the profile in the backend, as the spatial profiler of the GUI does, but no widget needs to be open. The values are averaged over the width of the line which is set in the GUI. To get the profile of another channel, move the image to that channel first with :obj:`carta.image.Image.set_channel`.
+
+        Parameters
+        ----------
+        region : {0}
+            A line or polyline region of this image, or of the image which it is spatially matched to.
+        polarization : {1}
+            The polarization. The default is the polarization which the image shows.
+        wait : {2}
+            Whether to wait for the profile. The default is ``True``.
+        timeout : {3}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.results.SpatialProfile` or :obj:`carta.jobs.ScriptingJob`
+            The profile if *wait* is ``True``, otherwise the job, whose :obj:`carta.jobs.Job.wait` returns it.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the region belongs to another session.
+        CartaActionFailed
+            If the frontend cannot start the job, for example if the region is not a line or polyline region of this image.
+        CartaJobFailed
+            If the job fails, for example because the image moved to another channel or the region was deleted. The exception's ``code`` says why, such as ``"channel_changed"``.
+        CartaJobTimeout
+            If the profile is not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
+        """
+        settings = {} if polarization is None else {"stokes": _polarization_name(Polarization(polarization))}
+        state = self.session.call_action(
+            "scripting.startSpatialProfile", self.image_id, self._region_id(region), settings, response_expected=True
+        )
+        job = ScriptingJob(
+            self.session,
+            _scripting_job_id(state),
+            "spatial profile",
+            convert_result=SpatialProfile._from_frontend,
+            delete_when_done=True,
+        )
+        return finish(job, wait, timeout)
+
+    @overload
+    def histogram(
+        self,
+        region: Region | None = None,
+        *,
+        bins: int | None = None,
+        bounds: tuple[float, float] | None = None,
+        polarization: Polarization | None = None,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> Histogram: ...
+    @overload
+    def histogram(
+        self,
+        region: Region | None = None,
+        *,
+        bins: int | None = None,
+        bounds: tuple[float, float] | None = None,
+        polarization: Polarization | None = None,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def histogram(
+        self,
+        region: Region | None = None,
+        *,
+        bins: int | None = None,
+        bounds: tuple[float, float] | None = None,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> Histogram | ScriptingJob: ...
+
+    @validate(
+        NoneOr(InstanceOf(Region)),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(IterableOf(Number(), min_size=2, max_size=2)),
+        NoneOr(Constant(Polarization)),
+        Boolean(),
+        NoneOr(Number.POSITIVE),
+    )
+    def histogram(
+        self,
+        region: Region | None = None,
+        *,
+        bins: int | None = None,
+        bounds: tuple[float, float] | None = None,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> Histogram | ScriptingJob:
+        """Compute the histogram of the pixel values of a region, or of the whole image, in the channel which the image shows.
+
+        CARTA computes the histogram in the backend, as the histogram widget of the GUI does, but no widget needs to be open. To get the histogram of another channel, move the image to that channel first with :obj:`carta.image.Image.set_channel`.
+
+        Parameters
+        ----------
+        region : {0}
+            A rectangle, ellipse or polygon region of this image, or of the image which it is spatially matched to. The default is the whole image.
+        bins : {1}
+            The number of bins. By default the backend chooses it from the number of pixels.
+        bounds : {2}
+            The range of the bins, as ``(min, max)``. The default is the range of the pixel values.
+        polarization : {3}
+            The polarization. The default is the polarization which the image shows.
+        wait : {4}
+            Whether to wait for the histogram. The default is ``True``.
+        timeout : {5}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.results.Histogram` or :obj:`carta.jobs.ScriptingJob`
+            The histogram if *wait* is ``True``, otherwise the job, whose :obj:`carta.jobs.Job.wait` returns it.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the region belongs to another session, or if the minimum of *bounds* is not smaller than the maximum.
+        CartaActionFailed
+            If the frontend cannot start the job, for example if the region is not a closed region of this image.
+        CartaJobFailed
+            If the job fails, for example because the image moved to another channel or the region was deleted. The exception's ``code`` says why, such as ``"channel_changed"``.
+        CartaJobTimeout
+            If the histogram is not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
+        """
+        settings: dict[str, Any] = {}
+        if bins is not None:
+            settings["bins"] = bins
+        if bounds is not None:
+            low, high = bounds
+            if not low < high:
+                raise CartaValidationFailed(
+                    f"The minimum of the bounds must be smaller than the maximum, not {bounds}."
+                )
+            settings["bounds"] = [low, high]
+        if polarization is not None:
+            settings["stokes"] = _polarization_name(Polarization(polarization))
+        state = self.session.call_action(
+            "scripting.startHistogram", self.image_id, self._region_id(region), settings, response_expected=True
+        )
+        job = ScriptingJob(
+            self.session,
+            _scripting_job_id(state),
+            "histogram",
+            convert_result=Histogram._from_frontend,
             delete_when_done=True,
         )
         return finish(job, wait, timeout)
