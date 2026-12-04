@@ -21,6 +21,7 @@ def channel_map(session):
     # Each setting is restored even if restoring another one fails.
     for restore in (
         channel_map.disable,
+        lambda: channel_map.set_channel_step(1),
         lambda: channel_map.set_grid(columns=2, rows=2),
         lambda: channel_map.set_labels(
             channel=False, frequency=False, velocity=False, frequency_unit=True, velocity_unit=True
@@ -87,6 +88,27 @@ def test_image_and_channel_map_follow_each_other(session, channel_map):
     assert channel_map.start_channel == 5
     channel_map.set_grid(columns=1, rows=1)
     assert wait_for(lambda: cube.channel, 5) == 5
+
+
+def test_channel_step(session, channel_map):
+    cube = session.open_image("cube.fits")
+    channel_map.enable()
+    channel_map.set_start_channel(0)
+    cube.set_channel(1)
+    assert channel_map.channels == (0, 1, 2, 3)
+    # The image's channel 1 is not shown with a step of 2, so the image moves to the first channel shown.
+    channel_map.set_channel_step(2)
+    assert channel_map.channel_step == 2
+    assert channel_map.channels == (0, 2, 4, 6)
+    assert wait_for(lambda: cube.channel, 0) == 0
+    # The last channels fill fewer panels than the grid has.
+    channel_map.set_start_channel(data.CHANNELS - 3)
+    assert channel_map.channels == (data.CHANNELS - 3, data.CHANNELS - 1)
+    channel_map.set_channel_step(data.CHANNELS)
+    assert channel_map.channel_step == data.CHANNELS
+    with pytest.raises(CartaValidationFailed, match="too large"):
+        channel_map.set_channel_step(data.CHANNELS + 1)
+    assert channel_map.channel_step == data.CHANNELS
 
 
 def test_labels(session, channel_map):
