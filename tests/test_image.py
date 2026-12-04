@@ -1267,6 +1267,12 @@ def test_spectral_axis_native_coordinate(image, session_get_value):
     assert image.spectral_axis == ((1.0, 2.0), None, None, None, None)
 
 
+def test_spectral_axis_without_values_for_some_channels(image, session_get_value):
+    # AST gives the lowest float for a channel without a value, for example a frequency below zero.
+    session_get_value.side_effect = [spectral_state((0.667, 1.0, 2.0, -1.7976931348623157e308), "WAVE", "m")]
+    assert image.spectral_axis.values == (0.667, 1.0, 2.0, None)
+
+
 def test_spectral_axis_is_none_for_one_channel(image, session_get_value):
     session_get_value.side_effect = [spectral_state((), None, None, "", None) | {"frameInfo.fileInfoExtended.depth": 1}]
     assert image.spectral_axis is None
@@ -1371,6 +1377,9 @@ def test_set_channel_by_frequency(image, property_, call_action, mocker):
 def test_set_channel_returns_the_channel(image, property_, call_action):
     property_("depth", 20)
     assert image.set_channel(7) == 7
+    channel = image.set_channel(7.0)
+    assert channel == 7 and isinstance(channel, int)
+    call_action.assert_called_with("setChannel", 7, True)
 
 
 @pytest.mark.parametrize(

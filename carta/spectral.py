@@ -24,6 +24,18 @@ _SI_FACTORS = {
 }
 """The factors which convert a value in each spectral unit to m/s, Hz or m."""
 
+_SQUARED_UNITS = {
+    SpectralUnit.M_SQUARE: SpectralUnit.M,
+    SpectralUnit.MM_SQUARE: SpectralUnit.MM,
+    SpectralUnit.UM_SQUARE: SpectralUnit.UM,
+    SpectralUnit.NM_SQUARE: SpectralUnit.NM,
+    SpectralUnit.ANGSTROM_SQUARE: SpectralUnit.ANGSTROM,
+}
+"""The units of squared wavelengths, which the GUI offers for wavelengths, and the unit of the wavelength."""
+
+_EDGE_TOLERANCE = 1e-9
+"""The fraction of a channel by which a value may lie beyond the half channel outside the axis, for rounding errors."""
+
 _CONVERTIBLE_TYPES = (SpectralType.VRAD, SpectralType.VOPT, SpectralType.FREQ, SpectralType.WAVE)
 
 
@@ -91,6 +103,8 @@ def _coordinate_value(axis, velocity=None, frequency=None):
             value = SPEED_OF_LIGHT * (1 - frequency / rest_frequency())
         else:
             value = SPEED_OF_LIGHT * (rest_frequency() / frequency - 1)
+    if axis.unit in _SQUARED_UNITS:
+        return (value / _SI_FACTORS[_SQUARED_UNITS[axis.unit]]) ** 2
     return value / _SI_FACTORS[axis.unit]
 
 
@@ -112,9 +126,14 @@ def _nearest_channel(axis, velocity=None, frequency=None):
     if not channels:
         raise CartaValidationFailed("This image has no spectral values for its channels.")
 
+    def half_channel(a, b):
+        # Half the width of one channel, from two channels which can have channels without values between them.
+        (i, u), (j, v) = a, b
+        return abs(v - u) / (j - i) / 2 * (1 + _EDGE_TOLERANCE)
+
     first, last = channels[0][1], channels[-1][1]
-    half_first = abs(channels[1][1] - first) / 2 if len(channels) > 1 else 0
-    half_last = abs(last - channels[-2][1]) / 2 if len(channels) > 1 else 0
+    half_first = half_channel(channels[0], channels[1]) if len(channels) > 1 else 0
+    half_last = half_channel(channels[-2], channels[-1]) if len(channels) > 1 else 0
     low, high = (first - half_first, last + half_last) if first <= last else (last - half_last, first + half_first)
     if not low <= x <= high:
         requested = f"{velocity:g} km/s" if velocity is not None else _frequency_text(frequency)

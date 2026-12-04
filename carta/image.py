@@ -843,6 +843,7 @@ class Image(View, BasePathMixin):
             )
         if channel is None:
             channel = self.find_channel(velocity=velocity, frequency=frequency)
+        channel = int(channel)
         self.call_action("setChannel", channel, recursive)
         return channel
 
@@ -1013,7 +1014,9 @@ class Image(View, BasePathMixin):
         spectral_unit = state["spectralUnit"]
         spectral_system = state["spectralSystem"]
         return SpectralAxis(
-            values=tuple(state["channelValues"]),
+            values=tuple(
+                None if value is None or abs(value) >= _AST_BAD_LIMIT else value for value in state["channelValues"]
+            ),
             spectral_type=SpectralType(spectral_type) if spectral_type else None,
             unit=SpectralUnit(spectral_unit) if spectral_type and spectral_unit else None,
             system=SpectralSystem(spectral_system) if spectral_system else None,

@@ -94,6 +94,16 @@ def test_coordinate_value_refuses_values_which_are_not_finite(value, kind, spect
         _coordinate_value(axis(spectral_type, unit), **{kind: value})
 
 
+@pytest.mark.parametrize(
+    "unit,factor",
+    [(SU.M_SQUARE, 1), (SU.MM_SQUARE, 1e-6), (SU.UM_SQUARE, 1e-12), (SU.NM_SQUARE, 1e-18), (SU.ANGSTROM_SQUARE, 1e-20)],
+)
+def test_coordinate_value_of_a_squared_wavelength(unit, factor):
+    # The GUI can show a wavelength axis as squared wavelengths.
+    wavelength = C / 230e9
+    assert math.isclose(_coordinate_value(axis(ST.WAVE, unit), frequency=230e9), wavelength**2 / factor)
+
+
 # NEAREST CHANNEL
 
 
@@ -161,3 +171,17 @@ def test_frequency_text(frequency, text):
 def test_nearest_channel_without_values():
     with pytest.raises(CartaValidationFailed, match="no spectral values"):
         _nearest_channel(axis(ST.VRAD, SU.KMS, (None, None)), velocity=1)
+
+
+def test_nearest_channel_with_a_missing_channel_at_the_edge():
+    # A channel without a value does not make the half channel outside the axis wider.
+    values = (10.0, None, 12.0, 13.0)
+    assert _nearest_channel(axis(ST.VRAD, SU.KMS, values), velocity=9.6) == 0
+    with pytest.raises(CartaValidationFailed, match="outside"):
+        _nearest_channel(axis(ST.VRAD, SU.KMS, values), velocity=9.25)
+
+
+def test_nearest_channel_at_the_edge_of_a_two_channel_axis():
+    # The edge half a channel outside the axis is included despite rounding errors.
+    assert _nearest_channel(axis(ST.FREQ, SU.GHZ, (230.0, 230.1)), frequency=230.15e9) == 1
+    assert _nearest_channel(axis(ST.FREQ, SU.GHZ, (230.0, 230.1)), frequency=229.95e9) == 0
