@@ -46,8 +46,9 @@ Type annotations
 ----------------
 
 The package has a ``py.typed`` marker, so type checkers read its annotations.
-``Session``, ``View`` and ``Image`` and the constructors of the WCS overlay
-objects are annotated; the other modules are not yet (#216). When you annotate a module:
+``Session``, ``View``, ``Image``, ``ColorBlending``, the raster, contour and
+vector overlay objects, and the constructors of the WCS overlay objects are
+annotated; the other modules are not yet (#216). When you annotate a module:
 
 * Start it with ``from __future__ import annotations``, and import types
   which only the annotations need in an ``if TYPE_CHECKING:`` block, so that
@@ -66,6 +67,10 @@ objects are annotated; the other modules are not yet (#216). When you annotate a
   the parameters.
 * Define enums with a ``class`` statement, not with the functional API,
   because type checkers cannot see the members of a functional enum.
+* Add typical calls to ``tests/typing/usage.py``, with ``assert_type`` for
+  the types which they return, and a call which must be reported, marked
+  with ``# pyright: ignore[...]``. The CI checks this file with
+  ``uv run pyright``.
 
 The docstrings still describe the types, in more detail than the
 annotations. The documentation shows the annotations in the signatures.

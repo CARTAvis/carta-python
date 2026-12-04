@@ -1,5 +1,10 @@
 """This module contains functionality for interacting with the contours of an image. The class in this module should not be instantiated directly. When an image object is created, a contours object is automatically created as a property."""
 
+from __future__ import annotations
+
+from collections.abc import Collection
+from typing import TYPE_CHECKING
+
 from .util import BasePathMixin, rgba_hex
 from .constants import Colormap, SmoothingMode, ContourDashMode
 from .validation import (
@@ -13,6 +18,9 @@ from .validation import (
     requires_any_argument,
     vargs,
 )
+
+if TYPE_CHECKING:
+    from .image import Image
 
 
 class Contours(BasePathMixin):
@@ -31,14 +39,19 @@ class Contours(BasePathMixin):
         The session object associated with this contours object.
     """
 
-    def __init__(self, image):
+    def __init__(self, image: Image) -> None:
         self.image = image
         self.session = image.session
         self._base_path = f"{image._base_path}.contourConfig"
 
     @requires_any_argument()
     @validate(*all_optional(IterableOf(Number()), Constant(SmoothingMode), Number()))
-    def configure(self, levels=None, smoothing_mode=None, smoothing_factor=None):
+    def configure(
+        self,
+        levels: Collection[float] | None = None,
+        smoothing_mode: SmoothingMode | None = None,
+        smoothing_factor: int | None = None,
+    ) -> None:
         """Configure contours.
 
         Parameters
@@ -78,7 +91,7 @@ class Contours(BasePathMixin):
         }
 
     @property
-    def applied(self):
+    def applied(self) -> bool:
         """Whether contours have been applied.
 
         Contours are drawn only after they are applied, with :obj:`carta.contours.Contours.apply` or :obj:`carta.contours.Contours.plot`. Configure them again and apply them to change the contours which are drawn.
@@ -91,7 +104,7 @@ class Contours(BasePathMixin):
         return self.get_value("isEnabled")
 
     @property
-    def levels(self):
+    def levels(self) -> list[float]:
         """The configured contour levels.
 
         Returns
@@ -102,7 +115,7 @@ class Contours(BasePathMixin):
         return self.get_value("levels")
 
     @property
-    def smoothing_mode(self):
+    def smoothing_mode(self) -> SmoothingMode:
         """The smoothing mode.
 
         Returns
@@ -113,7 +126,7 @@ class Contours(BasePathMixin):
         return SmoothingMode(self.get_value("smoothingMode"))
 
     @property
-    def smoothing_factor(self):
+    def smoothing_factor(self) -> int:
         """The smoothing kernel size, in pixels.
 
         Returns
@@ -124,7 +137,7 @@ class Contours(BasePathMixin):
         return self.get_value("smoothingFactor")
 
     @property
-    def dash_mode(self):
+    def dash_mode(self) -> ContourDashMode:
         """The dash mode.
 
         Returns
@@ -135,7 +148,7 @@ class Contours(BasePathMixin):
         return ContourDashMode(self.get_value("dashMode"))
 
     @property
-    def thickness(self):
+    def thickness(self) -> float:
         """The contour line thickness, in pixels.
 
         Returns
@@ -146,7 +159,7 @@ class Contours(BasePathMixin):
         return self.get_value("thickness")
 
     @property
-    def color(self):
+    def color(self) -> str | None:
         """The contour color, if one color is used.
 
         Returns
@@ -159,7 +172,7 @@ class Contours(BasePathMixin):
         return rgba_hex(self.get_value("color"))
 
     @property
-    def colormap(self):
+    def colormap(self) -> Colormap | None:
         """The contour colormap, if a colormap is used.
 
         Returns
@@ -172,7 +185,7 @@ class Contours(BasePathMixin):
         return Colormap(self.get_value("colormap"))
 
     @property
-    def bias(self):
+    def bias(self) -> float:
         """The bias of the contour colormap.
 
         Returns
@@ -183,7 +196,7 @@ class Contours(BasePathMixin):
         return self.get_value("colormapBias")
 
     @property
-    def contrast(self):
+    def contrast(self) -> float:
         """The contrast of the contour colormap.
 
         Returns
@@ -194,7 +207,7 @@ class Contours(BasePathMixin):
         return self.get_value("colormapContrast")
 
     @property
-    def visible(self):
+    def visible(self) -> bool:
         """Whether the contour is visible.
 
         Returns
@@ -205,7 +218,7 @@ class Contours(BasePathMixin):
         return self.get_value("isVisible")
 
     @validate(Constant(ContourDashMode))
-    def set_dash_mode(self, dash_mode):
+    def set_dash_mode(self, dash_mode: ContourDashMode) -> None:
         """Set the contour dash mode.
 
         Parameters
@@ -216,7 +229,7 @@ class Contours(BasePathMixin):
         self.call_action("setDashMode", dash_mode)
 
     @validate(Number())
-    def set_thickness(self, thickness):
+    def set_thickness(self, thickness: float) -> None:
         """Set the contour thickness.
 
         Parameters
@@ -227,7 +240,7 @@ class Contours(BasePathMixin):
         self.call_action("setThickness", thickness)
 
     @validate(Color())
-    def set_color(self, color):
+    def set_color(self, color: str) -> None:
         """Set the contour color.
 
         This automatically disables use of the contour colormap.
@@ -241,7 +254,7 @@ class Contours(BasePathMixin):
         self.call_action("setColormapEnabled", False)
 
     @validate(Constant(Colormap))
-    def set_colormap(self, colormap):
+    def set_colormap(self, colormap: Colormap) -> None:
         """Set the contour colormap.
 
         This also automatically enables the colormap.
@@ -257,7 +270,7 @@ class Contours(BasePathMixin):
     # The same ranges as the GUI.
     @requires_any_argument()
     @validate(*all_optional(Number(-1, 1), Number(0, 3)))
-    def set_bias_and_contrast(self, bias=None, contrast=None):
+    def set_bias_and_contrast(self, bias: float | None = None, contrast: float | None = None) -> None:
         """Set the contour bias and contrast.
 
         Parameters
@@ -272,7 +285,7 @@ class Contours(BasePathMixin):
         if contrast is not None:
             self.call_action("setColormapContrast", contrast)
 
-    def apply(self):
+    def apply(self) -> None:
         """Apply the contour configuration."""
         self.image.call_action("applyContours")
 
@@ -282,16 +295,16 @@ class Contours(BasePathMixin):
     )
     def plot(
         self,
-        levels=None,
-        smoothing_mode=None,
-        smoothing_factor=None,
-        dash_mode=None,
-        thickness=None,
-        color=None,
-        colormap=None,
-        bias=None,
-        contrast=None,
-    ):
+        levels: Collection[float] | None = None,
+        smoothing_mode: SmoothingMode | None = None,
+        smoothing_factor: int | None = None,
+        dash_mode: ContourDashMode | None = None,
+        thickness: float | None = None,
+        color: str | None = None,
+        colormap: Colormap | None = None,
+        bias: float | None = None,
+        contrast: float | None = None,
+    ) -> None:
         """Configure contour levels, scaling, dash, and colour or colourmap; and apply contours; in a single step.
 
         If both a colour and a colourmap are provided, the colourmap will be visible.
@@ -334,12 +347,12 @@ class Contours(BasePathMixin):
         if changes_made:
             self.apply()
 
-    def clear(self):
+    def clear(self) -> None:
         """Clear the contours."""
         self.image.call_action("clearContours", True)
 
     @validate(Boolean())
-    def set_visible(self, state):
+    def set_visible(self, state: bool) -> None:
         """Set the contour visibility.
 
         Parameters
@@ -349,10 +362,10 @@ class Contours(BasePathMixin):
         """
         self.call_action("setVisible", state)
 
-    def show(self):
+    def show(self) -> None:
         """Show the contours."""
         self.set_visible(True)
 
-    def hide(self):
+    def hide(self) -> None:
         """Hide the contours."""
         self.set_visible(False)

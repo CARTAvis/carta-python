@@ -53,6 +53,9 @@ astropy = [
 lint = [
     "ruff",
 ]
+typing = [
+    "pyright",
+]
 test = [
     "pytest",
     "pytest-cov",
@@ -66,6 +69,7 @@ docs = [
 ]
 dev = [
     { include-group = "lint" },
+    { include-group = "typing" },
     { include-group = "test" },
     { include-group = "docs" },
 ]
@@ -83,6 +87,12 @@ default-groups = ["dev"]
 markers = [
     "live: runs against a real CARTA backend and frontend; skipped unless CARTA_LIVE_BACKEND is set",
 ]
+
+[tool.pyright]
+# Only the usage examples are checked; the package itself does not pass a type check yet (#216).
+include = ["tests/typing"]
+pythonVersion = "3.11"
+reportUnnecessaryTypeIgnoreComment = "error"
 
 [tool.ruff]
 target-version = "py311"
