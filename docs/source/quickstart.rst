@@ -725,7 +725,10 @@ Statistics, spectra and histograms
     histogram = cube.histogram(bins=100)
     print(histogram.bin_centers, histogram.counts)
 
-The statistics are computed for the channel which the image shows; move it to another channel with ``image.set_channel`` first. The rms of the whole image includes the emission, so measure the noise in a region without emission. The statistics do not include the positions of the minimum and maximum, which the GUI shows, and a spectral profile needs a point, rectangle, ellipse or polygon region.
+    # one pixel
+    print(cube.pixel_value(128, 128).value)
+
+The statistics are computed for the channel which the image shows; move it to another channel with ``image.set_channel`` first. The rms of the whole image includes the emission, so measure the noise in a region without emission. ``image.pixel_value`` reads one pixel through a temporary region, so it is meant for a few pixels; read the file with astropy for more. The statistics do not include the positions of the minimum and maximum, which the GUI shows, and a spectral profile needs a point, rectangle, ellipse or polygon region.
 
 Saving image files
 ------------------

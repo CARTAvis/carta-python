@@ -159,3 +159,15 @@ def test_spatial_profile_of_a_rectangle_is_refused(session):
     cube = session.open_image("cube.fits")
     with pytest.raises(CartaActionFailed, match="unsupported_region"):
         cube.regions.add_rectangle((16, 24), (9, 9)).spatial_profile()
+
+
+def test_pixel_value(session):
+    cube = session.open_image("cube.fits")
+    cube.set_channel(6)
+    for x, y in ((16, 24), (3, 40), (0, 0), (data.WIDTH - 1, data.HEIGHT - 1)):
+        pixel = cube.pixel_value(x, y, timeout=60)
+        assert (pixel.x, pixel.y, pixel.channel) == (x, y, 6)
+        assert pixel.value == pytest.approx(cube_data()[0, 6, y, x], rel=1e-5)
+        assert pixel.unit == "Jy/beam"
+    # The temporary regions are deleted.
+    assert cube.regions.list() == []
