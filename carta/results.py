@@ -494,3 +494,52 @@ class Histogram:
             "std_dev": self.std_dev,
             "unit": self.unit,
         }
+
+
+@dataclass(frozen=True)
+class PixelValue:
+    """The value of one pixel.
+
+    Attributes
+    ----------
+    image_id : integer
+        The ID of the image.
+    x : integer
+        The x coordinate of the pixel.
+    y : integer
+        The y coordinate of the pixel.
+    channel : integer
+        The channel.
+    polarization : :obj:`carta.constants.Polarization` or None
+        The polarization, or ``None`` if the image has no polarization axis.
+    value : float or None
+        The value, or ``None`` if the pixel is NaN.
+    unit : string
+        The unit of the value, such as ``"Jy/beam"``.
+    """
+
+    image_id: int
+    x: int
+    y: int
+    channel: int
+    polarization: Polarization | None
+    value: float | None
+    unit: str
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the pixel value as a dictionary of plain values.
+
+        Returns
+        -------
+        dict
+            The attributes.
+        """
+        return {
+            "image_id": self.image_id,
+            "x": self.x,
+            "y": self.y,
+            "channel": self.channel,
+            "polarization": None if self.polarization is None else self.polarization.name,
+            "value": self.value,
+            "unit": self.unit,
+        }

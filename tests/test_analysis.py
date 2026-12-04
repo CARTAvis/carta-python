@@ -7,7 +7,7 @@ from carta.constants import Polarization as Pol, Statistic as S
 from carta.image import Image
 from carta.jobs import ScriptingJob
 from carta.region import Region
-from carta.results import Histogram, RegionStatistics, SpatialProfile, SpectralProfile, _astropy_unit
+from carta.results import Histogram, PixelValue, RegionStatistics, SpatialProfile, SpectralProfile, _astropy_unit
 from carta.session import Session
 from carta.util import CartaBadResponse, CartaJobFailed, CartaValidationFailed
 
@@ -349,3 +349,57 @@ def test_histogram_invalid(image, session_call_action, kwargs):
 def test_histogram_that_cannot_be_read():
     with pytest.raises(CartaBadResponse, match="histogram which cannot be read"):
         Histogram._from_frontend({**HISTOGRAM_RESULT, "bins": None})
+
+
+# PIXEL VALUES
+
+
+@pytest.fixture
+def pixel_image(image, mocker, mock_property):
+    mock_property("carta.image.Image")("width", 64)
+    mock_property("carta.image.Image")("height", 48)
+    region = mocker.Mock()
+    add = mocker.patch("carta.region.RegionSet.add_rectangle", return_value=region)
+    stats = RegionStatistics._from_frontend(
+        {
+            **STATS_RESULT,
+            "values": {"NumPixels": 1, "Mean": 0.25},
+            "units": {"NumPixels": "pixel(s)", "Mean": "Jy/beam"},
+        }
+    )
+    statistics = mocker.patch.object(Image, "statistics", return_value=stats)
+    return image, add, region, statistics
+
+
+def test_pixel_value(pixel_image):
+    image, add, region, statistics = pixel_image
+    value = image.pixel_value(10, 20, polarization=Pol.I, timeout=5)
+    add.assert_called_once_with((10, 20), (1, 1))
+    statistics.assert_called_once_with(region, polarization=Pol.I, timeout=5)
+    region.delete.assert_called_once_with()
+    assert isinstance(value, PixelValue)
+    assert (value.x, value.y, value.channel, value.value, value.unit) == (10, 20, 5, 0.25, "Jy/beam")
+    assert value.to_dict()["polarization"] == "I"
+
+
+def test_pixel_value_deletes_the_region_when_it_fails(pixel_image):
+    image, _, region, statistics = pixel_image
+    statistics.side_effect = CartaJobFailed("failed")
+    with pytest.raises(CartaJobFailed):
+        image.pixel_value(1, 1)
+    region.delete.assert_called_once_with()
+
+
+def test_pixel_value_needs_one_pixel(pixel_image):
+    image, _, _, statistics = pixel_image
+    statistics.return_value = RegionStatistics._from_frontend({**STATS_RESULT, "values": {"NumPixels": 4, "Mean": 1}})
+    with pytest.raises(CartaBadResponse, match="covers 4 pixels"):
+        image.pixel_value(1, 1)
+
+
+@pytest.mark.parametrize("x,y", [(64, 0), (0, 48), (-1, 0), (1.5, 0)])
+def test_pixel_value_outside_the_image(pixel_image, x, y):
+    image, add, _, _ = pixel_image
+    with pytest.raises(CartaValidationFailed):
+        image.pixel_value(x, y)
+    add.assert_not_called()
