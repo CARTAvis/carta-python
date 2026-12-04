@@ -242,48 +242,48 @@ class BeamType(FrontendEnum, StrEnum):
     SOLID = "solid"
 
 
-# BlueprintJS colour palettes (2 and 4)
+# BlueprintJS colour palettes (2 and 4), from the version which the frontend uses, made with scripts/update_palette_colours.py
 LIGHT_THEME = {
-    "BLACK": "#10161a",
-    "BLUE": "#106ba3",
-    "COBALT": "#2458b3",
-    "DARK_GRAY": "#202b33",
+    "BLACK": "#111418",
+    "BLUE": "#215db0",
+    "CERULEAN": "#0f6894",
+    "DARK_GRAY": "#252a31",
     "FOREST": "#238c2c",
-    "GOLD": "#bf8c0a",
-    "GRAY": "#738694",
-    "GREEN": "#0d8050",
+    "GOLD": "#866103",
+    "GRAY": "#738091",
+    "GREEN": "#1c6e42",
     "INDIGO": "#634dbf",
-    "LIGHT_GRAY": "#d8e1e8",
-    "LIME": "#87a629",
-    "ORANGE": "#bf7326",
-    "RED": "#c23030",
+    "LIGHT_GRAY": "#dce0e5",
+    "LIME": "#5a701a",
+    "ORANGE": "#935610",
+    "RED": "#ac2f33",
     "ROSE": "#c22762",
-    "SEPIA": "#7d5125",
-    "TURQUOISE": "#00998c",
+    "SEPIA": "#7a542e",
+    "TURQUOISE": "#007067",
     "VERMILION": "#b83211",
-    "VIOLET": "#752f75",
+    "VIOLET": "#7c327c",
     "WHITE": "#ffffff",
 }
 
 DARK_THEME = {
-    "BLACK": "#10161a",
-    "BLUE": "#2b95d6",
-    "COBALT": "#4580e6",
-    "DARK_GRAY": "#30404d",
+    "BLACK": "#111418",
+    "BLUE": "#4c90f0",
+    "CERULEAN": "#3fa6da",
+    "DARK_GRAY": "#383e47",
     "FOREST": "#43bf4d",
-    "GOLD": "#f2b824",
-    "GRAY": "#a7b6c2",
-    "GREEN": "#15b371",
-    "INDIGO": "#9179f2",
-    "LIGHT_GRAY": "#ebf1f5",
+    "GOLD": "#f0b726",
+    "GRAY": "#abb3bf",
+    "GREEN": "#32a467",
+    "INDIGO": "#9881f3",
+    "LIGHT_GRAY": "#edeff2",
     "LIME": "#b6d94c",
-    "ORANGE": "#f29d49",
-    "RED": "#f55656",
+    "ORANGE": "#ec9a3c",
+    "RED": "#e76a6e",
     "ROSE": "#f5498b",
-    "SEPIA": "#b07b46",
-    "TURQUOISE": "#14ccbd",
-    "VERMILION": "#eb532d",
-    "VIOLET": "#a854a8",
+    "SEPIA": "#af855a",
+    "TURQUOISE": "#13c9ba",
+    "VERMILION": "#eb6847",
+    "VIOLET": "#bd6bbd",
     "WHITE": "#ffffff",
 }
 
@@ -300,11 +300,13 @@ class PaletteColor(CartaPythonEnum, StrEnum):
     rgb_dark : string
         The RGB value of this palette colour in the dark theme.
 
+    ``COBALT`` is another name of ``CERULEAN``, kept for scripts written for older versions; the frontend has no cobalt colour.
     """
 
     def __init__(self, value):
-        self.rgb_light = LIGHT_THEME[self.name]
-        self.rgb_dark = DARK_THEME[self.name]
+        name = value.removeprefix("auto-").upper()
+        self.rgb_light = LIGHT_THEME[name]
+        self.rgb_dark = DARK_THEME[name]
 
     _ignore_ = "PaletteColor c"
 
@@ -325,13 +327,16 @@ class PaletteColor(CartaPythonEnum, StrEnum):
         "TURQUOISE",
         "FOREST",
         "GOLD",
-        "COBALT",
+        "CERULEAN",
         "LIGHT_GRAY",
         "DARK_GRAY",
         "WHITE",
         "BLACK",
     ):
         PaletteColor[c] = f"auto-{c.lower()}"
+
+    # The frontend calls this colour cerulean.
+    PaletteColor["COBALT"] = "auto-cerulean"
 
 
 Overlay = _registered_enum(

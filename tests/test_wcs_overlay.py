@@ -129,6 +129,27 @@ def test_palette_to_rgb(overlay, session_get_value, theme_is_dark, expected_rgb)
     assert rgb == expected_rgb
 
 
+@pytest.mark.parametrize(
+    "color,theme_is_dark,expected_rgb",
+    [
+        (PC.BLUE, False, "#215db0"),
+        (PC.BLUE, True, "#4c90f0"),
+        (PC.CERULEAN, False, "#0f6894"),
+        (PC.CERULEAN, True, "#3fa6da"),
+    ],
+)
+def test_palette_to_rgb_uses_the_frontend_palette(overlay, session_get_value, color, theme_is_dark, expected_rgb):
+    session_get_value.side_effect = [theme_is_dark]
+    assert overlay.palette_to_rgb(color) == expected_rgb
+
+
+def test_cobalt_is_cerulean():
+    # The frontend has no cobalt colour; the old name gives cerulean.
+    assert PC.COBALT is PC.CERULEAN
+    assert PC.COBALT.value == "auto-cerulean"
+    assert PC("auto-cerulean") is PC.CERULEAN
+
+
 def test_set_view_area(overlay, session_call_action):
     with pytest.warns(DeprecationWarning, match="use session.set_view_size"):
         overlay.set_view_area(100, 200)
