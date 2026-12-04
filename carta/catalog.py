@@ -1,20 +1,36 @@
 """This module provides catalog overlays: tables of sources which are drawn as markers on an image.
 
-The catalogs of an image are reached through :obj:`carta.image.Image.catalogs`, which is an :obj:`carta.catalog.ImageCatalogs` object. :obj:`carta.catalog.ImageCatalogs.load` loads a catalog file and returns a :obj:`carta.catalog.Catalog`; :obj:`carta.catalog.Catalog.plot` draws its rows. No catalog widget is opened or changed. These classes should not be instantiated directly.
+The catalogs of an image are reached through :obj:`carta.image.Image.catalogs`, which is an :obj:`carta.catalog.ImageCatalogs` object. :obj:`carta.catalog.ImageCatalogs.load` loads a catalog file, and :obj:`carta.catalog.ImageCatalogs.query` queries SIMBAD or VizieR; both give :obj:`carta.catalog.Catalog` objects, and :obj:`carta.catalog.Catalog.plot` draws their rows. No catalog widget is opened or changed. These classes should not be instantiated directly.
 """
 
 from __future__ import annotations
 
 import posixpath
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from .jobs import ScriptingJob, _scripting_job_id, finish
+from .units import ANGLE
 from .util import CartaBadResponse, CartaValidationFailed
-from .validation import Any as AnyParameter, Boolean, Color, MapOf, NoneOr, Number, OneOf, String, validate
+from .validation import (
+    Any as AnyParameter,
+    Boolean,
+    Color,
+    IterableOf,
+    MapOf,
+    NoneOr,
+    Number,
+    OneOf,
+    PhysicalQuantity,
+    SkyCoordParameter,
+    String,
+    Union,
+    validate,
+)
 
 if TYPE_CHECKING:
+    from ._typing import PhysicalValue
     from .image import Image
     from .session import Session
 
@@ -63,6 +79,122 @@ class CatalogColumn:
     type: str
     unit: str
     description: str
+
+
+DATABASES = ("simbad", "vizier")
+"""The online catalog databases."""
+
+CENTER = Union(
+    IterableOf(Number(), min_size=2, max_size=2),
+    SkyCoordParameter(),
+    description="a pair of numbers (ICRS right ascension and declination in degrees) or an astropy SkyCoord",
+)
+"""The validator of the center of an online query."""
+
+
+def _area(center: Any, object_name: str | None, radius: PhysicalValue) -> dict[str, Any]:
+    """The area of an online query, as the scripting store of the frontend reads it."""
+    if (center is None) == (not object_name):
+        raise CartaValidationFailed("Give either the center or the object name.")
+    area: dict[str, Any] = {"radius": ANGLE.value_in_unit(radius), "radiusUnit": "deg"}
+    if area["radius"] <= 0:
+        raise CartaValidationFailed(f"The radius must be positive, not {radius}.")
+    if object_name:
+        area["objectName"] = object_name
+    elif hasattr(center, "icrs"):
+        icrs = center.icrs
+        area["center"] = {"ra": float(icrs.ra.deg), "dec": float(icrs.dec.deg)}
+    else:
+        ra, dec = center
+        area["center"] = {"ra": ra, "dec": dec}
+    return area
+
+
+def _center(result: Any) -> tuple[float, float]:
+    return result["center"]["ra"], result["center"]["dec"]
+
+
+@dataclass(frozen=True)
+class VizierTable:
+    """A VizieR table which covers an area.
+
+    Attributes
+    ----------
+    name : string
+        The name of the table, such as ``"II/246/out"``, which :obj:`carta.catalog.ImageCatalogs.query` takes.
+    id : string
+        The ID of the table in VizieR.
+    description : string
+        The description of the table.
+    coordinate_system : string
+        The coordinate system of its positions, such as ``"FK5"``.
+    """
+
+    name: str
+    id: str
+    description: str
+    coordinate_system: str
+
+
+@dataclass(frozen=True)
+class CatalogQuery:
+    """The catalogs which an online query loaded.
+
+    It is a sequence of the catalogs: ``len(query)``, ``query[0]`` and ``for catalog in query`` work.
+
+    Attributes
+    ----------
+    center : pair of floats
+        The center of the query, as ICRS right ascension and declination in degrees. For a query by object name it is the position of the object.
+    catalogs : list of :obj:`carta.catalog.Catalog`
+        One catalog for SIMBAD, or one for each VizieR table which has sources in the area. It is empty if no source was found.
+    """
+
+    center: tuple[float, float]
+    catalogs: list[Catalog]
+
+    def __len__(self) -> int:
+        """The number of catalogs."""
+        return len(self.catalogs)
+
+    def __getitem__(self, index: int) -> Catalog:
+        """The catalog with this index."""
+        return self.catalogs[index]
+
+    def __iter__(self) -> Iterator[Catalog]:
+        """Iterate over the catalogs."""
+        return iter(self.catalogs)
+
+
+def _search_vizier_tables(
+    session: Session,
+    radius: PhysicalValue,
+    center: Any,
+    object_name: str | None,
+    keywords: str | None,
+    wait: bool,
+    timeout: float | None,
+) -> list[VizierTable] | ScriptingJob:
+    settings = _area(center, object_name, radius)
+    if keywords:
+        settings["keywords"] = keywords
+    state = session.call_action("scripting.startSearchVizierTables", settings, response_expected=True)
+
+    def convert(result: Any) -> list[VizierTable]:
+        try:
+            return [
+                VizierTable(
+                    name=t["name"], id=t["id"], description=t["description"], coordinate_system=t["coordinateSystem"]
+                )
+                for t in result["tables"]
+            ]
+        except (KeyError, TypeError) as e:
+            raise CartaBadResponse(f"The frontend returned VizieR tables which cannot be read: {result!r}.") from e
+
+    job = ScriptingJob(
+        session, _scripting_job_id(state), "VizieR table search", convert_result=convert, delete_when_done=True
+    )
+    return finish(job, wait, timeout)
 
 
 def _description_reader(session: Session) -> Any:
@@ -448,5 +580,129 @@ class ImageCatalogs:
             "catalog load",
             convert_result=_description_reader(self.session),
             delete_when_done=True,
+        )
+        return finish(job, wait, timeout)
+
+    @overload
+    def query(
+        self,
+        database: str,
+        *,
+        radius: PhysicalValue,
+        center: Any = None,
+        object_name: str | None = None,
+        tables: Sequence[str] | None = None,
+        max_objects: int | None = None,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> CatalogQuery: ...
+    @overload
+    def query(
+        self,
+        database: str,
+        *,
+        radius: PhysicalValue,
+        center: Any = None,
+        object_name: str | None = None,
+        tables: Sequence[str] | None = None,
+        max_objects: int | None = None,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def query(
+        self,
+        database: str,
+        *,
+        radius: PhysicalValue,
+        center: Any = None,
+        object_name: str | None = None,
+        tables: Sequence[str] | None = None,
+        max_objects: int | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> CatalogQuery | ScriptingJob: ...
+
+    @validate(
+        OneOf(*DATABASES),
+        PhysicalQuantity(ANGLE),
+        NoneOr(CENTER),
+        NoneOr(String()),
+        NoneOr(IterableOf(String(), min_size=1)),
+        NoneOr(Number(min=1, step=1)),
+        Boolean(),
+        NoneOr(Number.POSITIVE),
+    )
+    def query(
+        self,
+        database: str,
+        *,
+        radius: PhysicalValue,
+        center: Any = None,
+        object_name: str | None = None,
+        tables: Sequence[str] | None = None,
+        max_objects: int | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> CatalogQuery | ScriptingJob:
+        """Query SIMBAD or VizieR for the sources in a circle, and load them onto this image as catalogs.
+
+        This is the query of the Online Catalog Query dialog, but the dialog and the catalog widget are not opened or changed. The browser which runs CARTA sends the query to the mirror which is chosen in the Online Catalog Query preferences, so it must be able to reach it. Draw the catalogs with :obj:`carta.catalog.Catalog.plot`.
+
+        Parameters
+        ----------
+        database : {0}
+            The database.
+        radius : {1}
+            The radius of the circle, in degrees, or as a string with a unit such as ``"3arcmin"``, or an astropy quantity.
+        center : {2}
+            The center of the circle. VizieR reads it as J2000.
+        object_name : {3}
+            The name of an object whose position SIMBAD knows, such as ``"M17"``, as the center instead of *center*.
+        tables : {4}
+            The VizieR tables to read, such as ``["II/246/out"]``. :obj:`carta.session.Session.search_vizier_tables` finds them. VizieR only, and needed for it.
+        max_objects : {5}
+            The largest number of sources of each catalog. The default is 1000.
+        wait : {6}
+            Whether to wait for the catalogs. The default is ``True``.
+        timeout : {7}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.catalog.CatalogQuery` or :obj:`carta.jobs.ScriptingJob`
+            The center and the catalogs if *wait* is ``True``, otherwise the job. Cancelling the job stops waiting, and closes the catalogs which arrive later.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If neither or both of *center* and *object_name* are given, or if *tables* is missing for VizieR or given for SIMBAD.
+        CartaJobFailed
+            If the query fails. The exception's ``code`` is ``"not_found"`` if SIMBAD does not know the object, ``"offline"`` if the browser is offline, and ``"request_failed"`` if the mirror cannot be reached; then choose another mirror in the preferences.
+        CartaJobTimeout
+            If the catalogs are not loaded after *timeout* seconds.
+        """
+        if (database == "vizier") != (tables is not None):
+            raise CartaValidationFailed("Give the tables for VizieR, and no tables for SIMBAD.")
+        settings: dict[str, Any] = {"database": database, **_area(center, object_name, radius)}
+        if tables is not None:
+            settings["tables"] = list(tables)
+        if max_objects is not None:
+            settings["maxObjects"] = max_objects
+        state = self.session.call_action(
+            "scripting.startQueryCatalog", self.image.image_id, settings, response_expected=True
+        )
+        read = _description_reader(self.session)
+
+        def convert(result: Any) -> CatalogQuery:
+            try:
+                return CatalogQuery(center=_center(result), catalogs=[read(c) for c in result["catalogs"]])
+            except (KeyError, TypeError) as e:
+                raise CartaBadResponse(
+                    f"The frontend returned a catalog query which cannot be read: {result!r}."
+                ) from e
+
+        job = ScriptingJob(
+            self.session, _scripting_job_id(state), "catalog query", convert_result=convert, delete_when_done=True
         )
         return finish(job, wait, timeout)

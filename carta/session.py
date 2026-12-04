@@ -85,8 +85,9 @@ from .version import (
 from .wcs_overlay import SessionWCSOverlay
 from .alerts import Alert
 from .lines import LineList, _search
+from .catalog import CENTER, VizierTable, _search_vizier_tables
 from .profiles import CONTINUA, FIT_FUNCTIONS, SMOOTHING_METHODS, Line, ProfileFit, _fit, _fit_settings, _smooth
-from .units import FREQUENCY
+from .units import ANGLE, FREQUENCY
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .workspace import WorkspaceInfo, WorkspaceIssue, WorkspaceLoadResult, _issues
 from .export import ExportResult, _check_output_directory, pixels_from_cm, png_size, png_with_dpi
@@ -1766,6 +1767,90 @@ class Session:
 
         """
         self.call_action("activeFrame.setCursorPosition", Pt(x, y))
+
+    # CATALOGS
+
+    @overload
+    def search_vizier_tables(
+        self,
+        *,
+        radius: PhysicalValue,
+        center: Any = None,
+        object_name: str | None = None,
+        keywords: str | None = None,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> list[VizierTable]: ...
+    @overload
+    def search_vizier_tables(
+        self,
+        *,
+        radius: PhysicalValue,
+        center: Any = None,
+        object_name: str | None = None,
+        keywords: str | None = None,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def search_vizier_tables(
+        self,
+        *,
+        radius: PhysicalValue,
+        center: Any = None,
+        object_name: str | None = None,
+        keywords: str | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> list[VizierTable] | ScriptingJob: ...
+
+    @validate(
+        PhysicalQuantity(ANGLE), NoneOr(CENTER), NoneOr(String()), NoneOr(String()), Boolean(), NoneOr(Number.POSITIVE)
+    )
+    def search_vizier_tables(
+        self,
+        *,
+        radius: PhysicalValue,
+        center: Any = None,
+        object_name: str | None = None,
+        keywords: str | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> list[VizierTable] | ScriptingJob:
+        """Find the VizieR tables which have sources in a circle, as the table search of the Online Catalog Query dialog does.
+
+        The dialog is not opened or changed. Pass the names of the tables to :obj:`carta.catalog.ImageCatalogs.query` to load their sources.
+
+        Parameters
+        ----------
+        radius : {0}
+            The radius of the circle, in degrees, or as a string with a unit such as ``"3arcmin"``, or an astropy quantity.
+        center : {1}
+            The center of the circle, in J2000.
+        object_name : {2}
+            The name of an object whose position SIMBAD knows, such as ``"M17"``, as the center instead of *center*.
+        keywords : {3}
+            Words which the tables must match, such as ``"2MASS"``.
+        wait : {4}
+            Whether to wait for the tables. The default is ``True``.
+        timeout : {5}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        list of :obj:`carta.catalog.VizierTable` or :obj:`carta.jobs.ScriptingJob`
+            The tables if *wait* is ``True``, otherwise the job.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If neither or both of *center* and *object_name* are given.
+        CartaJobFailed
+            If the search fails, with the codes of :obj:`carta.catalog.ImageCatalogs.query`.
+        CartaJobTimeout
+            If the tables are not found after *timeout* seconds.
+        """
+        return _search_vizier_tables(self, radius, center, object_name, keywords, wait, timeout)
 
     # PROFILE SMOOTHING AND FITTING
 

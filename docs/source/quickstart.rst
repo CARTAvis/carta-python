@@ -810,6 +810,18 @@ Catalog overlays
     session.export_png("sources.png")
     catalog.remove()
 
+``image.catalogs.query`` queries SIMBAD or VizieR for the sources in a circle, as the Online Catalog Query dialog does, and loads them as catalogs. The browser which runs CARTA sends the query to the mirror chosen in the Online Catalog Query preferences.
+
+.. code-block:: python
+
+    [simbad] = image.catalogs.query("simbad", object_name="M17", radius="3arcmin")
+    simbad.plot("ra", "dec", filters={"otype": "*"})
+
+    tables = session.search_vizier_tables(object_name="M17", radius="3arcmin", keywords="2MASS")
+    print([(table.name, table.description) for table in tables])
+    for catalog in image.catalogs.query("vizier", center=(275.2, -16.17), radius="3arcmin", tables=["II/246/out"]):
+        catalog.plot("RAJ2000", "DEJ2000")
+
 Saving image files
 ------------------
 

@@ -1,6 +1,6 @@
 import pytest
 
-from carta.catalog import Catalog, CatalogColumn, ImageCatalogs
+from carta.catalog import Catalog, CatalogColumn, ImageCatalogs, VizierTable
 from carta.jobs import ScriptingJob
 from carta.util import CartaBadResponse, CartaValidationFailed
 
@@ -146,3 +146,83 @@ def test_set_style_invalid(catalog, session_call_action, kwargs):
 def test_remove(catalog, session_call_action):
     catalog.remove()
     assert session_call_action.call_args.args == ("scripting.removeCatalog", 2)
+
+
+# ONLINE QUERIES
+
+
+def test_query_simbad_by_name(image, session_call_action, no_sleep):
+    result = {"center": {"ra": 275.2, "dec": -16.2}, "catalogs": [DESCRIPTION]}
+    session_call_action.side_effect = [{"id": 7, "status": "running"}, done(result), None]
+    query = image.catalogs.query("simbad", object_name="M17", radius="3arcmin", max_objects=20)
+    assert session_call_action.call_args_list[0].args == (
+        "scripting.startQueryCatalog",
+        0,
+        {"database": "simbad", "radius": 0.05, "radiusUnit": "deg", "objectName": "M17", "maxObjects": 20},
+    )
+    assert query.center == (275.2, -16.2) and len(query) == 1 and query[0] == Catalog(image.session, 2)
+    assert list(query) == query.catalogs
+
+
+def test_query_vizier_at_a_center(image, session_call_action):
+    session_call_action.return_value = {"id": 7, "status": "running"}
+    image.catalogs.query("vizier", center=(270, -22), radius=0.1, tables=["II/246/out"], wait=False)
+    assert session_call_action.call_args.args[2] == {
+        "database": "vizier",
+        "radius": 0.1,
+        "radiusUnit": "deg",
+        "center": {"ra": 270, "dec": -22},
+        "tables": ["II/246/out"],
+    }
+
+
+def test_query_at_a_skycoord(image, session_call_action):
+    from astropy.coordinates import SkyCoord
+
+    session_call_action.return_value = {"id": 7, "status": "running"}
+    image.catalogs.query("simbad", center=SkyCoord(0, 0, unit="deg", frame="galactic"), radius="1arcmin", wait=False)
+    center = session_call_action.call_args.args[2]["center"]
+    assert center["ra"] == pytest.approx(266.405, abs=1e-3) and center["dec"] == pytest.approx(-28.936, abs=1e-3)
+
+
+@pytest.mark.parametrize(
+    "database, kwargs, message",
+    [
+        ("simbad", {"radius": 1}, "either the center or the object name"),
+        ("simbad", {"radius": 1, "center": (1, 2), "object_name": "M17"}, "either the center or the object name"),
+        ("simbad", {"radius": 0, "object_name": "M17"}, "positive"),
+        ("simbad", {"radius": 1, "object_name": "M17", "tables": ["I/1"]}, "no tables for SIMBAD"),
+        ("vizier", {"radius": 1, "object_name": "M17"}, "tables for VizieR"),
+        ("ned", {"radius": 1, "object_name": "M17"}, "ned"),
+        ("simbad", {"radius": 1, "center": (1, 2, 3)}, "pair of numbers"),
+        ("simbad", {"radius": 1, "object_name": "M17", "max_objects": 0}, "0"),
+    ],
+)
+def test_query_invalid(image, session_call_action, database, kwargs, message):
+    with pytest.raises(CartaValidationFailed, match=message):
+        image.catalogs.query(database, **kwargs)
+    session_call_action.assert_not_called()
+
+
+def test_query_result_that_cannot_be_read(image, session_call_action, no_sleep):
+    session_call_action.side_effect = [{"id": 7, "status": "running"}, done({"catalogs": []}), None]
+    with pytest.raises(CartaBadResponse):
+        image.catalogs.query("simbad", object_name="M17", radius=1)
+
+
+def test_search_vizier_tables(session, session_call_action, no_sleep):
+    tables = {
+        "center": {"ra": 1, "dec": 2},
+        "tables": [{"name": "II/246/out", "id": "II/246", "description": "2MASS", "coordinateSystem": "FK5"}],
+    }
+    session_call_action.side_effect = [{"id": 7, "status": "running"}, done(tables), None]
+    assert session.search_vizier_tables(center=(1, 2), radius="2arcmin", keywords="2MASS") == [
+        VizierTable("II/246/out", "II/246", "2MASS", "FK5")
+    ]
+    assert session_call_action.call_args_list[0].args == (
+        "scripting.startSearchVizierTables",
+        {"radius": pytest.approx(2 / 60), "radiusUnit": "deg", "center": {"ra": 1, "dec": 2}, "keywords": "2MASS"},
+    )
+    session_call_action.side_effect = [{"id": 7, "status": "running"}, done({"tables": [{}]}), None]
+    with pytest.raises(CartaBadResponse):
+        session.search_vizier_tables(object_name="M17", radius=1)
