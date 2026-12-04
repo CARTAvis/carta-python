@@ -454,6 +454,12 @@ def test_numbers_format(overlay, component_get_value, mocker):
     assert isinstance(y, NF)
 
 
+def test_numbers_format_without_wcs(overlay, component_get_value):
+    numbers_get_value = component_get_value(O.NUMBERS)
+    numbers_get_value.side_effect = [None, None]
+    assert overlay.numbers.format == (None, None)
+
+
 def test_numbers_set_precision(mocker, overlay, component_call_action):
     numbers_call_action = component_call_action(O.NUMBERS)
     overlay.numbers.set_precision(3)

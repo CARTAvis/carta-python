@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import builtins
 from collections.abc import Collection, Mapping
-from typing import Any, TYPE_CHECKING
+from typing import Any, Literal, TYPE_CHECKING, overload
 
 import posixpath
 import math
@@ -276,6 +276,13 @@ class RegionSet(BasePathMixin):
         if all(_is_number_pair(p) for p in points):
             return points
         return self.image.from_angular_size_points(points)
+
+    @overload
+    def add_point(self, center: CoordinatePointValue, annotation: Literal[True], name: str = "") -> PointAnnotation: ...
+    @overload
+    def add_point(self, center: CoordinatePointValue, annotation: Literal[False] = False, name: str = "") -> Region: ...
+    @overload
+    def add_point(self, center: CoordinatePointValue, annotation: bool = False, name: str = "") -> Region: ...
 
     @validate(Point.CoordinatePoint(), Boolean(), String())
     def add_point(self, center: CoordinatePointValue, annotation: bool = False, name: str = "") -> Region:
