@@ -109,7 +109,7 @@ def own_session(live_data, tmp_path_factory):
 
     The frontend can keep counting an image tile as on its way after the image is closed, for example after spectrally
     matched images change their channels, and then every later export of the session waits for that tile until it
-    times out (see CARTAvis/carta-frontend#3086). Its backend uses the first free port, because the shared backend
+    times out (CARTAvis/carta-frontend#3125, fixed by CARTAvis/carta-frontend#2863). Its backend uses the first free port, because the shared backend
     still runs.
     """
     session = _start_session(live_data, tmp_path_factory.mktemp("carta-live-home"), port=None)

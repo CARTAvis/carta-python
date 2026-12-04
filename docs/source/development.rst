@@ -57,7 +57,8 @@ The live tests share one backend and one browser, and each test starts with no
 open images. A test which changes other state, such as color blendings, the
 viewer grid or the preferences, must restore it. The export tests start their
 own backend and browser, because the frontend can wait for an image tile which
-never arrives after earlier tests, and then every export times out. The channel
+never arrives after earlier tests, and then every export times out
+(CARTAvis/carta-frontend#3125). The channel
 map tests are skipped until the backend no longer hangs after a channel map
 (CARTAvis/carta-backend#1613 and CARTAvis/carta-frontend#2863).
 
