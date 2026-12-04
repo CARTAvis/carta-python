@@ -730,6 +730,21 @@ Statistics, spectra and histograms
 
 The statistics are computed for the channel which the image shows; move it to another channel with ``image.set_channel`` first. The rms of the whole image includes the emission, so measure the noise in a region without emission. ``image.pixel_value`` reads one pixel through a temporary region, so it is meant for a few pixels; read the file with astropy for more. The statistics do not include the positions of the minimum and maximum, which the GUI shows, and a spectral profile needs a point, rectangle, ellipse or polygon region.
 
+PV previews
+-----------
+
+``image.pv.preview`` shows a PV preview along a line, as the Preview button of the PV generator does: a fast PV image in a floating viewer, which follows the line when it moves. Use it to choose a cut, then make the PV image with ``image.pv.generate``.
+
+.. code-block:: python
+
+    line = cube.regions.add_line((100, 128), (156, 128))
+    with cube.pv.preview(line, xy_rebin=2) as preview:  # stopped when the block ends
+        print(preview.size)
+        line.set_endpoints(end=(156, 140))
+        preview.wait_for_update()
+        session.screenshot("preview.png", whole_window=True)  # the viewer is a floating window
+    pv = cube.pv.generate(line)
+
 Smoothing and fitting spectra
 -----------------------------
 

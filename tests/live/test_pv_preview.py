@@ -1,0 +1,66 @@
+"""Live tests of PV previews along a line of ``cube.fits``."""
+
+import pytest
+
+from carta.generation import PvPreview
+from carta.util import CartaActionFailed
+from tests.live import data
+
+pytestmark = pytest.mark.live
+
+
+def test_preview_follows_the_line(session):
+    cube = session.open_image("cube.fits")
+    line = cube.regions.add_line((10, 24), (50, 24))
+    with cube.pv.preview(line) as preview:
+        assert isinstance(preview, PvPreview) and cube.pv.previews() == [preview]
+        assert preview.is_running
+        width, height = preview.size
+        assert height == data.CHANNELS and width == pytest.approx(41, abs=1)
+        assert session.active_view.image_id == cube.image_id
+        assert len(session.images()) == 1  # the preview is not an image of the session
+        line.set_endpoints(end=(30, 24))
+        preview.wait_for_update(timeout=30)
+        session.screenshot(whole_window=True)  # waits until the preview is drawn
+        assert preview.size[0] == pytest.approx(21, abs=1)
+    assert not preview.is_running and cube.pv.previews() == []
+
+
+def test_preview_settings(session):
+    cube = session.open_image("cube.fits")
+    line = cube.regions.add_line((10, 24), (50, 24))
+    box = cube.regions.add_rectangle((32, 24), (60, 40))
+    preview = cube.pv.preview(line, channels=(2, 9), reverse=True, xy_rebin=2, region=box)
+    try:
+        width, height = preview.size
+        assert width == 8 and height == pytest.approx(20, abs=1)
+        settings = preview.describe()["settings"]
+        assert settings["xyRebin"] == 2 and settings["previewRegionId"] == box.region_id and settings["reverse"]
+    finally:
+        preview.stop()
+    with pytest.raises(CartaActionFailed, match="unknown_preview"):
+        preview.describe()
+
+
+def test_two_previews_of_one_image(session):
+    cube = session.open_image("cube.fits")
+    first = cube.regions.add_line((10, 24), (50, 24))
+    second = cube.regions.add_line((32, 5), (32, 40))
+    with cube.pv.preview(first) as a, cube.pv.preview(second) as b:
+        assert cube.pv.previews() == [a, b]
+        assert a.size[0] == pytest.approx(41, abs=1) and b.size[0] == pytest.approx(36, abs=1)
+        a.stop()
+        assert b.is_running and cube.pv.previews() == [b]
+    with pytest.raises(CartaActionFailed, match="image_busy"):
+        cube.pv.preview(first, wait=False)
+        cube.pv.preview(second, wait=False)
+    for preview in cube.pv.previews():
+        preview.stop()
+
+
+def test_cancel_a_preview(session):
+    cube = session.open_image("cube.fits")
+    line = cube.regions.add_line((10, 24), (50, 24))
+    job = cube.pv.preview(line, wait=False)
+    job.cancel()
+    assert cube.pv.previews() == []

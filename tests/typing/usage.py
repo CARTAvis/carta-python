@@ -13,6 +13,7 @@ from carta.jobs import Job, ScriptingJob
 from carta.fitting import FittedGaussian, Gaussian, ImageFit
 from carta.lines import LineList
 from carta.catalog import Catalog, CatalogColumn, CatalogQuery, VizierTable
+from carta.generation import PvPreview
 from carta.profiles import FittedLine, Line, ProfileFit
 from carta.results import RegionStatistics, SpectralProfile
 from carta.token import BackendToken
@@ -183,6 +184,11 @@ assert_type(image.catalogs.load("sources.vot", wait=False), ScriptingJob)
 assert_type(catalog.plot("RA", "DEC", filters={"Jmag": "<12"}), Catalog)
 assert_type(catalog.columns[0], CatalogColumn)
 assert_type(image.catalogs.list(), list[Catalog])
+line = image.regions.add_line((10, 10), (20, 20))
+assert_type(image.pv.preview(line, xy_rebin=2), PvPreview)
+assert_type(image.pv.preview(line, wait=False), ScriptingJob)
+assert_type(image.pv.previews(), list[PvPreview])
+assert_type(image.pv.preview(line).size, tuple[int, int] | None)
 assert_type(image.catalogs.query("simbad", object_name="M17", radius="3arcmin"), CatalogQuery)
 assert_type(image.catalogs.query("vizier", center=(1, 2), radius=0.1, tables=["II/246/out"], wait=False), ScriptingJob)
 assert_type(session.search_vizier_tables(object_name="M17", radius="3arcmin")[0], VizierTable)
