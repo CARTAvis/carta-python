@@ -1,0 +1,244 @@
+import math
+
+import numpy as np
+import pytest
+
+from carta.constants import Polarization as Pol, Statistic as S
+from carta.image import Image
+from carta.jobs import ScriptingJob
+from carta.region import Region
+from carta.results import RegionStatistics, SpectralProfile, _astropy_unit
+from carta.session import Session
+from carta.util import CartaBadResponse, CartaJobFailed, CartaValidationFailed
+
+# FIXTURES
+
+
+@pytest.fixture
+def session_call_action(session, mock_call_action):
+    return mock_call_action(session)
+
+
+@pytest.fixture
+def region(image):
+    return Region(image.regions, 3)
+
+
+@pytest.fixture
+def no_sleep(mocker):
+    mocker.patch("carta.jobs.time.sleep")
+
+
+STATS_RESULT = {
+    "fileId": 0,
+    "regionId": 3,
+    "channel": 5,
+    "stokes": "I",
+    "values": {"NumPixels": 100, "NanCount": 0, "Mean": 0.5, "RMS": 0.01, "Sigma": None, "NewStat": 2},
+    "units": {
+        "NumPixels": "pixel(s)",
+        "NanCount": "pixel(s)",
+        "Mean": "Jy/beam",
+        "RMS": "Jy/beam",
+        "Sigma": "Jy/beam",
+        "NewStat": "",
+    },
+}
+
+PROFILE_RESULT = {
+    "fileId": 0,
+    "regionId": 3,
+    "statistic": "Mean",
+    "stokes": "Ptotal",
+    "channels": [0, 1, 2],
+    "x": [230.1, 230.2, None],
+    "xUnit": "GHz",
+    "xType": "FREQ",
+    "xSystem": "LSRK",
+    "y": [1.0, None, 3.0],
+    "yUnit": "Jy/beam",
+}
+
+
+def done(result):
+    return {"id": 7, "status": "done", "progress": 1, "error": None, "code": None, "result": result}
+
+
+# STATISTICS
+
+
+def test_statistics_of_the_whole_image(image, session_call_action, no_sleep):
+    session_call_action.side_effect = [{"id": 7, "status": "running"}, done({**STATS_RESULT, "regionId": -1}), None]
+    stats = image.statistics()
+    assert session_call_action.call_args_list[0].args == ("scripting.startRegionStatistics", 0, -1, {})
+    assert session_call_action.call_args_list[1].args == ("scripting.getJob", 7)
+    # The job is removed from the frontend once its result is read.
+    assert session_call_action.call_args_list[2].args == ("scripting.deleteJob", 7)
+    assert isinstance(stats, RegionStatistics)
+    assert stats.region_id is None
+    assert stats.channel == 5
+    assert stats.polarization is Pol.I
+    assert stats[S.MEAN] == 0.5 and stats["RMS"] == 0.01
+    assert stats[S.SIGMA] is None
+    assert stats.units[S.MEAN] == "Jy/beam"
+    # A statistic which this version does not know is kept by its name.
+    assert stats["NewStat"] == 2
+
+
+def test_statistics_of_a_region_and_polarization(image, region, session_call_action):
+    session_call_action.return_value = {"id": 7, "status": "running"}
+    job = image.statistics(region, polarization=Pol.PTOTAL, wait=False)
+    assert session_call_action.call_args.args == ("scripting.startRegionStatistics", 0, 3, {"stokes": "Ptotal"})
+    assert isinstance(job, ScriptingJob)
+    assert job.job_id == 7
+
+
+def test_region_statistics(region, session_call_action):
+    session_call_action.return_value = {"id": 7, "status": "running"}
+    region.statistics(polarization=Pol.Q, wait=False)
+    assert session_call_action.call_args.args == ("scripting.startRegionStatistics", 0, 3, {"stokes": "Q"})
+
+
+def test_statistics_needs_region_of_same_session(image, session_call_action):
+    other = Region(Image(Session(0, None), 0).regions, 3)
+    with pytest.raises(CartaValidationFailed, match="another session"):
+        image.statistics(other)
+    session_call_action.assert_not_called()
+
+
+@pytest.mark.parametrize("kwargs", [{"polarization": 99}, {"timeout": 0}, {"wait": "yes"}])
+def test_statistics_invalid(image, session_call_action, kwargs):
+    with pytest.raises(CartaValidationFailed):
+        image.statistics(**kwargs)
+    session_call_action.assert_not_called()
+
+
+def test_statistics_job_failure_has_the_code(image, session_call_action, no_sleep):
+    failed = {
+        "id": 7,
+        "status": "failed",
+        "progress": 0,
+        "error": "the channel of the image changed",
+        "code": "channel_changed",
+        "result": None,
+    }
+    session_call_action.side_effect = [{"id": 7, "status": "running"}, failed]
+    with pytest.raises(CartaJobFailed) as e:
+        image.statistics()
+    assert e.value.code == "channel_changed"
+    assert e.value.frontend_message == "the channel of the image changed"
+
+
+def test_statistics_result_that_cannot_be_read(image, session_call_action, no_sleep):
+    session_call_action.side_effect = [{"id": 7, "status": "running"}, done({"fileId": 0})]
+    with pytest.raises(CartaBadResponse, match="statistics result which cannot be read"):
+        image.statistics()
+    # A result which cannot be read is not removed, so that it can be read again.
+    assert all(c.args[0] != "scripting.deleteJob" for c in session_call_action.call_args_list)
+
+
+def test_statistics_unknown_polarization():
+    with pytest.raises(CartaBadResponse, match="unknown polarization"):
+        RegionStatistics._from_frontend({**STATS_RESULT, "stokes": "W"})
+
+
+def test_statistics_to_dict_and_astropy():
+    stats = RegionStatistics._from_frontend(STATS_RESULT)
+    plain = stats.to_dict()
+    assert plain["polarization"] == "I"
+    assert plain["values"]["Mean"] == 0.5
+    quantities = stats.to_astropy()
+    assert quantities[S.MEAN].unit.to_string() == "Jy / beam"
+    assert quantities[S.NUM_PIXELS].unit.to_string() == "pix"
+    assert math.isnan(quantities[S.SIGMA].value)
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [("", ""), ("pixel(s)", "pix"), ("%", "%"), ("(Jy/beam)^2", "Jy2 / beam2"), ("degree", "deg"), ("km/s", "km / s")],
+)
+def test_astropy_unit(text, expected):
+    assert _astropy_unit(text).to_string() == expected
+
+
+# SPECTRAL PROFILES
+
+
+def test_spectral_profile(image, region, session_call_action, no_sleep):
+    session_call_action.side_effect = [{"id": 8, "status": "running"}, done(PROFILE_RESULT), None]
+    profile = image.spectral_profile(region, S.MEAN, polarization=Pol.PTOTAL)
+    assert session_call_action.call_args_list[0].args == (
+        "scripting.startSpectralProfile",
+        0,
+        3,
+        {"statistic": "Mean", "stokes": "Ptotal"},
+    )
+    assert session_call_action.call_args_list[2].args == ("scripting.deleteJob", 8)
+    assert isinstance(profile, SpectralProfile)
+    assert len(profile) == 3
+    assert profile.statistic is S.MEAN
+    assert profile.polarization is Pol.PTOTAL
+    assert isinstance(profile.y, np.ndarray)
+    assert list(profile.channels) == [0, 1, 2]
+    assert np.isnan(profile.y[1]) and np.isnan(profile.x[2])
+    assert (profile.x_unit, profile.x_type, profile.x_system, profile.y_unit) == ("GHz", "FREQ", "LSRK", "Jy/beam")
+
+
+def test_spectral_profile_defaults(region, session_call_action):
+    session_call_action.return_value = {"id": 8, "status": "running"}
+    job = region.spectral_profile(wait=False)
+    assert session_call_action.call_args.args == ("scripting.startSpectralProfile", 0, 3, {})
+    assert isinstance(job, ScriptingJob)
+
+
+def test_spectral_profile_needs_a_region(image, session_call_action):
+    with pytest.raises(CartaValidationFailed):
+        image.spectral_profile(None)
+    session_call_action.assert_not_called()
+
+
+def test_spectral_profile_refuses_nan_count(image, region, session_call_action):
+    with pytest.raises(CartaValidationFailed):
+        image.spectral_profile(region, S.NAN_COUNT)
+    session_call_action.assert_not_called()
+
+
+def test_spectral_profile_without_numpy(mocker):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def no_numpy(name, *args, **kwargs):
+        if name == "numpy":
+            raise ImportError
+        return real_import(name, *args, **kwargs)
+
+    mocker.patch("builtins.__import__", side_effect=no_numpy)
+    profile = SpectralProfile._from_frontend(PROFILE_RESULT)
+    assert profile.y == [1.0, None, 3.0]
+    assert profile.channels == [0, 1, 2]
+
+
+def test_spectral_profile_to_dict_and_astropy():
+    profile = SpectralProfile._from_frontend(PROFILE_RESULT)
+    plain = profile.to_dict()
+    assert plain["y"] == [1.0, None, 3.0]
+    assert plain["x"] == [230.1, 230.2, None]
+    assert plain["statistic"] == "Mean" and plain["polarization"] == "PTOTAL"
+    table = profile.to_astropy()
+    assert table.colnames == ["channel", "x", "y"]
+    assert table["x"].unit.to_string() == "GHz"
+    assert table["y"].unit.to_string() == "Jy / beam"
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {k: v for k, v in PROFILE_RESULT.items() if k != "y"},
+        {**PROFILE_RESULT, "y": [1.0]},
+        ["not", "a", "dict"],
+    ],
+)
+def test_spectral_profile_that_cannot_be_read(result):
+    with pytest.raises(CartaBadResponse, match="spectral profile which cannot be read"):
+        SpectralProfile._from_frontend(result)

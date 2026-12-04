@@ -61,7 +61,10 @@ if TYPE_CHECKING:
         SizePointValue,
         WorldPointValue,
     )
+    from .constants import Polarization, Statistic
     from .image import Image
+    from .jobs import ScriptingJob
+    from .results import RegionStatistics, SpectralProfile
     from .units import WorldValue
 
 
@@ -1008,6 +1011,84 @@ class Region(BasePathMixin):
     def delete(self) -> None:
         """Delete this region."""
         self.region_set.call_action("deleteRegion", self._region)
+
+    # ANALYSIS
+
+    @overload
+    def statistics(
+        self, *, polarization: Polarization | None = None, wait: Literal[True] = True, timeout: float | None = None
+    ) -> RegionStatistics: ...
+    @overload
+    def statistics(
+        self, *, polarization: Polarization | None = None, wait: Literal[False], timeout: float | None = None
+    ) -> ScriptingJob: ...
+    @overload
+    def statistics(
+        self, *, polarization: Polarization | None = None, wait: bool = True, timeout: float | None = None
+    ) -> RegionStatistics | ScriptingJob: ...
+
+    def statistics(
+        self, *, polarization: Polarization | None = None, wait: bool = True, timeout: float | None = None
+    ) -> RegionStatistics | ScriptingJob:
+        """Compute the statistics of this region in the channel which its image shows.
+
+        This is :obj:`carta.image.Image.statistics` of the image of this region set, with this region. See it for the parameters and the exceptions.
+
+        Returns
+        -------
+        :obj:`carta.results.RegionStatistics` or :obj:`carta.jobs.ScriptingJob`
+            The statistics if *wait* is ``True``, otherwise the job.
+        """
+        return self.region_set.image.statistics(self, polarization=polarization, wait=wait, timeout=timeout)
+
+    @overload
+    def spectral_profile(
+        self,
+        statistic: Statistic | None = None,
+        *,
+        polarization: Polarization | None = None,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> SpectralProfile: ...
+    @overload
+    def spectral_profile(
+        self,
+        statistic: Statistic | None = None,
+        *,
+        polarization: Polarization | None = None,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def spectral_profile(
+        self,
+        statistic: Statistic | None = None,
+        *,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> SpectralProfile | ScriptingJob: ...
+
+    def spectral_profile(
+        self,
+        statistic: Statistic | None = None,
+        *,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> SpectralProfile | ScriptingJob:
+        """Compute the spectral profile of this region.
+
+        This is :obj:`carta.image.Image.spectral_profile` of the image of this region set, with this region. See it for the parameters and the exceptions.
+
+        Returns
+        -------
+        :obj:`carta.results.SpectralProfile` or :obj:`carta.jobs.ScriptingJob`
+            The profile if *wait* is ``True``, otherwise the job.
+        """
+        return self.region_set.image.spectral_profile(
+            self, statistic, polarization=polarization, wait=wait, timeout=timeout
+        )
 
 
 class HasSizeMixin:

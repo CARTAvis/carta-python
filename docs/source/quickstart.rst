@@ -695,6 +695,32 @@ The channel map shows channels of the first visible image in a grid. ``session.c
     session.export_png("channel_map.png")
     cm.disable()
 
+Statistics and spectra
+----------------------
+
+``image.statistics`` returns the statistics of a region, or of the whole image, in the channel which the image shows, and ``image.spectral_profile`` returns the spectral profile of a region. CARTA computes them in the backend; no widget needs to be open. Both wait for the result by default; with ``wait=False`` they return a job (see :obj:`carta.jobs.Job`).
+
+.. code-block:: python
+
+    from carta.constants import SpectralType, SpectralUnit, Statistic
+
+    cube = session.open_image("data/fits/cube.fits")
+
+    # the noise in a region without emission, for contours at 3, 5 and 10 sigma
+    noise = cube.regions.add_rectangle((20, 20), (30, 30))
+    rms = noise.statistics()[Statistic.RMS]
+    cube.contours.configure(levels=[3 * rms, 5 * rms, 10 * rms])
+    cube.contours.apply()
+
+    # the integrated spectrum of the source, in velocity
+    cube.set_spectral_coordinate(SpectralType.VRAD, SpectralUnit.KMS)
+    source = cube.regions.add_ellipse((128, 128), (20, 20))
+    spectrum = source.spectral_profile(Statistic.SUM)
+    print(spectrum.x_unit, spectrum.y_unit)
+    table = spectrum.to_astropy()  # an astropy QTable with channel, x and y
+
+The statistics are computed for the channel which the image shows; move it to another channel with ``image.set_channel`` first. The rms of the whole image includes the emission, so measure the noise in a region without emission. The statistics do not include the positions of the minimum and maximum, which the GUI shows, and a spectral profile needs a point, rectangle, ellipse or polygon region.
+
 Saving or displaying an image
 -----------------------------
 
