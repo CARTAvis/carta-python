@@ -81,7 +81,7 @@ if TYPE_CHECKING:
     from astropy.coordinates import SkyCoord
     from astropy.units import Quantity
 
-    from ._typing import AngleValue, PhysicalValue, WorldCoordinateValue, WorldPointValue
+    from ._typing import AngleValue, CoordinateValue, PhysicalValue, WorldPointValue
     from .export import ExportResult
     from .scale_bar import ScaleBar
     from .session import Session
@@ -663,8 +663,8 @@ class Image(View, BasePathMixin):
     def set_offset_coordinates(
         self,
         enabled: bool = True,
-        x: WorldCoordinateValue | SkyCoord | None = None,
-        y: WorldCoordinateValue | None = None,
+        x: CoordinateValue | SkyCoord | None = None,
+        y: CoordinateValue | None = None,
     ) -> None:
         """Show offsets from a center on the axes, such as arcseconds from a source, or show world coordinates again.
 
@@ -1504,7 +1504,7 @@ class Image(View, BasePathMixin):
         return converted_points
 
     @validate(IterableOf(Point.NumericPoint()))
-    def to_angular_size_points(self, points: Collection[tuple[float, float]]) -> list[tuple[str, str]]:
+    def to_angular_size_points(self, points: Collection[tuple[float, float]]) -> list[tuple[float, float]]:
         """Convert pixel size points to angular size points.
 
         The points must be numeric.
@@ -1512,12 +1512,12 @@ class Image(View, BasePathMixin):
         Parameters
         ----------
         points : {0}
-            Points with numeric values which are valid image coordinates.
+            Points with numeric values which are sizes in pixels.
 
         Returns
         -------
-        iterable of angular size points
-            Points with string values which are angular sizes.
+        list of tuples of two floats
+            The sizes in arcseconds.
         """
         converted_points = []
         for p in points:

@@ -46,8 +46,8 @@ Type annotations
 ----------------
 
 The package has a ``py.typed`` marker, so type checkers read its annotations.
-``Session``, ``View``, ``Image`` and the WCS overlay objects are annotated;
-the other modules are not yet (#216). When you annotate a module:
+``Session``, ``View`` and ``Image`` and the constructors of the WCS overlay
+objects are annotated; the other modules are not yet (#216). When you annotate a module:
 
 * Start it with ``from __future__ import annotations``, and import types
   which only the annotations need in an ``if TYPE_CHECKING:`` block, so that
@@ -59,7 +59,8 @@ the other modules are not yet (#216). When you annotate a module:
 * A parameter validated with ``IterableOf`` is a ``Collection``, because
   iterators are refused, or a ``Sequence`` if the method indexes it.
 * A parameter which takes several kinds of values, such as a world
-  coordinate, uses a type alias from ``carta/_typing.py``.
+  coordinate, uses a type alias from ``carta/_typing.py``. Describe a new
+  alias in the "Type aliases" section of ``docs/source/carta.rst``.
 * A decorator must keep the signature of the function which it decorates, as
   ``validate``, ``cached`` and ``deprecated`` do, so that editors still show
   the parameters.
@@ -68,6 +69,10 @@ the other modules are not yet (#216). When you annotate a module:
 
 The docstrings still describe the types, in more detail than the
 annotations. The documentation shows the annotations in the signatures.
+
+The annotations are only read by type checkers and editors. Many of them name
+types which are imported only for type checkers, so ``typing.get_type_hints``
+raises ``NameError`` for them at run time.
 
 Exceptions
 ----------

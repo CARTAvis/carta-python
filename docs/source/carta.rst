@@ -30,6 +30,30 @@ the same objects as in the submodules, and are documented there:
    ``"0+unknown"`` if the package is imported from a directory without
    installing it.
 
+.. _type-aliases:
+
+Type aliases
+------------
+
+The type annotations use these names for parameters which take several kinds
+of values. The docstring of each parameter gives the details.
+
+``CoordinateValue``
+    A coordinate in pixels (a number), or a ``WorldCoordinateValue``.
+``WorldCoordinateValue``
+    A world coordinate string with a unit, such as ``"12h30m00s"``, a
+    :obj:`carta.units.WorldValue`, or an astropy angle.
+``WorldPointValue``
+    A pair of ``WorldCoordinateValue`` values, or an astropy ``SkyCoord``.
+``PixelOrAngleValue``
+    A size in pixels (a number), a string with an angular size unit such as
+    ``"2arcsec"``, or an astropy angle.
+``AngleValue``
+    A string with an angular size unit, or an astropy angle.
+``PhysicalValue``
+    A number in the default unit of the quantity, a string with a unit such
+    as ``"5 km/s"``, or an astropy quantity.
+
 Exceptions
 ----------
 

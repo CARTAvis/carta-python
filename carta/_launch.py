@@ -15,7 +15,7 @@ from .util import CartaBadID, CartaBadSession, CartaBadUrl, _F
 # These descriptions are inserted before validate formats the docstring, so write any literal { or } as {{ or }}.
 _PARAMETER_DOCS = {
     "executable_path": """\
-executable_path : string, optional
+executable_path : string or path object, optional
     A custom path to the CARTA backend executable. The default is ``"carta"``. On macOS, the default uses the CARTA desktop app in /Applications if it is installed; see :obj:`carta.backend.Backend`.""",
     "remote_host": """\
 remote_host : string, optional

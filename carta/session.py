@@ -13,8 +13,8 @@ import os
 import posixpath
 import sys
 import warnings
-from collections.abc import Collection, Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from collections.abc import Collection, Iterable, Sequence
+from typing import TYPE_CHECKING, Any, Self, overload
 
 from .image import Image
 from .view import View
@@ -200,7 +200,7 @@ class Session:
         self._browser = browser
         self._backend = backend
 
-    def __enter__(self) -> Session:
+    def __enter__(self) -> Self:
         """Return this session, so that it can be used in a ``with`` statement."""
         return self
 
@@ -239,7 +239,7 @@ class Session:
         backend: Backend | None = None,
         connection_check_timeout: float = 10,
         version_mismatch_action: VersionMismatchAction = VersionMismatchAction.ERROR,
-    ) -> Session:
+    ) -> Self:
         """Interact with an existing CARTA frontend session.
 
         Parameters
@@ -301,7 +301,7 @@ class Session:
     @_document_parameters
     def start_and_interact(
         cls,
-        executable_path: str = "carta",
+        executable_path: str | os.PathLike[str] = "carta",
         remote_host: str | None = None,
         params: Iterable[object] = tuple(),
         token: BackendToken | None = None,
@@ -309,7 +309,7 @@ class Session:
         session_creation_timeout: float = 10,
         connection_check_timeout: float = 10,
         version_mismatch_action: VersionMismatchAction = VersionMismatchAction.ERROR,
-    ) -> Session:
+    ) -> Self:
         """Start a new CARTA backend instance and interact with the default CARTA frontend session which is created automatically in the user's browser. This method cannot be used with a CARTA controller instance.
 
         Parameters
@@ -379,7 +379,7 @@ class Session:
         debug_no_auth: bool = False,
         connection_check_timeout: float = 10,
         version_mismatch_action: VersionMismatchAction = VersionMismatchAction.ERROR,
-    ) -> Session:
+    ) -> Self:
         """Connect to an existing CARTA backend or CARTA controller instance and create a new session.
 
         Parameters
@@ -442,7 +442,7 @@ class Session:
     def start_and_create(
         cls,
         browser: Browser,
-        executable_path: str = "carta",
+        executable_path: str | os.PathLike[str] = "carta",
         remote_host: str | None = None,
         params: Iterable[object] = tuple(),
         timeout: float = 10,
@@ -450,7 +450,7 @@ class Session:
         frontend_url_timeout: float = 10,
         connection_check_timeout: float = 10,
         version_mismatch_action: VersionMismatchAction = VersionMismatchAction.ERROR,
-    ) -> Session:
+    ) -> Self:
         """Start a new CARTA backend instance and create a new session. This method cannot be used with a CARTA controller instance (which already starts and stops backend instances for the user on demand).
 
         Parameters
@@ -922,9 +922,7 @@ class Session:
     @validate(
         Union(IterableOf(String(), min_size=2), MapOf(Constant(Polarization), String(), min_size=2)), NoneOr(Boolean())
     )
-    def open_hypercube(
-        self, image_paths: Sequence[str] | Mapping[Polarization, str], append: bool | None = None
-    ) -> Image:
+    def open_hypercube(self, image_paths: Sequence[str] | dict[Polarization, str], append: bool | None = None) -> Image:
         """Open multiple images merged into a polarization hypercube.
 
         Parameters
@@ -983,7 +981,7 @@ class Session:
         return Image(self, image_id)
 
     @validate(IterableOf(String(), min_size=1), NoneOr(Boolean()))
-    def open_as_color_blending(self, files: Collection[str], append: bool | None = None) -> ColorBlending:
+    def open_as_color_blending(self, files: Sequence[str], append: bool | None = None) -> ColorBlending:
         """Open files and combine them into a new color blending image.
 
         The files are opened with :obj:`carta.session.Session.open_images`, and the new images are combined with :obj:`carta.session.Session.create_color_blending`. The first image becomes the base layer and the spatial reference.
@@ -1166,10 +1164,17 @@ class Session:
             raise CartaBadID(f"Could not find a view of type {view_type!r} with id {stable_id} in the views.")
         return view_index
 
+    @overload
+    def view_by_id(self, *, image_id: int) -> Image: ...
+    @overload
+    def view_by_id(self, *, color_blending_id: int) -> ColorBlending: ...
+    @overload
+    def view_by_id(self, *, view_index: int) -> Image | ColorBlending: ...
+
     @validate(NoneOr(Number.ID), NoneOr(Number.ID), NoneOr(Number.ID))
     def view_by_id(
         self, *, view_index: int | None = None, image_id: int | None = None, color_blending_id: int | None = None
-    ) -> View:
+    ) -> Image | ColorBlending:
         """Return the view identified by exactly one supported identifier.
 
         Parameters
