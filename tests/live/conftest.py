@@ -8,35 +8,38 @@ import os
 
 import pytest
 
-from tests.live import data
-
 BACKEND = os.environ.get("CARTA_LIVE_BACKEND")
 FRONTEND = os.environ.get("CARTA_LIVE_FRONTEND")
 CHROMEDRIVER = os.environ.get("CARTA_LIVE_CHROMEDRIVER")
-PORT = os.environ.get("CARTA_LIVE_PORT", "3300")
+PORT = os.environ.get("CARTA_LIVE_PORT")
 
 
-def pytest_configure(config):
-    """Register the marker of the live tests, so that ``-m "not live"`` leaves them out."""
-    config.addinivalue_line(
-        "markers", "live: runs against a real CARTA backend and frontend (needs CARTA_LIVE_BACKEND)"
-    )
+def backend_params(data_folder):
+    """The backend parameters, apart from those which carta-python adds.
 
-
-def pytest_collection_modifyitems(config, items):
-    """Mark the live tests, and skip them unless a backend is given."""
-    skip = pytest.mark.skip(reason="set CARTA_LIVE_BACKEND to run the live tests")
-    for item in items:
-        if "tests/live/" in item.nodeid:
-            item.add_marker(pytest.mark.live)
-            if not BACKEND:
-                item.add_marker(skip)
+    The backend only listens on this computer and only reads the test images, and it ignores the user's and the
+    system's CARTA configuration files, so that their folders, host and port do not apply. It uses the first free
+    port from 3002 unless ``CARTA_LIVE_PORT`` is set.
+    """
+    params = ["--host", "127.0.0.1", "--top_level_folder", str(data_folder), "--no_user_config", "--no_system_config"]
+    if FRONTEND:
+        params += ["--frontend_folder", FRONTEND]
+    if PORT:
+        params += ["--port", PORT]
+    return [*params, str(data_folder)]
 
 
 @pytest.fixture(scope="session")
 def live_data(tmp_path_factory):
-    """A folder with the test images, which is the top folder of the backend."""
-    pytest.importorskip("astropy")
+    """A folder with the test images, which is the top-level and the starting folder of the backend.
+
+    The backend gives paths relative to its top-level folder, so the tests open the images by their file names.
+    """
+    if not BACKEND:
+        pytest.skip("set CARTA_LIVE_BACKEND to run the live tests")
+    # The live tests were asked for, so a missing package is an error, not a reason to skip them.
+    from tests.live import data
+
     folder = tmp_path_factory.mktemp("carta-live-data")
     data.write_cube(folder / "cube.fits")
     data.write_image(folder / "image.fits")
@@ -46,22 +49,25 @@ def live_data(tmp_path_factory):
 @pytest.fixture(scope="session")
 def live_session(live_data):
     """A session with a new backend and a new headless Chrome, shared by all live tests."""
-    pytest.importorskip("selenium")
     from carta.browser import Chrome
     from carta.session import Session
 
-    params = ["--port", PORT, "--no_browser", "--debug_no_auth", str(live_data)]
-    if FRONTEND:
-        params = ["--frontend_folder", FRONTEND, *params]
     browser = Chrome(driver_path=CHROMEDRIVER) if CHROMEDRIVER else Chrome()
-    session = Session.start_and_create(browser, executable_path=BACKEND, params=params, version_mismatch_action="warn")
+    session = Session.start_and_create(
+        browser, executable_path=BACKEND, params=backend_params(live_data), version_mismatch_action="warn"
+    )
     yield session
     session.close()
 
 
 @pytest.fixture
 def session(live_session):
-    """The shared live session, with no images open at the start of the test."""
+    """The shared live session, with no images open at the start of the test.
+
+    Only the images are closed. A test which changes other state, such as color blendings, the viewer grid or the
+    CARTA preferences, must restore it, because the later tests share the session, and the backend saves the
+    preferences of the user who runs it.
+    """
     for image in live_session.images():
         image.close()
     return live_session

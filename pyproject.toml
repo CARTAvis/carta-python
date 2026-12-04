@@ -76,6 +76,11 @@ packages = ["carta"]
 [tool.uv]
 default-groups = ["dev"]
 
+[tool.pytest.ini_options]
+markers = [
+    "live: runs against a real CARTA backend and frontend; skipped unless CARTA_LIVE_BACKEND is set",
+]
+
 [tool.ruff]
 target-version = "py311"
 line-length = 120

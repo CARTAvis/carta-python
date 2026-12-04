@@ -34,11 +34,19 @@ The environment variables are:
   ``--frontend_folder``. By default the backend uses its own frontend.
 * ``CARTA_LIVE_CHROMEDRIVER``: the chromedriver to use. By default Selenium
   Manager finds or downloads one.
-* ``CARTA_LIVE_PORT``: the port of the backend. The default is ``3300``.
+* ``CARTA_LIVE_PORT``: the port of the backend. By default the backend uses
+  the first free port from 3002.
+
+The backend only listens on ``127.0.0.1``, only reads the folder of the test
+images, and ignores the user's and the system's CARTA configuration files. It
+still reads the CARTA preferences of the user who runs it, such as the theme,
+so exported images can differ between users. The live tests need the
+``browser`` and ``astropy`` extras (``uv sync --all-extras``); without them
+they fail instead of being skipped.
 
 All live tests share one backend and one browser, and each test starts with no
-open images. The backend reads the CARTA preferences of the user who runs it,
-such as the theme, so exported images can differ between users.
+open images. A test which changes other state, such as color blendings, the
+viewer grid or the preferences, must restore it.
 
 Development topics
 ------------------
