@@ -462,7 +462,7 @@ class HasWidth:
 
         Returns
         -------
-        boolean
+        number
             The width.
         """
         return self.get_value("width")
@@ -837,7 +837,7 @@ class Numbers(HasCustomColor, HasFont, HasVisibility, HasCustomPrecision, Overla
     FRONTEND_RUNTIME_TYPE = "OverlayNumberSettings"
 
     @property
-    def format(self) -> tuple[NumberFormat, NumberFormat]:
+    def format(self) -> tuple[NumberFormat | None, NumberFormat | None]:
         """The X and Y number format.
 
         If the image has no WCS information, both the X and Y formats will be ``None``.
@@ -853,7 +853,10 @@ class Numbers(HasCustomColor, HasFont, HasVisibility, HasCustomPrecision, Overla
         """
         format_x = self.get_value("formatTypeX")
         format_y = self.get_value("formatTypeY")
-        return NumberFormat(format_x), NumberFormat(format_y)
+        return (
+            None if format_x is None else NumberFormat(format_x),
+            None if format_y is None else NumberFormat(format_y),
+        )
 
     @property
     def custom_format(self) -> bool:
@@ -1119,7 +1122,7 @@ class ColorbarComponent:
         """
         self._check_path(path)
         path = re.sub(r"^(.*?)([A-Z].*)", rf"\1{self.PREFIX.title()}\2", path)
-        self.colorbar.call_action(path, *args, **kwargs)
+        return self.colorbar.call_action(path, *args, **kwargs)
 
     def get_value(self, path: str, return_path: str | list[str] | dict[str, str] | None = None) -> Any:
         """Convenience wrapper for the colorbar object's generic method for retrieving attribute values.
@@ -1485,7 +1488,7 @@ class Beam(ImageWCSConnector, OverlayComponent):
 
         Returns
         -------
-        tuple of boolean
+        tuple of numbers
             The width of the beam in the specified images.
         """
         return self._get_image_wcs_properties(image_ids, "beam.width")
