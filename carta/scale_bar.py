@@ -3,6 +3,10 @@
 The frontend has no scale bar of its own. :obj:`carta.image.Image.add_scale_bar` draws one with two annotations which have the same name, ``"Scale bar N"``, and :obj:`carta.image.Image.scale_bars` finds them again by that name.
 """
 
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
 import math
 import re
 
@@ -22,6 +26,11 @@ from .units import (
 )
 from .util import CartaBadID, CartaValidationFailed
 from .validation import Parameter
+
+if TYPE_CHECKING:
+    from .image import Image
+    from .region import LineRegion, TextAnnotation
+
 
 LENGTH = QuantityKind(
     "length",
@@ -60,7 +69,7 @@ class ScaleBarLength(Parameter):
     An angle is a string with an angular size unit, such as ``"1arcsec"``, or an astropy angle quantity. A physical length is a string with a length unit (au, pc, kpc or Mpc), such as ``"100 au"``, or an astropy length quantity. A plain number is not accepted, because it has no unit.
     """
 
-    def validate(self, value, parent):
+    def validate(self, value: Any, parent: Any) -> None:
         """Check that the value is an angle or a physical length.
 
         See :obj:`carta.validation.Parameter.validate` for general information about this method.
@@ -72,7 +81,7 @@ class ScaleBarLength(Parameter):
         raise ValueError(f"{value!r} is not {self.description}.")
 
     @property
-    def description(self):
+    def description(self) -> str:
         """A human-readable description of this parameter descriptor.
 
         Returns
@@ -318,7 +327,7 @@ class ScaleBar:
         The number N in the name of the annotations. It is a label, not a region ID.
     """
 
-    def __init__(self, image, number):
+    def __init__(self, image: Image, number: int) -> None:
         self.image = image
         self.number = number
 
@@ -341,7 +350,7 @@ class ScaleBar:
         return hash((self.image.image_id, self.number))
 
     @property
-    def name(self):
+    def name(self) -> str:
         """The name of the two annotations.
 
         Returns
@@ -370,7 +379,7 @@ class ScaleBar:
         return region
 
     @property
-    def line(self):
+    def line(self) -> LineRegion:
         """The line annotation.
 
         Returns
@@ -386,7 +395,7 @@ class ScaleBar:
         return self._region(0, "line")
 
     @property
-    def text(self):
+    def text(self) -> TextAnnotation:
         """The text annotation with the label.
 
         Returns
@@ -402,7 +411,7 @@ class ScaleBar:
         return self._region(1, "text")
 
     @property
-    def label(self):
+    def label(self) -> str:
         """The label.
 
         A physical length such as ``"100 au"`` is only kept in the label; :obj:`carta.scale_bar.ScaleBar.length` is the angle.
@@ -420,7 +429,7 @@ class ScaleBar:
         return self.text.text
 
     @property
-    def endpoints(self):
+    def endpoints(self) -> list[tuple[float, float]]:
         """The ends of the line, in image coordinates.
 
         For a spatially matched image, these are coordinates of the spatial reference, which holds the annotations.
@@ -438,7 +447,7 @@ class ScaleBar:
         return self.line.endpoints
 
     @property
-    def length(self):
+    def length(self) -> str:
         """The length of the line, as an angular size.
 
         This uses the pixel scale of the image at its reference pixel, as the bar was drawn with it. It is rounded to six significant digits, which hides the rounding errors of moving the annotations between images when they are spatially matched or unmatched.
@@ -462,7 +471,7 @@ class ScaleBar:
         arcsec = math.hypot(x1 - x0, y1 - y0) / pixels_per_arcsec
         return str(AngularSize.from_arcsec(float(f"{arcsec:.6g}")))
 
-    def delete(self):
+    def delete(self) -> None:
         """Delete the scale bar.
 
         This deletes whichever of the two annotations still exists.

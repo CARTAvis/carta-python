@@ -46,8 +46,8 @@ Type annotations
 ----------------
 
 The package has a ``py.typed`` marker, so type checkers read its annotations.
-``Session``, ``View``, ``Image``, ``ColorBlending``, the raster, contour and
-vector overlay objects, and the constructors of the WCS overlay objects are
+``Session``, ``View``, ``Image``, ``ColorBlending``, the raster, contour,
+vector overlay and WCS overlay objects, the channel map and scale bars are
 annotated; the other modules are not yet (#216). When you annotate a module:
 
 * Start it with ``from __future__ import annotations``, and import types
