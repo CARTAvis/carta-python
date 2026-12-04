@@ -12,6 +12,7 @@ from carta.browser import Chrome
 from carta.jobs import Job, ScriptingJob
 from carta.fitting import FittedGaussian, Gaussian, ImageFit
 from carta.lines import LineList
+from carta.catalog import Catalog, CatalogColumn
 from carta.profiles import FittedLine, Line, ProfileFit
 from carta.results import RegionStatistics, SpectralProfile
 from carta.token import BackendToken
@@ -176,6 +177,12 @@ assert_type(image.save("cut.fits", region=rectangle, channels=range(2, 5)), str)
 assert_type(image.save("cut.fits", wait=False), ScriptingJob)
 assert_type(image.pixel_value(10, 20).value, float | None)
 assert_type(image.fit_gaussians(), ImageFit)
+catalog = image.catalogs.load("sources.vot")
+assert_type(catalog, Catalog)
+assert_type(image.catalogs.load("sources.vot", wait=False), ScriptingJob)
+assert_type(catalog.plot("RA", "DEC", filters={"Jmag": "<12"}), Catalog)
+assert_type(catalog.columns[0], CatalogColumn)
+assert_type(image.catalogs.list(), list[Catalog])
 assert_type(image.search_lines(), LineList)
 assert_type(image.search_lines(("230.5 GHz", 230.6e9), max_rows=10, wait=False), ScriptingJob)
 assert_type(session.search_lines((230.5e9, 230.6e9), intensity_limit=-5)[0], dict[str, Any])

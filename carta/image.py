@@ -85,6 +85,7 @@ from .region import Region, RegionSet
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .fitting import SOLVERS, Gaussian, ImageFit
 from .lines import LineList, _search
+from .catalog import ImageCatalogs
 from .results import (
     Histogram,
     PixelValue,
@@ -185,6 +186,7 @@ class Image(View, BasePathMixin):
         self.regions = RegionSet(self)
         self.moments = MomentImages(self)
         self.pv = PvImages(self)
+        self.catalogs = ImageCatalogs(self)
 
     @property
     def _stable_id(self):

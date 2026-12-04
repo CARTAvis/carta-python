@@ -794,6 +794,22 @@ Searching for spectral lines
 
 The default range of an image is the frequencies of its channels, without a correction for the velocity of the source. Some lines, such as CO 2-1, have only a measured frequency.
 
+Catalog overlays
+----------------
+
+``image.catalogs.load`` loads a VOTable or FITS table catalog onto an image, and :obj:`carta.catalog.Catalog.plot` draws its rows as markers, as the Plot button of the catalog widget does. No catalog widget is opened.
+
+.. code-block:: python
+
+    catalog = image.catalogs.load("catalogs/2mass.vot")
+    print([column.name for column in catalog.columns])
+    catalog.plot("RAJ2000", "DEJ2000", filters={"Jmag": "<12"})  # the filter syntax of the catalog widget
+    print(catalog.num_drawn)
+    catalog.set_style(color="yellow", shape="cross", size=12, thickness=2)
+    catalog.set_style(size_column="Jmag")  # the size of each marker from a column
+    session.export_png("sources.png")
+    catalog.remove()
+
 Saving image files
 ------------------
 

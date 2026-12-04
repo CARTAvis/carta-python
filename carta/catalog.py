@@ -1,0 +1,452 @@
+"""This module provides catalog overlays: tables of sources which are drawn as markers on an image.
+
+The catalogs of an image are reached through :obj:`carta.image.Image.catalogs`, which is an :obj:`carta.catalog.ImageCatalogs` object. :obj:`carta.catalog.ImageCatalogs.load` loads a catalog file and returns a :obj:`carta.catalog.Catalog`; :obj:`carta.catalog.Catalog.plot` draws its rows. No catalog widget is opened or changed. These classes should not be instantiated directly.
+"""
+
+from __future__ import annotations
+
+import posixpath
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal, overload
+
+from .jobs import ScriptingJob, _scripting_job_id, finish
+from .util import CartaBadResponse, CartaValidationFailed
+from .validation import Any as AnyParameter, Boolean, Color, MapOf, NoneOr, Number, OneOf, String, validate
+
+if TYPE_CHECKING:
+    from .image import Image
+    from .session import Session
+
+SHAPES = {
+    "box": 1,
+    "filled_circle": 2,
+    "circle": 3,
+    "hexagon": 5,
+    "rhomb": 7,
+    "triangle_up": 9,
+    "ellipse": 11,
+    "triangle_down": 13,
+    "hexagon_2": 15,
+    "cross": 16,
+    "x": 18,
+    "line_segment": 20,
+}
+"""The marker shapes, by name, as the catalog widget offers them, with their numbers in the frontend."""
+
+_SHAPE_NAMES = {number: name for name, number in SHAPES.items()}
+
+SYSTEMS = ("ICRS", "FK5", "FK4", "GALACTIC", "ECLIPTIC", "Pixel0", "Pixel1")
+"""The coordinate systems of catalog columns. ``Pixel0`` and ``Pixel1`` are pixel coordinates which start at 0 and at 1."""
+
+SIZE_UNITS = ("screen px", "image px", "milliarcsec", "arcsec", "arcmin", "deg")
+"""The units of a fixed marker size."""
+
+
+@dataclass(frozen=True)
+class CatalogColumn:
+    """A column of a catalog.
+
+    Attributes
+    ----------
+    name : string
+        The name of the column.
+    type : string
+        The type of the values, such as ``"Double"``, ``"Int32"``, ``"String"`` or ``"Bool"``.
+    unit : string
+        The unit, or ``""``.
+    description : string
+        The description from the file, or ``""``.
+    """
+
+    name: str
+    type: str
+    unit: str
+    description: str
+
+
+def _description_reader(session: Session) -> Any:
+    def read(result: Any) -> Catalog:
+        try:
+            return Catalog(session, int(result["catalogFileId"]))
+        except (KeyError, TypeError, ValueError) as e:
+            raise CartaBadResponse(f"The frontend returned a catalog which cannot be read: {result!r}.") from e
+
+    return read
+
+
+class Catalog:
+    """A catalog which is loaded onto an image.
+
+    Parameters
+    ----------
+    session : :obj:`carta.session.Session`
+        The session.
+    catalog_id : integer
+        The ID of the catalog in the frontend.
+
+    Attributes
+    ----------
+    session : :obj:`carta.session.Session`
+        The session.
+    catalog_id : integer
+        The ID of the catalog in the frontend.
+    """
+
+    def __init__(self, session: Session, catalog_id: int) -> None:
+        self.session = session
+        self.catalog_id = catalog_id
+
+    def __repr__(self) -> str:
+        """A representation with the catalog ID."""
+        return f"{self.__class__.__name__}(catalog_id={self.catalog_id})"
+
+    def __eq__(self, other: object) -> bool:
+        """Whether *other* is the same catalog of the same session."""
+        return isinstance(other, Catalog) and other.session is self.session and other.catalog_id == self.catalog_id
+
+    def __hash__(self) -> int:
+        """A hash of the session and the catalog ID."""
+        return hash((id(self.session), self.catalog_id))
+
+    def describe(self) -> dict[str, Any]:
+        """The state of the catalog, as the frontend describes it.
+
+        Returns
+        -------
+        dict
+            The keys are ``catalogFileId``, ``imageFileId``, ``type`` (``"file"``, ``"simbad"`` or ``"vizier"``), ``name``, ``directory``, ``numRows``, ``columns``, ``coordinateSystem``, ``maxRows``, ``filters``, ``numMatchingRows``, ``overlay`` (the drawn columns, system, row limit and ``numDrawn``, or ``None`` before :obj:`carta.catalog.Catalog.plot`), ``style`` and ``isLoading``.
+        """
+        return self.session.call_action("scripting.getCatalog", self.catalog_id, response_expected=True)
+
+    @property
+    def name(self) -> str:
+        """The name of the catalog file, or of the online query."""
+        return self.describe()["name"]
+
+    @property
+    def num_rows(self) -> int:
+        """The number of rows of the catalog."""
+        return self.describe()["numRows"]
+
+    @property
+    def columns(self) -> list[CatalogColumn]:
+        """The columns of the catalog."""
+        return [
+            CatalogColumn(name=c["name"], type=c["type"], unit=c["unit"], description=c["description"])
+            for c in self.describe()["columns"]
+        ]
+
+    @property
+    def filters(self) -> dict[str, str]:
+        """The filter of each filtered column, with the syntax of the catalog widget."""
+        return dict(self.describe()["filters"])
+
+    @property
+    def num_matching_rows(self) -> int | None:
+        """The number of rows which match the filters, or ``None`` until the backend has counted them."""
+        return self.describe()["numMatchingRows"]
+
+    @property
+    def num_drawn(self) -> int:
+        """The number of rows which are drawn on the image, or 0 before :obj:`carta.catalog.Catalog.plot`."""
+        overlay = self.describe()["overlay"]
+        return 0 if overlay is None else overlay["numDrawn"]
+
+    @property
+    def style(self) -> dict[str, Any]:
+        """The style of the markers, in the format which a workspace saves and :obj:`carta.catalog.Catalog.set_style` takes as *raw*."""
+        return dict(self.describe()["style"])
+
+    @property
+    def shape(self) -> str | int:
+        """The marker shape, as a name from :obj:`carta.catalog.SHAPES`, or the number of a shape which this version does not know."""
+        number = self.describe()["style"]["shape"]
+        return _SHAPE_NAMES.get(number, number)
+
+    @overload
+    def plot(
+        self,
+        x_column: str,
+        y_column: str,
+        *,
+        system: str | None = None,
+        max_rows: int | None = None,
+        filters: Mapping[str, str] | None = None,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> Catalog: ...
+    @overload
+    def plot(
+        self,
+        x_column: str,
+        y_column: str,
+        *,
+        system: str | None = None,
+        max_rows: int | None = None,
+        filters: Mapping[str, str] | None = None,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def plot(
+        self,
+        x_column: str,
+        y_column: str,
+        *,
+        system: str | None = None,
+        max_rows: int | None = None,
+        filters: Mapping[str, str] | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> Catalog | ScriptingJob: ...
+
+    @validate(
+        String(),
+        String(),
+        NoneOr(OneOf(*SYSTEMS)),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(MapOf(String(), String())),
+        Boolean(),
+        NoneOr(Number.POSITIVE),
+    )
+    def plot(
+        self,
+        x_column: str,
+        y_column: str,
+        *,
+        system: str | None = None,
+        max_rows: int | None = None,
+        filters: Mapping[str, str] | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> Catalog | ScriptingJob:
+        """Draw the rows of the catalog on its image, as the Plot button of the catalog widget does.
+
+        The rows which match the filters are drawn, up to *max_rows*. Plotting again replaces the drawn rows.
+
+        Parameters
+        ----------
+        x_column : {0}
+            The column of the x coordinate, such as the right ascension.
+        y_column : {1}
+            The column of the y coordinate, such as the declination.
+        system : {2}
+            The coordinate system of the columns. The default is the system of the catalog file. It also becomes the system of the catalog.
+        max_rows : {3}
+            The largest number of rows to draw. The default is the row limit of the catalog.
+        filters : {4}
+            The filter of each column, with the syntax of the catalog widget: for example ``{{"Jmag": "<12"}}``, ``">=3"``, ``"1..5"`` (between, without the ends), ``"1...5"`` (with the ends), ``"==2"``, ``"!=2"``, or text which the values must contain. These filters replace every filter, and ``{{}}`` removes them. By default the filters stay as they are.
+        wait : {5}
+            Whether to wait until every row is drawn. The default is ``True``.
+        timeout : {6}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.catalog.Catalog` or :obj:`carta.jobs.ScriptingJob`
+            This catalog if *wait* is ``True``, otherwise the job. The job cannot be cancelled; cancelling it only stops waiting.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the frontend cannot start: ``[invalid_settings]`` for an unknown column, a column which cannot hold coordinates or a filter which is not valid, ``[catalog_busy]`` if the catalog is reading rows, or ``[unknown_catalog]`` if it was removed.
+        CartaJobFailed
+            If the rows cannot be drawn, for example because the image or the catalog was closed. The exception's ``code`` says why.
+        CartaJobTimeout
+            If the rows are not drawn after *timeout* seconds.
+        """
+        settings: dict[str, Any] = {"xColumn": x_column, "yColumn": y_column}
+        if system is not None:
+            settings["system"] = system
+        if max_rows is not None:
+            settings["maxRows"] = max_rows
+        if filters is not None:
+            settings["filters"] = dict(filters)
+        state = self.session.call_action(
+            "scripting.startPlotCatalog", self.catalog_id, settings, response_expected=True
+        )
+        job = ScriptingJob(
+            self.session,
+            _scripting_job_id(state),
+            "catalog plot",
+            convert_result=lambda result: self,
+            delete_when_done=True,
+        )
+        return finish(job, wait, timeout)
+
+    @validate(
+        NoneOr(Color()),
+        NoneOr(Color()),
+        NoneOr(OneOf(*SHAPES)),
+        NoneOr(Number(min=0, interval=Number.EXCLUDE)),
+        NoneOr(OneOf(*SIZE_UNITS)),
+        NoneOr(Number(min=1, max=10)),
+        NoneOr(String()),
+        NoneOr(String()),
+        NoneOr(String()),
+        NoneOr(MapOf(String(), AnyParameter())),
+    )
+    def set_style(
+        self,
+        color: str | None = None,
+        highlight_color: str | None = None,
+        shape: str | None = None,
+        size: float | None = None,
+        size_unit: str | None = None,
+        thickness: float | None = None,
+        size_column: str | None = None,
+        color_column: str | None = None,
+        colormap: str | None = None,
+        raw: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Change the style of the markers.
+
+        Parameters which are not given keep their value.
+
+        Parameters
+        ----------
+        color : {0}
+            The color of the markers.
+        highlight_color : {1}
+            The color of selected markers.
+        shape : {2}
+            The marker shape.
+        size : {3}
+            The size of the markers, in *size_unit*.
+        size_unit : {4}
+            The unit of *size*. A unit other than ``"screen px"`` or ``"image px"`` makes the markers an angular size on the sky.
+        thickness : {5}
+            The line width of the markers, from 1 to 10.
+        size_column : {6}
+            A numeric column which sets the size of each marker, or ``""`` to use the same size for every marker.
+        color_column : {7}
+            A numeric column which sets the color of each marker, or ``""`` to use *color* for every marker.
+        colormap : {8}
+            The colormap of *color_column*, by the name which the catalog widget shows, such as ``"viridis"``.
+        raw : {9}
+            More settings, in the format of :obj:`carta.catalog.Catalog.style`, which a workspace saves, for example the clip and scaling of the size column under ``"sizeAxis"``. They are merged with the other parameters, which take precedence.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the frontend refuses the style, for example for an unknown or non-numeric column, or if the catalog is reading rows.
+        """
+        style: dict[str, Any] = (
+            {} if raw is None else {k: dict(v) if isinstance(v, Mapping) else v for k, v in raw.items()}
+        )
+        if color is not None:
+            style["color"] = color
+        if highlight_color is not None:
+            style["highlightColor"] = highlight_color
+        if shape is not None:
+            style["shape"] = SHAPES[shape]
+        if size is not None:
+            style["size"] = size
+        if size_unit is not None:
+            if size_unit in ("screen px", "image px"):
+                style["displayMode"] = "Custom"
+                style["canvasSizeUnit"] = size_unit
+            else:
+                style["displayMode"] = "Angular size"
+                style["worldSizeUnit"] = size_unit
+        if thickness is not None:
+            style["thickness"] = thickness
+        if size_column is not None:
+            style.setdefault("sizeAxis", {})["mapColumn"] = size_column or "None"
+        if color_column is not None:
+            style.setdefault("colorAxis", {})["mapColumn"] = color_column or "None"
+        if colormap is not None:
+            style.setdefault("colorAxis", {})["colorMap"] = colormap
+        if not style:
+            raise CartaValidationFailed("Give at least one setting of the style.")
+        self.session.call_action("scripting.setCatalogStyle", self.catalog_id, style, response_expected=True)
+
+    def remove(self) -> None:
+        """Close the catalog and remove its markers."""
+        self.session.call_action("scripting.removeCatalog", self.catalog_id)
+
+
+class ImageCatalogs:
+    """The catalogs of an image.
+
+    This object is :obj:`carta.image.Image.catalogs`; it should not be instantiated directly.
+
+    Parameters
+    ----------
+    image : :obj:`carta.image.Image`
+        The image.
+
+    Attributes
+    ----------
+    image : :obj:`carta.image.Image`
+        The image.
+    session : :obj:`carta.session.Session`
+        The session.
+    """
+
+    def __init__(self, image: Image) -> None:
+        self.image = image
+        self.session = image.session
+
+    def list(self) -> list[Catalog]:
+        """The catalogs of this image.
+
+        Returns
+        -------
+        list of :obj:`carta.catalog.Catalog`
+            The catalogs, in the order in which they were loaded.
+        """
+        result = self.session.call_action("scripting.listCatalogs", self.image.image_id, response_expected=True)
+        read = _description_reader(self.session)
+        return [read(item) for item in result]
+
+    @overload
+    def load(self, path: str, *, wait: Literal[True] = True, timeout: float | None = None) -> Catalog: ...
+    @overload
+    def load(self, path: str, *, wait: Literal[False], timeout: float | None = None) -> ScriptingJob: ...
+    @overload
+    def load(self, path: str, *, wait: bool = True, timeout: float | None = None) -> Catalog | ScriptingJob: ...
+
+    @validate(String(), Boolean(), NoneOr(Number.POSITIVE))
+    def load(self, path: str, *, wait: bool = True, timeout: float | None = None) -> Catalog | ScriptingJob:
+        """Load a catalog file onto this image.
+
+        CARTA reads VOTable and FITS table files. The catalog is not drawn until :obj:`carta.catalog.Catalog.plot` chooses its coordinate columns. No catalog widget is opened.
+
+        Parameters
+        ----------
+        path : {0}
+            The path of the catalog file on the computer where the backend runs, relative to the current folder of the session or to the top-level folder of the backend.
+        wait : {1}
+            Whether to wait until the catalog is loaded. The default is ``True``.
+        timeout : {2}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.catalog.Catalog` or :obj:`carta.jobs.ScriptingJob`
+            The catalog if *wait* is ``True``, otherwise the job. Cancelling the job closes the catalog if the backend has read it.
+
+        Raises
+        ------
+        CartaJobFailed
+            If the catalog cannot be loaded, for example because the file cannot be read (code ``"request_failed"``) or the image was closed.
+        CartaJobTimeout
+            If the catalog is not loaded after *timeout* seconds.
+        """
+        directory, filename = posixpath.split(self.session.resolve_file_path(path))
+        state = self.session.call_action(
+            "scripting.startLoadCatalog",
+            self.image.image_id,
+            {"directory": directory, "filename": filename},
+            response_expected=True,
+        )
+        job = ScriptingJob(
+            self.session,
+            _scripting_job_id(state),
+            "catalog load",
+            convert_result=_description_reader(self.session),
+            delete_when_done=True,
+        )
+        return finish(job, wait, timeout)
