@@ -13,6 +13,7 @@ from carta import _cli, auth
 from carta.session import Session
 from carta.util import (
     CartaBadResponse,
+    CartaBadSession,
     CartaBadToken,
     CartaBadUrl,
     CartaLoginFailed,
@@ -547,7 +548,13 @@ def test_check_requests_an_ordinary_access_token(mocker):
     assert json.loads(call.kwargs["data"]) == {"scripting": False}
 
 
-def test_login_with_password(mocker):
+@pytest.fixture
+def no_config(mocker):
+    """A controller without /config, as older controllers are."""
+    return mocker.patch("carta.auth.requests.get", return_value=json_response({"message": "Not found"}, 404))
+
+
+def test_login_with_password(mocker, no_config):
     mocker.patch("carta.auth.getpass.getpass", return_value="pw")
     post = mocker.patch("carta.auth.requests.post", return_value=json_response({}, cookie="login-cookie"))
 
@@ -556,7 +563,32 @@ def test_login_with_password(mocker):
     assert result == auth.LoginStatus(URL, "file", None, "alice", True)
     assert post.call_args.kwargs["url"] == URL + "/api/auth/login"
     assert json.loads(post.call_args.kwargs["data"]) == {"username": "alice", "password": "pw"}
+    assert post.call_args.kwargs["allow_redirects"] is False
     assert auth._find_login(URL)[0].string == "login-cookie"
+
+
+def test_login_with_password_uses_the_configured_api_address(mocker):
+    mocker.patch("carta.auth.getpass.getpass", return_value="pw")
+    mocker.patch(
+        "carta.auth.requests.get",
+        return_value=json_response({"apiAddress": "/carta/api", "tokenRefreshAddress": "/carta/api/auth/refresh"}),
+    )
+    post = mocker.patch("carta.auth.requests.post", return_value=json_response({}, cookie="login-cookie"))
+
+    auth.login_with_password(URL, "alice")
+
+    assert post.call_args.kwargs["url"] == URL + "/carta/api/auth/login"
+
+
+def test_login_with_password_redirected_to_https(mocker, no_config):
+    mocker.patch("carta.auth.getpass.getpass", return_value="pw")
+    mocker.patch(
+        "carta.auth.requests.post",
+        return_value=response_with(301, headers={"Location": "https://carta.example.org/api/auth/login"}),
+    )
+
+    with pytest.raises(CartaBadUrl, match="Use the https:// URL"):
+        auth.login_with_password("http://carta.example.org", "alice")
 
 
 @pytest.mark.parametrize(
@@ -566,9 +598,10 @@ def test_login_with_password(mocker):
         (403, CartaLoginFailed, "did not accept the username or password"),
         (404, CartaLoginFailed, "does not accept usernames and passwords"),
         (500, CartaRequestFailed, "status 500: broken"),
+        (501, CartaLoginFailed, "external login service"),
     ],
 )
-def test_login_with_password_errors(mocker, status_code, error, message):
+def test_login_with_password_errors(mocker, no_config, status_code, error, message):
     mocker.patch("carta.auth.getpass.getpass", return_value="pw")
     mocker.patch("carta.auth.requests.post", return_value=json_response({"message": "broken"}, status_code))
 
@@ -648,7 +681,8 @@ def test_login_stores_the_cookie_when_it_appears(display, chrome, check, mocker)
     profile_dir, url = chrome.start.call_args.args[1:]
     assert url == URL + "/"
     assert chrome.process.terminated
-    chrome.read.assert_called_once_with(profile_dir, "carta.example.org", "/api/auth/refresh", None, None)
+    # The login is read with the same Chrome in which the user signed in.
+    chrome.read.assert_called_once_with(profile_dir, "carta.example.org", "/api/auth/refresh", "chrome", None)
     assert result.username == "alice" and result.valid and result.storage == "file"
     assert auth._read_store()[URL] == {"storage": "file", "cookie": "login-cookie", "expires": 4102444800}
     check.assert_called_once_with(URL, "login-cookie")
@@ -1007,19 +1041,54 @@ def test_cli_export_import_and_logout(check, capsys, monkeypatch):
     assert auth._find_login(URL)[0].string == "cookie"
 
 
-def test_cli_login_with_browser(mocker, capsys):
-    login = mocker.patch("carta.auth.login", return_value=auth.LoginStatus(URL, "keyring", None, "alice", True))
+def fake_browser_login(mocker, result=None):
+    """Replace the browser login with one which calls on_start, as the real one does before Chrome opens."""
 
-    assert _cli.main(["auth", "login", URL, "--timeout", "30"]) == 0
+    def login(*args, on_start=None, **kwargs):
+        on_start()
+        return result or auth.LoginStatus(URL, "keyring", None, "alice", True)
 
-    login.assert_called_once_with(URL, timeout=30.0, temporary_profile=False)
-    assert "logged in as alice" in capsys.readouterr().out
+    return mocker.patch("carta.auth._browser_login", side_effect=login)
+
+
+def test_cli_login_with_browser(mocker, monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    login = fake_browser_login(mocker)
+
+    assert _cli.main(["auth", "login", URL, "--timeout", "30", "--browser-path", "/opt/chrome"]) == 0
+
+    assert login.call_args.args == (URL, 30.0, "/opt/chrome", None, None)
+    assert login.call_args.kwargs["temporary_profile"] is False
+    out, err = capsys.readouterr()
+    assert "logged in as alice" in out
+    assert "Chrome closes when the login is stored" in err
+
+
+def test_cli_login_prints_nothing_if_the_login_cannot_start(monkeypatch, capsys):
+    monkeypatch.setattr("carta.auth._has_display", lambda: False)
+
+    assert _cli.main(["auth", "login", URL]) == 1
+
+    err = capsys.readouterr().err
+    assert "Sign in to the controller" not in err
+    assert "needs a display" in err
+
+
+def test_cli_enter_is_not_pressed_at_the_end_of_the_input(monkeypatch):
+    import threading
+
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    event = threading.Event()
+
+    _cli._enter_pressed(event)
+
+    assert not event.wait(0.5)
 
 
 def test_cli_login_waits_for_enter_in_a_terminal(mocker, monkeypatch, capsys):
     stdin = mocker.Mock(isatty=mocker.Mock(return_value=True), readline=mocker.Mock(return_value="\n"))
     monkeypatch.setattr("sys.stdin", stdin)
-    login = mocker.patch("carta.auth._browser_login", return_value=auth.LoginStatus(URL, "file", None, "alice", True))
+    login = fake_browser_login(mocker)
 
     assert _cli.main(["auth", "login", URL]) == 0
 
@@ -1046,7 +1115,7 @@ def test_cli_reports_errors(monkeypatch, capsys):
 
     assert _cli.main(["auth", "login", URL]) == 1
 
-    assert "\nError: carta.auth.login needs a display" in capsys.readouterr().err
+    assert capsys.readouterr().err.startswith("Error: carta.auth.login needs a display")
 
 
 # The controller's configuration and its error codes
@@ -1315,9 +1384,70 @@ def test_cli_clear_browser(capsys):
 
 
 def test_cli_login_with_a_temporary_profile(mocker):
-    login = mocker.patch("carta.auth.login", return_value=auth.LoginStatus(URL, "file", None, "alice", True))
+    login = fake_browser_login(mocker)
     mocker.patch("sys.stdin", io.StringIO(""))
 
     assert _cli.main(["auth", "login", URL, "--temporary-profile"]) == 0
 
-    login.assert_called_once_with(URL, timeout=600, temporary_profile=True)
+    assert login.call_args.kwargs["temporary_profile"] is True
+
+
+def test_login_without_selenium_fails_before_chrome_opens(display, chrome, mocker):
+    mocker.patch("carta.browser._require_selenium", side_effect=CartaBadSession("needs Selenium"))
+
+    with pytest.raises(CartaBadSession, match="needs Selenium"):
+        auth.login(URL)
+
+    chrome.start.assert_not_called()
+
+
+def test_refresh_url_refuses_a_redirect_to_https(mocker):
+    session = config_session(mocker, response_with(301, headers={"Location": "https://carta.example.org/config"}))
+
+    with pytest.raises(CartaBadUrl, match="Use the https:// URL"):
+        auth._refresh_url(session, "http://carta.example.org")
+
+
+def test_refresh_url_is_read_again_after_a_server_error(mocker):
+    session = config_session(mocker, json_response({"message": "Bad gateway"}, 502))
+
+    assert auth._refresh_url(session, URL) == URL + "/api/auth/refresh"
+    auth._refresh_url(session, URL)
+    assert session.get.call_count == 2
+
+
+def test_refresh_url_compares_hosts_without_case(mocker):
+    session = config_session(
+        mocker, json_response({"apiAddress": URL + "/api", "tokenRefreshAddress": URL + "/api/auth/refresh"})
+    )
+
+    assert auth._refresh_url(session, "https://CARTA.Example.org") == URL + "/api/auth/refresh"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        auth.CartaBadUrl("redirects to HTTPS"),
+        CartaLoginFailed("external login service"),
+        auth.CartaBadRequest("invalid"),
+    ],
+)
+def test_status_shows_other_logins_when_one_cannot_be_checked(mocker, error):
+    auth._save_login(URL, "a")
+    auth._save_login("https://other.example.org", "b")
+    mocker.patch(
+        "carta.auth._check",
+        side_effect=lambda key, cookie: (_ for _ in ()).throw(error) if key == URL else ("bob", None, None),
+    )
+
+    logins = auth.status()
+
+    assert [(login.url, login.valid) for login in logins] == [(URL, None), ("https://other.example.org", True)]
+
+
+def test_login_without_a_username_from_the_controller(display, chrome, mocker):
+    mocker.patch("carta.auth._check", return_value=(None, None, None))
+
+    result = auth.login(URL)
+
+    assert result.username is None and result.valid is True

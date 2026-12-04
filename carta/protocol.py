@@ -401,6 +401,7 @@ class Protocol:
 
         known_errors = {
             400: "The backend could not parse the request.",
+            401: "Could not authenticate.",
             403: "Could not authenticate.",
             404: f"No session with ID {session_id} could be found.",
             500: "An internal error occurred, or the client cancelled the request.",

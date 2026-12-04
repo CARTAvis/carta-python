@@ -45,6 +45,7 @@ import requests
 from .token import BackendToken, ControllerToken, _url_for_display
 from .util import (
     CartaBadResponse,
+    CartaBadRequest,
     CartaBadToken,
     CartaBadUrl,
     CartaConnectionError,
@@ -384,6 +385,21 @@ _UNSUPPORTED_LOGIN = (
 _refresh_urls = {}
 
 
+def _origin(url):
+    parsed = urllib.parse.urlsplit(url)
+    return parsed.scheme.lower(), parsed.netloc.lower()
+
+
+def _refuse_https_redirect(response, base_url):
+    """Raise :obj:`carta.util.CartaBadUrl` if an http:// controller URL redirects to HTTPS."""
+    if response.status_code not in (301, 302, 303, 307, 308) or not base_url.lower().startswith("http://"):
+        return
+    if response.headers.get("Location", "").lower().startswith("https://"):
+        raise CartaBadUrl(
+            f"The controller redirects to HTTPS. Use the https:// URL instead of {_url_for_display(base_url)}."
+        )
+
+
 def _refresh_url(session, base_url):
     """The URL at which a controller renews logins.
 
@@ -393,6 +409,8 @@ def _refresh_url(session, base_url):
     ------
     CartaLoginFailed
         If the controller uses an external login service, which carta-python does not support.
+    CartaBadUrl
+        If an http:// controller URL redirects to HTTPS.
     """
     url = _refresh_urls.get(base_url)
     if url is not None:
@@ -409,6 +427,11 @@ def _refresh_url(session, base_url):
         # Not cached, so that the configuration is read again on the next request.
         logger.debug(f"Could not read the controller configuration: {e}")
         return default
+    _refuse_https_redirect(response, base_url)
+    if response.status_code not in (200, 404):
+        # Not cached, because the error may be temporary. A controller without /config gives 404.
+        logger.debug(f"Could not read the controller configuration (status {response.status_code}).")
+        return default
     config = _response_data(response) if response.status_code == 200 else {}
     refresh = config.get("tokenRefreshAddress")
     api = config.get("apiAddress")
@@ -419,7 +442,7 @@ def _refresh_url(session, base_url):
             raise CartaLoginFailed(_UNSUPPORTED_LOGIN)
         url = urllib.parse.urljoin(base_url + "/", refresh)
         # The login cookie belongs to the controller's host, so it must not be sent anywhere else.
-        if urllib.parse.urlsplit(url)[:2] != urllib.parse.urlsplit(base_url)[:2]:
+        if _origin(url) != _origin(base_url):
             raise CartaLoginFailed(_UNSUPPORTED_LOGIN)
     _refresh_urls[base_url] = url
     return url
@@ -515,11 +538,7 @@ def _exchange_login(session, base_url, token, scripting=True):
     log_in_again = (
         f"Log in again with carta.auth.login({_url_for_display(base_url)!r}) or `carta-python auth login URL`."
     )
-    location = response.headers.get("Location", "") if 300 <= response.status_code < 400 else ""
-    if location.startswith("https://") and base_url.startswith("http://"):
-        raise CartaBadUrl(
-            f"The controller redirects to HTTPS. Use the https:// URL instead of {_url_for_display(base_url)}."
-        )
+    _refuse_https_redirect(response, base_url)
     refused = _scripting_refused_message(code, message) if response.status_code in (403, 500) else None
     if refused:
         raise CartaRequestFailed(
@@ -583,17 +602,24 @@ def _password_login(url, username, password):
     from .protocol import _request_error
 
     base_url, _ = BackendToken.split_token_from_url(url)
+    base_url = base_url.rstrip("/")
     description = "Login with a username and password"
+    # The login address is next to the renewal address, under the controller's API address.
+    login_url = _refresh_url(requests, base_url).removesuffix("/refresh") + "/login"
     try:
         response = requests.post(
-            url=base_url.rstrip("/") + PASSWORD_LOGIN_PATH,
+            url=login_url,
             headers={"Content-Type": "application/json"},
             data=json.dumps({"username": username, "password": password}),
             timeout=_REQUEST_TIMEOUT,
+            allow_redirects=False,
         )
     except requests.exceptions.RequestException as e:
         raise _request_error(description, e) from e
 
+    _refuse_https_redirect(response, base_url)
+    if response.status_code == 501:
+        raise CartaLoginFailed(_UNSUPPORTED_LOGIN)
     if response.status_code in (401, 403):
         raise CartaLoginFailed(f"{description} failed: the controller did not accept the username or password.")
     if response.status_code == 404:
@@ -620,11 +646,11 @@ def _check(url, cookie):
     Returns
     -------
     tuple
-        The username (``""`` if the controller did not give one), and the updated login cookie and its expiry time if the controller replaced the cookie, as a controller with OIDC login does when it renews a login, or ``None`` and ``None``.
+        The username (``None`` if the controller did not give one), and the updated login cookie and its expiry time if the controller replaced the cookie, as a controller with OIDC login does when it renews a login, or ``None`` and ``None``.
     """
     with requests.Session() as session:
         result = _exchange_login(session, _controller_url(url), ControllerToken(cookie), scripting=False)
-    return result["username"] or "", result["cookie"], result["cookie_expires"]
+    return result["username"], result["cookie"], result["cookie_expires"]
 
 
 # Browser login
@@ -720,9 +746,10 @@ def _cookie_database_has_login(profile_dir, host):
                     "SELECT host_key FROM cookies WHERE name = ? AND host_key IN (?, ?)",
                     (COOKIE_NAME, host, "." + host),
                 ).fetchall()
-            return bool(rows)
         except sqlite3.Error:
-            return False
+            continue
+        if rows:
+            return True
     return False
 
 
@@ -747,6 +774,8 @@ def _stop_chrome(process, timeout=20):
     """Quit Chrome normally, so that it writes its cookies to the profile."""
     if process.poll() is not None:
         return
+    # On macOS and Linux this asks Chrome to quit. On Windows it ends Chrome at once, so the login is read only if
+    # Chrome had already saved it, which the wait for the cookie makes likely.
     process.terminate()
     try:
         process.wait(timeout)
@@ -804,7 +833,12 @@ def _read_profile_cookie(profile_dir, host, path, browser_path, driver_path):
         headless=True,
         browser_path=browser_path,
         driver_path=driver_path,
-        options=[f"--user-data-dir={profile_dir}", "--no-first-run", "--no-default-browser-check"],
+        options=[
+            f"--user-data-dir={profile_dir}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            *_chrome_cookie_flags(),
+        ],
     )
     try:
         driver = browser.driver
@@ -881,7 +915,8 @@ def _open_profile(temporary):
             os.chmod(profile_dir, 0o700)
     if _profile_in_use(profile_dir):
         raise CartaLoginFailed(
-            "The Chrome profile of carta-python is in use by another login. Finish or close that login first."
+            f"The Chrome profile of carta-python ({profile_dir}) is in use by another login. Finish or close that "
+            "login first. If no login is running, delete the profile folder."
         )
     return profile_dir
 
@@ -932,7 +967,10 @@ def clear_browser_profile():
     if not os.path.exists(profile_dir):
         return False
     if _profile_in_use(profile_dir):
-        raise CartaLoginFailed("The Chrome profile of carta-python is in use by a login. Finish or close it first.")
+        raise CartaLoginFailed(
+            f"The Chrome profile of carta-python ({profile_dir}) is in use by a login. Finish or close it first. "
+            "If no login is running, delete the profile folder."
+        )
     _remove_profile(profile_dir)
     return True
 
@@ -947,7 +985,7 @@ def login(url, timeout=600, browser_path=None, driver_path=None, temporary_profi
 
     Chrome opens the controller in a separate profile, which carta-python keeps in its configuration directory. Sign in with the controller's usual login method. Chrome is started as an ordinary program, not under automation, so that sign-in with Google and other identity providers works. The function returns when the controller's login cookie has been saved in the profile, which can take up to about half a minute after you see CARTA, or when you quit Chrome (on macOS, with Chrome ▸ Quit). Chrome is then closed, the login is read from the profile and stored, and the controller's cookie is removed from the profile. No key press is needed, so this also works in a Jupyter notebook.
 
-    The profile keeps your sign-in with Google or another identity provider, so the next login needs only a click on your account. Delete it with :obj:`carta.auth.clear_browser_profile` (``carta-python auth clear-browser``), or use ``temporary_profile=True`` on a shared computer.
+    The profile keeps your sign-in with Google or another identity provider, so the next login needs only a click on your account. It is protected by the permissions of the configuration directory, not by the system keyring. Delete it with :obj:`carta.auth.clear_browser_profile` (``carta-python auth clear-browser``), or use ``temporary_profile=True`` on a shared computer.
 
     This needs the optional Selenium dependency (``carta-python[browser]``), Chrome, and a display. Where Python runs without a display, an error explains the alternatives: :obj:`carta.auth.import_login`, the ``CARTA_REFRESH_TOKEN`` environment variable, or :obj:`carta.auth.login_with_password`.
 
@@ -989,12 +1027,19 @@ def login(url, timeout=600, browser_path=None, driver_path=None, temporary_profi
     return _browser_login(url, timeout, browser_path, driver_path, temporary_profile=temporary_profile)
 
 
-def _browser_login(url, timeout, browser_path, driver_path, finished=None, temporary_profile=False):
-    """Log in as :obj:`carta.auth.login` does. *finished* is an event which ends the wait when it is set."""
+def _browser_login(url, timeout, browser_path, driver_path, finished=None, temporary_profile=False, on_start=None):
+    """Log in as :obj:`carta.auth.login` does.
+
+    *finished* is an event which ends the wait when it is set. *on_start* is called just before Chrome opens, after everything which can be checked beforehand has been checked.
+    """
+    from .browser import _require_selenium
+
     key = _controller_url(url)
     _validate_timeout(timeout)
     if not _has_display():
         raise CartaLoginFailed(_no_display_message(key))
+    # Selenium reads the login from the profile afterwards, so check for it before the user signs in.
+    _require_selenium()
     chrome = _find_chrome(browser_path)
     parsed = urllib.parse.urlsplit(key)
     host = (parsed.hostname or "").lower()
@@ -1006,12 +1051,14 @@ def _browser_login(url, timeout, browser_path, driver_path, finished=None, tempo
     try:
         if not temporary_profile:
             _remove_profile_logins(profile_dir, host)
+        if on_start is not None:
+            on_start()
         process = _start_chrome(chrome, profile_dir, key + "/")
         try:
             ended_by = _wait_for_login(process, profile_dir, host, timeout, finished)
         finally:
             _stop_chrome(process)
-        cookie = _read_profile_cookie(profile_dir, host, path, browser_path, driver_path)
+        cookie = _read_profile_cookie(profile_dir, host, path, chrome, driver_path)
     finally:
         if temporary_profile:
             _remove_profile(profile_dir)
@@ -1033,7 +1080,8 @@ def _browser_login(url, timeout, browser_path, driver_path, finished=None, tempo
 
     if cookie.get("secure") and parsed.scheme == "http":
         # The controller set the cookie over HTTPS, so it must not be sent over HTTP.
-        key = urllib.parse.urlunsplit(("https", parsed.netloc, parsed.path, "", ""))
+        netloc = parsed.hostname if parsed.port == 80 else parsed.netloc
+        key = urllib.parse.urlunsplit(("https", netloc, parsed.path, "", ""))
         logger.warning(
             f"The controller redirected to HTTPS, so the login is stored for {key}. Use this URL in scripts."
         )
@@ -1047,19 +1095,20 @@ def _check_and_store(key, cookie, expires, check=True):
 
     If the controller replaces the cookie when it is asked, the new cookie is stored. A refused login raises :obj:`carta.util.CartaBadToken` and is not stored. If the controller cannot be asked, a warning is logged and the login is stored, so that a login which the user has just completed is not lost.
     """
-    username = None
+    username = valid = None
     if check:
         try:
             username, updated, updated_expires = _check(key, cookie)
-        except CartaBadToken:
+        except (CartaBadToken, CartaBadUrl, CartaLoginFailed):
             raise
-        except (CartaConnectionError, CartaTimeout, CartaRequestFailed, CartaBadResponse) as e:
+        except (CartaConnectionError, CartaTimeout, CartaRequestFailed, CartaBadResponse, CartaBadRequest) as e:
             logger.warning(f"The login is stored, but the controller could not be asked whether it accepts it: {e}")
         else:
+            valid = True
             if updated:
                 cookie, expires = updated, updated_expires
     storage = _save_login(key, cookie, expires)
-    return LoginStatus(key, storage, _expires_datetime(_clean_expires(expires)), username, username is not None or None)
+    return LoginStatus(key, storage, _expires_datetime(_clean_expires(expires)), username, valid)
 
 
 def login_with_password(url, username):
@@ -1108,7 +1157,7 @@ def login_with_password(url, username):
 def status(url=None, check=True):
     """Show the logins stored on this computer.
 
-    A login in the ``CARTA_REFRESH_TOKEN`` environment variable is included when ``url`` is given, because it is used for every controller.
+    A login in the ``CARTA_REFRESH_TOKEN`` environment variable is included too. An exported login is shown with its controller URL, and a bare login cookie, which is used for every controller, is shown as ``"(every controller)"`` and is checked only when ``url`` is given.
 
     Parameters
     ----------
@@ -1159,7 +1208,16 @@ def _status_for(key, storage, expires, cookie, check):
         username, updated, updated_expires = _check(key, cookie)
     except CartaBadToken:
         return LoginStatus(key, storage, expires, None, False)
-    except (CartaConnectionError, CartaTimeout, CartaRequestFailed, CartaBadResponse) as e:
+    except (
+        CartaConnectionError,
+        CartaTimeout,
+        CartaRequestFailed,
+        CartaBadResponse,
+        CartaBadRequest,
+        CartaBadUrl,
+        CartaLoginFailed,
+    ) as e:
+        # One controller which cannot be checked must not hide the other logins.
         logger.warning(f"Could not check the login for {key}: {e}")
         return LoginStatus(key, storage, expires)
     if updated and storage != "environment":

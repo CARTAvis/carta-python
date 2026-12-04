@@ -22,20 +22,19 @@ def _describe(login):
     return ", ".join(parts)
 
 
-def _enter_pressed():
-    """Return an event which is set when Enter is pressed in the terminal.
+def _enter_pressed(event):
+    """Set *event* when Enter is pressed in the terminal.
 
     The thread which waits for Enter cannot be stopped, so this is used only by the command, which ends afterwards.
     """
-    event = threading.Event()
 
     def wait():
         with contextlib.suppress(EOFError, OSError):
-            sys.stdin.readline()
-            event.set()
+            # At the end of the input, such as after Ctrl+D, readline returns an empty string; that is not Enter.
+            if sys.stdin.readline():
+                event.set()
 
     threading.Thread(target=wait, daemon=True).start()
-    return event
 
 
 def _login(args):
@@ -43,21 +42,30 @@ def _login(args):
         username = args.username or input("Username: ").strip()
         result = auth.login_with_password(args.url, username)
     else:
-        finished = _enter_pressed() if sys.stdin.isatty() else None
-        if finished is not None:
-            message = (
-                "When you can see CARTA, press Enter here, or wait until Chrome closes (up to about half a minute). "
-                "After Enter, Chrome closes when it has saved the login, within a minute."
-            )
-        else:
-            message = "Chrome closes when the login is stored, up to about half a minute after you can see CARTA."
-        print(f"Sign in to the controller in the Chrome window. {message}", file=sys.stderr)
-        if finished is None:
-            result = auth.login(args.url, timeout=args.timeout, temporary_profile=args.temporary_profile)
-        else:
-            result = auth._browser_login(
-                args.url, args.timeout, None, None, finished, temporary_profile=args.temporary_profile
-            )
+        terminal = sys.stdin.isatty()
+        finished = threading.Event() if terminal else None
+
+        def started():
+            # Called just before Chrome opens, so that nothing is printed or read if the login cannot start.
+            if terminal:
+                message = (
+                    "When you can see CARTA, press Enter here, or wait until Chrome closes (up to about half a "
+                    "minute). After Enter, Chrome closes when it has saved the login, within a minute."
+                )
+                _enter_pressed(finished)
+            else:
+                message = "Chrome closes when the login is stored, up to about half a minute after you can see CARTA."
+            print(f"Sign in to the controller in the Chrome window. {message}", file=sys.stderr)
+
+        result = auth._browser_login(
+            args.url,
+            args.timeout,
+            args.browser_path,
+            args.driver_path,
+            finished,
+            temporary_profile=args.temporary_profile,
+            on_start=started,
+        )
     print(_describe(result))
 
 
@@ -125,6 +133,8 @@ def _parser():
         action="store_true",
         help="use a new Chrome profile and delete it afterwards, so that no Google or other sign-in is kept",
     )
+    login.add_argument("--browser-path", help="the path of Chrome or Chromium, if it is not found")
+    login.add_argument("--driver-path", help="the path of chromedriver, if Selenium Manager cannot provide it")
     login.set_defaults(func=_login)
 
     status = actions.add_parser("status", help="show the stored logins")

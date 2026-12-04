@@ -207,6 +207,7 @@ def test_requests_after_close_use_a_new_connection(cookie_server):
 
 
 def test_refresh_token_response_without_cookie(mocker, requests_post):
+    mocker.patch("carta.auth.requests.get", return_value=json_response({}, 404))
     mocker.patch("carta.protocol.getpass.getpass", return_value="password")
     requests_post.return_value = text_response("not json")
 
@@ -218,6 +219,7 @@ def test_refresh_token_response_without_cookie(mocker, requests_post):
 
 
 def test_request_refresh_token_is_deprecated_and_saves_the_login(mocker, requests_post, tmp_path):
+    mocker.patch("carta.auth.requests.get", return_value=json_response({}, 404))
     mocker.patch("carta.protocol.getpass.getpass", return_value="password")
     response = json_response({"access_token": "access"})
     response.cookies.set("Refresh-Token", "login-cookie")
