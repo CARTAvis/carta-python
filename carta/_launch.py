@@ -248,7 +248,8 @@ def create(
             version_mismatch_action,
             timeout=timeout,
         )
-    session._attach_resources(browser=browser, backend=backend)
+        session._attach_resources(browser=browser, backend=backend)
+        session._hide_alerts_in_headless_browser()
     return session
 
 
@@ -289,5 +290,6 @@ def start_and_create(
             version_mismatch_action,
             timeout=timeout,
         )
-    session._attach_resources(browser=browser, backend=backend)
+        session._attach_resources(browser=browser, backend=backend)
+        session._hide_alerts_in_headless_browser()
     return session

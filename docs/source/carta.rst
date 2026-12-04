@@ -119,6 +119,14 @@ carta.backend module
    :undoc-members:
    :show-inheritance:
 
+carta.alerts module
+-------------------
+
+.. automodule:: carta.alerts
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 carta.browser module
 --------------------
 

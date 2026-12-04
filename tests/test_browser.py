@@ -256,6 +256,7 @@ def test_new_session_with_backend_passes_version_options(mocker, browser_module,
     protocol_class.assert_called_once_with("http://localhost:3000", backend.token, debug_no_auth=False)
     session._validate_session.assert_called_once_with(timeout=4, version_mismatch_action=VersionMismatchAction.WARN)
     session._attach_resources.assert_called_once_with(browser=browser, backend=backend)
+    session._hide_alerts_in_headless_browser.assert_called_once_with()
 
 
 @pytest.mark.parametrize("stop_error", [None, RuntimeError("stop failed")])
@@ -511,6 +512,7 @@ def test_chrome_headless_defaults(browser_module, chrome_driver):
         "--force-color-profile=srgb",
         "--use-gl=angle",
     ]
+    assert chrome.headless is True
     chrome.driver.execute_cdp_cmd.assert_called_once_with(
         "Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": "light"}]}
     )
@@ -541,6 +543,7 @@ def test_chrome_without_color_scheme(browser_module, chrome_driver):
 
 def test_chrome_not_headless_keeps_the_screen_settings(browser_module, chrome_driver):
     chrome = browser_module.Chrome(headless=False)
+    assert chrome.headless is False
     assert chrome_arguments(chrome_driver) == []
     chrome.driver.execute_cdp_cmd.assert_not_called()
 

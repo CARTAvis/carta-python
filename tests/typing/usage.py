@@ -39,6 +39,7 @@ from carta.generation import GenerationJob
 from carta.image import Image
 from carta.session import Session
 from carta.spectral import SpectralAxis
+from carta.alerts import Alert
 from carta.channel_map import ChannelMapLabels
 from astropy.coordinates import SkyCoord
 
@@ -89,6 +90,9 @@ assert_type(session.active_view, Image | ColorBlending | None)
 assert_type(session.view_by_id(image_id=1), Image)
 assert_type(session.view_by_id(color_blending_id=1), ColorBlending)
 assert_type(session.export_png("figure.png", dpi=300, background="white"), ExportResult)
+assert_type(session.alerts(), list[Alert])
+assert_type(session.alerts()[0].text, str)
+session.set_alerts_shown(False)
 assert_type(session.wcs.title, Title)
 session.set_viewer_grid(2, 2)
 

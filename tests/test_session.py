@@ -2009,3 +2009,86 @@ def test_cursor(session, mocker):
         "x", frontend_message="Cannot read response path from a non-object response: cursorInfo.posImageSpace"
     )
     assert session.cursor is None
+
+
+# ALERTS
+
+NOTICE = {
+    "id": 4,
+    "time": 1764900000000,
+    "kind": "alert",
+    "level": "error",
+    "text": "Cannot open file",
+    "isShown": False,
+}
+
+
+def test_alerts(session, call_action):
+    from carta.alerts import Alert
+
+    call_action.return_value = {"lastId": 4, "notices": [NOTICE]}
+    [alert] = session.alerts()
+    call_action.assert_called_once_with("scripting.alerts", {}, response_expected=True)
+    assert isinstance(alert, Alert)
+    assert (alert.alert_id, alert.kind, alert.level, alert.text, alert.shown) == (
+        4,
+        "alert",
+        "error",
+        "Cannot open file",
+        False,
+    )
+    assert alert.time.year == 2025 and alert.time.utcoffset().total_seconds() == 0
+
+
+def test_alerts_after_id(session, call_action):
+    call_action.return_value = {"lastId": 4, "notices": []}
+    assert session.alerts(after_id=3) == []
+    call_action.assert_called_once_with("scripting.alerts", {"afterId": 3}, response_expected=True)
+
+
+@pytest.mark.parametrize(
+    "result", [None, {"lastId": 1}, {"notices": [{"id": 1}]}, {"notices": [{**NOTICE, "time": "x"}]}]
+)
+def test_alerts_that_cannot_be_read(session, call_action, result):
+    call_action.return_value = result
+    with pytest.raises(CartaBadResponse, match="cannot be read"):
+        session.alerts()
+
+
+def test_alerts_invalid_after_id(session, call_action):
+    with pytest.raises(CartaValidationFailed):
+        session.alerts(after_id=-1)
+    call_action.assert_not_called()
+
+
+@pytest.mark.parametrize("shown", [True, False])
+def test_set_alerts_shown(session, call_action, shown):
+    session.set_alerts_shown(shown)
+    call_action.assert_called_once_with("scripting.setAlertsShown", shown)
+
+
+def test_set_alerts_shown_invalid(session, call_action):
+    with pytest.raises(CartaValidationFailed):
+        session.set_alerts_shown("no")
+    call_action.assert_not_called()
+
+
+@pytest.mark.parametrize("is_headless", [True, False])
+def test_hide_alerts_in_headless_browser(session, call_action, mocker, is_headless):
+    session._browser = mocker.Mock(headless=is_headless)
+    session._hide_alerts_in_headless_browser()
+    if is_headless:
+        call_action.assert_called_once_with("scripting.setAlertsShown", False)
+    else:
+        call_action.assert_not_called()
+
+
+def test_hide_alerts_without_browser(session, call_action):
+    session._hide_alerts_in_headless_browser()
+    call_action.assert_not_called()
+
+
+def test_hide_alerts_in_an_older_frontend(session, call_action, mocker):
+    session._browser = mocker.Mock(headless=True)
+    call_action.side_effect = CartaActionFailed("no such action")
+    session._hide_alerts_in_headless_browser()
