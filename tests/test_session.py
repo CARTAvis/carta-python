@@ -31,6 +31,7 @@ from carta.constants import (
     ComplexComponent as CC,
     GridMode,
     ImageType,
+    PanelMode,
     Polarization as Pol,
     VersionMismatchAction,
 )
@@ -46,6 +47,13 @@ def get_value(session, mock_get_value):
 @pytest.fixture
 def call_action(session, mock_call_action):
     return mock_call_action(session)
+
+
+@pytest.fixture
+def headless(session, mocker):
+    """Make the session look like one whose browser carta-python started."""
+    session._browser = mocker.Mock()
+    return session
 
 
 @pytest.fixture
@@ -297,7 +305,13 @@ def fail_action(session, mocker, error, version="7.0.0"):
 
 
 def test_call_action_adds_compatibility_suggestion_to_frontend_failure(session, mocker):
-    original_error = fail_action(session, mocker, CartaActionFailed("Error: Missing action function: newAction"))
+    original_error = fail_action(
+        session,
+        mocker,
+        CartaActionFailed(
+            "Error: Missing action function: newAction", frontend_message="Missing action function: newAction"
+        ),
+    )
 
     with pytest.raises(CartaActionFailed) as error:
         session.call_action("newAction")
@@ -311,7 +325,13 @@ def test_call_action_adds_compatibility_suggestion_to_frontend_failure(session, 
 
 
 def test_call_action_does_not_duplicate_compatibility_suggestions(session, mocker):
-    original_error = fail_action(session, mocker, CartaActionFailed("Error: Missing action function: newAction"))
+    original_error = fail_action(
+        session,
+        mocker,
+        CartaActionFailed(
+            "Error: Missing action function: newAction", frontend_message="Missing action function: newAction"
+        ),
+    )
 
     with pytest.raises(CartaActionFailed):
         session.call_action("newAction")
@@ -325,7 +345,7 @@ def test_call_action_does_not_duplicate_compatibility_suggestions(session, mocke
 
 
 def test_call_action_does_not_add_suggestions_to_ordinary_failure(session, mocker):
-    fail_action(session, mocker, CartaActionFailed("Error: File not found"))
+    fail_action(session, mocker, CartaActionFailed("Error: File not found", frontend_message="File not found"))
 
     with pytest.raises(CartaActionFailed) as error:
         session.call_action("openFile", "missing.fits")
@@ -336,7 +356,12 @@ def test_call_action_does_not_add_suggestions_to_ordinary_failure(session, mocke
 @pytest.mark.parametrize(
     "error, version",
     [
-        (CartaActionFailed("Error: Missing action function: newAction"), None),
+        (
+            CartaActionFailed(
+                "Error: Missing action function: newAction", frontend_message="Missing action function: newAction"
+            ),
+            None,
+        ),
         (CartaRequestFailed("session is unavailable"), "7.0.0"),
     ],
 )
@@ -353,22 +378,22 @@ def test_call_action_leaves_error_unchanged_without_suggestions(session, mocker,
 
 @pytest.fixture
 def protocol(mocker):
-    """A Protocol mock returned by ``carta.session.Protocol``."""
+    """A Protocol mock returned by ``carta._launch.Protocol``."""
     protocol = mocker.Mock(frontend_url="http://localhost:3000")
-    mocker.patch("carta.session.Protocol", return_value=protocol)
+    mocker.patch("carta._launch.Protocol", return_value=protocol)
     return protocol
 
 
 @pytest.fixture
 def make_backend(mocker):
-    """Return a factory for a started Backend mock returned by ``carta.session.Backend``."""
+    """Return a factory for a started Backend mock returned by ``carta._launch.Backend``."""
 
     def make_backend(**attributes):
         values = dict(frontend_url="http://localhost:3000", last_session_id=123, debug_no_auth=False, errors=[])
         values.update(attributes)
         backend = mocker.Mock(spec=Backend, **values)
         backend.start.return_value = True
-        mocker.patch("carta.session.Backend", return_value=backend)
+        mocker.patch("carta._launch.Backend", return_value=backend)
         return backend
 
     return make_backend
@@ -402,30 +427,29 @@ def test_interact_passes_connection_check_options(mocker, protocol, options, exp
     validate_session.assert_called_once_with(**expected)
 
 
-def test_start_and_interact_passes_connection_check_options(mocker, make_backend):
+def test_start_and_interact_passes_connection_check_options(mocker, make_backend, protocol):
     backend = make_backend()
-    interact = mocker.patch.object(Session, "interact")
+    protocol_class = mocker.patch("carta._launch.Protocol", return_value=protocol)
+    validate_session = mocker.patch.object(Session, "_validate_session")
 
     result = Session.start_and_interact(connection_check_timeout=4, version_mismatch_action=VersionMismatchAction.WARN)
 
-    assert result is interact.return_value
-    interact.assert_called_once_with(
-        "http://localhost:3000",
-        123,
-        None,
-        False,
-        backend,
-        connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.WARN,
-    )
+    protocol_class.assert_called_once_with("http://localhost:3000", None, debug_no_auth=False)
+    validate_session.assert_called_once_with(timeout=4, version_mismatch_action=VersionMismatchAction.WARN)
+    assert result.session_id == 123
+    assert result._protocol is protocol
+    assert result._backend is backend
+    backend.stop.assert_not_called()
 
 
 @pytest.mark.parametrize("error", [CartaBadSession("startup check failed"), KeyboardInterrupt()])
 @pytest.mark.parametrize("stop_error", [None, RuntimeError("stop failed")])
-def test_start_and_interact_stops_backend_when_connection_check_fails(mocker, make_backend, error, stop_error):
+def test_start_and_interact_stops_backend_when_connection_check_fails(
+    mocker, make_backend, protocol, error, stop_error
+):
     backend = make_backend()
     backend.stop.side_effect = stop_error
-    mocker.patch.object(Session, "interact", side_effect=error)
+    mocker.patch.object(Session, "_validate_session", side_effect=error)
 
     with pytest.raises(type(error)):
         Session.start_and_interact()
@@ -479,11 +503,11 @@ def test_start_and_interact_attaches_backend_only_after_validation(make_backend)
     backend.stop.assert_called_once_with()
 
 
-def test_create_passes_connection_check_options_to_browser(mocker):
+def test_create_passes_connection_check_options_to_launch(mocker):
     token = BackendToken("token")
     browser = mocker.Mock(spec=Browser)
     expected_session = mocker.Mock()
-    browser.new_session_from_url.return_value = expected_session
+    create = mocker.patch("carta._launch.create", return_value=expected_session)
 
     result = Session.create(
         browser,
@@ -496,22 +520,24 @@ def test_create_passes_connection_check_options_to_browser(mocker):
     )
 
     assert result is expected_session
-    browser.new_session_from_url.assert_called_once_with(
+    create.assert_called_once_with(
+        Session,
+        browser,
         "http://localhost:3000?token=x",
         token,
-        backend=None,
-        timeout=7,
-        debug_no_auth=True,
-        connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.WARN,
+        None,
+        7,
+        True,
+        4,
+        VersionMismatchAction.WARN,
     )
 
 
-def test_start_and_create_passes_connection_check_options_to_browser(mocker):
+def test_start_and_create_passes_connection_check_options_to_launch(mocker):
     token = BackendToken("token")
     browser = mocker.Mock(spec=Browser)
     expected_session = mocker.Mock()
-    browser.new_session_with_backend.return_value = expected_session
+    start_and_create = mocker.patch("carta._launch.start_and_create", return_value=expected_session)
 
     result = Session.start_and_create(
         browser,
@@ -526,15 +552,17 @@ def test_start_and_create_passes_connection_check_options_to_browser(mocker):
     )
 
     assert result is expected_session
-    browser.new_session_with_backend.assert_called_once_with(
+    start_and_create.assert_called_once_with(
+        Session,
+        browser,
         "carta-custom",
         "remote",
         ("--verbosity", "5"),
         7,
         token,
         8,
-        connection_check_timeout=4,
-        version_mismatch_action=VersionMismatchAction.WARN,
+        4,
+        VersionMismatchAction.WARN,
     )
 
 
@@ -802,14 +830,14 @@ def test_find_view_index_raises_when_missing(session, call_action):
 
 
 def test_view_by_id_requires_exactly_one_keyword(session, get_value):
-    # Zero keywords -> ValueError with all three names listed.
-    with pytest.raises(ValueError) as e:
+    # Zero keywords -> CartaValidationFailed with all three names listed.
+    with pytest.raises(CartaValidationFailed) as e:
         session.view_by_id()
     for name in ("view_index", "image_id", "color_blending_id"):
         assert name in str(e.value)
     assert "got 0 with values {}" in str(e.value)
-    # Multiple keywords -> ValueError.
-    with pytest.raises(ValueError) as e:
+    # Multiple keywords -> CartaValidationFailed.
+    with pytest.raises(CartaValidationFailed) as e:
         session.view_by_id(image_id=1, color_blending_id=2)
     assert "'image_id': 1" in str(e.value)
     assert "'color_blending_id': 2" in str(e.value)
@@ -936,7 +964,7 @@ def test_view_by_id_uses_targeted_frontend_lookups(session, get_value):
 
 def test_active_view_uses_structured_lookup_for_image(session, get_value):
     get_value.return_value = {"type": ImageType.FRAME, "id": 12}
-    active = session.active_view()
+    active = session.active_view
     assert isinstance(active, Image)
     assert active.image_id == 12
     get_value.assert_called_once_with(
@@ -947,7 +975,7 @@ def test_active_view_uses_structured_lookup_for_image(session, get_value):
 
 def test_active_view_uses_structured_lookup_for_color_blending(session, get_value):
     get_value.return_value = {"type": ImageType.COLOR_BLENDING, "id": 3}
-    active = session.active_view()
+    active = session.active_view
     assert isinstance(active, ColorBlending)
     assert active.color_blending_id == 3
     get_value.assert_called_once_with(
@@ -956,19 +984,26 @@ def test_active_view_uses_structured_lookup_for_color_blending(session, get_valu
     )
 
 
+def test_active_view_is_none_without_images(session, get_value):
+    get_value.side_effect = CartaActionFailed(
+        "failed", frontend_message="Cannot read response path from a non-object response: {}"
+    )
+    assert session.active_view is None
+
+
 def test_active_view_raises_on_unsupported_type(session, get_value):
     get_value.return_value = {"type": ImageType.PV_PREVIEW, "id": -2}
     with pytest.raises(NotImplementedError):
-        session.active_view()
+        session.active_view
 
 
 def test_active_frame_is_deprecated_and_returns_active_image(session, mocker):
     active = Image(session, 12)
-    active_view = mocker.patch.object(session, "active_view", return_value=active)
+    active_view = mocker.patch.object(Session, "active_view", new_callable=mocker.PropertyMock, return_value=active)
 
     with pytest.warns(
         DeprecationWarning,
-        match=r"Session.active_frame\(\) is deprecated; use Session.active_view\(\) instead\.",
+        match=r"Session.active_frame\(\) is deprecated; use Session.active_view instead\.",
     ):
         assert session.active_frame() is active
 
@@ -976,7 +1011,9 @@ def test_active_frame_is_deprecated_and_returns_active_image(session, mocker):
 
 
 def test_active_frame_raises_for_non_image_active_view(session, mocker):
-    active_view = mocker.patch.object(session, "active_view", return_value=ColorBlending(session, 3))
+    active_view = mocker.patch.object(
+        Session, "active_view", new_callable=mocker.PropertyMock, return_value=ColorBlending(session, 3)
+    )
 
     with pytest.warns(DeprecationWarning):
         with pytest.raises(TypeError, match="currently active view is not an image"):
@@ -1011,15 +1048,20 @@ def test_open_as_color_blending_opens_files_sets_matching_and_creates_blending(s
         return_value=fake_cb,
     )
 
+    mocker.patch.object(session, "get_value", return_value=[])
+
     result = session.open_as_color_blending(files)
     open_images.assert_called_once_with(files, append=False)
-    images[0].make_spatial_reference.assert_called_once_with()
-    images[0].set_spatial_matching.assert_not_called()
-    for image in images[1:]:
-        image.set_spatial_matching.assert_called_once_with(True)
-        image.make_spatial_reference.assert_not_called()
-    create_color_blending.assert_called_once_with()
+    create_color_blending.assert_called_once_with(images)
     assert result is fake_cb
+
+
+@pytest.mark.parametrize("append", [True, False])
+def test_open_as_color_blending_passes_append(session, mocker, append):
+    open_images = mocker.patch.object(session, "open_images", return_value=["image"])
+    mocker.patch.object(session, "create_color_blending")
+    session.open_as_color_blending(["a.fits"], append=append)
+    open_images.assert_called_once_with(["a.fits"], append=append)
 
 
 def test_open_as_color_blending_rejects_empty_file_list(session, mocker):
@@ -1207,7 +1249,7 @@ def test_set_cursor(session, call_action):
         ),
     ],
 )
-def test_open_image(mocker, session, args, kwargs, expected_args, expected_kwargs):
+def test_open_image(mocker, session, headless, args, kwargs, expected_args, expected_kwargs):
     mock_image_new = mocker.patch.object(Image, "new")
     session.open_image(*args, **kwargs)
     mock_image_new.assert_called_with(session, *expected_args, **expected_kwargs)
@@ -1253,7 +1295,7 @@ def test_open_image(mocker, session, args, kwargs, expected_args, expected_kwarg
         ),
     ],
 )
-def test_open_complex_image(mocker, session, args, kwargs, expected_args, expected_kwargs):
+def test_open_complex_image(mocker, session, headless, args, kwargs, expected_args, expected_kwargs):
     mock_image_new = mocker.patch.object(Image, "new")
     session.open_complex_image(*args, **kwargs)
     mock_image_new.assert_called_with(session, *expected_args, **expected_kwargs)
@@ -1292,10 +1334,19 @@ def test_open_complex_image(mocker, session, args, kwargs, expected_args, expect
         ),
     ],
 )
-def test_open_LEL_image(mocker, session, args, kwargs, expected_args, expected_kwargs):
+def test_open_lel_image(mocker, session, headless, args, kwargs, expected_args, expected_kwargs):
     mock_image_new = mocker.patch.object(Image, "new")
-    session.open_LEL_image(*args, **kwargs)
+    session.open_lel_image(*args, **kwargs)
     mock_image_new.assert_called_with(session, *expected_args, **expected_kwargs)
+
+
+def test_open_LEL_image_is_deprecated(mocker, session, headless):
+    mock_image_new = mocker.patch.object(Image, "new")
+    with pytest.warns(DeprecationWarning, match="use Session.open_lel_image"):
+        session.open_LEL_image("2*image.fits", append=True)
+    mock_image_new.assert_called_with(
+        session, ".", "2*image.fits", "", True, True, make_active=True, update_directory=False
+    )
 
 
 @pytest.mark.parametrize("append", [True, False])
@@ -1387,13 +1438,13 @@ def test_open_hypercube_guess_polarization(
     ],
 )
 def test_open_hypercube_guess_polarization_bad(
-    mocker, session, call_action, method, paths, expected_calls, mocked_side_effect, expected_error
+    mocker, session, headless, call_action, method, paths, expected_calls, mocked_side_effect, expected_error
 ):
     method("pwd", ["/current/dir"])
     method("resolve_file_path", ["/resolved/path"] * 3)
     call_action.side_effect = mocked_side_effect
 
-    with pytest.raises(ValueError) as e:
+    with pytest.raises(CartaValidationFailed) as e:
         session.open_hypercube(paths)
     assert expected_error in str(e.value)
 
@@ -1481,8 +1532,8 @@ def test_open_hypercube_bad(mocker, session, call_action, method, paths, expecte
 )
 @pytest.mark.parametrize("positional", [False, True])
 def test_session_creation_rejects_options_before_side_effects(method, args, options, positional, mocker):
-    backend = mocker.patch("carta.session.Backend")
-    protocol = mocker.patch("carta.session.Protocol")
+    backend = mocker.patch("carta._launch.Backend")
+    protocol = mocker.patch("carta._launch.Protocol")
     browser = mocker.Mock(spec=Browser)
     args = tuple(browser if arg == "browser" else arg for arg in args)
 
@@ -1534,8 +1585,8 @@ def test_session_creation_rejects_options_before_side_effects(method, args, opti
 )
 @pytest.mark.parametrize("positional", [False, True])
 def test_session_creation_validates_all_parameters_before_side_effects(method, options, positional, mocker):
-    backend = mocker.patch("carta.session.Backend")
-    protocol = mocker.patch("carta.session.Protocol")
+    backend = mocker.patch("carta._launch.Backend")
+    protocol = mocker.patch("carta._launch.Protocol")
     browser = mocker.Mock(spec=Browser)
     values = {}
     if method in ("interact", "create"):
@@ -1560,11 +1611,25 @@ def test_session_creation_validates_all_parameters_before_side_effects(method, o
     assert browser.mock_calls == []
 
 
+@pytest.mark.parametrize("method", ["create", "start_and_create"])
+def test_session_creation_rejects_non_browser_with_instance_message(method):
+    args = ("http://localhost:3000?token=x",) if method == "create" else ()
+    value = object()
+
+    with pytest.raises(CartaValidationFailed) as error:
+        getattr(Session, method)(value, *args)
+
+    assert str(error.value) == (
+        f"Invalid function parameter passed to {method}: "
+        f"{value} has type {type(value)} but an instance of carta.browser.Browser was expected."
+    )
+
+
 @pytest.mark.parametrize("session_id", [0, "0", 123, "123"])
 @pytest.mark.parametrize("token_class", [BackendToken, ControllerToken])
 def test_interact_accepts_integer_and_digit_string_ids(session_id, token_class, mocker):
     protocol = mocker.Mock()
-    mocker.patch("carta.session.Protocol", return_value=protocol)
+    mocker.patch("carta._launch.Protocol", return_value=protocol)
     mocker.patch.object(Session, "_validate_session")
 
     token = token_class("token")
@@ -1584,10 +1649,11 @@ def test_session_startup_accepts_numeric_params_and_zero_waits(method, params_ki
         spec=Backend, frontend_url="http://localhost:3000", last_session_id="123", debug_no_auth=False
     )
     backend.start.return_value = True
-    backend_class = mocker.patch("carta.session.Backend", return_value=backend)
-    mocker.patch.object(Session, "interact", return_value="session")
+    backend_class = mocker.patch("carta._launch.Backend", return_value=backend)
+    mocker.patch("carta._launch.Protocol")
+    mocker.patch.object(Session, "_validate_session")
     browser = mocker.Mock(spec=Browser)
-    browser.new_session_with_backend.return_value = "session"
+    start_and_create = mocker.patch("carta._launch.start_and_create", return_value="session")
     params = {"tuple": ("--verbosity", 5), "list": ["--verbosity", 5], "generator": iter(("--verbosity", 5))}[
         params_kind
     ]
@@ -1595,17 +1661,25 @@ def test_session_startup_accepts_numeric_params_and_zero_waits(method, params_ki
         result = Session.start_and_interact(
             params=params, token=token, frontend_url_timeout=0, session_creation_timeout=0
         )
-        backend_class.assert_called_once_with(("--enable_scripting", "--verbosity", 5), "carta", None, token, 0, 0)
+        backend_class.assert_called_once_with(
+            ("--enable_scripting", "--verbosity", 5),
+            "carta",
+            None,
+            token,
+            frontend_url_timeout=0,
+            session_creation_timeout=0,
+        )
+        assert result._backend is backend
     else:
         result = Session.start_and_create(browser, params=params, token=token, timeout=0, frontend_url_timeout=0)
-        browser.new_session_with_backend.assert_called_once()
-        assert tuple(browser.new_session_with_backend.call_args.args[2]) == ("--verbosity", 5)
-        assert browser.new_session_with_backend.call_args.args[3:6] == (0, token, 0)
-    assert result == "session"
+        start_and_create.assert_called_once()
+        assert tuple(start_and_create.call_args.args[4]) == ("--verbosity", 5)
+        assert start_and_create.call_args.args[5:8] == (0, token, 0)
+        assert result == "session"
 
 
 def test_session_creation_rejects_string_token_without_echoing_it(mocker):
-    protocol = mocker.patch("carta.session.Protocol")
+    protocol = mocker.patch("carta._launch.Protocol")
 
     with pytest.raises(CartaValidationFailed) as error:
         Session.interact("http://localhost:3000", 123, token="token-value-123")
@@ -1619,7 +1693,7 @@ def test_session_creation_rejects_string_token_without_echoing_it(mocker):
 
 
 def test_start_and_interact_rejects_single_string_params(mocker):
-    backend_class = mocker.patch("carta.session.Backend")
+    backend_class = mocker.patch("carta._launch.Backend")
 
     with pytest.raises(CartaValidationFailed, match="not a single string"):
         Session.start_and_interact(params="--verbosity 5")
@@ -1633,22 +1707,29 @@ def test_start_and_interact_accepts_path_executable(mocker, tmp_path):
         spec=Backend, frontend_url="http://localhost:3000", last_session_id=123, debug_no_auth=False, errors=[]
     )
     backend.start.return_value = True
-    backend_class = mocker.patch("carta.session.Backend", return_value=backend)
-    mocker.patch.object(Session, "interact")
+    backend_class = mocker.patch("carta._launch.Backend", return_value=backend)
+    mocker.patch("carta._launch.Protocol")
+    mocker.patch.object(Session, "_validate_session")
 
     Session.start_and_interact(executable_path=executable)
 
     assert backend_class.call_args.args[1] == executable
 
 
+@pytest.mark.parametrize("mode,enabled", [(PanelMode.SINGLE, False), (PanelMode.MULTIPLE, True)])
+def test_set_viewer_mode(session, call_action, mode, enabled):
+    session.set_viewer_mode(mode)
+    call_action.assert_called_with("imageViewConfigStore.setMultiPanelEnabled", enabled)
+
+
 def test_set_viewer_grid(session, call_action):
     session.set_viewer_grid(2, 3, GridMode.DYNAMIC)
     call_action.assert_has_calls(
         [
-            call("widgetsStore.setImageMultiPanelEnabled", True),
-            call("preferenceStore.setPreference", "imagePanelRows", 2),
-            call("preferenceStore.setPreference", "imagePanelColumns", 3),
-            call("preferenceStore.setPreference", "imagePanelMode", GridMode.DYNAMIC),
+            call("imageViewConfigStore.setMultiPanelEnabled", True),
+            call("imageViewConfigStore.setPanelRows", 2),
+            call("imageViewConfigStore.setPanelColumns", 3),
+            call("imageViewConfigStore.setMultiPanelMode", GridMode.DYNAMIC),
         ]
     )
 
@@ -1772,3 +1853,159 @@ def test_garbage_collecting_after_failed_init_reports_no_error(monkeypatch):
     gc.collect()
 
     assert unraisable == []
+
+
+def test_call_action_uses_default_timeout(mocker):
+    protocol = mocker.Mock()
+    session = Session(1, protocol)
+
+    session.call_action("doSomething", 1)
+    protocol.request_scripting_action.assert_called_with(1, "doSomething", 1, timeout=10)
+
+    session.default_timeout = 60
+    session.call_action("doSomething", 1)
+    protocol.request_scripting_action.assert_called_with(1, "doSomething", 1, timeout=60)
+
+
+def test_call_action_timeout_overrides_default_timeout(mocker):
+    protocol = mocker.Mock()
+    session = Session(1, protocol)
+    session.default_timeout = 60
+
+    session.call_action("doSomething", timeout=5)
+    protocol.request_scripting_action.assert_called_with(1, "doSomething", timeout=5)
+
+
+@pytest.mark.parametrize("value", [0, -1, "10", None, True])
+def test_default_timeout_rejects_invalid_values(session, value):
+    with pytest.raises(CartaValidationFailed, match="default_timeout must be a positive number"):
+        session.default_timeout = value
+    assert session.default_timeout == 10
+
+
+@pytest.mark.parametrize(
+    "method_name,args",
+    [
+        ("open_image", ["image.fits"]),
+        ("open_complex_image", ["image.fits"]),
+        ("open_lel_image", ["2*image.fits"]),
+        ("open_images", [["a.fits", "b.fits"]]),
+        ("open_hypercube", [["a.fits", "b.fits"]]),
+    ],
+)
+def test_open_without_append_in_attached_session_with_open_images_raises(mocker, session, get_value, method_name, args):
+    get_value.return_value = ["a.fits", "b.fits"]
+    mock_image_new = mocker.patch.object(Image, "new")
+
+    with pytest.raises(CartaValidationFailed) as e:
+        getattr(session, method_name)(*args)
+
+    assert "already has 2 open images" in str(e.value)
+    assert f"{method_name}(..., append=True)" in str(e.value)
+    get_value.assert_called_once_with("frameNames", return_path="value")
+    mock_image_new.assert_not_called()
+
+
+def test_open_without_append_in_attached_session_without_images(mocker, session, get_value):
+    get_value.return_value = []
+    mock_image_new = mocker.patch.object(Image, "new")
+    session.open_image("image.fits")
+    mock_image_new.assert_called_with(
+        session, "", "image.fits", "", False, False, make_active=True, update_directory=False
+    )
+
+
+@pytest.mark.parametrize("append", [True, False])
+def test_open_with_explicit_append_in_attached_session(mocker, session, get_value, append):
+    mock_image_new = mocker.patch.object(Image, "new")
+    session.open_image("image.fits", append=append)
+    get_value.assert_not_called()
+    mock_image_new.assert_called_with(
+        session, "", "image.fits", "", append, False, make_active=True, update_directory=False
+    )
+
+
+def test_open_without_append_in_headless_session_closes_images(mocker, session, headless, get_value):
+    mock_image_new = mocker.patch.object(Image, "new")
+    session.open_image("image.fits")
+    get_value.assert_not_called()
+    mock_image_new.assert_called_with(
+        session, "", "image.fits", "", False, False, make_active=True, update_directory=False
+    )
+
+
+def test_open_as_color_blending_protects_images_in_attached_session(mocker, session, get_value):
+    get_value.return_value = ["user.fits"]
+    mock_image_new = mocker.patch.object(Image, "new")
+    with pytest.raises(CartaValidationFailed, match="open_as_color_blending\\(..., append=True\\)"):
+        session.open_as_color_blending(["a.fits", "b.fits"])
+    mock_image_new.assert_not_called()
+
+
+def test_open_no_images_in_attached_session_does_nothing(mocker, session, get_value):
+    mock_image_new = mocker.patch.object(Image, "new")
+    assert session.open_images([]) == []
+    get_value.assert_not_called()
+    mock_image_new.assert_not_called()
+
+
+@pytest.mark.parametrize("path,expected_directory", [(None, "/current"), ("sub", "/current/sub"), ("/data", "/data")])
+def test_ls_with_path(session, method, call_action, path, expected_directory):
+    method("pwd", lambda: "/current")
+    call_action.return_value = {"files": [{"name": "b.fits"}], "subdirectories": [{"name": "a"}]}
+    assert session.ls(path) == ["a/", "b.fits"]
+    call_action.assert_called_with("backendService.getFileList", expected_directory, 2)
+
+
+def test_call_action_does_not_match_suggestions_against_parameters_without_a_frontend_message(session, mocker):
+    fail_action(
+        session,
+        mocker,
+        CartaActionFailed(
+            "CARTA scripting action openFile called with parameters ('Missing action function: x',) failed: "
+            "No error message received."
+        ),
+    )
+    with pytest.raises(CartaActionFailed) as error:
+        session.call_action("openFile", "Missing action function: x")
+    assert "Compatibility suggestions" not in str(error.value)
+
+
+def test_call_action_matches_suggestions_against_the_frontend_message(session, mocker):
+    fail_action(
+        session,
+        mocker,
+        CartaActionFailed(
+            "CARTA scripting action openFile called with parameters ('Missing action function: x',) failed: File not found",
+            frontend_message="File not found",
+        ),
+    )
+    with pytest.raises(CartaActionFailed) as error:
+        session.call_action("openFile", "Missing action function: x")
+    assert "Compatibility suggestions" not in str(error.value)
+
+
+def test_viewer_getters(session, mocker):
+    from carta.constants import GridMode, PanelMode
+
+    values = {
+        "imageViewConfigStore.imagePanelMode": "fixed",
+        "imageViewConfigStore.panelRows": 2,
+        "imageViewConfigStore.panelColumns": 3,
+        "imageViewConfigStore.multiPanelMode": "fixed",
+    }
+    mocker.patch.object(session, "get_value", side_effect=lambda path, return_path=None: values[path])
+    assert session.viewer_mode is PanelMode.MULTIPLE
+    assert session.viewer_grid == (2, 3, GridMode.FIXED)
+    values["imageViewConfigStore.imagePanelMode"] = "none"
+    assert session.viewer_mode is PanelMode.SINGLE
+
+
+def test_cursor(session, mocker):
+    get_value = mocker.patch.object(session, "get_value", return_value={"x": 3.5, "y": 4})
+    assert session.cursor == (3.5, 4)
+    get_value.assert_called_with("activeFrame", return_path="cursorInfo.posImageSpace")
+    get_value.side_effect = CartaActionFailed(
+        "x", frontend_message="Cannot read response path from a non-object response: cursorInfo.posImageSpace"
+    )
+    assert session.cursor is None

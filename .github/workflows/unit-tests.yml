@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
     steps:
       - uses: actions/checkout@v6
@@ -21,6 +21,6 @@ jobs:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
       - name: Sync test environment
-        run: uv sync --locked --no-group dev --group test --extra browser
+        run: uv sync --locked --no-group dev --group test --extra browser --extra astropy
       - name: Test with pytest
         run: uv run --no-sync pytest -v tests/

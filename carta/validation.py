@@ -1,13 +1,25 @@
 """This module provides a collection of descriptors of the permitted types and values of parameters passed to :obj:`carta.session.Session` and :obj:`carta.image.Image` methods. They are associated with methods through a decorator which performs the validation at runtime and also injects parameter descriptions into the methods' docstrings."""
 
+import difflib
 import re
 import functools
 import inspect
 import itertools
+import os
+from collections.abc import Callable as _Callable
 from enum import Enum
+from typing import cast
 
-from .util import CartaValidationFailed
-from .units import AngularSize, WorldCoordinate
+from .util import CartaValidationFailed, _F
+from .units import AngularSize, is_quantity, is_skycoord, is_world_value, _quantity_value
+
+
+def iter_is_self(value):
+    """Whether a value is its own iterator, like a generator, so that iterating over it uses it up."""
+    try:
+        return iter(value) is value
+    except TypeError:
+        return False
 
 
 class Parameter:
@@ -112,6 +124,29 @@ class InstanceOf(Parameter):
 
         names = names[:-2] + [" or ".join(names[-2:])]
         return f"an instance of {', '.join(names)}"
+
+
+class Callable(Parameter):
+    """A parameter which must be a function or another callable object."""
+
+    def validate(self, value, parent):
+        """Check if the value is callable.
+
+        See :obj:`carta.validation.Parameter.validate` for general information about this method.
+        """
+        if not callable(value):
+            raise TypeError(f"{value!r} is not callable.")
+
+    @property
+    def description(self):
+        """A human-readable description of this parameter descriptor.
+
+        Returns
+        -------
+        string
+            The description.
+        """
+        return "a function"
 
 
 class String(Parameter):
@@ -327,8 +362,22 @@ class NoneParameter(Parameter):
 
 def _enum_member_name(member):
     """The name of an enum member, such as ``Polarization.I``, formatted as code for docstrings."""
-    # Not str(member): from Python 3.11, str() of an IntEnum member is only its number.
+    # Not str(member): str() of an IntEnum member is only its number.
     return f"``{type(member).__name__}.{member.name}``"
+
+
+class _ParameterError(ValueError):
+    """A validation error which carries extra advice, such as the accepted values.
+
+    :obj:`carta.validation.Union` appends the advice of its options to its own message, so that the advice is not lost when a descriptor is wrapped, for example in :obj:`carta.validation.NoneOr`.
+    """
+
+    def __init__(self, message, advice=None):
+        super().__init__(message if not advice else f"{message} {advice}")
+        self.advice = advice
+
+
+_MAX_LISTED_VALUES = 30
 
 
 class OneOf(Parameter):
@@ -402,18 +451,20 @@ class Union(Parameter):
         See :obj:`carta.validation.Parameter.validate` for general information about this method.
         """
         valid = False
+        advice = []
 
         for option in self.options:
             try:
                 option.validate(value, parent)
-            except (ValueError, TypeError):
-                pass
+            except (ValueError, TypeError) as e:
+                if getattr(e, "advice", None) and e.advice not in advice:
+                    advice.append(e.advice)
             else:
                 valid = True
                 break
 
         if not valid:
-            raise ValueError(f"{value} is not {self.description}.")
+            raise _ParameterError(f"{value} is not {self.description}.", " ".join(advice) or None)
 
     @property
     def description(self):
@@ -425,6 +476,28 @@ class Union(Parameter):
             The description.
         """
         return self._description or " or ".join(o.description for o in self.options)
+
+
+class LocalPath(Union):
+    """A path on the computer where Python runs: a string, or a path object such as :obj:`pathlib.Path`."""
+
+    def __init__(self):
+        super().__init__(
+            String(), InstanceOf(os.PathLike), description="a string or a path object such as ``pathlib.Path``"
+        )
+
+    def validate(self, value, parent):
+        """Check that the value is a string or a path object which gives a string.
+
+        See :obj:`carta.validation.Parameter.validate` for general information about this method.
+        """
+        super().validate(value, parent)
+        if not isinstance(os.fspath(value), str):
+            # The advice is kept when this descriptor is wrapped, for example in NoneOr.
+            raise _ParameterError(
+                f"{value!r} is a path in bytes.",
+                "A path object which gives a path in bytes is not accepted; give the path as a string or a path object with a text path.",
+            )
 
 
 class Constant(OneOf):
@@ -453,6 +526,43 @@ class Constant(OneOf):
         super().__init__(*options)
         self.clazz = clazz
         self.exclude = exclude
+
+    def validate(self, value, parent):
+        """Check if the value is equal to one of the permitted enum members.
+
+        If it is not, the error lists the accepted members, and suggests a member whose name or value differs from a given string only in case, for example ``Scaling.LOG`` for ``"log"``.
+
+        See :obj:`carta.validation.Parameter.validate` for general information about this method.
+        """
+        if value in self.options:
+            return
+
+        accepted = [member for member in self.clazz if member in self.options]
+        names = [f"{self.clazz.__name__}.{member.name}" for member in accepted]
+        if len(names) > _MAX_LISTED_VALUES:
+            listed = ", ".join(names[:_MAX_LISTED_VALUES]) + f", and {len(names) - _MAX_LISTED_VALUES} more"
+        else:
+            listed = ", ".join(names)
+        advice = f"Accepted values: {listed}."
+
+        if isinstance(value, str):
+            folded = value.casefold()
+            matches = [
+                member
+                for member in accepted
+                if member.name.casefold() == folded
+                or (isinstance(member.value, str) and member.value.casefold() == folded)
+            ]
+            if len(matches) != 1:
+                # Fall back to names which are spelled similarly, for example Colormap.VIRIDIS for "virdis".
+                by_name = {member.name.casefold(): member for member in accepted}
+                close = difflib.get_close_matches(folded, list(by_name), n=3, cutoff=0.75)
+                matches = [by_name[name] for name in close]
+            if matches:
+                suggestions = " or ".join(f"{self.clazz.__name__}.{member.name}" for member in matches)
+                advice = f"Did you mean {suggestions}? " + advice
+
+        raise _ParameterError(f"{value!r} is not {self.description}.", advice)
 
     @property
     def description(self):
@@ -500,6 +610,20 @@ class NoneOr(Union):
         )
         super().__init__(*options, description=description)
 
+    def validate(self, value, parent):
+        """Check if the value is ``None`` or can be validated with one of the provided descriptors.
+
+        ``None`` is accepted without checking the descriptors, so that a descriptor which reads a property of the parent object does not send a request. With a single descriptor, a value which is not ``None`` is checked with that descriptor alone, so that its own error message, such as the allowed range of a number, is kept.
+
+        See :obj:`carta.validation.Parameter.validate` for general information about this method.
+        """
+        if value is None:
+            return
+        if len(self.options) == 2:
+            self.options[0].validate(value, parent)
+        else:
+            super().validate(value, parent)
+
 
 class IterableOf(Parameter):
     """An iterable of values which must match the given descriptor.
@@ -534,6 +658,11 @@ class IterableOf(Parameter):
         See :obj:`carta.validation.Parameter.validate` for general information about this method.
         """
 
+        if iter_is_self(value):
+            # Checking a generator or iterator would use it up, and the method would receive nothing.
+            raise _ParameterError(
+                f"{value!r} is an iterator.", "An iterator can only be read once. Pass a list or a tuple instead."
+            )
         try:
             for v in value:
                 self.param.validate(v, parent)
@@ -834,7 +963,7 @@ class TupleColor(Parameter):
         """
         value = re.sub(r"\s", "", value)
 
-        m = re.match(r"(hsla?|rgba?)\((.*)\)", value)
+        m = re.fullmatch(r"(hsla?|rgba?)\((.*)\)", value)
         if m is None:
             raise ValueError(f"{value} is not {self.description}.")
 
@@ -862,50 +991,80 @@ class Color(Union):
     def __init__(self):
         options = (
             OneOf(*COLORNAMES, lambda v: v.lower()),  # Named color
-            String("#[0-9a-f]{6}", re.IGNORECASE),  # 6-digit hex
-            String("#[0-9a-f]{3}", re.IGNORECASE),  # 3-digit hex
+            String(r"^#[0-9a-f]{6}\Z", re.IGNORECASE),  # 6-digit hex
+            String(r"^#[0-9a-f]{3}\Z", re.IGNORECASE),  # 3-digit hex
             TupleColor(),  # RGB, RGBA, HSL, HSLA
         )
         super().__init__(*options, description="an HTML color specification")
 
 
 class Size(Union):
-    """A representation of an angular size or a size in pixels. Can be a number or a numeric string with valid size units. A number is assumed to be a pixel value. Validates strings using :obj:`carta.util.AngularSize`."""
+    """A representation of an angular size or a size in pixels. Can be a number, a numeric string with an angular size unit, or an astropy angle quantity. A number is a pixel size; a string without a unit is not accepted. Validates strings using :obj:`carta.units.AngularSize`."""
 
-    class AngularSize(String):
-        """Helper validator class which uses :obj:`carta.util.AngularSize` to validate strings."""
+    class AngularSize(Parameter):
+        """Helper validator class which accepts an angular size string or an astropy angle quantity."""
 
         def validate(self, value, parent):
             """Check if the value can be parsed as an angular size.
 
             See :obj:`carta.validation.Parameter.validate` for general information about this method.
             """
-            super().validate(value, parent)
-            if not AngularSize.valid(value):
-                raise ValueError(f"{value} is not an angular size.")
+            if isinstance(value, str):
+                if not AngularSize.valid(value):
+                    raise ValueError(f"{value} is not an angular size with a unit.")
+            elif is_quantity(value):
+                _quantity_value(value, "arcsec")
+            else:
+                raise TypeError(f"{value} is not an angular size.")
+
+        @property
+        def description(self):
+            """A human-readable description of this parameter descriptor.
+
+            Returns
+            -------
+            string
+                The description.
+            """
+            return "a string with an angular size unit, such as ``'2arcsec'``, or an astropy angle quantity"
 
     def __init__(self):
         options = (
             Number(),
             self.AngularSize(),
         )
-        super().__init__(*options, description="a number or a numeric string with valid size units")
+        super().__init__(
+            *options, description="a number (pixels), a string with an angular size unit, or an astropy angle quantity"
+        )
 
 
 class Coordinate(Union):
-    """A representation of a world coordinate or image coordinate. Can be a number, a string in H:M:S or D:M:S format, or a numeric string with degree units. A number is assumed to be a pixel value. Validates strings using :obj:`carta.util.WorldCoordinate`."""
+    """A representation of a world coordinate or image coordinate.
 
-    class WorldCoordinate(String):
-        """Helper validator class which uses :obj:`carta.util.WorldCoordinate` to validate strings."""
+    A number is a pixel position. A world coordinate can be a string with a unit, such as ``"187.5deg"``, ``"12h30m00s"``, ``"-30d00m00s"`` or ``"12:30:00"``; a :obj:`carta.units.WorldValue` returned by another method; or an astropy angle quantity. Strings without a unit are not accepted. Validates strings using :obj:`carta.units.world_string_degrees`.
+    """
+
+    class WorldCoordinate(Parameter):
+        """Helper validator class which accepts a single world coordinate."""
 
         def validate(self, value, parent):
             """Check if the value can be parsed as a world coordinate.
 
             See :obj:`carta.validation.Parameter.validate` for general information about this method.
             """
-            super().validate(value, parent)
-            if not WorldCoordinate.valid(value):
+            if not is_world_value(value):
                 raise ValueError(f"{value} is not a world coordinate.")
+
+        @property
+        def description(self):
+            """A human-readable description of this parameter descriptor.
+
+            Returns
+            -------
+            string
+                The description.
+            """
+            return "a world coordinate string with a unit, a ``WorldValue``, or an astropy angle quantity"
 
     def __init__(self):
         options = (
@@ -913,16 +1072,40 @@ class Coordinate(Union):
             self.WorldCoordinate(),
         )
         super().__init__(
-            *options, description="a number, a string in H:M:S or D:M:S format, or a numeric string with degree units"
+            *options,
+            description="a number (pixels), a world coordinate string with a unit such as ``'12h30m00s'`` or ``'187.5deg'``, a ``WorldValue``, or an astropy angle quantity",
         )
 
 
+class SkyCoordParameter(Parameter):
+    """A scalar astropy ``SkyCoord``. astropy is optional, so the object is recognised by its attributes."""
+
+    def validate(self, value, parent):
+        """Check if the value is a scalar ``SkyCoord``.
+
+        See :obj:`carta.validation.Parameter.validate` for general information about this method.
+        """
+        if not is_skycoord(value):
+            raise TypeError(f"{value} is not a SkyCoord.")
+
+    @property
+    def description(self):
+        """A human-readable description of this parameter descriptor.
+
+        Returns
+        -------
+        string
+            The description.
+        """
+        return "an astropy ``SkyCoord``"
+
+
 class Point(Union):
-    """A pair of numbers, WCS coordinate strings, or angular size strings, as an iterable with two values (which will be evaluated as ``x`` and ``y`` values in that order). Numbers will be interpreted as pixel values.
+    """A pair of numbers, world coordinates, or angular sizes, as an iterable with two values (which will be evaluated as ``x`` and ``y`` values in that order). Numbers will be interpreted as pixel values. A world coordinate point can also be a single astropy ``SkyCoord``.
 
     More fine-grained combinations of value options (numeric only, world coordinate only, angular size only, any coordinate, any size) are provided as local classes which may also be used individually.
 
-    The two values must always match (numbers, string coordinates and string sizes can't be mixed).
+    The two values must always match (pixel values, world coordinates and angular sizes can't be mixed).
     """
 
     class NumericPoint(Union):
@@ -933,18 +1116,21 @@ class Point(Union):
             super().__init__(*options, description="a pair of numbers")
 
     class WorldCoordinatePoint(Union):
-        """A pair of WCS coordinate strings."""
+        """A pair of world coordinates, or a single astropy ``SkyCoord``."""
 
         def __init__(self):
-            options = (IterableOf(Coordinate.WorldCoordinate(), min_size=2, max_size=2),)
-            super().__init__(*options, description="a pair of coordinate strings")
+            options = (
+                IterableOf(Coordinate.WorldCoordinate(), min_size=2, max_size=2),
+                SkyCoordParameter(),
+            )
+            super().__init__(*options, description="a pair of world coordinates, or a SkyCoord")
 
     class AngularSizePoint(Union):
-        """A pair of angular size strings."""
+        """A pair of angular sizes."""
 
         def __init__(self):
             options = (IterableOf(Size.AngularSize(), min_size=2, max_size=2),)
-            super().__init__(*options, description="a pair of size strings")
+            super().__init__(*options, description="a pair of angular sizes with units")
 
     class CoordinatePoint(Union):
         """A pair of coordinates."""
@@ -954,7 +1140,9 @@ class Point(Union):
                 Point.NumericPoint(),
                 Point.WorldCoordinatePoint(),
             )
-            super().__init__(*options, description="a pair of numbers or coordinate strings")
+            super().__init__(
+                *options, description="a pair of numbers (pixels), a pair of world coordinates, or a SkyCoord"
+            )
 
     class SizePoint(Union):
         """A pair of angular sizes."""
@@ -964,7 +1152,7 @@ class Point(Union):
                 Point.NumericPoint(),
                 Point.AngularSizePoint(),
             )
-            super().__init__(*options, description="a pair of numbers or size strings")
+            super().__init__(*options, description="a pair of numbers (pixels) or a pair of angular sizes with units")
 
     def __init__(self):
         options = (
@@ -972,7 +1160,45 @@ class Point(Union):
             self.WorldCoordinatePoint(),
             self.AngularSizePoint(),
         )
-        super().__init__(*options, description="a pair of numbers, coordinate strings, or size strings")
+        super().__init__(*options, description="a pair of numbers, world coordinates, or angular sizes, or a SkyCoord")
+
+
+class PhysicalQuantity(Parameter):
+    """A physical quantity with one documented unit, such as a rotation in degrees.
+
+    It accepts a plain number in the documented unit (unless strict units are enabled, see :obj:`carta.units.set_strict_units`), a string with a unit, or an astropy quantity. The method converts the value with :obj:`carta.units.QuantityKind.value_in_unit`.
+
+    Parameters
+    ----------
+    kind : :obj:`carta.units.QuantityKind`
+        The kind of quantity, such as :obj:`carta.units.ANGLE`.
+
+    Attributes
+    ----------
+    kind : :obj:`carta.units.QuantityKind`
+        The kind of quantity.
+    """
+
+    def __init__(self, kind):
+        self.kind = kind
+
+    def validate(self, value, parent):
+        """Check if the value can be converted to the documented unit.
+
+        See :obj:`carta.validation.Parameter.validate` for general information about this method.
+        """
+        self.kind.value_in_unit(value)
+
+    @property
+    def description(self):
+        """A human-readable description of this parameter descriptor.
+
+        Returns
+        -------
+        string
+            The description.
+        """
+        return self.kind.description
 
 
 class Attr(str):
@@ -1064,7 +1290,7 @@ class Evaluate(Parameter):
         return f"{param.description}, evaluated at runtime"
 
 
-def validate(*vargs):
+def validate(*vargs: Parameter) -> _Callable[[_F], _F]:
     """The function which returns the decorator used to validate method parameters.
 
     It is assumed that the function to be decorated is an object method and the first parameter is ``self``; this parameter is therefore ignored by the decorator. The remaining positional and keyword-only parameters are validated in order using the provided descriptors. The descriptors are also combined pairwise with the parameter names in the signature of the original function to create a dictionary for validating keyword parameters.
@@ -1088,7 +1314,7 @@ def validate(*vargs):
         The decorator function.
     """
 
-    def decorator(func):
+    def decorator(func: _F) -> _F:
         spec = inspect.getfullargspec(func)
         parameter_names = spec.args[1:] + spec.kwonlyargs
         kwvargs = {k: v for (k, v) in zip(parameter_names, vargs)}
@@ -1118,6 +1344,9 @@ def validate(*vargs):
                         param.validate(value, self)
                     except KeyError:
                         raise CartaValidationFailed(f"Unexpected keyword parameter passed to {func.__name__}: {key}")
+            except CartaValidationFailed:
+                # This is also a ValueError, so re-raise it before the generic handler wraps it a second time.
+                raise
             except (TypeError, ValueError, AttributeError) as e:
                 # Strip out any documentation formatting from the descriptions
                 msg = str(e)
@@ -1144,7 +1373,7 @@ def validate(*vargs):
         # Add a handle to the validation parameters to allow functions which call other functions to reuse parameters
         newfunc.VARGS = vargs
 
-        return newfunc
+        return cast(_F, newfunc)
 
     return decorator
 
@@ -1164,6 +1393,47 @@ def all_optional(*vargs):
         The same parameters in the same order, but with all non-optional parameters made optional (that is, wrapped in a obj:`carta.validation.NoneOr` parameter).
     """
     return tuple(NoneOr(param) if not isinstance(param, NoneOr) else param for param in vargs)
+
+
+def requires_any_argument(*, ignore=()) -> _Callable[[_F], _F]:
+    """The function which returns a decorator for methods whose parameters are all optional.
+
+    A method which only changes the settings that it is given does nothing when it is called without any of them. The decorated method raises :obj:`carta.util.CartaValidationFailed` instead, so that a mistake in a script is reported instead of being ignored.
+
+    The decorator must be placed above :obj:`carta.validation.validate`, so that it sees the signature of the original function.
+
+    Parameters
+    ----------
+    ignore : iterable of strings, optional
+        Names of parameters which do not select a setting, such as ``image_ids``. They are not counted.
+
+    Returns
+    -------
+    function
+        The decorator function.
+    """
+
+    def decorator(func: _F) -> _F:
+        signature = inspect.signature(func)
+        names = [name for name in list(signature.parameters)[1:] if name not in ignore]
+
+        @functools.wraps(func)
+        def newfunc(self, *args, **kwargs):
+            try:
+                bound = signature.bind(self, *args, **kwargs)
+            except TypeError:
+                # Let the method report the wrong arguments in the usual way.
+                return func(self, *args, **kwargs)
+            if all(bound.arguments.get(name) is None for name in names):
+                raise CartaValidationFailed(
+                    f"{type(self).__name__}.{func.__name__}() was called without any of its parameters, so it would change nothing. "
+                    f"Pass at least one of: {', '.join(names)}."
+                )
+            return func(self, *args, **kwargs)
+
+        return cast(_F, newfunc)
+
+    return decorator
 
 
 def vargs(*functions):

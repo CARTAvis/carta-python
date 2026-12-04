@@ -131,3 +131,10 @@ the compatibility table changed during the cycle, also run its focused tests:
 
    uv run pytest
    uv run sphinx-build -W -b html docs/source docs/build/html
+
+Also run the live tests against the CARTA version which the release supports,
+as described in the development guide, because the CI does not run them:
+
+.. code-block:: shell
+
+   CARTA_LIVE_BACKEND=/path/to/carta_backend uv run pytest tests/live

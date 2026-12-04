@@ -1,0 +1,808 @@
+Upgrading from carta-python 1.x
+===============================
+
+This page lists the changes in ``carta-python`` 2.0 and explains how to update
+scripts written for 1.x (the last 1.x release is 1.2.0).
+
+What's new in 2.0
+-----------------
+
+* The package is published on PyPI as ``carta-python``. Install it with
+  ``pip install carta-python``.
+* **Breaking:** 2.0 requires Python 3.11 or later and CARTA 6.1.0 or later.
+* Every session creation method checks the CARTA version. An unsupported
+  version raises :obj:`carta.util.CartaUnsupportedVersion`; use
+  ``version_mismatch_action=VersionMismatchAction.WARN`` to continue with a
+  warning instead.
+* Common names can be imported from the ``carta`` package:
+  ``from carta import Session, Chrome, BackendToken, ControllerToken,
+  VersionMismatchAction, CartaScriptingException``, as well as every
+  exception class and the most used enums, such as ``Colormap`` and
+  ``Scaling``. ``carta.__version__`` gives the installed version.
+* Views: a session can contain images and color blending images.
+  ``Session.views``, ``Session.images``, ``Session.color_blendings``,
+  ``Session.active_view`` and ``Session.view_by_id`` replace the old image
+  list methods.
+* New color blending support: ``Session.create_color_blending``,
+  ``Session.open_as_color_blending`` and :obj:`carta.color_blending.ColorBlending`.
+* New region and annotation support through ``Image.regions``
+  (:obj:`carta.region.RegionSet`).
+* ``Session.image_list``, ``Session.image_by_id`` and ``Session.active_frame``
+  are deprecated. They still work in 2.x, give a ``DeprecationWarning``, and
+  will be removed in 3.0.
+* Missing image, color blending, view and region IDs raise
+  :obj:`carta.util.CartaBadID`.
+* A session can be used in a ``with`` statement, which closes it at the end
+  of the block. ``Session.close`` can be called more than once.
+* The package has type annotations and a ``py.typed`` marker, so editors can
+  show the parameters and return values of its methods, and type checkers
+  such as mypy and pyright can check scripts. A parameter which takes an enum is
+  annotated with the enum class, such as ``Colormap``, and a point is
+  annotated as a tuple: a type checker reports a string such as
+  ``"viridis"`` or a point given as a list there, although carta-python still
+  accepts them. The names of the type aliases in the signatures are explained
+  in :ref:`type-aliases`.
+* **Breaking:** ``VectorOverlay.configure`` and ``VectorOverlay.plot`` take
+  keyword arguments only, and ``pixel_averaging_enabled`` was removed.
+* **Breaking:** an invalid session ID or a token of the wrong type passed to
+  the session creation methods raises
+  :obj:`carta.util.CartaValidationFailed` (it was ``CartaBadID`` or
+  ``CartaBadToken``).
+* **Breaking:** ``Image.from_list`` was removed. Use ``Session.images``.
+* Selenium is an optional dependency: install
+  ``carta-python[browser]`` to create sessions in a browser controlled by the
+  wrapper.
+* On macOS, sessions which start a local backend use the CARTA desktop app
+  in ``/Applications`` by default, if it is installed.
+* When a frontend action fails, the error message can include suggestions
+  for fixing a version mismatch. :obj:`carta.util.CartaActionFailed` has
+  the action ``path``, its ``parameters`` and the ``frontend_message`` as
+  attributes.
+* **Breaking:** a request which times out raises
+  :obj:`carta.util.CartaTimeout`, and a request which cannot reach the
+  backend or controller raises :obj:`carta.util.CartaConnectionError`. Both
+  were ``CartaBadRequest``.
+* **Breaking:** setters whose parameters are all optional raise
+  :obj:`carta.util.CartaValidationFailed` when they are called without any
+  of them, instead of doing nothing. ``Raster.set_clip`` with only ``min``
+  or only ``max`` raises as well.
+* ``Session.default_timeout`` sets the timeout of frontend requests which
+  do not give one (10 seconds by default).
+* Validation errors for enum parameters list the accepted values and suggest
+  a member for a misspelled name, such as ``Scaling.LOG`` for ``"log"``.
+* Each frontend call is logged at ``INFO`` level on the
+  ``carta_scripting`` logger, with tokens removed. The logger is set to
+  ``WARNING`` by default; use
+  ``logging.getLogger("carta_scripting").setLevel(logging.INFO)`` to see the
+  calls.
+* ``CartaTimeout`` and ``CartaConnectionError`` are also subclasses of the
+  built-in ``TimeoutError`` and ``ConnectionError``, which are subclasses of
+  ``OSError``. An ``except OSError:`` around carta-python calls now catches
+  them too.
+* Parameters which take a list refuse generators and other iterators, because
+  checking them would use them up. Pass a list or a tuple.
+* **Breaking:** world coordinates no longer depend on the session's number
+  format, strings without a unit are refused, and
+  ``Image.to_world_coordinate_points`` returns
+  :obj:`carta.units.WorldValue` objects instead of strings. See
+  :ref:`coordinates-and-units` below.
+* World coordinates and angular sizes accept astropy ``SkyCoord``,
+  ``Angle`` and ``Quantity`` objects. Install ``carta-python[astropy]``
+  to use them; astropy is not required otherwise.
+* Rotations accept values with units, for example ``"30deg"`` or
+  ``"0.5rad"``. ``carta.set_strict_units()`` makes a unit mandatory for
+  them.
+* **Breaking:** in a session attached to the user's browser or the desktop
+  app (``Session.interact`` and ``Session.start_and_interact``),
+  ``open_image`` and the other methods which open images raise
+  :obj:`carta.util.CartaValidationFailed` if images are already open and
+  ``append`` is not given. See :ref:`opening-images` below.
+* ``Session.ls`` takes an optional path, so a script can list another
+  directory without changing the current one.
+* ``session.wcs.global_settings`` is another name for ``session.wcs.global_``.
+  The WCS overlay components are ordinary attributes, so editors and type
+  checkers can see them.
+* ``PaletteColor.CERULEAN`` replaces ``PaletteColor.COBALT``, which the
+  frontend does not have, so a cobalt WCS overlay element was drawn in its
+  default colour. ``COBALT`` is kept as another name of ``CERULEAN``; the
+  string ``"auto-cobalt"`` is refused, so use ``PaletteColor.CERULEAN`` or
+  ``"auto-cerulean"`` instead. The
+  ``rgb_light`` and ``rgb_dark`` values of the palette colours and
+  ``session.wcs.palette_to_rgb`` give the colours of the Blueprint version
+  which the frontend uses.
+* WCS overlay and beam colours also take HTML colours, such as ``"#000000"``,
+  as the GUI's colour picker does. ``color`` returns such a colour as a string
+  instead of raising ``ValueError`` when it is not in the palette. A hex
+  colour with the wrong number of digits, such as ``"#00000"``, is refused;
+  1.x accepted it.
+* ``session.wcs.set_publication_style()`` draws the whole WCS overlay in one
+  colour, black by default, for figures in publications (#118).
+* ``Image.set_channel`` and ``Image.set_polarization`` use the frontend's
+  ``setChannel`` and ``setStokes`` actions.
+* ``Image.set_channel`` also takes a velocity or a frequency instead of the
+  channel index, for example ``set_channel(velocity="5 km/s")`` or
+  ``set_channel(frequency="230.538 GHz")``, or an astropy quantity, and
+  returns the channel. ``Image.find_channel`` gives the channel without
+  changing it, and ``Image.spectral_axis`` gives the value of every channel
+  with its coordinate type, unit and system and the rest frequency.
+* ``Image.set_spectral_system`` and ``Image.set_spectral_coordinate`` also
+  work for cubes. In 1.x they were refused for images other than
+  position-velocity images. They set the coordinate of the channel values,
+  which ``Image.spectral_axis`` gives and which the GUI shows, and the
+  frontend applies them to spectrally matched images too.
+* ``Session.channel_map`` shows the channel map view: it enables and
+  disables the view, sets the first channel (also by velocity or frequency),
+  the number of columns and rows and the labels of the channels, and
+  ``Session.export_png`` exports the whole grid.
+* Work which runs in the frontend and can take long, such as making moment
+  images, is represented by :obj:`carta.jobs.Job`. Methods which start such
+  work wait for it by default and return its result; with ``wait=False``
+  they return the job, which has ``status``, ``progress``, ``finished``,
+  ``wait()`` and ``cancel()``. A job which fails raises
+  :obj:`carta.util.CartaJobFailed`, a cancelled job
+  :obj:`carta.util.CartaJobCancelled`, and a wait which runs out of time
+  :obj:`carta.util.CartaJobTimeout`, which has the job as ``job``. The job
+  keeps running after a timeout or an interrupted wait.
+* ``Session.export_png`` exports the active view with a resolution scale
+  (as the GUI's 2x and 4x export), a size in pixels or centimetres, and a
+  DPI written into the file. ``Image.export_channels`` exports one file per
+  channel. ``Session.set_view_size``, ``Session.view_size`` and
+  ``Session.device_pixel_ratio`` set and read the size of the view.
+  With ``width`` or ``height`` the zoom is scaled with the view, so the file
+  shows the same field as the screen.
+* ``Chrome`` accepts path objects, such as ``pathlib.Path``, for
+  ``browser_path`` and ``driver_path``. ``options`` must be a list or a
+  tuple; a generator is refused.
+* **Breaking:** a headless ``Chrome()`` has a fixed window size
+  (1920 x 1080), a device pixel ratio of 1, hidden scroll bars, the sRGB
+  color profile, ANGLE for WebGL and the light color scheme, so that exported
+  images have the same size and colors on every computer with the same CARTA
+  preferences. A theme set in the CARTA preferences of the user who runs the
+  backend, for example a dark theme, still applies. On a computer with
+  a high-resolution screen, exported images are half as wide and high as in
+  1.x; use ``device_scale_factor=2`` or ``export_png(..., scale=2)`` for the
+  old size. Use ``software_rendering=True`` on a server without a GPU.
+* Controllers can be used with every login method, including Google and
+  other single sign-on providers, but not with an external login service. ``carta-python auth login URL`` or
+  :obj:`carta.auth.login` stores your controller login, and
+  ``Session.interact`` and ``Session.create`` use it when no token is given.
+  See :ref:`controller-logins` below.
+* **Breaking:** :obj:`carta.token.ControllerToken` is an opaque string. Its
+  ``expires``, ``username``, ``refresh`` and ``scripting`` properties and
+  its ``valid()`` method were removed, and ``Protocol.check_refresh_token``
+  was removed. ``Protocol.request_refresh_token`` is deprecated.
+
+The sections below explain how to update a 1.x script.
+
+Installation
+------------
+
+In 1.x the package was installed from a local checkout of the repository, and
+its distribution name was ``carta``. In 2.0 the distribution name is
+``carta-python``. The import name is still ``carta``. Both distributions
+provide the ``carta`` import package, so uninstall the old one first:
+
+.. code-block:: shell
+
+    pip uninstall carta
+    pip install --upgrade carta-python
+
+To create sessions in a headless browser (``Session.create`` and
+``Session.start_and_create``), also install the optional browser
+dependencies. In 1.x you had to install ``selenium`` yourself:
+
+.. code-block:: shell
+
+    pip install --upgrade "carta-python[browser]"
+
+``carta-python`` 2.0 no longer depends on ``simplejson``.
+
+See :doc:`quickstart` for more installation options, including ``uv``.
+
+Supported versions
+------------------
+
+.. list-table::
+   :header-rows: 1
+
+   * -
+     - 1.x
+     - 2.0
+   * - Python
+     - 3.6 or later
+     - 3.11 or later
+   * - CARTA
+     - 4.0 or later
+     - 6.1.0 or later
+
+CARTA 6 renamed frontend properties which the wrapper uses, so some 1.x
+features, such as the WCS overlay settings, do not work with current CARTA
+versions. If you cannot upgrade CARTA to 6.1.0 or later, keep using 1.2.0.
+
+Imports and version
+-------------------
+
+The submodule imports from 1.x still work. The most common names can now also
+be imported from the ``carta`` package.
+
+Before:
+
+.. code-block:: python
+
+    from carta.session import Session
+    from carta.browser import Chrome
+    from carta.token import BackendToken
+
+After:
+
+.. code-block:: python
+
+    from carta import Session, Chrome, BackendToken
+
+    import carta
+    print(carta.__version__)
+
+See :doc:`carta` for the full list.
+
+CARTA version check
+-------------------
+
+In 1.x, ``Session.interact`` did not check that the frontend session could be
+reached. In 2.0, every session creation method (``interact``,
+``start_and_interact``, ``create`` and ``start_and_create``) asks the frontend
+for its CARTA version when the session is created:
+
+* If the version is older than 6.1.0, or cannot be read, the method raises
+  :obj:`carta.util.CartaUnsupportedVersion`.
+* If the request fails, for example because the session ID is wrong, the
+  method raises :obj:`carta.util.CartaBadSession`.
+
+To continue with an unsupported version and only log a warning, pass
+``version_mismatch_action=VersionMismatchAction.WARN``. The
+``connection_check_timeout`` parameter sets how long to wait for the version
+request (the default is 10 seconds).
+
+.. code-block:: python
+
+    from carta import Session, VersionMismatchAction
+
+    session = Session.interact(
+        "http://HOSTNAME:PORT?token=SECURITY_TOKEN",
+        123456,
+        version_mismatch_action=VersionMismatchAction.WARN,
+    )
+    print(session.carta_version)
+
+``session.carta_version`` is the version reported by the frontend. CARTA
+versions earlier than 6.0 do not report a version, so with
+``VersionMismatchAction.WARN`` this property raises an exception for them.
+
+Views and color blending
+------------------------
+
+In 2.0, the views of a session can be images (:obj:`carta.image.Image`) or
+color blending images (:obj:`carta.color_blending.ColorBlending`). Use these
+session methods:
+
+* :obj:`carta.session.Session.views` returns all open views in display order.
+* :obj:`carta.session.Session.images` returns the open images.
+* :obj:`carta.session.Session.color_blendings` returns the open color
+  blending images.
+* :obj:`carta.session.Session.active_view` returns the active view.
+* :obj:`carta.session.Session.view_by_id` returns the view with a given
+  ``view_index``, ``image_id`` or ``color_blending_id``. Pass exactly one of
+  these keyword arguments.
+
+Each view has a ``view_index`` property and a ``make_active`` method.
+
+.. code-block:: python
+
+    for view in session.views():
+        print(view.view_index, view)
+
+    img = session.view_by_id(image_id=0)
+    cb = session.view_by_id(color_blending_id=0)
+    first = session.view_by_id(view_index=0)
+
+See :doc:`quickstart` for examples of creating and changing color blending
+images.
+
+Deprecated methods
+------------------
+
+These methods still work in 2.x, but give a ``DeprecationWarning``. They will
+be removed in 3.0.
+
+.. list-table::
+   :header-rows: 1
+
+   * - 1.x
+     - 2.0
+   * - ``session.image_list()``
+     - ``session.images()``, or ``session.views()`` to include color blending
+       images
+   * - ``session.image_by_id(image_id)``
+     - ``session.view_by_id(image_id=image_id)``
+   * - ``session.active_frame()``
+     - ``session.active_view``
+   * - ``session.open_LEL_image(...)``
+     - ``session.open_lel_image(...)``, with the same parameters
+   * - ``session.save_rendered_view(file_name, background_color)``
+     - ``session.export_png(file_name, background=background_color)``
+   * - ``session.wcs.set_view_area(width, height)``
+     - ``session.set_view_size(width, height)``
+   * - ``Protocol.request_refresh_token(url, username, path)``
+     - ``carta.auth.login(url)`` or
+       ``carta.auth.login_with_password(url, username)``; see
+       :ref:`controller-logins`
+
+Before:
+
+.. code-block:: python
+
+    images = session.image_list()
+    img = session.image_by_id(0)
+    active = session.active_frame()
+
+After:
+
+.. code-block:: python
+
+    images = session.images()
+    img = session.view_by_id(image_id=0)
+    active = session.active_view
+
+Two deprecated methods also behave differently from 1.x:
+
+* ``image_by_id`` checks that the image is open and raises
+  :obj:`carta.util.CartaBadID` if it is not. In 1.x it returned an image
+  object without checking.
+* ``active_frame`` raises ``TypeError`` if the active view is a color blending
+  image. ``active_view`` returns the color blending object instead.
+
+Python shows a ``DeprecationWarning`` by default only when the call is in the
+script that you run. To find every deprecated call, turn the warnings into
+errors:
+
+.. code-block:: shell
+
+    python -W error::DeprecationWarning your_script.py
+
+.. _controller-logins:
+
+Controller logins
+-----------------
+
+In 1.x, a script signed in to a controller with a username and password,
+which worked only with local (PAM or LDAP) authentication, and saved the
+result to a file which it loaded for every session. In 2.0, carta-python
+stores your own controller login, with any login method that the controller
+uses, and the session creation methods find it by the URL.
+
+Before:
+
+.. code-block:: python
+
+    from carta import Session, ControllerToken
+    from carta.protocol import Protocol
+
+    Protocol.request_refresh_token("https://carta.example.org/", "USERNAME", "path/to/token")
+    session = Session.interact(
+        "https://carta.example.org/", 123456, ControllerToken.from_file("path/to/token")
+    )
+
+After, log in once:
+
+.. code-block:: shell
+
+    carta-python auth login https://carta.example.org/
+
+and then:
+
+.. code-block:: python
+
+    from carta import Session
+
+    session = Session.interact("https://carta.example.org/", 123456)
+
+See :ref:`controller-login` in the quick start for notebooks on a server
+without a display, and for logging in with a username and password. The
+stored login gives a script the same access as your controller login; treat
+it like a password.
+
+* A ``ControllerToken`` passed explicitly, for example one loaded with
+  ``ControllerToken.from_file``, still works. carta-python does not decode
+  it, so it no longer raises ``CartaBadToken`` for a login cookie which is
+  not a readable JWT, and it does not check the expiry date itself: the
+  controller decides whether the login is still valid, and a login which it
+  does not accept raises :obj:`carta.util.CartaBadToken`.
+* If no token is given and the URL contains none, the login in the
+  ``CARTA_REFRESH_TOKEN`` environment variable is used (an exported login
+  only for its own controller), and otherwise the login stored for that URL. In 1.x this raised ``CartaBadToken``; it still
+  does if no login is found.
+* Access tokens are renewed automatically when they are about to expire, and
+  once more if the controller refuses one. If the controller sends an
+  updated login, a stored login is updated as well.
+* ``Protocol.request_refresh_token`` gives a ``DeprecationWarning``. A wrong
+  username or password raises :obj:`carta.util.CartaLoginFailed` (it was
+  ``CartaRequestFailed``).
+
+Exceptions
+----------
+
+All exception classes defined in :obj:`carta.util` (such as
+:obj:`carta.util.CartaBadID` and :obj:`carta.util.CartaValidationFailed`) are
+still subclasses of :obj:`carta.util.CartaScriptingException`.
+
+A missing ID raises :obj:`carta.util.CartaBadID`:
+
+* ``Session.images(image_ids)`` and ``Session.color_blendings(color_blending_ids)``
+  if an ID is not open.
+* ``Session.view_by_id`` with an ``image_id`` or ``color_blending_id`` which
+  is not open. With a ``view_index`` which is out of range it raises
+  ``IndexError``.
+* ``Session.image_by_id`` if the image is not open.
+* ``view_index`` of a view which was closed.
+* ``Image.regions.get(region_id)`` if there is no region with that ID.
+* The WCS overlay methods which take ``image_ids`` (for example
+  ``session.wcs.title.set_text(text, image_ids)`` and the
+  ``session.wcs.beam`` methods) if an image is not open. In 1.x these
+  methods did not check the IDs.
+
+Invalid arguments to the session creation methods raise
+:obj:`carta.util.CartaValidationFailed`:
+
+* A session ID which is not an integer or a string of digits. In 1.x this
+  raised ``CartaBadID``.
+* A token of the wrong type. :obj:`carta.session.Session.interact` and
+  :obj:`carta.session.Session.create` accept a
+  :obj:`carta.token.BackendToken` or :obj:`carta.token.ControllerToken`
+  object. :obj:`carta.session.Session.start_and_interact` and
+  :obj:`carta.session.Session.start_and_create` accept only a
+  :obj:`carta.token.BackendToken` object. In 1.x the token was checked
+  only when the connection to the backend was set up, and an object which
+  was not a token raised ``CartaBadToken``.
+
+Before:
+
+.. code-block:: python
+
+    from carta.util import CartaBadID
+
+    try:
+        session = Session.interact(url, "abc")
+    except CartaBadID:
+        ...
+
+After:
+
+.. code-block:: python
+
+    from carta.util import CartaValidationFailed
+
+    try:
+        session = Session.interact(url, "abc")
+    except CartaValidationFailed:
+        ...
+
+Timeouts and connection errors
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A request which does not finish before its timeout raises
+:obj:`carta.util.CartaTimeout`, which is also a :obj:`TimeoutError`. A
+request which cannot reach the backend or controller raises
+:obj:`carta.util.CartaConnectionError`, which is also a
+:obj:`ConnectionError`. In 1.x both raised ``CartaBadRequest``, which is now
+used only for requests that could not be built or sent for other reasons.
+
+Before:
+
+.. code-block:: python
+
+    from carta.util import CartaBadRequest
+
+    try:
+        image.set_channel(100)
+    except CartaBadRequest:
+        ...
+
+After:
+
+.. code-block:: python
+
+    from carta import CartaTimeout
+
+    session.default_timeout = 60  # for slow actions on large images
+
+    try:
+        image.set_channel(100)
+    except CartaTimeout:
+        ...
+
+Setters called without arguments
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Setters whose parameters are all optional, such as
+``Raster.set_scaling``, ``Contours.plot`` and ``Region.set_line_style``,
+did nothing in 1.x when they were called without any of them. They now raise
+:obj:`carta.util.CartaValidationFailed`, so that a mistake in a script is
+reported. ``Raster.set_clip`` also raises when only ``min`` or only ``max``
+is given without ``rank``; give both to set a custom range.
+
+.. _coordinates-and-units:
+
+Coordinates and units
+---------------------
+
+**World coordinates.** In 1.x, ``View.set_center``,
+``Image.from_world_coordinate_points`` and the region methods read world
+coordinate strings in the session's number format, so the same script
+worked or failed depending on ``session.wcs.numbers.set_format`` or on the
+format a user had chosen in the GUI. In 2.0 the input does not depend on the
+number format. A world coordinate can be:
+
+* degrees with a unit: ``"187.5deg"``, ``"-30.5 degrees"``;
+* hours or degrees with letters: ``"12h30m00s"``, ``"-30d30m00s"``;
+* values with colons: ``"12:30:00"``. These are read as hours for the right
+  ascension of an equatorial system (ICRS, FK5 or FK4) and as degrees
+  otherwise, unless the session's number format for the axis is H:M:S or
+  D:M:S. Use letters to avoid any doubt;
+* a :obj:`carta.units.WorldValue`, as returned by
+  ``Image.to_world_coordinate_points``;
+* an astropy ``Angle`` or ``Quantity``, or a single ``SkyCoord`` instead of
+  a pair. A ``SkyCoord`` is converted to the session's coordinate system.
+
+Strings without a unit are refused. In 1.x, ``"187.5"`` meant degrees for a
+coordinate and arcseconds for a size. Numbers are still pixels.
+
+World coordinates need an image with valid WCS information and a sky
+coordinate system. If the session's coordinate system is set to image
+coordinates, the conversion methods, ``set_center`` and the region methods
+raise ``CartaValidationFailed`` instead of using the previous sky system.
+
+Other changes to the accepted values:
+
+* values with colons need all three fields: ``"12:30:00"``. ``"12:30:"``
+  and ``"::30"`` were accepted in 1.x when the number format was H:M:S or
+  D:M:S, and are refused now;
+* a negative longitude, such as ``"-10deg"`` or ``"-1h"``, is wrapped into
+  the range 0 to 360 degrees. In 1.x, ``"-10deg"`` lost its sign and was
+  read as 10 degrees when the number format was degrees. A longitude of 360
+  degrees or more is refused;
+* a :obj:`carta.units.WorldValue` must be given for its own axis and in the
+  session's coordinate system;
+* an astropy ``SkyCoord`` is converted to the session's system with the
+  equinox which CARTA uses. CARTA keeps one header system, equinox and epoch
+  for every image, usually from the image with WCS information which was
+  loaded last.
+  When the session's system is that header system, it uses the header's
+  equinox (and, for FK4, its epoch); otherwise J2000 for FK5 and B1950 for
+  FK4. ``SkyCoord`` objects returned with ``output="skycoord"`` use the same
+  frame;
+* the strings returned with ``output="strings"`` have no unit when the number
+  format is degrees, so pass the default ``WorldValue`` objects to other
+  methods instead;
+* ``carta.util.WorldCoordinate`` can no longer be imported from
+  ``carta.util``. It was only an import of ``carta.units.WorldCoordinate``,
+  which still exists.
+
+``set_center`` raises ``CartaValidationFailed`` for a world position which has
+no position in the image, for example one on the far side of the sky in a SIN
+projection, and ``zoom_to_size`` raises ``CartaActionFailed`` when the frontend
+does not accept the size. In 1.x these calls did nothing, or moved the view far
+away.
+
+Before:
+
+.. code-block:: python
+
+    session.wcs.numbers.set_format(NumberFormat.DEGREES, NumberFormat.DEGREES)
+    image.set_center("187.5", "-30.5")
+
+After:
+
+.. code-block:: python
+
+    image.set_center("187.5deg", "-30.5deg")
+    image.set_center("12h30m00s", "-30d30m00s")
+
+    from astropy.coordinates import SkyCoord
+    image.set_center(SkyCoord.from_name("M87"))
+
+**Returned coordinates.** ``Image.to_world_coordinate_points`` returns pairs
+of :obj:`carta.units.WorldValue` objects, which hold the value in degrees,
+the axis and the coordinate system. They can be passed to any method which
+accepts world coordinates. They are not numbers, so they cannot be mistaken
+for pixel positions. Use ``output="strings"`` for the strings formatted by
+the frontend, as in 1.x, or ``output="skycoord"`` for astropy ``SkyCoord``
+objects. The region properties which return world coordinates, such as
+``Region.wcs_center``, return :obj:`carta.units.WorldValue` objects too.
+
+Before:
+
+.. code-block:: python
+
+    [(ra, dec)] = image.to_world_coordinate_points([(100, 100)])
+    # ra and dec were strings such as "12:30:00.000"
+
+After:
+
+.. code-block:: python
+
+    [(ra, dec)] = image.to_world_coordinate_points([(100, 100)])
+    ra.degrees  # 187.5
+    image.set_center(ra, dec)
+
+    [(ra, dec)] = image.to_world_coordinate_points([(100, 100)], output="strings")
+
+**Angular sizes** accept strings with a unit, such as ``"2arcsec"`` or
+``'2"'``, and astropy angle quantities. Numbers are pixels. A string without
+a unit, which meant arcseconds in 1.x, is refused.
+
+**Physical quantities.** Parameters with one documented unit accept a plain
+number in that unit, a string with a unit or an astropy quantity. These are
+the region rotations and the vector overlay rotation offset, in degrees. With
+``carta.set_strict_units()``, a plain number other than zero is refused for
+these parameters, so that a value in the wrong unit is not used by mistake.
+Values in the unit of the image, such as contour levels, the clip range and
+the vector overlay intensities, are plain numbers.
+
+.. code-block:: python
+
+    import carta
+
+    carta.set_strict_units()
+    region.set_rotation("30deg")
+    image.vectors.set_rotation_offset("90deg")
+
+.. _opening-images:
+
+Opening images in a user's session
+----------------------------------
+
+``open_image``, ``open_complex_image``, ``open_lel_image``,
+``open_images`` and ``open_hypercube`` close the open images unless
+``append=True`` is given. In a session that carta-python started in its own
+browser (``Session.create`` or ``Session.start_and_create``), this is still
+the default. In a session attached to the user's browser or the desktop app,
+the images belong to the user, so a script which forgets ``append=True``
+would close the user's work. There, these methods now raise
+:obj:`carta.util.CartaValidationFailed` if images are already open and
+``append`` is not given. Give ``append=True`` to add the image, or
+``append=False`` to close the open images on purpose.
+
+Before:
+
+.. code-block:: python
+
+    session = Session.interact(url, session_id)
+    session.open_image("cube.fits")  # closed the user's images
+
+After:
+
+.. code-block:: python
+
+    session = Session.interact(url, session_id)
+    session.open_image("cube.fits", append=True)
+
+``Session.open_as_color_blending`` takes the same ``append`` parameter, and
+combines only the files it opens. With ``append=True`` the images which were
+already open are kept, but the first new image becomes the spatial reference,
+as in 1.x.
+
+Using a session in a ``with`` statement
+---------------------------------------
+
+A session can be used as a context manager. ``session.close()`` is called when
+the block ends, also when an exception is raised. This stops only the browser
+and the backend that the wrapper started.
+
+Before:
+
+.. code-block:: python
+
+    session = Session.start_and_create(Chrome())
+    try:
+        session.open_image("image.fits")
+    finally:
+        session.close()
+
+After:
+
+.. code-block:: python
+
+    with Session.start_and_create(Chrome()) as session:
+        session.open_image("image.fits")
+
+``Session.close`` can now be called more than once. It also closes the HTTP
+connections of the session.
+
+Vector overlay
+--------------
+
+:obj:`carta.vector_overlay.VectorOverlay.configure` and
+:obj:`carta.vector_overlay.VectorOverlay.plot` changed:
+
+* All parameters are keyword-only. Positional calls raise ``TypeError``.
+* ``pixel_averaging_enabled`` was removed. To turn off pixel averaging, set
+  ``pixel_averaging=1``. ``pixel_averaging`` must be a positive integer.
+* ``fractional_intensity`` must be a boolean (``0`` and ``1`` are also
+  accepted). Other numbers, such as ``0.5``, are rejected.
+* The new ``threshold_option`` parameter selects whether the threshold applies
+  to Stokes I or to linear polarization.
+
+Before:
+
+.. code-block:: python
+
+    from carta.constants import VectorOverlaySource
+
+    img.vectors.configure(
+        VectorOverlaySource.COMPUTED, VectorOverlaySource.COMPUTED, False
+    )
+
+After:
+
+.. code-block:: python
+
+    from carta.constants import VectorOverlaySource
+
+    img.vectors.configure(
+        angular_source=VectorOverlaySource.COMPUTED,
+        intensity_source=VectorOverlaySource.COMPUTED,
+        pixel_averaging=1,
+    )
+
+Other changes
+-------------
+
+* ``ContourDashMode.NEGATIVE_ONLY`` has the value ``"Negative only"``, which
+  the current frontend uses (it was ``"NegativeOnly"``). Use the enum member
+  instead of the string.
+* ``VectorOverlaySource`` is an ``IntEnum``, so ``str()`` of its members is
+  the number, for example ``"-1"`` for ``VectorOverlaySource.NONE``. It was
+  ``"VectorOverlaySource.NONE"``.
+* ``Image.from_list`` was removed. Use ``session.images()``.
+* The text representation of image and session objects changed. For example,
+  an image is shown as
+  ``Image(view_index=0, file_name='image.fits', image_id=0)``.
+* ``Backend.output`` and ``Backend.errors`` are
+  ``collections.deque`` objects which keep only the most recent lines.
+  The backend output is read in a background thread for as long as the
+  process runs.
+* On macOS, when the backend is started on the local host (without
+  ``remote_host``), the default ``executable_path="carta"`` uses
+  ``/Applications/CARTA.app`` if it is installed, and otherwise ``carta`` on
+  ``PATH``. Pass ``executable_path`` to use another installation.
+* ``ControllerToken.save`` creates the token file with owner-only (``0600``)
+  permissions on POSIX systems.
+* New enum members and enums in :obj:`carta.constants`, for example
+  ``Colormap`` colors, ``Scaling.SINH`` and ``Scaling.ASINH``,
+  ``CoordinateSystem.IMAGE``,
+  ``ColormapSet``, ``ImageType`` and ``VersionMismatchAction``.
+* New ``Image`` methods to convert coordinates and sizes, for example
+  :obj:`carta.image.Image.from_world_coordinate_points` and
+  :obj:`carta.image.Image.to_angular_size_points`.
+
+Known CARTA issues
+------------------
+
+These are problems in the CARTA frontend which affect scripts. carta-python
+raises an error instead of giving a wrong result.
+
+* After an image without WCS information is opened, the session has no
+  coordinate system or number format, so world coordinates cannot be used for
+  any image (`CARTAvis/carta-frontend#3108
+  <https://github.com/CARTAvis/carta-frontend/issues/3108>`_). Open images
+  without WCS information before the images with WCS information, or close
+  them and then open an image with WCS information again. Closing them alone
+  does not always restore the settings. Image coordinates in pixels still
+  work.
+* The frontend draws a blank or empty image without an error when the
+  canvas is larger than the browser can draw (`CARTAvis/carta-frontend#3109
+  <https://github.com/CARTAvis/carta-frontend/issues/3109>`_).
+  ``Session.export_png`` checks the WebGL limit of a browser which
+  carta-python started before it changes the view, and raises an error for an
+  empty image. For a high resolution, use ``scale`` rather than a very large
+  ``width`` or ``height``, and pass ``strict=True`` to raise an error instead
+  of a warning when the frontend lowers the scale.

@@ -36,7 +36,7 @@ shows ``carta-python`` 3.0.x recommending 2.0.x for CARTA 6.1:
     - If CARTA cannot be upgraded, use carta-python 2.0.x, the recommended series for CARTA 6.1 - 7.0.
     - If this combination is known to work, set `version_mismatch_action=VersionMismatchAction.WARN`.
 
-Requires **Python 3.10** or later. Install with ``pip``:
+Requires **Python 3.11** or later. Install with ``pip``:
 
 .. code-block:: shell
 
@@ -155,6 +155,91 @@ The version recorded at startup is also used when a frontend action fails:
   ``call_action()`` paths. Other failures on a supported version, such as a
   missing file, are reported unchanged.
 
+.. _controller-login:
+
+Logging in to a CARTA controller
+--------------------------------
+
+If you use CARTA through a controller (a multi-user server where you sign in on a web page), log in once with carta-python. It stores your login, and sessions use it when you do not give a token.
+
+On your own computer, run this in a shell or in a Python session or Jupyter notebook. It needs Chrome and the browser dependencies (``carta-python[browser]``). On macOS and Linux, the browser dependencies are needed only to find or download Chrome when it is not in its usual place:
+
+.. tabs::
+
+    .. tab:: Shell
+
+        .. code-block:: shell
+
+            carta-python auth login https://carta.example.org/
+
+    .. tab:: Python
+
+        .. code-block:: python
+
+            import carta.auth
+
+            carta.auth.login("https://carta.example.org/")
+
+Chrome opens the controller with a separate profile, which carta-python keeps in its configuration directory. It is started as an ordinary browser, not under automation, because Google and other identity providers refuse to sign in in a browser which a program controls. Sign in as you usually do, with a username and password, Google or your institution's single sign-on. carta-python asks Chrome for its cookies through Chrome's DevTools protocol, and Chrome closes by itself as soon as you are logged in, usually when you see CARTA. No key press is needed. You can also quit Chrome yourself once you see CARTA (on macOS with Chrome ▸ Quit, because closing the window leaves Chrome running); if you quit it before you have signed in, nothing is stored. On macOS and Linux this connection is a pipe which only carta-python holds; on Windows, Chrome accepts it on a port of ``127.0.0.1`` until the login ends.
+
+The profile keeps your sign-in with Google or your single sign-on provider, so the next time you log in you only have to choose your account. The controller login itself is removed from the profile and kept only in the store described below. The sign-in in the profile is protected by the permissions of your configuration directory, not by the system keyring, even if the ``keyring`` package is installed. On a shared computer, or if you do not want it kept on disk, use ``carta-python auth login --temporary-profile URL`` (``temporary_profile=True`` in Python), which deletes the profile afterwards, or delete the kept profile with ``carta-python auth clear-browser`` (:obj:`carta.auth.clear_browser_profile`).
+
+If Chrome is not installed, Selenium Manager downloads Chrome for Testing into ``~/.cache/selenium`` and the login uses it; signing in with Google works there too. Use ``--browser-path`` (``browser_path`` in Python) to choose another Chrome or Chromium. The login does not use chromedriver, so it also works where Selenium Manager and chromedriver cannot run, for example on Windows with Smart App Control, as long as Chrome is installed in the usual place or given with ``--browser-path``. :obj:`carta.session.Session.create` still needs chromedriver; on such a computer, install chromedriver yourself and give its path with ``driver_path`` (see :obj:`carta.browser.Chrome`).
+
+Every login method of the controller works except an external login service, where another server handles logins for the controller; carta-python reports this before Chrome opens.
+
+The login is stored in the system keyring if the optional ``keyring`` package is installed (``pip install "carta-python[keyring]"``) and a keyring is available, and otherwise in a file in your user configuration directory which only your account can read. carta-python exchanges it for short-lived access tokens and renews them automatically. You have to log in again when the controller ends the login. How long a login lasts depends on the controller and its login method: with a username and password or Google, it usually lasts a fixed time from when you signed in, such as a week; with single sign-on (OIDC), it can end after a period without use, often less than an hour, unless a script keeps using it. With OIDC, each renewal extends the login, so the expiry time that ``carta-python auth status`` shows moves forward while you use it.
+
+.. warning::
+
+   The stored login gives a script the same access as your controller login. Treat it like a password.
+
+To see or remove stored logins:
+
+.. code-block:: shell
+
+    carta-python auth status
+    carta-python auth logout https://carta.example.org/
+
+The same is available as :obj:`carta.auth.status` and :obj:`carta.auth.logout`. Logging out removes the stored login only; to also forget your Google or single sign-on sign-in on this computer, run ``carta-python auth clear-browser``. If the ``carta-python`` command is not on your ``PATH``, use ``python -m carta`` instead, for example ``python -m carta auth status``.
+
+Notebooks on a server
+^^^^^^^^^^^^^^^^^^^^^
+
+In a Jupyter notebook on your own computer, ``carta.auth.login`` opens Chrome as above. Where the notebook runs on a server without a display, such as JupyterHub or a cluster, Chrome cannot be shown to you, and ``carta.auth.login`` raises :obj:`carta.util.CartaLoginFailed` with these alternatives:
+
+* Log in on your own computer, export the login, and import it on the server:
+
+  .. code-block:: shell
+
+      # On your own computer
+      carta-python auth login https://carta.example.org/
+      carta-python auth export https://carta.example.org/
+
+  Copy the line that ``export`` prints. In a notebook cell on the server, run
+
+  .. code-block:: python
+
+      import carta.auth
+
+      carta.auth.import_login()
+
+  and paste the line when you are asked for it; it is not shown while you type. ``carta-python auth import`` in a terminal on the server does the same. Do not paste the line into a notebook cell or save it in a file which other people can read.
+
+  The imported login and the one on your own computer can be used at the same time. With single sign-on (OIDC), each copy has its own expiry time, which is extended only when that copy is used, so a copy which is not used for a while can end even if the other one is still in use; then export it again.
+
+* Set the ``CARTA_REFRESH_TOKEN`` environment variable to the exported line, for example in a batch job. It is used only for the controller from which it was exported, and takes precedence over a stored login there. With single sign-on (OIDC), the controller replaces the login when it renews it, and carta-python cannot update an environment variable, so such a login works only until it would have to be renewed; import it instead. The variable can also hold the bare login cookie, which is then sent to every controller URL used without a token, so prefer the exported line.
+
+* If the controller uses local (PAM or LDAP) authentication, log in with a username and password. You are asked for the password:
+
+  .. code-block:: python
+
+      import carta.auth
+
+      carta.auth.login_with_password("https://carta.example.org/", "USERNAME")
+
+  On the command line this is ``carta-python auth login https://carta.example.org/ --password``.
+
 Connecting to an existing interactive session
 ---------------------------------------------
 
@@ -180,26 +265,13 @@ Use the ``interact`` method if you want to use scripting to control a CARTA sess
 
     .. tab:: Controller access
 
-        To connect to a controller instance, you must authenticate (synchronously) to obtain a controller security token. We recommend using the helper functions provided to save the token to a file and to load it from a file when you use it.
+        First :ref:`log in to the controller <controller-login>`. Then you do not need a token:
 
         .. code-block:: python
 
-            from carta.protocol import Protocol
+            from carta import Session
 
-            # Get a refresh token from the controller -- you only have to do this when the token expires
-            # You will be prompted securely for a password
-            # We recommend not automating this in a way that reveals the password!
-            Protocol.request_refresh_token("FRONTEND URL", "USERNAME", "path/to/token")
-
-        This is a long-lived refresh token which will be used automatically to obtain access tokens from the controller as required. You will only have to authenticate again when the long-lived token expires. Token lifetime is configured by the host of the controller.
-
-        Once you have the controller token saved, you can load it when creating session objects:
-
-        .. code-block:: python
-
-            from carta import Session, ControllerToken
-
-            session = Session.interact("FRONTEND URL", 123456, ControllerToken.from_file("path/to/token"))
+            session = Session.interact("https://carta.example.org/", 123456)
 
         The second parameter is the session ID, which must match the running frontend session: it's visible when you hover over the status indicator at the top right of the CARTA window in your browser. You can copy it by navigating to ``File > Server > Copy session ID to clipboard``.
 
@@ -261,13 +333,13 @@ Creating a new interactive session
 
     .. tab:: Controller access
 
-        It isn't possible to create a new CARTA session automatically in your default browser using a controller instance. However, you can adapt the instructions below for `creating a new non-interactive session`_ in a browser controlled by the wrapper, and use a custom browser which isn't headless. For example, you can disable the headless option in the built-in Chrome browser configuration with a parameter:
+        It isn't possible to create a new CARTA session automatically in your default browser using a controller instance. However, after you have :ref:`logged in to the controller <controller-login>`, you can adapt the instructions below for `creating a new non-interactive session`_ in a browser controlled by the wrapper, and use a custom browser which isn't headless. For example, you can disable the headless option in the built-in Chrome browser configuration with a parameter:
 
         .. code-block:: python
 
-            from carta import Session, Chrome, ControllerToken
+            from carta import Session, Chrome
 
-            session = Session.create(Chrome(headless=False), "FRONTEND URL", ControllerToken.from_file("path/to/token"))
+            session = Session.create(Chrome(headless=False), "https://carta.example.org/")
 
         You can also create a custom :obj:`carta.browser.Browser` object with any appropriate browser executable and driver and any commandline parameters.
 
@@ -300,27 +372,14 @@ Use the ``create`` method if you want to write a non-interactive script which st
 
     .. tab:: Controller access
 
-        To connect to a controller instance, you must authenticate (synchronously) to obtain a controller security token. We recommend using the helper functions provided to save the token to a file and to load it from a file when you use it.
+        First :ref:`log in to the controller <controller-login>`. Then you do not need a token:
 
         .. code-block:: python
 
-            from carta.protocol import Protocol
-
-            # Get a refresh token from the controller -- you only have to do this when the token expires
-            # You will be prompted securely for a password
-            # We recommend not automating this in a way that reveals the password!
-            Protocol.request_refresh_token("FRONTEND URL", "USERNAME", "path/to/token")
-
-        This is a long-lived refresh token which will be used automatically to obtain access tokens from the controller as required. You will only have to authenticate again when the long-lived token expires. Token lifetime is configured by the host of the controller.
-
-        Once you have the controller token saved, you can load it when creating session objects:
-
-        .. code-block:: python
-
-            from carta import Session, Chrome, ControllerToken
+            from carta import Session, Chrome
 
             # New session, connect to an existing controller
-            session = Session.create(Chrome(), "FRONTEND URL", ControllerToken.from_file("path/to/token"))
+            session = Session.create(Chrome(), "https://carta.example.org/")
 
 These commands are further customisable with optional parameters. See :doc:`the API reference <carta>` for more information.
 
@@ -336,12 +395,17 @@ Helper methods on the session object open images in the frontend and return imag
     img1 = session.open_image("data/fits/second_file.fits", append=True)
     img2 = session.open_image("data/fits/third_file.fits", append=True)
 
-    # Open multiple images in one call
-    img0, img1, img2 = session.open_images([
-        "data/hdf5/first_file.hdf5",
-        "data/fits/second_file.fits",
-        "data/fits/third_file.fits",
-    ])
+    # Open multiple images in one call, closing the images above
+    img0, img1, img2 = session.open_images(
+        [
+            "data/hdf5/first_file.hdf5",
+            "data/fits/second_file.fits",
+            "data/fits/third_file.fits",
+        ],
+        append=False,
+    )
+
+Without ``append=True``, opening an image closes the images which are already open. In a session attached to your own browser or the desktop app (``Session.interact`` or ``Session.start_and_interact``), the images may be ones you opened yourself, so ``append`` must be given when images are open: ``append=True`` adds the new image and ``append=False`` closes the others. Otherwise the method raises :obj:`carta.util.CartaValidationFailed`.
 
 Inspecting the list of open images
 ----------------------------------
@@ -396,12 +460,24 @@ Properties specific to individual images can be accessed through image objects:
     # change the channel and polarization
     img.set_channel(10)
     img.set_polarization(Polarization.Q)
+
+    # or select the channel nearest to a velocity or a frequency
+    img.set_channel(velocity="5 km/s")
+    img.set_channel(frequency="230.538 GHz")
+    axis = img.spectral_axis  # the value of each channel, and its unit
     # various commands for handling spatial and spectral matching are also available
 
     # pan and zoom
     y, x = img.shape[-2:]
     img.set_center(x/2, y/2)
     img.set_zoom_level(4)
+
+    # label the axes with offsets from a source position
+    img.set_offset_coordinates(True, "16h00m00s", "-30d00m00s")
+
+    # draw a scale bar in the visible part of the image (set the view first)
+    img.add_scale_bar("1arcsec")
+    img.add_scale_bar("100 au", distance="101 pc", corner="top-right")
 
     # change colormap
     img.raster.set_colormap(Colormap.VIRIDIS)
@@ -428,12 +504,44 @@ Properties which affect the whole session can be set through the session object:
 
     from carta.constants import CoordinateSystem, PaletteColor
 
-    # change some WCS overlay properties
-    session.wcs.set_view_area(1000, 1000)
+    # set the size of the image view, then change some WCS overlay properties
+    session.set_view_size(1000, 1000)
     session.wcs.global_.set_coordinate_system(CoordinateSystem.FK5)
     session.wcs.global_.set_color(PaletteColor.RED)
     session.wcs.ticks.set_color(PaletteColor.VIOLET)
     session.wcs.title.show()
+
+Reading the current state
+-------------------------
+
+Each setter has a matching property, so a script can check what it set. A
+property returns the value in effect, which can differ from the value that
+was set, for example when the frontend could not match an image to the
+spatial reference:
+
+.. code-block:: python
+
+    img.set_spatial_matching(True)
+    print(img.spatial_matching)
+    print(img.raster.colormap, img.raster.clip)
+    print(img.contours.applied, img.contours.levels)
+
+``describe()`` returns the state of an image, a color blending or the
+session as one dictionary of plain JSON values, read in a few requests. The
+keys are the names of the properties, and an enum member is given by its
+name, such as ``"LOG"`` for ``Scaling.LOG``. A few large or repeated values,
+such as the header, are left out; the docstrings list them:
+
+.. code-block:: python
+
+    import json
+
+    state = img.describe()
+    print(state["zoom_level"], state["raster"]["scaling"])
+
+    # a summary of the session, or every image and color blending in full
+    print(json.dumps(session.describe(), indent=2))
+    details = session.describe(details=True)
 
 Making color blended image
 --------------------------
@@ -449,10 +557,10 @@ The session object provides two convenience methods which create a color blendin
     ]
 
     # Open the files and combine them into a new color blending image.
-    # This closes any currently open images, makes the first opened
-    # image the spatial reference, and spatially matches the remaining
-    # opened images to it.
-    cb = session.open_as_color_blending(files)
+    # append=False closes any currently open images first. The first
+    # opened image becomes the spatial reference, and the remaining
+    # opened images are spatially matched to it.
+    cb = session.open_as_color_blending(files, append=False)
 
     # Create a new color blending from the current spatial reference
     # and its currently spatially matched images.
@@ -470,9 +578,11 @@ The session object provides two convenience methods which create a color blendin
     )
 
 .. note::
-    ``session.open_as_color_blending(files)`` always closes any currently
-    open images before opening ``files``. It then makes the first opened
-    image the spatial reference and spatially matches the remaining
+    ``session.open_as_color_blending(files)`` follows the same ``append``
+    rule as ``session.open_image``: with ``append=False`` it closes any
+    currently open images before opening ``files``, and with ``append=True``
+    it keeps them. Only the new images are combined. It makes the first
+    opened image the spatial reference and spatially matches the remaining
     opened images to it before creating the color blending.
 
 Manipulate properties of the color blending object and the underlying layers:
@@ -488,7 +598,7 @@ Manipulate properties of the color blending object and the underlying layers:
     layer3.set_colormap(Colormap.BLUES)
 
     # Inspect the colormap, inversion, and alpha of an individual layer
-    print(layer1.colormap, layer1.inverted, layer1.alpha)
+    print(layer1.colormap, layer1.colormap_inverted, layer1.alpha)
 
     # Or apply an existing colormap set
     cb.set_colormap_set(ColormapSet.RGB)
@@ -559,6 +669,32 @@ Manipulate properties of the color blending object and the underlying layers:
     Replacing the base layer first enables spatial matching for the new image
     and then makes it the spatial reference.
 
+Making a channel map
+--------------------
+
+The channel map shows channels of the first visible image in a grid. ``session.channel_map`` sets the first channel, the step between the channels, the size of the grid and the labels of the channels, and ``session.export_png`` saves the whole grid:
+
+.. code-block:: python
+
+    from carta.constants import PaletteColor
+
+    img = session.open_image("data/fits/cube.fits")
+    cm = session.channel_map
+    cm.enable()
+    cm.set_grid(columns=4, rows=3)
+    # start at a channel index, or at the channel nearest to a velocity or frequency
+    cm.set_start_channel(velocity="-2 km/s")
+    cm.set_channel_step(2)  # show every second channel
+    print(cm.channels)  # the channels which are shown
+
+    # label each channel with its velocity, in white
+    cm.set_labels(velocity=True)
+    cm.set_label_color(PaletteColor.WHITE)
+    cm.set_label_font_size(16)
+
+    session.export_png("channel_map.png")
+    cm.disable()
+
 Saving or displaying an image
 -----------------------------
 
@@ -573,12 +709,38 @@ The image data can be displayed in a Jupyter notebook:
     picture = Image(data=session.rendered_view_data("white"))
     display(picture)
 
-Or an image can be saved to a PNG:
+Or an image can be saved to a PNG with :obj:`carta.session.Session.export_png`. It can set the resolution scale, the size in pixels or centimetres, and the DPI written into the file:
 
 .. code-block:: python
 
-    session.save_rendered_view("my_img.png", "white")
-    
+    session.export_png("my_img.png", background="white")
+
+    # Twice the resolution of the view
+    session.export_png("my_img_2x.png", scale=2)
+
+    # 8.5 cm wide at 300 dpi, for one journal column
+    result = session.export_png("figure.png", width_cm=8.5, dpi=300, scale=2)
+    print(result.width, result.height)
+
+For a figure in a journal, :obj:`carta.wcs_overlay.SessionWCSOverlay.set_publication_style` draws the whole WCS overlay in black, and the export puts it on a white background. Call it after all images are open, because opening or generating an image sets the overlay color back to the CARTA preferences:
+
+.. code-block:: python
+
+    session.wcs.set_publication_style()
+    session.export_png("figure.png", background="white", width_cm=8.5, dpi=300)
+
+    # white on black
+    session.wcs.set_publication_style(PaletteColor.WHITE)
+    session.export_png("figure_dark.png", background="black")
+
+The size of the image does not depend on the computer: a headless :obj:`carta.browser.Chrome` browser has a fixed window size and a device pixel ratio of 1, and uses the light color scheme. In a session attached to your own browser, the view is not resized, so use ``scale`` instead of a size.
+
+To export one image per channel, for example for an animation:
+
+.. code-block:: python
+
+    image.export_channels("frames/channel_{channel:03d}.png", channels=range(10, 20))
+
 .. warning::
     A current known limitation of interactive sessions is that if an image has not finished rendering in the browser when the data is retrieved, you may see a partially rendered image in the scripting interface. We recommend that you use a headless browser for non-interactive scripts, or that you verify that the image has rendered before saving or loading it from an interactive scripting session.
     

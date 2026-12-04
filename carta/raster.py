@@ -1,8 +1,18 @@
 """This module contains functionality for interacting with the raster component of an image. The class in this module should not be instantiated directly. When an image object is created, a raster object is automatically created as a property."""
 
-from .util import BasePathMixin
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from .util import BasePathMixin, CartaValidationFailed
 from .constants import Colormap, Scaling, Auto, PaletteColor
-from .validation import validate, Number, Constant, Boolean, all_optional, Union
+from .validation import validate, Number, Constant, Boolean, all_optional, requires_any_argument, Union
+from .wcs_overlay import _color
+
+if TYPE_CHECKING:
+    from .image import Image
+    from .session import Session
+
 
 # The frontend does not implement these scaling types; setScaling ignores them.
 UNSUPPORTED_SCALINGS = (Scaling.EXP, Scaling.CUSTOM)
@@ -24,13 +34,146 @@ class Raster(BasePathMixin):
         The session object associated with this raster component.
     """
 
-    def __init__(self, image):
+    def __init__(self, image: Image) -> None:
         self.image = image
         self.session = image.session
         self._base_path = f"{image._base_path}.renderConfig"
 
+    @staticmethod
+    def _state(values):
+        """The values of the properties, from the frontend values with the same keys as the paths the properties read."""
+        rank = values["selectedPercentileVal"]
+        return {
+            "colormap": None if values["colorMap"] == "custom" else Colormap(values["colorMap"]),
+            "colormap_inverted": values["isInverted"],
+            "scaling": Scaling(values["scaling"]),
+            "alpha": values["alpha"],
+            "gamma": values["gamma"],
+            "clip": (values["scaleMinVal"], values["scaleMaxVal"]),
+            "clip_rank": None if rank is None or rank < 0 else rank,
+            "bias": values["bias"],
+            "contrast": values["contrast"],
+            "visible": values["isVisible"],
+        }
+
+    @property
+    def colormap(self) -> Colormap | None:
+        """The colormap.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.Colormap` or None
+            The colormap, or ``None`` if the image uses a custom colormap made from one color. The frontend uses one for the layers of a color blending, and it can also be selected in the frontend.
+        """
+        colormap = self.get_value("colorMap")
+        return None if colormap == "custom" else Colormap(colormap)
+
+    @property
+    def colormap_inverted(self) -> bool:
+        """Whether the colormap is inverted.
+
+        Returns
+        -------
+        boolean
+            Whether the colormap is inverted.
+        """
+        return self.get_value("isInverted")
+
+    @property
+    def scaling(self) -> Scaling:
+        """The scaling type.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.Scaling`
+            The scaling type.
+        """
+        return Scaling(self.get_value("scaling"))
+
+    @property
+    def alpha(self) -> float:
+        """The alpha value of the current scaling type.
+
+        This is the value used by the ``LOG``, ``POWER``, ``SINH`` and ``ASINH`` scaling types; the frontend keeps one for each of them. For the other scaling types, which do not use an alpha value, this is the value of the ``LOG`` scaling type.
+
+        Returns
+        -------
+        float
+            The alpha value.
+        """
+        return self.get_value("alpha")
+
+    @property
+    def gamma(self) -> float:
+        """The gamma value, used by the ``GAMMA`` scaling type.
+
+        Returns
+        -------
+        float
+            The gamma value.
+        """
+        return self.get_value("gamma")
+
+    @property
+    def clip(self) -> tuple[float, float]:
+        """The clip range in effect.
+
+        This is the range computed from the percentile rank, or the custom range.
+
+        Returns
+        -------
+        tuple of two floats
+            The clip minimum and maximum, in the unit of the image.
+        """
+        return self.get_value("scaleMinVal"), self.get_value("scaleMaxVal")
+
+    @property
+    def clip_rank(self) -> float | None:
+        """The clip percentile rank.
+
+        Returns
+        -------
+        float or None
+            The percentile rank, or ``None`` if the clip range is custom. A rank which is not one of the frontend's preset ranks also gives ``None``, because the frontend shows it as a custom range.
+        """
+        rank = self.get_value("selectedPercentileVal")
+        return None if rank is None or rank < 0 else rank
+
+    @property
+    def bias(self) -> float:
+        """The bias.
+
+        Returns
+        -------
+        float
+            The bias.
+        """
+        return self.get_value("bias")
+
+    @property
+    def contrast(self) -> float:
+        """The contrast.
+
+        Returns
+        -------
+        float
+            The contrast.
+        """
+        return self.get_value("contrast")
+
+    @property
+    def visible(self) -> bool:
+        """Whether the raster is visible.
+
+        Returns
+        -------
+        boolean
+            Whether the raster is visible.
+        """
+        return self.get_value("isVisible")
+
     @validate(Constant(Colormap), Boolean())
-    def set_colormap(self, colormap, invert=False):
+    def set_colormap(self, colormap: Colormap, invert: bool = False) -> None:
         """Set the raster colormap.
 
         Parameters
@@ -43,8 +186,11 @@ class Raster(BasePathMixin):
         self.call_action("setColorMap", colormap)
         self.call_action("setInverted", invert)
 
+    @requires_any_argument()
     @validate(*all_optional(Constant(Scaling, exclude=UNSUPPORTED_SCALINGS), Number(0.1, 1000000), Number(0.1, 2)))
-    def set_scaling(self, scaling=None, alpha=None, gamma=None):
+    def set_scaling(
+        self, scaling: Scaling | None = None, alpha: float | None = None, gamma: float | None = None
+    ) -> None:
         """Set the raster colormap scaling options.
 
         Parameters
@@ -65,8 +211,9 @@ class Raster(BasePathMixin):
         if gamma is not None:
             self.call_action("setGamma", gamma)
 
+    @requires_any_argument()
     @validate(*all_optional(Number(0, 100), Number(), Number()))
-    def set_clip(self, rank=None, min=None, max=None):
+    def set_clip(self, rank: float | None = None, min: float | None = None, max: float | None = None) -> None:
         """Set the raster clip options.
 
         Parameters
@@ -74,10 +221,19 @@ class Raster(BasePathMixin):
         rank : {0}
             The clip percentile rank. If this is set, *min* and *max* are ignored, and will be calculated automatically.
         min : {1}
-            Custom clip minimum. Only used if both *min* and *max* are set. Ignored if *rank* is set.
+            Custom clip minimum. Must be given together with *max*. Ignored if *rank* is set.
         max : {2}
-            Custom clip maximum. Only used if both *min* and *max* are set. Ignored if *rank* is set.
+            Custom clip maximum. Must be given together with *min*. Ignored if *rank* is set.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If no parameter is given, or if only one of *min* and *max* is given without *rank*.
         """
+        if rank is None and (min is None) != (max is None):
+            raise CartaValidationFailed(
+                "Raster.set_clip() needs both min and max for a custom clip range; only one of them was given."
+            )
 
         preset_ranks = [90, 95, 99, 99.5, 99.9, 99.95, 99.99, 100]
 
@@ -89,8 +245,9 @@ class Raster(BasePathMixin):
         elif min is not None and max is not None:
             self.call_action("setCustomScale", min, max)
 
+    @requires_any_argument()
     @validate(*all_optional(Union(Number(-1, 1), Constant(Auto)), Union(Number(0, 2), Constant(Auto))))
-    def set_bias_and_contrast(self, bias=None, contrast=None):
+    def set_bias_and_contrast(self, bias: float | Auto | None = None, contrast: float | Auto | None = None) -> None:
         """Set the raster bias and contrast.
 
         Parameters
@@ -111,7 +268,7 @@ class Raster(BasePathMixin):
             self.call_action("setContrast", contrast)
 
     @validate(Boolean())
-    def set_visible(self, state):
+    def set_visible(self, state: bool) -> None:
         """Set the raster component visibility.
 
         Parameters
@@ -121,11 +278,11 @@ class Raster(BasePathMixin):
         """
         self.call_action("setVisible", state)
 
-    def show(self):
+    def show(self) -> None:
         """Show the raster component."""
         self.set_visible(True)
 
-    def hide(self):
+    def hide(self) -> None:
         """Hide the raster component."""
         self.set_visible(False)
 
@@ -144,11 +301,11 @@ class SessionRaster:
         The session associated with these settings.
     """
 
-    def __init__(self, session):
+    def __init__(self, session: Session) -> None:
         self.session = session
 
     @property
-    def pixel_grid_visible(self):
+    def pixel_grid_visible(self) -> bool:
         """Whether the pixel grid is visible.
 
         Returns
@@ -159,18 +316,18 @@ class SessionRaster:
         return self.session._preferences.get("pixelGridVisible")
 
     @property
-    def pixel_grid_color(self):
+    def pixel_grid_color(self) -> PaletteColor | str:
         """The pixel grid color.
 
         Returns
         -------
-        a member of :obj:`carta.constants.color.PaletteColor`
-            The color.
+        a member of :obj:`carta.constants.color.PaletteColor`, or string
+            The palette color, or another color as an HTML color specification, which the GUI's color picker can store.
         """
-        return PaletteColor(self.session._preferences.get("pixelGridColor"))
+        return _color(self.session._preferences.get("pixelGridColor"))
 
     @validate(Boolean())
-    def set_pixel_grid_visible(self, visible):
+    def set_pixel_grid_visible(self, visible: bool) -> None:
         """Set the visibility of the pixel grid.
 
         Parameters
@@ -180,16 +337,16 @@ class SessionRaster:
         """
         self.session._preferences.set("pixelGridVisible", visible)
 
-    def show_pixel_grid(self):
+    def show_pixel_grid(self) -> None:
         """Show the pixel grid."""
         self.set_pixel_grid_visible(True)
 
-    def hide_pixel_grid(self):
+    def hide_pixel_grid(self) -> None:
         """Hide the pixel grid."""
         self.set_pixel_grid_visible(False)
 
     @validate(Constant(PaletteColor))
-    def set_pixel_grid_color(self, color):
+    def set_pixel_grid_color(self, color: PaletteColor) -> None:
         """Set the color of the pixel grid.
 
         Parameters
@@ -199,8 +356,9 @@ class SessionRaster:
         """
         self.session._preferences.set("pixelGridColor", color)
 
+    @requires_any_argument()
     @validate(*all_optional(Boolean(), Constant(PaletteColor)))
-    def set_pixel_grid(self, visible=None, color=None):
+    def set_pixel_grid(self, visible: bool | None = None, color: PaletteColor | None = None) -> None:
         """Set the pixel grid properties.
 
         Parameters

@@ -6,8 +6,15 @@ The user can interact with an existing CARTA session open in their browser by cr
 Alternatively, the user can create a new session which runs in a headless browser controlled by the wrapper. The user can connect to an existing CARTA backend instance (using the :obj:`carta.session.Session.create` classmethod), or first start a new CARTA backend instance which is also controlled by the wrapper (using the :obj:`carta.session.Session.start_and_create` classmethod). The backend can be started either on the local host or on a remote host which the user can access with passwordless SSH.
 """
 
+from __future__ import annotations
+
 import base64
+import os
 import posixpath
+import sys
+import warnings
+from collections.abc import Collection, Iterable, Sequence
+from typing import TYPE_CHECKING, Any, Self, overload
 
 from .image import Image
 from .view import View
@@ -21,23 +28,25 @@ from .constants import (
     ColormapSet,
     VersionMismatchAction,
 )
-from .backend import Backend, _BackendParams, _EXECUTABLE_PATH, _stop_after_error
+from . import _launch
+from ._launch import _document_parameters
+from .backend import Backend, _BackendParams, _EXECUTABLE_PATH
 from .token import _ANY_TOKEN, _BACKEND_TOKEN, _url_for_display
 from .error_messages import (
     format_frontend_version_unavailable_error,
     format_session_validation_error,
     format_version_mismatch_error,
 )
-from .protocol import Protocol
 from .util import (
     Macro,
+    json_value,
+    none_if_null,
     split_action_path,
     CartaActionFailed,
     CartaBadResponse,
     CartaMissingResponse,
     CartaBadID,
     CartaBadSession,
-    CartaBadUrl,
     CartaScriptingException,
     CartaValidationFailed,
     CartaUnsupportedVersion,
@@ -47,6 +56,7 @@ from .util import (
     Point as Pt,
 )
 from .validation import (
+    LocalPath,
     validate,
     String,
     Number,
@@ -67,23 +77,60 @@ from .version import (
 )
 
 from .wcs_overlay import SessionWCSOverlay
+from .export import ExportResult, _check_output_directory, pixels_from_cm, png_size, png_with_dpi
 from .raster import SessionRaster
+from .channel_map import ChannelMap
 from .preferences import Preferences
+
+if TYPE_CHECKING:
+    from .browser import Browser
+    from .protocol import Protocol
+    from .token import BackendToken, ControllerToken
 
 
 class _BrowserInstance(Parameter):
-    """Validate browser instances without importing Browser during module loading."""
+    """Validate browser instances without importing :obj:`carta.browser`, which imports this module."""
 
     def validate(self, value, parent):
-        """Resolve the browser class only when validating a supplied instance."""
-        from .browser import Browser
-
-        InstanceOf(Browser).validate(value, parent)
+        """Check that the value is an instance of :obj:`carta.browser.Browser`."""
+        # A Browser instance can only exist if carta.browser has been imported.
+        browser_module = sys.modules.get(f"{__package__}.browser")
+        if browser_module is None or not isinstance(value, browser_module.Browser):
+            raise TypeError(f"{value} has type {type(value)} but {self.description} was expected.")
 
     @property
     def description(self):
         """Describe the browser instance required by session creation."""
         return "an instance of :obj:`carta.browser.Browser`"
+
+
+def _get_zoom(image):
+    """The zoom of an image: one number, or a pair of numbers for an image with separate zooms for the two axes, such as a PV image."""
+    if image.get_value("isAxisZoomable"):
+        zoom = image.get_value("axisZoomLevel")
+        return (zoom["x"], zoom["y"])
+    return image.get_value("zoomLevel")
+
+
+def _set_zoom(image, zoom, ratio=1):
+    """Set a zoom returned by :obj:`_get_zoom`, multiplied by *ratio*."""
+    if isinstance(zoom, tuple):
+        image.call_action("setAxisZoom", zoom[0] * ratio, zoom[1] * ratio)
+    else:
+        image.call_action("setZoom", zoom * ratio, True)
+
+
+def _render_size(image):
+    """The size of the area in which an image is drawn, inside the margins for the labels and the colorbar, in browser pixels."""
+    return image.get_value("renderWidth"), image.get_value("renderHeight")
+
+
+# The key which identifies the active view in Session.describe().
+_ACTIVE_VIEW_KEYS = {
+    ImageType.FRAME: "image_id",
+    ImageType.COLOR_BLENDING: "color_blending_id",
+    ImageType.PV_PREVIEW: "pv_preview_id",
+}
 
 
 class Session:
@@ -126,10 +173,19 @@ class Session:
         Sub-object with functions related to the WCS overlay.
     raster : :obj:`carta.raster.SessionRaster`
         Sub-object with functions related to the global raster image settings.
+    channel_map : :obj:`carta.channel_map.ChannelMap`
+        Sub-object with functions related to the channel map view.
+    default_timeout : number
+        The time in seconds that a request to the frontend may take when no ``timeout`` is given to the call. The default is 10 seconds.
     """
 
-    def __init__(self, session_id, protocol, browser=None, backend=None):
+    DEFAULT_TIMEOUT = 10
+
+    def __init__(
+        self, session_id: int, protocol: Protocol, browser: Browser | None = None, backend: Backend | None = None
+    ) -> None:
         self.session_id = session_id
+        self._default_timeout = self.DEFAULT_TIMEOUT
         self._protocol = protocol
         self._browser = browser
         self._backend = backend
@@ -138,12 +194,13 @@ class Session:
         # Sub-objects grouping related functions
         self.wcs = SessionWCSOverlay(self)
         self.raster = SessionRaster(self)
+        self.channel_map = ChannelMap(self)
 
     def _attach_resources(self, browser=None, backend=None):
         self._browser = browser
         self._backend = backend
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         """Return this session, so that it can be used in a ``with`` statement."""
         return self
 
@@ -172,16 +229,17 @@ class Session:
         Number(min=0, interval=Number.EXCLUDE),
         Constant(VersionMismatchAction),
     )
+    @_document_parameters
     def interact(
         cls,
-        frontend_url,
-        session_id,
-        token=None,
-        debug_no_auth=False,
-        backend=None,
-        connection_check_timeout=10,
-        version_mismatch_action=VersionMismatchAction.ERROR,
-    ):
+        frontend_url: str,
+        session_id: int | str,
+        token: BackendToken | ControllerToken | None = None,
+        debug_no_auth: bool = False,
+        backend: Backend | None = None,
+        connection_check_timeout: float = 10,
+        version_mismatch_action: VersionMismatchAction = VersionMismatchAction.ERROR,
+    ) -> Self:
         """Interact with an existing CARTA frontend session.
 
         Parameters
@@ -190,18 +248,12 @@ class Session:
             The frontend URL of the CARTA instance.
         session_id : integer
             The ID of an existing CARTA frontend session. You may supply this as a string of digits; it will be converted to an integer automatically.
-        token : :obj:`carta.token.Token`, optional
-            The security token used by the CARTA instance. You may omit this if the URL contains a token.
-        debug_no_auth : boolean, optional
-            Disable authentication. Set this if the backend has been started with the ``--debug_no_auth`` option. This is provided for debugging purposes only and should not be used under normal circumstances.
+        <<token>>
+        <<debug_no_auth>>
         backend : :obj:`carta.backend.Backend`
-            The backend object associated with this session, if any. This is set if this method is called from :obj:`carta.session.Session.start_and_interact`.
-        connection_check_timeout : number, optional
-            Maximum time in seconds to wait for the startup validation action.
-            Default: 10 seconds.
-        version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
-            Whether a version mismatch should produce a warning or raise an
-            exception. ``VersionMismatchAction.ERROR`` is the default.
+            The backend object associated with this session, if any. It is stopped when the session is closed, but not if connecting to the session fails. :obj:`carta.session.Session.start_and_interact` sets this to the backend that it starts.
+        <<connection_check_timeout>>
+        <<version_mismatch_action>>
 
         Returns
         -------
@@ -224,12 +276,16 @@ class Session:
             does not satisfy the minimum requirement, and
             ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-        session_id = int(session_id)
-
-        session = cls(session_id, Protocol(frontend_url, token, debug_no_auth=debug_no_auth))
-        session._validate_session(timeout=connection_check_timeout, version_mismatch_action=version_mismatch_action)
-        session._attach_resources(backend=backend)
-        return session
+        return _launch.interact(
+            cls,
+            frontend_url,
+            int(session_id),
+            token,
+            debug_no_auth,
+            backend,
+            connection_check_timeout,
+            version_mismatch_action,
+        )
 
     @classmethod
     @validate(
@@ -242,39 +298,32 @@ class Session:
         Number(min=0, interval=Number.EXCLUDE),
         Constant(VersionMismatchAction),
     )
+    @_document_parameters
     def start_and_interact(
         cls,
-        executable_path="carta",
-        remote_host=None,
-        params=tuple(),
-        token=None,
-        frontend_url_timeout=10,
-        session_creation_timeout=10,
-        connection_check_timeout=10,
-        version_mismatch_action=VersionMismatchAction.ERROR,
-    ):
+        executable_path: str | os.PathLike[str] = "carta",
+        remote_host: str | None = None,
+        params: Iterable[object] = tuple(),
+        token: BackendToken | None = None,
+        frontend_url_timeout: float = 10,
+        session_creation_timeout: float = 10,
+        connection_check_timeout: float = 10,
+        version_mismatch_action: VersionMismatchAction = VersionMismatchAction.ERROR,
+    ) -> Self:
         """Start a new CARTA backend instance and interact with the default CARTA frontend session which is created automatically in the user's browser. This method cannot be used with a CARTA controller instance.
 
         Parameters
         ----------
-        executable_path : string, optional
-            A custom path to the CARTA backend executable. The default is ``"carta"``. On macOS, the default uses the CARTA desktop app in /Applications if it is installed; see :obj:`carta.backend.Backend`.
-        remote_host : string, optional
-            A remote host where the backend process should be launched, which must be accessible through passwordless ssh. By default the backend process is launched on the local host.
+        <<executable_path>>
+        <<remote_host>>
         params : iterable, optional
             Additional parameters to be passed to the backend process. By default scripting is enabled. The parameters are appended to the end of the command, so a positional parameter for a data directory can be included. Example: ``["--verbosity", 5, "--port", 3010]``
-        token : :obj:`carta.token.Token`, optional
-            The security token to use. Parsed from the backend output by default.
-        frontend_url_timeout : integer
-            How long to keep checking the backend output for the frontend URL. Default: 10 seconds.
-        session_creation_timeout : integer
+        <<backend_token>>
+        <<frontend_url_timeout>>
+        session_creation_timeout : number, optional
             How long to keep checking the output for a default session ID. Default: 10 seconds.
-        connection_check_timeout : number, optional
-            Maximum time in seconds to wait for the startup validation action.
-            Default: 10 seconds.
-        version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
-            Whether a version mismatch should produce a warning or raise an
-            exception. ``VersionMismatchAction.ERROR`` is the default.
+        <<connection_check_timeout>>
+        <<version_mismatch_action>>
 
         Returns
         -------
@@ -298,40 +347,17 @@ class Session:
             does not satisfy the minimum requirement, and
             ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-        backend = Backend(
-            ("--enable_scripting", *params),
+        return _launch.start_and_interact(
+            cls,
             executable_path,
             remote_host,
+            params,
             token,
             frontend_url_timeout,
             session_creation_timeout,
+            connection_check_timeout,
+            version_mismatch_action,
         )
-        try:
-            started = backend.start()
-        except BaseException:
-            _stop_after_error(backend)
-            raise
-
-        if not started:
-            raise CartaBadSession(f"CARTA backend exited unexpectedly:\n{''.join(backend.errors)}")
-
-        try:
-            if backend.frontend_url is None:
-                raise CartaBadUrl("Could not parse CARTA frontend URL from backend output.")
-            if backend.last_session_id is None:
-                raise CartaBadID("Could not parse default CARTA session ID from backend output.")
-            return cls.interact(
-                backend.frontend_url,
-                backend.last_session_id,
-                token,
-                backend.debug_no_auth,
-                backend,
-                connection_check_timeout=connection_check_timeout,
-                version_mismatch_action=version_mismatch_action,
-            )
-        except BaseException:
-            _stop_after_error(backend)
-            raise
 
     @classmethod
     @validate(
@@ -343,16 +369,17 @@ class Session:
         Number(min=0, interval=Number.EXCLUDE),
         Constant(VersionMismatchAction),
     )
+    @_document_parameters
     def create(
         cls,
-        browser,
-        frontend_url,
-        token=None,
-        timeout=10,
-        debug_no_auth=False,
-        connection_check_timeout=10,
-        version_mismatch_action=VersionMismatchAction.ERROR,
-    ):
+        browser: Browser,
+        frontend_url: str,
+        token: BackendToken | ControllerToken | None = None,
+        timeout: float = 10,
+        debug_no_auth: bool = False,
+        connection_check_timeout: float = 10,
+        version_mismatch_action: VersionMismatchAction = VersionMismatchAction.ERROR,
+    ) -> Self:
         """Connect to an existing CARTA backend or CARTA controller instance and create a new session.
 
         Parameters
@@ -361,18 +388,11 @@ class Session:
             The browser to use to open the frontend.
         frontend_url : string
             The frontend URL of the CARTA instance.
-        token : :obj:`carta.token.Token`, optional
-            The security token used by the CARTA instance. You may omit this if the URL contains a token.
-        timeout : integer, optional
-            The number of seconds to spend retrying parsing connection information from the frontend (default: 10).
-        debug_no_auth : boolean, optional
-            Disable authentication. Set this if the backend has been started with the ``--debug_no_auth`` option. This is provided for debugging purposes only and should not be used under normal circumstances.
-        connection_check_timeout : number, optional
-            Maximum time in seconds to wait for the startup validation action.
-            Default: 10 seconds.
-        version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
-            Whether a version mismatch should produce a warning or raise an
-            exception. ``VersionMismatchAction.ERROR`` is the default.
+        <<token>>
+        <<timeout>>
+        <<debug_no_auth>>
+        <<connection_check_timeout>>
+        <<version_mismatch_action>>
 
         Returns
         -------
@@ -394,14 +414,16 @@ class Session:
             does not satisfy the minimum requirement, and
             ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-        return browser.new_session_from_url(
+        return _launch.create(
+            cls,
+            browser,
             frontend_url,
             token,
-            backend=None,
-            timeout=timeout,
-            debug_no_auth=debug_no_auth,
-            connection_check_timeout=connection_check_timeout,
-            version_mismatch_action=version_mismatch_action,
+            None,
+            timeout,
+            debug_no_auth,
+            connection_check_timeout,
+            version_mismatch_action,
         )
 
     @classmethod
@@ -416,42 +438,33 @@ class Session:
         Number(min=0, interval=Number.EXCLUDE),
         Constant(VersionMismatchAction),
     )
+    @_document_parameters
     def start_and_create(
         cls,
-        browser,
-        executable_path="carta",
-        remote_host=None,
-        params=tuple(),
-        timeout=10,
-        token=None,
-        frontend_url_timeout=10,
-        connection_check_timeout=10,
-        version_mismatch_action=VersionMismatchAction.ERROR,
-    ):
+        browser: Browser,
+        executable_path: str | os.PathLike[str] = "carta",
+        remote_host: str | None = None,
+        params: Iterable[object] = tuple(),
+        timeout: float = 10,
+        token: BackendToken | None = None,
+        frontend_url_timeout: float = 10,
+        connection_check_timeout: float = 10,
+        version_mismatch_action: VersionMismatchAction = VersionMismatchAction.ERROR,
+    ) -> Self:
         """Start a new CARTA backend instance and create a new session. This method cannot be used with a CARTA controller instance (which already starts and stops backend instances for the user on demand).
 
         Parameters
         ----------
         browser : :obj:`carta.browser.Browser`
             The browser to use to open the frontend.
-        executable_path : string, optional
-            A custom path to the CARTA backend executable. The default is ``"carta"``. On macOS, the default uses the CARTA desktop app in /Applications if it is installed; see :obj:`carta.backend.Backend`.
-        remote_host : string, optional
-            A remote host where the backend process should be launched, which must be accessible through passwordless ssh. By default the backend process is launched on the local host.
-        params : iterable, optional
-            Additional parameters to be passed to the backend process. By default scripting is enabled and the automatic browser is disabled. The parameters are appended to the end of the command, so a positional parameter for a data directory can be included. Example: ``["--verbosity", 5, "--port", 3010]``
-        timeout : integer, optional
-            The number of seconds to spend parsing the frontend for connection information. 10 seconds by default.
-        token : :obj:`carta.token.Token`, optional
-            The security token to use. Parsed from the backend output by default.
-        frontend_url_timeout : integer
-            How long to keep checking the backend output for the frontend URL. Default: 10 seconds.
-        connection_check_timeout : number, optional
-            Maximum time in seconds to wait for the startup validation action.
-            Default: 10 seconds.
-        version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
-            Whether a version mismatch should produce a warning or raise an
-            exception. ``VersionMismatchAction.ERROR`` is the default.
+        <<executable_path>>
+        <<remote_host>>
+        <<headless_params>>
+        <<timeout>>
+        <<backend_token>>
+        <<frontend_url_timeout>>
+        <<connection_check_timeout>>
+        <<version_mismatch_action>>
 
         Returns
         -------
@@ -473,15 +486,17 @@ class Session:
             does not satisfy the minimum requirement, and
             ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
         """
-        return browser.new_session_with_backend(
+        return _launch.start_and_create(
+            cls,
+            browser,
             executable_path,
             remote_host,
             params,
             timeout,
             token,
             frontend_url_timeout,
-            connection_check_timeout=connection_check_timeout,
-            version_mismatch_action=version_mismatch_action,
+            connection_check_timeout,
+            version_mismatch_action,
         )
 
     def __repr__(self):
@@ -498,7 +513,7 @@ class Session:
 
     @property
     @cached
-    def carta_version(self):
+    def carta_version(self) -> str:
         """The CARTA version.
 
         Returns
@@ -537,6 +552,7 @@ class Session:
                     uri=self._protocol.frontend_url if self._protocol else None,
                     timeout=timeout,
                     error=e,
+                    controller=bool(self._protocol and self._protocol.controller_auth),
                 )
             ) from e
 
@@ -549,7 +565,26 @@ class Session:
             logger.warning(message)
         return version
 
-    def call_action(self, path, *args, **kwargs):
+    @property
+    def default_timeout(self) -> float:
+        """The time in seconds that a request to the frontend may take when no ``timeout`` is given.
+
+        Requests which take longer raise :obj:`carta.util.CartaTimeout`. Set this to a larger value if actions on large images take longer than the default of 10 seconds.
+
+        Returns
+        -------
+        number
+            The default timeout in seconds.
+        """
+        return self._default_timeout
+
+    @default_timeout.setter
+    def default_timeout(self, value: float) -> None:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
+            raise CartaValidationFailed(f"default_timeout must be a positive number of seconds, not {value!r}.")
+        self._default_timeout = value
+
+    def call_action(self, path: str, *args: Any, **kwargs: Any) -> Any:
         """Call an action on the frontend through the backend's scripting interface.
 
         This method is the core of the session class, and provides a generic interface for calling any action on the frontend. This is exposed as a public method to give developers the option of writing experimental functionality; wherever possible script writers should instead use the more user-friendly methods on the session and image objects which wrap this method.
@@ -561,7 +596,7 @@ class Session:
         *args
             A variable-length list of parameters to pass to the action. :obj:`carta.util.Macro` objects may be used to refer to frontend objects which will be evaluated dynamically. This parameter list will be serialized into a JSON string with :obj:`carta.util.CartaEncoder`.
         **kwargs
-            Arbitrary keyword arguments. At present only three are used: *async* (boolean) is passed to indicate that the request should return a response as soon as the action is called, without waiting for the action to complete. *response_expected* (boolean) indicates that the action should return a JSON object. This is set automatically if *return_path* is set. *return_path* specifies a subobject of the action's response which should be returned instead of the whole response. It may be a string path, a list of paths to select from each returned object, or a mapping of output names to paths. *timeout* (boolean) is the maximum time in seconds to wait for an action request to complete (the default is 10).
+            Arbitrary keyword arguments. At present only three are used: *async* (boolean) is passed to indicate that the request should return a response as soon as the action is called, without waiting for the action to complete. *response_expected* (boolean) indicates that the action should return a JSON object. This is set automatically if *return_path* is set. *return_path* specifies a subobject of the action's response which should be returned instead of the whole response. It may be a string path, a list of paths to select from each returned object, or a mapping of output names to paths. *timeout* (number) is the maximum time in seconds to wait for an action request to complete (the default is :obj:`carta.session.Session.default_timeout`).
 
         Returns
         -------
@@ -571,25 +606,32 @@ class Session:
         Raises
         ------
         CartaBadRequest
-            If the request was invalid.
+            If the request could not be built or sent.
+        CartaTimeout
+            If the request did not finish before the timeout.
+        CartaConnectionError
+            If the backend or controller could not be reached.
         CartaRequestFailed
             If the backend could not send the request to the frontend.
         CartaActionFailed
-            If the action failed. If the session was created with a CARTA version older than the supported minimum, the error message includes suggestions for upgrading. If the version is supported and the frontend reports a missing action, target or response path, it includes suggestions for resolving an API mismatch.
+            If the action failed. The exception has the action path, the parameters and the frontend's message as attributes. If the session was created with a CARTA version older than the supported minimum, the error message includes suggestions for upgrading. If the version is supported and the frontend reports a missing action, target or response path, it includes suggestions for resolving an API mismatch.
         CartaBadResponse
             If a request which was expected to have a JSON response did not have one, or if a JSON response could not be decoded.
         """
+        kwargs.setdefault("timeout", self._default_timeout)
         try:
             return self._protocol.request_scripting_action(self.session_id, path, *args, **kwargs)
         except CartaActionFailed as error:
             version = getattr(self, "_cache", {}).get("carta_version")
-            suggestions = action_failure_compatibility_suggestions(version, str(error))
+            # Match only the frontend's message, not the parameters in the error text, which may contain any text.
+            message = error.frontend_message or ""
+            suggestions = action_failure_compatibility_suggestions(version, message)
             if suggestions:
                 # Add the suggestions to the original exception instead of raising a new one.
                 error._add_compatibility_suggestions(suggestions)
             raise
 
-    def get_value(self, path, return_path=None):
+    def get_value(self, path: str, return_path: str | list[str] | dict[str, str] | None = None) -> Any:
         """Get the value of an attribute from a frontend store.
 
         Like the :obj:`carta.session.Session.call_action` method, this is exposed in the public API but is not intended to be used directly under normal circumstances.
@@ -617,7 +659,7 @@ class Session:
 
     # FILE BROWSING
 
-    def resolve_file_path(self, path):
+    def resolve_file_path(self, path: str) -> str:
         """Convert a file path to an absolute path.
 
         This function prepends the session's current directory to a relative path, and normalizes the path to remove redundant separators and references.
@@ -636,7 +678,7 @@ class Session:
         path = posixpath.normpath(path)
         return path
 
-    def pwd(self):
+    def pwd(self) -> str:
         """The current directory.
 
         This is the frontend file browser's currently saved starting directory. Whenever an image file is opened with the frontend's file browser (which may happen if the wrapper is connected to an interactive session), this directory is changed to the file's parent directory. By default, this directory is not changed if an image is opened through the wrapper (which bypasses the file browser).
@@ -650,15 +692,22 @@ class Session:
         directory = self.get_value("fileBrowserStore.fileList.directory")
         return f"/{directory}".rstrip("/")
 
-    def ls(self):
-        """The current directory listing.
+    @validate(NoneOr(String()))
+    def ls(self, path: str | None = None) -> list[str]:
+        """List a directory.
+
+        Parameters
+        ----------
+        path : {0}
+            The directory to list, either relative to the session's current directory or an absolute path relative to the CARTA backend's root directory. By default, the current directory is listed. The current directory is not changed.
 
         Returns
         -------
         list
-            The list of files and subdirectories in the frontend file browser's current starting directory.
+            The names of the files and subdirectories in the directory. Subdirectory names end with ``/``.
         """
-        file_list = self.call_action("backendService.getFileList", self.pwd(), 2)
+        directory = self.pwd() if path is None else self.resolve_file_path(path)
+        file_list = self.call_action("backendService.getFileList", directory, 2)
         items = []
         if "files" in file_list:
             items.extend([f["name"] for f in file_list["files"]])
@@ -666,7 +715,7 @@ class Session:
             items.extend([f"{d['name']}/" for d in file_list["subdirectories"]])
         return sorted(items)
 
-    def cd(self, path):
+    def cd(self, path: str) -> None:
         """Change the current directory.
 
         This function changes the frontend file browser's starting directory.
@@ -681,8 +730,49 @@ class Session:
 
     # IMAGES
 
-    @validate(String(), String(r"\d*"), Boolean(), Boolean(), Boolean())
-    def open_image(self, path, hdu="", append=False, make_active=True, update_directory=False):
+    def _resolve_append(self, append, method_name):
+        """Choose whether a new image is appended, protecting the images of a user's session.
+
+        Parameters
+        ----------
+        append : boolean or ``None``
+            The value given by the caller.
+        method_name : string
+            The name of the calling method, for the error message.
+
+        Returns
+        -------
+        boolean
+            Whether to append the new image.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If *append* was not given, the session is attached to the user's browser or the desktop app, and images are already open.
+        """
+        if append is not None:
+            return append
+        if self._browser is not None:
+            # carta-python started this browser, so the open images belong to the script.
+            return False
+        open_images = self.get_value("frameNames", return_path="value")
+        if open_images:
+            count = len(open_images)
+            raise CartaValidationFailed(
+                f"This session is attached to a CARTA window which already has {count} open image{'s' if count != 1 else ''}. "
+                f"Call {method_name}(..., append=True) to add the new image, or {method_name}(..., append=False) to close the open images first."
+            )
+        return False
+
+    @validate(String(), String(r"\d*"), NoneOr(Boolean()), Boolean(), Boolean())
+    def open_image(
+        self,
+        path: str,
+        hdu: str = "",
+        append: bool | None = None,
+        make_active: bool = True,
+        update_directory: bool = False,
+    ) -> Image:
         """Open or append a new image.
 
         Parameters
@@ -692,7 +782,7 @@ class Session:
         hdu : {1}
             The HDU to select inside the file.
         append : {2}
-            Whether the image should be appended to existing images. By default this is ``False`` and any existing open images are closed.
+            Whether the image should be appended to existing images. If this is ``False``, any open images are closed. If it is omitted, it is ``False`` in a session whose browser carta-python started; in a session attached to the user's browser or the desktop app it must be given when images are already open, so that the user's images are not closed by mistake.
         make_active : {3}
             Whether the image should be made active in the frontend. This only applies if an image is being appended. The default is ``True``.
         update_directory : {4}
@@ -703,15 +793,21 @@ class Session:
         :obj:`carta.image.Image`
             The opened image.
         """
+        append = self._resolve_append(append, "open_image")
         directory, file_name = posixpath.split(path)
         return Image.new(
             self, directory, file_name, hdu, append, False, make_active=make_active, update_directory=update_directory
         )
 
-    @validate(String(), Constant(ComplexComponent), Boolean(), Boolean(), Boolean())
+    @validate(String(), Constant(ComplexComponent), NoneOr(Boolean()), Boolean(), Boolean())
     def open_complex_image(
-        self, path, component=ComplexComponent.AMPLITUDE, append=False, make_active=True, update_directory=False
-    ):
+        self,
+        path: str,
+        component: ComplexComponent = ComplexComponent.AMPLITUDE,
+        append: bool | None = None,
+        make_active: bool = True,
+        update_directory: bool = False,
+    ) -> Image:
         """Open or append a new complex-valued image.
 
         Parameters
@@ -721,7 +817,7 @@ class Session:
         component : {1}
             The complex component to select when opening the image. The default is :obj:`carta.constants.ComplexComponent.AMPLITUDE`.
         append : {2}
-            Whether the image should be appended to existing images. By default this is ``False`` and any existing open images are closed.
+            Whether the image should be appended to existing images. If this is ``False``, any open images are closed. If it is omitted, it is ``False`` in a session whose browser carta-python started; in a session attached to the user's browser or the desktop app it must be given when images are already open, so that the user's images are not closed by mistake.
         make_active : {3}
             Whether the image should be made active in the frontend. This only applies if an image is being appended. The default is ``True``.
         update_directory : {4}
@@ -732,14 +828,22 @@ class Session:
         :obj:`carta.image.Image`
             The opened image.
         """
+        append = self._resolve_append(append, "open_complex_image")
         directory, file_name = posixpath.split(path)
         expression = f'{component}("{file_name}")'
         return Image.new(
             self, directory, expression, "", append, True, make_active=make_active, update_directory=update_directory
         )
 
-    @validate(String(), String(), Boolean(), Boolean(), Boolean())
-    def open_LEL_image(self, expression, directory=".", append=False, make_active=True, update_directory=False):
+    @validate(String(), String(), NoneOr(Boolean()), Boolean(), Boolean())
+    def open_lel_image(
+        self,
+        expression: str,
+        directory: str = ".",
+        append: bool | None = None,
+        make_active: bool = True,
+        update_directory: bool = False,
+    ) -> Image:
         """Open or append a new image via the Lattice Expression Language (LEL) interface.
 
         Parameters
@@ -749,7 +853,7 @@ class Session:
         directory : {1}
             The base directory for the LEL expression, either relative to the session's current directory or an absolute path relative to the CARTA backend's root directory. Defaults to the session's current directory.
         append : {2}
-            Whether the image should be appended to existing images. By default this is ``False`` and any existing open images are closed.
+            Whether the image should be appended to existing images. If this is ``False``, any open images are closed. If it is omitted, it is ``False`` in a session whose browser carta-python started; in a session attached to the user's browser or the desktop app it must be given when images are already open, so that the user's images are not closed by mistake.
         make_active : {3}
             Whether the image should be made active in the frontend. This only applies if an image is being appended. The default is ``True``.
         update_directory : {4}
@@ -760,12 +864,35 @@ class Session:
         :obj:`carta.image.Image`
             The opened image.
         """
+        append = self._resolve_append(append, "open_lel_image")
         return Image.new(
             self, directory, expression, "", append, True, make_active=make_active, update_directory=update_directory
         )
 
-    @validate(IterableOf(String()), Boolean())
-    def open_images(self, image_paths, append=False):
+    @deprecated("Session.open_LEL_image() is deprecated; use Session.open_lel_image() instead.")
+    def open_LEL_image(
+        self,
+        expression: str,
+        directory: str = ".",
+        append: bool | None = None,
+        make_active: bool = True,
+        update_directory: bool = False,
+    ) -> Image:
+        """Open or append a new image via the Lattice Expression Language (LEL) interface.
+
+        This method is deprecated and will be removed in 3.0. Use :obj:`carta.session.Session.open_lel_image`, which takes the same parameters.
+
+        Returns
+        -------
+        :obj:`carta.image.Image`
+            The opened image.
+        """
+        return self.open_lel_image(
+            expression, directory, append=append, make_active=make_active, update_directory=update_directory
+        )
+
+    @validate(IterableOf(String()), NoneOr(Boolean()))
+    def open_images(self, image_paths: Sequence[str], append: bool | None = None) -> list[Image]:
         """Open multiple images
 
         This is a utility function for adding multiple images in a single command. It assumes that the images are not complex-valued or LEL expressions, and that the default HDU can be used for each image. For more complicated use cases, the methods for opening individual images should be used.
@@ -775,13 +902,16 @@ class Session:
         image_paths : {0}
             The image paths, either relative to the session's current directory or absolute paths relative to the CARTA backend's root directory.
         append : {1}
-            Whether the images should be appended to existing images. By default this is ``False`` and any existing open images are closed.
+            Whether the images should be appended to existing images. See ``append`` in :obj:`carta.session.Session.open_image` for the default.
 
         Returns
         -------
         list of :obj:`carta.image.Image` objects
             The list of opened images.
         """
+        if not image_paths:
+            return []
+        append = self._resolve_append(append, "open_images")
         images = []
         for path in image_paths[:1]:
             images.append(self.open_image(path, append=append))
@@ -789,8 +919,10 @@ class Session:
             images.append(self.open_image(path, append=True))
         return images
 
-    @validate(Union(IterableOf(String(), min_size=2), MapOf(Constant(Polarization), String(), min_size=2)), Boolean())
-    def open_hypercube(self, image_paths, append=False):
+    @validate(
+        Union(IterableOf(String(), min_size=2), MapOf(Constant(Polarization), String(), min_size=2)), NoneOr(Boolean())
+    )
+    def open_hypercube(self, image_paths: Sequence[str] | dict[Polarization, str], append: bool | None = None) -> Image:
         """Open multiple images merged into a polarization hypercube.
 
         Parameters
@@ -798,7 +930,7 @@ class Session:
         image_paths : {0}
             The image paths, either relative to the session's current directory or absolute paths relative to the CARTA backend's root directory. If this is a list of paths, the polarizations will be deduced from the image headers or names. If this is a dictionary, the polarizations must be used as keys.
         append : {1}
-            Whether the hypercube should be appended to existing images. By default this is ``False`` and any existing open images are closed.
+            Whether the hypercube should be appended to existing images. See ``append`` in :obj:`carta.session.Session.open_image` for the default.
 
         Returns
         -------
@@ -807,9 +939,10 @@ class Session:
 
         Raises
         ------
-        ValueError
-            If explicit polarizations are not provided, and cannot be deduced from the image headers or names.
+        CartaValidationFailed
+            If explicit polarizations are not provided, and cannot be deduced from the image headers or names, or if the same polarization is deduced for more than one image.
         """
+        append = self._resolve_append(append, "open_hypercube")
         stokes_images = []
 
         if isinstance(image_paths, dict):
@@ -829,7 +962,7 @@ class Session:
                 stokes_guess = self.call_action("fileBrowserStore.getStokesFile", directory, file_name, "")
 
                 if not stokes_guess:
-                    raise ValueError(
+                    raise CartaValidationFailed(
                         f"Could not deduce polarization for {path}. Please use a dictionary to specify the polarization mapping explicitly."
                     )
 
@@ -837,7 +970,7 @@ class Session:
                 stokes_images.append(stokes_guess)
 
             if len(stokes_guesses) < len(stokes_images):
-                raise ValueError(
+                raise CartaValidationFailed(
                     "Duplicate polarizations deduced for provided images. Please use a dictionary to specify the polarization mapping explicitly."
                 )
 
@@ -847,37 +980,31 @@ class Session:
         image_id = self.call_action(command, stokes_images, output_directory, output_hdu)
         return Image(self, image_id)
 
-    @validate(IterableOf(String(), min_size=1))
-    def open_as_color_blending(self, files):
+    @validate(IterableOf(String(), min_size=1), NoneOr(Boolean()))
+    def open_as_color_blending(self, files: Sequence[str], append: bool | None = None) -> ColorBlending:
         """Open files and combine them into a new color blending image.
 
-        This helper always opens the files with ``append=False``, which
-        closes any currently open images before opening ``files``. It
-        then makes the first opened image the spatial reference, enables
-        spatial matching for the remaining opened images, and calls
-        :obj:`create_color_blending`.
+        The files are opened with :obj:`carta.session.Session.open_images`, and the new images are combined with :obj:`carta.session.Session.create_color_blending`. The first image becomes the base layer and the spatial reference.
 
         Parameters
         ----------
         files : {0}
             The files to be blended.
+        append : {1}
+            Whether the files are opened in addition to the open images. If this is ``False``, the open images are closed first. If it is omitted, it is ``False`` in a session whose browser carta-python started; in a session attached to the user's browser or the desktop app it must be given when images are already open, as for :obj:`carta.session.Session.open_image`.
 
         Returns
         -------
         :obj:`carta.color_blending.ColorBlending`
             The new color blending object.
         """
-        images = self.open_images(files, append=False)
-        images[0].make_spatial_reference()
-        for image in images[1:]:
-            image.set_spatial_matching(True)
-        cb = self.create_color_blending()
-        return cb
+        images = self.open_images(files, append=self._resolve_append(append, "open_as_color_blending"))
+        return self.create_color_blending(images)
 
     # VIEWS
 
     @validate(NoneOr(IterableOf(Number.ID)))
-    def views(self, view_indices=None):
+    def views(self, view_indices: Collection[int] | None = None) -> list[View]:
         """Return all or selected currently open views.
 
         When no indices are supplied, all open views are returned. When
@@ -925,7 +1052,7 @@ class Session:
         return views
 
     @validate(NoneOr(IterableOf(Number.ID)))
-    def images(self, image_ids=None):
+    def images(self, image_ids: Collection[int] | None = None) -> list[Image]:
         """Return images from the session.
 
         When no IDs are supplied, all open images are returned. When IDs are
@@ -958,7 +1085,7 @@ class Session:
         "Session.image_list() is deprecated; use Session.images() for images, "
         "Session.views() for all views, or Session.color_blendings() for color blendings."
     )
-    def image_list(self):
+    def image_list(self) -> list[Image]:
         """Return all open images.
 
         .. warning::
@@ -973,7 +1100,7 @@ class Session:
         return self.images()
 
     @validate(NoneOr(IterableOf(Number.ID)))
-    def color_blendings(self, color_blending_ids=None):
+    def color_blendings(self, color_blending_ids: Collection[int] | None = None) -> list[ColorBlending]:
         """Return color blending images from the session.
 
         When no IDs are supplied, all open color blending images are
@@ -1037,8 +1164,17 @@ class Session:
             raise CartaBadID(f"Could not find a view of type {view_type!r} with id {stable_id} in the views.")
         return view_index
 
+    @overload
+    def view_by_id(self, *, image_id: int) -> Image: ...
+    @overload
+    def view_by_id(self, *, color_blending_id: int) -> ColorBlending: ...
+    @overload
+    def view_by_id(self, *, view_index: int) -> Image | ColorBlending: ...
+
     @validate(NoneOr(Number.ID), NoneOr(Number.ID), NoneOr(Number.ID))
-    def view_by_id(self, *, view_index=None, image_id=None, color_blending_id=None):
+    def view_by_id(
+        self, *, view_index: int | None = None, image_id: int | None = None, color_blending_id: int | None = None
+    ) -> Image | ColorBlending:
         """Return the view identified by exactly one supported identifier.
 
         Parameters
@@ -1062,7 +1198,7 @@ class Session:
 
         Raises
         ------
-        ValueError
+        CartaValidationFailed
             If zero or more than one of the keyword arguments is provided.
             The error message lists the three accepted keyword names so
             the API is discoverable from the exception alone.
@@ -1076,7 +1212,7 @@ class Session:
         provided_values = {k: v for k, v in provided.items() if v is not None}
 
         if len(provided_values) != 1:
-            raise ValueError(
+            raise CartaValidationFailed(
                 "view_by_id requires exactly one of the keyword arguments "
                 "`view_index`, `image_id`, or `color_blending_id`; "
                 f"got {len(provided_values)} with values {provided_values!r}."
@@ -1107,7 +1243,7 @@ class Session:
 
     @deprecated("Session.image_by_id() is deprecated; use Session.view_by_id(image_id=image_id) instead.")
     @validate(Number.ID)
-    def image_by_id(self, image_id):
+    def image_by_id(self, image_id: int) -> Image:
         """Return an image object with the specified ID.
 
         .. warning::
@@ -1133,15 +1269,16 @@ class Session:
         """
         return self.view_by_id(image_id=image_id)
 
-    def active_view(self):
-        """Return the currently active view.
+    @property
+    def active_view(self) -> Image | ColorBlending | None:
+        """The currently active view.
 
         This is the image or color blending image that is currently active.
 
         Returns
         -------
-        :obj:`carta.image.Image` or :obj:`carta.color_blending.ColorBlending`
-            The currently active view.
+        :obj:`carta.image.Image`, :obj:`carta.color_blending.ColorBlending` or ``None``
+            The currently active view, or ``None`` if no image is open.
 
         Raises
         ------
@@ -1149,15 +1286,19 @@ class Session:
             If the active view is of a type that is not yet wrapped on
             the Python side.
         """
-        active_view = self.get_value("activeImage", return_path={"type": "type", "id": "store.id"})
+        active_view = none_if_null(
+            lambda: self.get_value("activeImage", return_path={"type": "type", "id": "store.id"})
+        )
+        if active_view is None:
+            return None
         return View.view_class(active_view["type"])(self, active_view["id"])
 
-    @deprecated("Session.active_frame() is deprecated; use Session.active_view() instead.")
-    def active_frame(self):
+    @deprecated("Session.active_frame() is deprecated; use Session.active_view instead.")
+    def active_frame(self) -> Image:
         """Return the currently active image.
 
         .. warning::
-            Deprecated. Use :meth:`active_view` instead.
+            Deprecated. Use :obj:`active_view` instead.
 
         Returns
         -------
@@ -1169,7 +1310,7 @@ class Session:
         TypeError
             If the currently active view is not an image.
         """
-        active = self.active_view()
+        active = self.active_view
         if not isinstance(active, Image):
             raise TypeError("The currently active view is not an image.")
         return active
@@ -1177,7 +1318,7 @@ class Session:
     # COLOR BLENDING
 
     @validate(NoneOr(IterableOf(InstanceOf(Image), min_size=1)))
-    def create_color_blending(self, images=None):
+    def create_color_blending(self, images: Sequence[Image] | None = None) -> ColorBlending:
         """Create a color blending from open images.
 
         There are two ways to choose the images for the new color blending:
@@ -1249,21 +1390,87 @@ class Session:
             cb.set_colormap_set(ColormapSet.RAINBOW)
         return cb
 
-    def clear_spatial_reference(self):
+    @property
+    def spatial_reference(self) -> Image | None:
+        """The spatial reference image.
+
+        Returns
+        -------
+        :obj:`carta.image.Image` or ``None``
+            The spatial reference, or ``None`` if there is none.
+        """
+        image_id = none_if_null(lambda: self.get_value("spatialReference", return_path="frameInfo.fileId"))
+        return None if image_id is None else Image(self, image_id)
+
+    @property
+    def spectral_reference(self) -> Image | None:
+        """The spectral reference image.
+
+        Returns
+        -------
+        :obj:`carta.image.Image` or ``None``
+            The spectral reference, or ``None`` if there is none.
+        """
+        image_id = none_if_null(lambda: self.get_value("spectralReference", return_path="frameInfo.fileId"))
+        return None if image_id is None else Image(self, image_id)
+
+    @property
+    def raster_scaling_reference(self) -> Image | None:
+        """The raster scaling reference image.
+
+        Returns
+        -------
+        :obj:`carta.image.Image` or ``None``
+            The raster scaling reference, or ``None`` if there is none.
+        """
+        image_id = none_if_null(lambda: self.get_value("rasterScalingReference", return_path="frameInfo.fileId"))
+        return None if image_id is None else Image(self, image_id)
+
+    def clear_spatial_reference(self) -> None:
         """Clear the spatial reference."""
         self.call_action("clearSpatialReference")
 
-    def clear_spectral_reference(self):
+    def clear_spectral_reference(self) -> None:
         """Clear the spectral reference."""
         self.call_action("clearSpectralReference")
 
-    def clear_raster_scaling_reference(self):
+    def clear_raster_scaling_reference(self) -> None:
         """Clear the raster scaling reference."""
         self.call_action("clearRasterScalingReference")
 
     # VIEWER MODES
+
+    @property
+    def viewer_mode(self) -> PanelMode:
+        """The panel mode of the image viewer.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.PanelMode`
+            The panel mode.
+        """
+        panel_mode = self.get_value("imageViewConfigStore.imagePanelMode")
+        return PanelMode.SINGLE if panel_mode == GridMode.NONE else PanelMode.MULTIPLE
+
+    @property
+    def viewer_grid(self) -> tuple[int, int, GridMode]:
+        """The grid of the image viewer in multiple-panel mode.
+
+        The frontend keeps the grid and the panel mode as preferences, so :obj:`carta.session.Session.set_viewer_grid` and :obj:`carta.session.Session.set_viewer_mode` change the user's saved preferences.
+
+        Returns
+        -------
+        tuple of two integers and a member of :obj:`carta.constants.GridMode`
+            The number of rows, the number of columns and the grid mode.
+        """
+        return (
+            self.get_value("imageViewConfigStore.panelRows"),
+            self.get_value("imageViewConfigStore.panelColumns"),
+            GridMode(self.get_value("imageViewConfigStore.multiPanelMode")),
+        )
+
     @validate(Constant(PanelMode))
-    def set_viewer_mode(self, panel_mode):
+    def set_viewer_mode(self, panel_mode: PanelMode) -> None:
         """
         Switch between single-panel mode and multiple-panel mode.
 
@@ -1276,18 +1483,18 @@ class Session:
             multiple = False
         elif panel_mode == PanelMode.MULTIPLE:
             multiple = True
-        self.call_action("widgetsStore.setImageMultiPanelEnabled", multiple)
+        self.call_action("imageViewConfigStore.setMultiPanelEnabled", multiple)
 
-    def previous_page(self):
+    def previous_page(self) -> None:
         """Go to previous page in viewer."""
         self.call_action("widgetsStore.onPreviousPageClick")
 
-    def next_page(self):
+    def next_page(self) -> None:
         """Go to next page in viewer."""
         self.call_action("widgetsStore.onNextPageClick")
 
     @validate(Number(1, 10, step=1), Number(1, 10, step=1), Constant(GridMode, exclude=(GridMode.NONE,)))
-    def set_viewer_grid(self, rows, columns, grid_mode=GridMode.FIXED):
+    def set_viewer_grid(self, rows: int, columns: int, grid_mode: GridMode = GridMode.FIXED) -> None:
         """
         Set number of columns and rows in viewer grid.
 
@@ -1300,15 +1507,231 @@ class Session:
         grid_mode : {2}
             The grid mode to adopt. The default is :obj:`carta.constants.GridMode.FIXED`.
         """
-        self.call_action("widgetsStore.setImageMultiPanelEnabled", True)
-        self.call_action("preferenceStore.setPreference", "imagePanelRows", rows)
-        self.call_action("preferenceStore.setPreference", "imagePanelColumns", columns)
-        self.call_action("preferenceStore.setPreference", "imagePanelMode", grid_mode)
+        self.call_action("imageViewConfigStore.setMultiPanelEnabled", True)
+        self.call_action("imageViewConfigStore.setPanelRows", rows)
+        self.call_action("imageViewConfigStore.setPanelColumns", columns)
+        self.call_action("imageViewConfigStore.setMultiPanelMode", grid_mode)
+
+    # STATE
+
+    @validate(Boolean())
+    def describe(self, details: bool = False) -> dict[str, Any]:
+        """The current state of the session, in one dictionary.
+
+        By default this is a summary: the open images and color blendings with their IDs, view indices, file names and whether they are active, and the properties of the viewer, such as ``"viewer_grid"`` and ``"cursor"``. With *details*, each image and color blending is described in full, as by :obj:`carta.image.Image.describe` and :obj:`carta.color_blending.ColorBlending.describe`. The values are converted to plain JSON values in the same way.
+
+        Unlike the properties, the references and the active view are given by IDs: ``"spatial_reference"``, ``"spectral_reference"`` and ``"raster_scaling_reference"`` are image IDs or ``None``, and ``"active_view"`` is ``None`` or a dictionary with one key, ``"image_id"``, ``"color_blending_id"`` or ``"pv_preview_id"`` (a PV preview, which has no wrapper object).
+
+        The current directory is left out, because reading it changes the file list in the frontend's file browser; use :obj:`carta.session.Session.pwd`. The WCS overlay, pixel grid and channel map settings are also left out.
+
+        This reads the summary, or the details of all the images, in three requests, and two more for each color blending with *details*. A view which is opened or closed between the requests can give a ``"view_index"`` of ``None``, or a :obj:`carta.util.CartaBadID` error for a color blending.
+
+        Parameters
+        ----------
+        details : {0}
+            Whether to describe each image and color blending in full. The default is ``False``.
+
+        Returns
+        -------
+        dict
+            The state of the session.
+        """
+        app = self._app_state()
+        if details:
+            images = [Image._state(frame, app) for frame in self._frame_states()]
+        else:
+            images = [
+                {
+                    "image_id": frame["frameInfo.fileId"],
+                    "view_index": app["view_indices"].get((ImageType.FRAME, frame["frameInfo.fileId"])),
+                    "file_name": frame["frameInfo.fileInfo.name"],
+                    "is_active": app["active_view"] == (ImageType.FRAME, frame["frameInfo.fileId"]),
+                }
+                for frame in self.get_value("frames", return_path=["frameInfo.fileId", "frameInfo.fileInfo.name"])
+            ]
+
+        blendings = self.get_value("imageViewConfigStore.colorBlendingImageMap", return_path=["id", "filename"])
+        color_blendings = []
+        for blending in sorted(blendings.values(), key=lambda value: value["id"]):
+            if details:
+                values, layers = ColorBlending(self, blending["id"])._values()
+                color_blendings.append(ColorBlending._state(values, layers, app))
+            else:
+                color_blendings.append(
+                    {
+                        "color_blending_id": blending["id"],
+                        "view_index": app["view_indices"].get((ImageType.COLOR_BLENDING, blending["id"])),
+                        "file_name": blending["filename"],
+                        "is_active": app["active_view"] == (ImageType.COLOR_BLENDING, blending["id"]),
+                    }
+                )
+
+        active = app["active_view"]
+        state = {
+            "images": images,
+            "color_blendings": color_blendings,
+            "active_view": None if active is None else {_ACTIVE_VIEW_KEYS[active[0]]: active[1]},
+            "spatial_reference": app["spatial_reference"],
+            "spectral_reference": app["spectral_reference"],
+            "raster_scaling_reference": app["raster_scaling_reference"],
+            "viewer_mode": app["viewer_mode"],
+            "viewer_grid": app["viewer_grid"],
+            "cursor": app["cursor"],
+            "view_size": app["view_size"],
+            "device_pixel_ratio": app["device_pixel_ratio"],
+        }
+        return json_value(state)
+
+    def _frame_states(self, image_id=None):
+        """Read the values which :obj:`carta.image.Image.describe` needs from one image, or from all images if *image_id* is ``None``.
+
+        Returns a dictionary keyed by the frontend paths, or a list of them.
+        """
+        path = "frames" if image_id is None else f"frameMap[{image_id}]"
+        try:
+            return self.get_value(
+                path,
+                return_path=[
+                    "frameInfo.fileId",
+                    "frameInfo.fileInfo.name",
+                    "frameInfo.directory",
+                    "frameInfo.fileInfoExtended.width",
+                    "frameInfo.fileInfoExtended.height",
+                    "frameInfo.fileInfoExtended.depth",
+                    "frameInfo.fileInfoExtended.stokes",
+                    "frameInfo.fileInfoExtended.dimensions",
+                    "requiredUnit",
+                    "beamProperties.majorAxis?",
+                    "beamProperties.minorAxis?",
+                    "beamProperties.angle?",
+                    "restFreqStore.restFreqInHz?",
+                    "requiredChannel",
+                    "requiredPolarization",
+                    "spectralSystem",
+                    "spectralType",
+                    "spectralUnit",
+                    "isValidWcs",
+                    "isPVImage",
+                    "center",
+                    "zoomLevel",
+                    "requiredFrameView",
+                    "isOffsetCoord",
+                    "offsetCenter?",
+                    "spatialReference.zoomLevel?",
+                    "spatialReference.frameInfo.fileId?",
+                    "spectralReference.frameInfo.fileId?",
+                    "rasterScalingReference.frameInfo.fileId?",
+                    "renderConfig.colorMap",
+                    "renderConfig.isInverted",
+                    "renderConfig.scaling",
+                    "renderConfig.alpha",
+                    "renderConfig.gamma",
+                    "renderConfig.scaleMinVal",
+                    "renderConfig.scaleMaxVal",
+                    "renderConfig.selectedPercentileVal",
+                    "renderConfig.bias",
+                    "renderConfig.contrast",
+                    "renderConfig.isVisible",
+                    "contourConfig.isEnabled",
+                    "contourConfig.levels",
+                    "contourConfig.smoothingMode",
+                    "contourConfig.smoothingFactor",
+                    "contourConfig.dashMode",
+                    "contourConfig.thickness",
+                    "contourConfig.isColormapEnabled",
+                    "contourConfig.color",
+                    "contourConfig.colormap",
+                    "contourConfig.colormapBias",
+                    "contourConfig.colormapContrast",
+                    "contourConfig.isVisible",
+                    "vectorOverlayConfig.isEnabled",
+                    "vectorOverlayConfig.angularSource",
+                    "vectorOverlayConfig.intensitySource",
+                    "vectorOverlayConfig.pixelAveraging",
+                    "vectorOverlayConfig.isFractionalIntensity",
+                    "vectorOverlayConfig.isThresholdEnabled",
+                    "vectorOverlayConfig.threshold",
+                    "vectorOverlayConfig.thresholdOption",
+                    "vectorOverlayConfig.isDebiasing",
+                    "vectorOverlayConfig.qError",
+                    "vectorOverlayConfig.uError",
+                    "vectorOverlayConfig.intensityMin",
+                    "vectorOverlayConfig.intensityMax",
+                    "vectorOverlayConfig.lengthMin",
+                    "vectorOverlayConfig.lengthMax",
+                    "vectorOverlayConfig.rotationOffset",
+                    "vectorOverlayConfig.thickness",
+                    "vectorOverlayConfig.isColormapEnabled",
+                    "vectorOverlayConfig.color",
+                    "vectorOverlayConfig.colormap",
+                    "vectorOverlayConfig.colormapBias",
+                    "vectorOverlayConfig.colormapContrast",
+                    "vectorOverlayConfig.isVisible",
+                ],
+            )
+        except CartaActionFailed as e:
+            if image_id is not None and e.frontend_message == f"Missing macro target: frameMap[{image_id}]":
+                raise CartaBadID(f"No image with image_id={image_id} is open.") from e
+            raise
+
+    def _app_state(self):
+        """Read the session-wide values which the ``describe`` methods need, in one request.
+
+        Returns a dictionary with the active view as a tuple of its type and ID (or ``None``), the view index of each view keyed by the same tuple, the reference image IDs, and the values of the viewer properties.
+        """
+        values = self.get_value(
+            "@app",
+            return_path={
+                "active_type": "activeImage.type?",
+                "active_id": "activeImage.store.id?",
+                "views": "imageViewConfigStore.imageListSummary",
+                "spatial_reference": "spatialReference.frameInfo.fileId?",
+                "spectral_reference": "spectralReference.frameInfo.fileId?",
+                "raster_scaling_reference": "rasterScalingReference.frameInfo.fileId?",
+                "panel_mode": "imageViewConfigStore.imagePanelMode",
+                "rows": "imageViewConfigStore.panelRows",
+                "columns": "imageViewConfigStore.panelColumns",
+                "grid_mode": "imageViewConfigStore.multiPanelMode",
+                "cursor": "activeFrame.cursorInfo.posImageSpace?",
+                "view_width": "fullViewWidth",
+                "view_height": "fullViewHeight",
+                "pixel_ratio": "pixelRatio",
+                "image_ratio": "imageRatio",
+            },
+        )
+        active_type = values["active_type"]
+        cursor = values["cursor"]
+        return {
+            "active_view": None if active_type is None else (ImageType(active_type), values["active_id"]),
+            "view_indices": {
+                (ImageType(view["type"]), view["id"]): index for index, view in enumerate(values["views"])
+            },
+            "spatial_reference": values["spatial_reference"],
+            "spectral_reference": values["spectral_reference"],
+            "raster_scaling_reference": values["raster_scaling_reference"],
+            "viewer_mode": PanelMode.SINGLE if values["panel_mode"] == GridMode.NONE else PanelMode.MULTIPLE,
+            "viewer_grid": (values["rows"], values["columns"], GridMode(values["grid_mode"])),
+            "cursor": None if cursor is None else (cursor["x"], cursor["y"]),
+            "view_size": (values["view_width"], values["view_height"]),
+            "device_pixel_ratio": values["pixel_ratio"] / values["image_ratio"],
+        }
 
     # PROFILES (TODO)
 
+    @property
+    def cursor(self) -> tuple[float, float] | None:
+        """The cursor position on the active image.
+
+        Returns
+        -------
+        tuple of two floats or None
+            The cursor position, in image coordinates (pixels), or ``None`` if there is no active image. The frontend places the cursor at the center of an image when it is loaded.
+        """
+        position = none_if_null(lambda: self.get_value("activeFrame", return_path="cursorInfo.posImageSpace"))
+        return None if position is None else (position["x"], position["y"])
+
     @validate(Number(), Number())
-    def set_cursor(self, x, y):
+    def set_cursor(self, x: float, y: float) -> None:
         """Set the curson position.
 
         Parameters
@@ -1324,7 +1747,7 @@ class Session:
     # SAVE IMAGE
 
     @validate(NoneOr(Color()))
-    def rendered_view_url(self, background_color=None):
+    def rendered_view_url(self, background_color: str | None = None) -> str:
         """Get a data URL of the rendered active view.
 
         Parameters
@@ -1345,7 +1768,7 @@ class Session:
         return self.call_action(*args, response_expected=True)
 
     @validate(NoneOr(Color()))
-    def rendered_view_data(self, background_color=None):
+    def rendered_view_data(self, background_color: str | None = None) -> bytes:
         """Get the decoded data of the rendered active view.
 
         Parameters
@@ -1363,9 +1786,12 @@ class Session:
         data = uri.split(",")[1]
         return base64.b64decode(data)
 
+    @deprecated("Session.save_rendered_view() is deprecated; use Session.export_png() instead.")
     @validate(String(), NoneOr(Color()))
-    def save_rendered_view(self, file_name, background_color=None):
+    def save_rendered_view(self, file_name: str, background_color: str | None = None) -> None:
         """Save the decoded data of the rendered active view to a file.
+
+        This method is deprecated and will be removed in 3.0. Use :obj:`carta.session.Session.export_png`, which also sets the size, the resolution scale and the DPI of the image.
 
         Parameters
         ----------
@@ -1377,7 +1803,274 @@ class Session:
         with open(file_name, "wb") as f:
             f.write(self.rendered_view_data(background_color))
 
-    def close(self):
+    @property
+    def view_size(self) -> tuple[float, float]:
+        """The size of the image view, in browser pixels (CSS pixels).
+
+        The exported image is this size multiplied by the device pixel ratio and the resolution scale.
+
+        Returns
+        -------
+        float
+            The width.
+        float
+            The height.
+        """
+        return self.get_value("fullViewWidth"), self.get_value("fullViewHeight")
+
+    @validate(Number.POSITIVE, Number.POSITIVE)
+    def set_view_size(self, width: float, height: float) -> None:
+        """Set the size of the image view.
+
+        This replaces ``session.wcs.set_view_area``. In a session attached to the user's browser, the size is overwritten when the browser window is resized.
+
+        Parameters
+        ----------
+        width : {0}
+            The width, in browser pixels (CSS pixels): output pixels divided by the device pixel ratio.
+        height : {1}
+            The height, in browser pixels (CSS pixels).
+        """
+        self.call_action("setImageViewDimensions", width, height)
+
+    @property
+    def device_pixel_ratio(self) -> float:
+        """The device pixel ratio of the browser.
+
+        In a headless :obj:`carta.browser.Chrome` browser this is ``1`` by default. On a high-resolution screen it is usually ``2``.
+
+        Returns
+        -------
+        float
+            The device pixel ratio.
+        """
+        return self.get_value("pixelRatio") / self.get_value("imageRatio")
+
+    @validate(
+        LocalPath(),
+        Number(min=1, max=10, step=1),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(Number.POSITIVE),
+        NoneOr(Number.POSITIVE),
+        NoneOr(Number.POSITIVE),
+        NoneOr(Color()),
+        Boolean(),
+    )
+    def export_png(
+        self,
+        path: str | os.PathLike[str],
+        *,
+        scale: int = 1,
+        width: int | None = None,
+        height: int | None = None,
+        width_cm: float | None = None,
+        height_cm: float | None = None,
+        dpi: float | None = None,
+        background: str | None = None,
+        strict: bool = False,
+    ) -> ExportResult:
+        """Export the active view as a PNG file.
+
+        The image has the size of the image view times the device pixel ratio times *scale*. *scale* works like the resolution options of the GUI's export: the frontend draws the view again at a higher resolution, so text and lines stay sharp. Give *width* and *height* (or *width_cm* and *height_cm* with *dpi*) to set the size of the image instead; the view size is then chosen for the requested size, and the zoom is changed with it, so that the image shows the same field as the view. If the new view has a different aspect ratio, the whole field stays visible and more is shown along the other axis. The zoom is restored afterwards.
+
+        Text and line widths are fixed in browser pixels, so they look smaller in a larger view. For example, 8.5 cm at 300 dpi is 1004 pixels wide. With ``scale=1`` the view is 1004 browser pixels wide and the text is small in print; with ``scale=2`` the view is 502 browser pixels wide and the text is twice as large relative to the figure. Choose *scale* for the text size you want.
+
+        The view size, the resolution scale and the export state of the frontend are restored afterwards, also when the export fails.
+
+        Parameters
+        ----------
+        path : {0}
+            The file to write, on the computer where Python runs, as a string or a path object.
+        scale : {1}
+            The resolution scale. The default is ``1``.
+        width : {2}
+            The width of the image, in pixels. If only one of *width* and *height* is given, the other follows the current aspect ratio of the view. The view size is rounded to whole browser pixels, so the image can be a few pixels smaller or larger when *width* is not a multiple of the device pixel ratio times *scale*; the result gives the size which was written. In a session attached to the user's browser or the desktop app, the view is not resized, so *width* and *height* are refused; use *scale*.
+        height : {3}
+            The height of the image, in pixels.
+        width_cm : {4}
+            The physical width of the image, in centimetres. This needs *dpi*, and cannot be combined with *width*.
+        height_cm : {5}
+            The physical height of the image, in centimetres. This needs *dpi*, and cannot be combined with *height*.
+        dpi : {6}
+            The resolution to write into the file, in dots per inch, so that journals and other programs show the image at the intended physical size.
+        background : {7}
+            The background color. By default the background is transparent.
+        strict : {8}
+            Raise an error, instead of giving a warning, if the frontend lowers the scale because the canvas would be too large.
+
+        Returns
+        -------
+        :obj:`carta.export.ExportResult`
+            The path, the size in pixels, the device pixel ratio, the scale which was used, and the DPI.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the size parameters cannot be combined, if the directory of *path* does not exist, if the view would be smaller than one browser pixel or larger than the browser can draw, if the view has no room for the image inside the margins for the labels and the colorbar, if the browser could not create the image, if *width* or *height* is given in an attached session, or if *strict* is set and the frontend lowered the scale.
+        """
+        path = os.fspath(path)
+        _check_output_directory(path)
+        if width_cm is not None or height_cm is not None:
+            if dpi is None:
+                raise CartaValidationFailed("width_cm and height_cm need dpi, to convert centimetres to pixels.")
+            if (width_cm is not None and width is not None) or (height_cm is not None and height is not None):
+                raise CartaValidationFailed(
+                    "Give the width (or the height) either in pixels or in centimetres, not both."
+                )
+            if width_cm is not None:
+                width = pixels_from_cm(width_cm, dpi)
+            if height_cm is not None:
+                height = pixels_from_cm(height_cm, dpi)
+            if (width is not None and width < 1) or (height is not None and height < 1):
+                raise CartaValidationFailed("The physical size is less than one pixel at this dpi.")
+
+        resize = width is not None or height is not None
+        if resize and self._browser is None:
+            raise CartaValidationFailed(
+                "This session is attached to a browser or desktop app which carta-python did not start, so the view is not resized. "
+                "Leave out width and height, and use scale to change the resolution."
+            )
+
+        original_ratio = self.get_value("imageRatio")
+        device_pixel_ratio = self.get_value("pixelRatio") / original_ratio
+        original_size = self.view_size if resize else None
+        if resize:
+            view_width, view_height = original_size
+            if width is not None:
+                new_width = width / (device_pixel_ratio * scale)
+            if height is not None:
+                new_height = height / (device_pixel_ratio * scale)
+            if width is None:
+                new_width = view_width * new_height / view_height
+            if height is None:
+                new_height = view_height * new_width / view_width
+            # The frontend draws whole browser pixels; a fractional view size leaves an undrawn strip at the edge.
+            new_width, new_height = round(new_width), round(new_height)
+            if new_width < 1 or new_height < 1:
+                raise CartaValidationFailed(
+                    f"The view would be smaller than one browser pixel ({new_width} x {new_height}). Use a larger size or a smaller scale."
+                )
+            self._check_canvas_limit(max(new_width, new_height) * device_pixel_ratio)
+            # The frontend keeps the zoom when the view is resized, which would crop or widen the field of view.
+            # The zoom of every image which is not spatially matched to another is scaled, so that the field stays the same.
+            images = self.images()
+            matched = set()
+            for image in images:
+                # The IDs of the images which are spatially matched to this one and follow its zoom.
+                matched.update(image.get_value("secondarySpatialImages", return_path="frameInfo.fileId"))
+            zooms = [(image, _get_zoom(image)) for image in images if image.image_id not in matched]
+            # The area in which images are drawn has the same size for every image.
+            render_size = _render_size(zooms[0][0]) if zooms else None
+            if render_size is not None and min(render_size) <= 1:
+                raise CartaValidationFailed(
+                    "The image view has no room for the image inside the margins for the labels and the colorbar, "
+                    "so its field cannot be kept. Make the view larger with set_view_size first."
+                )
+        else:
+            zooms = []
+
+        try:
+            if resize:
+                self.call_action("setImageViewDimensions", new_width, new_height)
+                if zooms:
+                    # The image is drawn inside the margins for the labels and the colorbar. The margins can change
+                    # with the view size, so the area is read again after the resize.
+                    new_render_size = _render_size(zooms[0][0])
+                    if min(new_render_size) <= 1:
+                        raise CartaValidationFailed(
+                            f"The view of {new_width} x {new_height} browser pixels has no room for the image inside the margins "
+                            "for the labels and the colorbar. Use a larger size or a smaller scale."
+                        )
+                    ratio = min(new / old for new, old in zip(new_render_size, render_size))
+                    for image, zoom in zooms:
+                        _set_zoom(image, zoom, ratio)
+
+            self.call_action("setIsExportingImage", True)
+            self.call_action("setImageRatio", scale)
+            self.call_action("waitForImageData")
+            used_scale = self.get_value("imageRatio")
+            args = ["getImageDataUrl"]
+            if background:
+                args.append(background)
+            uri = self.call_action(*args, response_expected=True)
+        finally:
+            self._restore_export_state(original_ratio, original_size, zooms)
+
+        if not isinstance(uri, str) or "," not in uri:
+            raise CartaValidationFailed("Nothing was exported. Open an image and make it the active view first.")
+        if not uri.split(",", 1)[1]:
+            raise CartaValidationFailed(
+                "The browser could not create the image, because it would be too large. Use a smaller size or scale."
+            )
+        data = base64.b64decode(uri.split(",")[1])
+        if dpi is not None:
+            data = png_with_dpi(data, dpi)
+        image_width, image_height = png_size(data)
+
+        if used_scale != scale:
+            message = (
+                f"The frontend lowered the resolution scale from {scale} to {used_scale}, because the canvas would have been too large. "
+                f"The image is {image_width} x {image_height} pixels. Use a smaller scale or size."
+            )
+            if strict:
+                raise CartaValidationFailed(message)
+            # One level for the validate decorator, one for this method.
+            warnings.warn(message, stacklevel=3)
+
+        with open(path, "wb") as f:
+            f.write(data)
+
+        return ExportResult(path, image_width, image_height, device_pixel_ratio, used_scale, dpi)
+
+    def _check_canvas_limit(self, device_pixels):
+        """Refuse an export whose image view would be larger than the browser can draw with WebGL.
+
+        The frontend lowers the resolution scale when the canvas is too large, but not below 1, so at scale 1 the raster would be drawn wrongly without a warning. The limit is only known for a browser which carta-python started.
+        """
+        driver = getattr(self._browser, "driver", None)
+        if driver is None:
+            return
+        try:
+            limit = driver.execute_script(
+                "const gl = document.createElement('canvas').getContext('webgl2');"
+                "if (!gl) { return null; }"
+                "const dims = gl.getParameter(gl.MAX_VIEWPORT_DIMS);"
+                "return Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), dims[0], dims[1]);"
+            )
+        except Exception:
+            return
+        if isinstance(limit, (int, float)) and limit > 0 and device_pixels > limit:
+            raise CartaValidationFailed(
+                f"The image view would be {device_pixels:.0f} device pixels wide or high, but this browser can draw at most {limit} with WebGL. "
+                "Use a smaller width or height, and a larger scale for more pixels."
+            )
+
+    def _restore_export_state(self, image_ratio, view_size, zooms=()):
+        """Restore the settings which an export changed. Every step is tried, even if an earlier one fails."""
+        errors = []
+        try:
+            self.call_action("setImageRatio", image_ratio)
+        except CartaScriptingException as e:
+            errors.append(e)
+        try:
+            self.call_action("setIsExportingImage", False)
+        except CartaScriptingException as e:
+            errors.append(e)
+        for image, zoom in zooms:
+            try:
+                _set_zoom(image, zoom)
+            except CartaScriptingException as e:
+                errors.append(e)
+        if view_size is not None:
+            try:
+                self.call_action("setImageViewDimensions", *view_size)
+            except CartaScriptingException as e:
+                errors.append(e)
+        if errors:
+            logger.warning(f"Could not restore all settings after the export: {errors}")
+
+    def close(self) -> None:
         """Close any browser sessions and backend processes controlled by this session object.
 
         If this session opened a CARTA frontend session in a headless browser, this method will close the browser together with that session. If this session is interacting with a session running in an external browser, that browser session will be unaffected. This includes the new CARTA frontend session which is started automatically when :obj:`carta.session.Session.start_and_interact` is used: that frontend session is opened in the user's browser, which is not controlled by this object.

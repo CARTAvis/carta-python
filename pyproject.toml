@@ -7,18 +7,18 @@ name = "carta-python"
 version = "2.0.0.dev0"
 description = "CARTA scripting wrapper written in Python"
 readme = { file = "README.md", content-type = "text/markdown" }
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [
     { name = "CARTA Python developers" },
 ]
 license = "GPL-3.0-or-later"
 classifiers = [
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: Astronomy",
     "Operating System :: MacOS :: MacOS X",
@@ -33,14 +33,28 @@ dependencies = [
 Source = "https://github.com/CARTAvis/carta-python"
 Documentation = "https://carta-python.readthedocs.io"
 
+[project.scripts]
+carta-python = "carta._cli:main"
+
 [project.optional-dependencies]
 browser = [
     "selenium>=4.10",
+    # The login reads Chrome's cookies with it on Windows. Selenium before 4.25 does not install it.
+    "websocket-client>=1.0",
+]
+keyring = [
+    "keyring>=24",
+]
+astropy = [
+    "astropy>=6.0",
 ]
 
 [dependency-groups]
 lint = [
     "ruff",
+]
+typing = [
+    "pyright",
 ]
 test = [
     "pytest",
@@ -55,6 +69,7 @@ docs = [
 ]
 dev = [
     { include-group = "lint" },
+    { include-group = "typing" },
     { include-group = "test" },
     { include-group = "docs" },
 ]
@@ -62,11 +77,25 @@ dev = [
 [tool.setuptools]
 packages = ["carta"]
 
+[tool.setuptools.package-data]
+carta = ["py.typed"]
+
 [tool.uv]
 default-groups = ["dev"]
 
+[tool.pytest.ini_options]
+markers = [
+    "live: runs against a real CARTA backend and frontend; skipped unless CARTA_LIVE_BACKEND is set",
+]
+
+[tool.pyright]
+# Only the usage examples are checked; the package itself does not pass a type check yet (#216).
+include = ["tests/typing"]
+pythonVersion = "3.11"
+reportUnnecessaryTypeIgnoreComment = "error"
+
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 line-length = 120
 extend-exclude = ["docs/source/conf.py", "scripts/update_palette_colours.py"]
 
