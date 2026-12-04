@@ -3,10 +3,13 @@
 Image objects should not be instantiated directly, and should only be created through methods on the :obj:`carta.session.Session` object.
 """
 
+from __future__ import annotations
+
 import logging
 import math
 import os
-from typing import NamedTuple
+from collections.abc import Collection
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from .constants import (
     CoordinateSystem,
@@ -74,6 +77,15 @@ from .wcs_overlay import ImageWCSOverlay
 from . import scale_bar as _scale_bar
 from .region import RegionSet
 
+if TYPE_CHECKING:
+    from astropy.coordinates import SkyCoord
+    from astropy.units import Quantity
+
+    from ._typing import AngleValue, PhysicalValue, WorldCoordinateValue, WorldPointValue
+    from .export import ExportResult
+    from .scale_bar import ScaleBar
+    from .session import Session
+
 logger = logging.getLogger(__name__)
 
 
@@ -136,7 +148,7 @@ class Image(View, BasePathMixin):
 
     VIEW_TYPE = ImageType.FRAME
 
-    def __init__(self, session, image_id):
+    def __init__(self, session: Session, image_id: int) -> None:
         super().__init__(session)
         self.image_id = image_id
 
@@ -160,8 +172,16 @@ class Image(View, BasePathMixin):
 
     @classmethod
     def new(
-        cls, session, directory, file_name, hdu, append, image_arithmetic, make_active=True, update_directory=False
-    ):
+        cls,
+        session: Session,
+        directory: str,
+        file_name: str,
+        hdu: str,
+        append: bool,
+        image_arithmetic: bool,
+        make_active: bool = True,
+        update_directory: bool = False,
+    ) -> Image:
         """Open or append a new image in the session and return an image object associated with it.
 
         This method should not be used directly. It is wrapped by :obj:`carta.session.Session.open_image`, :obj:`carta.session.Session.open_complex_image` and :obj:`carta.session.Session.open_lel_image`.
@@ -223,7 +243,7 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def file_name(self):
+    def file_name(self) -> str:
         """The name of the image.
 
         Returns
@@ -235,7 +255,7 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def directory(self):
+    def directory(self) -> str:
         """The path to the directory containing the image.
 
         Returns
@@ -247,7 +267,7 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def header(self):
+    def header(self) -> dict[str, Any]:
         """The header of the image, parsed from the raw frontend data (see :obj:`carta.metadata.parse_header`).
 
         Returns
@@ -260,7 +280,7 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def shape(self):
+    def shape(self) -> list[int]:
         """The shape of the image.
 
         Returns
@@ -273,7 +293,7 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def width(self):
+    def width(self) -> int:
         """The width of the image in pixels.
 
         Returns
@@ -285,7 +305,7 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def height(self):
+    def height(self) -> int:
         """The height of the image in pixels.
 
         Returns
@@ -297,7 +317,7 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def depth(self):
+    def depth(self) -> int:
         """The depth of the image.
 
         Returns
@@ -309,7 +329,7 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def num_polarizations(self):
+    def num_polarizations(self) -> int:
         """The number of polarizations of the image, excluding computed polarizations.
 
         Returns
@@ -321,7 +341,7 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def ndim(self):
+    def ndim(self) -> int:
         """The number of dimensions of the image.
 
         Returns
@@ -333,7 +353,7 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def polarizations(self):
+    def polarizations(self) -> list[Polarization]:
         """The available polarizations of the image.
 
         This includes Stokes parameters, correlations, and computed components.
@@ -346,7 +366,7 @@ class Image(View, BasePathMixin):
         return [Polarization(p) for p in self.get_value("polarizations")]
 
     @property
-    def unit(self):
+    def unit(self) -> str | None:
         """The unit of the pixel values for the current polarization.
 
         This is the unit of :obj:`carta.raster.Raster.clip` and :obj:`carta.contours.Contours.levels`. Computed polarizations have their own units, such as ``"degree"`` for the polarization angle.
@@ -359,7 +379,7 @@ class Image(View, BasePathMixin):
         return self.get_value("requiredUnit") or None
 
     @property
-    def restoring_beam(self):
+    def restoring_beam(self) -> RestoringBeam | None:
         """The restoring beam for the current channel and polarization.
 
         An image with one beam per channel gives the beam of the current channel. This is the beam size from the image file. How the beam is drawn is set with ``image.wcs.beam``.
@@ -377,7 +397,7 @@ class Image(View, BasePathMixin):
         return None if beam is None else RestoringBeam(**beam)
 
     @property
-    def rest_frequency(self):
+    def rest_frequency(self) -> float | None:
         """The rest frequency, in Hz.
 
         This is the rest frequency used to convert between frequencies and velocities. It is the value in the image header unless it was changed, for example in the GUI.
@@ -391,7 +411,7 @@ class Image(View, BasePathMixin):
 
     # STATE
 
-    def describe(self):
+    def describe(self) -> dict[str, Any]:
         """The current state of the image, in one dictionary.
 
         The keys are the names of the properties of the image, such as ``"channel"``, ``"zoom_level"`` and ``"is_active"``, and of its :obj:`carta.image.Image.raster`, :obj:`carta.image.Image.contours` and :obj:`carta.image.Image.vectors` objects, which are nested under ``"raster"``, ``"contours"`` and ``"vectors"``. The values are those of the properties, converted to plain JSON values: an enum member becomes its name, such as ``"LOG"`` for :obj:`carta.constants.Scaling.LOG`, a named tuple becomes a dictionary, and other tuples become lists.
@@ -475,12 +495,12 @@ class Image(View, BasePathMixin):
 
     # SELECTION
 
-    def make_spatial_reference(self):
+    def make_spatial_reference(self) -> None:
         """Make this image the spatial reference."""
         self.session.call_action("setSpatialReference", self._frame, False)
 
     @validate(Boolean())
-    def set_spatial_matching(self, state):
+    def set_spatial_matching(self, state: bool) -> None:
         """Enable or disable spatial matching.
 
         Parameters
@@ -490,12 +510,12 @@ class Image(View, BasePathMixin):
         """
         self.session.call_action("setSpatialMatchingEnabled", self._frame, state)
 
-    def make_spectral_reference(self):
+    def make_spectral_reference(self) -> None:
         """Make this image the spectral reference."""
         self.session.call_action("setSpectralReference", self._frame)
 
     @validate(Boolean())
-    def set_spectral_matching(self, state):
+    def set_spectral_matching(self, state: bool) -> None:
         """Enable or disable spectral matching.
 
         Parameters
@@ -506,7 +526,7 @@ class Image(View, BasePathMixin):
         self.session.call_action("setSpectralMatchingEnabled", self._frame, state)
 
     @validate(Boolean())
-    def set_cube_matching(self, state):
+    def set_cube_matching(self, state: bool) -> None:
         """Enable or disable spatial and spectral matching.
 
         Parameters
@@ -517,12 +537,12 @@ class Image(View, BasePathMixin):
         self.set_spatial_matching(state)
         self.set_spectral_matching(state)
 
-    def make_raster_scaling_reference(self):
+    def make_raster_scaling_reference(self) -> None:
         """Make this image the raster scaling reference."""
         self.session.call_action("setRasterScalingReference", self._frame)
 
     @validate(Boolean())
-    def set_raster_scaling_matching(self, state):
+    def set_raster_scaling_matching(self, state: bool) -> None:
         """Enable or disable raster scaling matching.
 
         Parameters
@@ -533,7 +553,7 @@ class Image(View, BasePathMixin):
         self.session.call_action("setRasterScalingMatchingEnabled", self._frame, state)
 
     @property
-    def is_spatial_reference(self):
+    def is_spatial_reference(self) -> bool:
         """Whether this image is the spatial reference.
 
         Returns
@@ -545,7 +565,7 @@ class Image(View, BasePathMixin):
         return reference is not None and reference.image_id == self.image_id
 
     @property
-    def spatial_matching(self):
+    def spatial_matching(self) -> bool:
         """Whether this image is spatially matched.
 
         This is true if the image follows the spatial reference, or is the spatial reference. :obj:`carta.image.Image.set_spatial_matching` can fail without an error, for example if no transformation to the reference is found, so this shows whether it took effect.
@@ -560,7 +580,7 @@ class Image(View, BasePathMixin):
         return self.is_spatial_reference
 
     @property
-    def is_spectral_reference(self):
+    def is_spectral_reference(self) -> bool:
         """Whether this image is the spectral reference.
 
         Returns
@@ -572,7 +592,7 @@ class Image(View, BasePathMixin):
         return reference is not None and reference.image_id == self.image_id
 
     @property
-    def spectral_matching(self):
+    def spectral_matching(self) -> bool:
         """Whether this image is spectrally matched.
 
         This is true if the image follows the spectral reference, or is the spectral reference.
@@ -587,7 +607,7 @@ class Image(View, BasePathMixin):
         return self.is_spectral_reference
 
     @property
-    def is_raster_scaling_reference(self):
+    def is_raster_scaling_reference(self) -> bool:
         """Whether this image is the raster scaling reference.
 
         Returns
@@ -599,7 +619,7 @@ class Image(View, BasePathMixin):
         return reference is not None and reference.image_id == self.image_id
 
     @property
-    def raster_scaling_matching(self):
+    def raster_scaling_matching(self) -> bool:
         """Whether the raster scaling of this image is matched.
 
         This is true if the image follows the raster scaling reference, or is the raster scaling reference.
@@ -616,7 +636,7 @@ class Image(View, BasePathMixin):
     # OFFSET COORDINATES
 
     @property
-    def offset_coordinates(self):
+    def offset_coordinates(self) -> bool:
         """Whether the axes show offsets from a center instead of world coordinates.
 
         Returns
@@ -627,7 +647,7 @@ class Image(View, BasePathMixin):
         return self.get_value("isOffsetCoord")
 
     @property
-    def offset_center(self):
+    def offset_center(self) -> tuple[float, float] | None:
         """The center of the offset coordinates.
 
         Returns
@@ -640,7 +660,12 @@ class Image(View, BasePathMixin):
         return (center["x"], center["y"]) if offset["isOffsetCoord"] and center is not None else None
 
     @validate(Boolean(), NoneOr(Union(Coordinate(), SkyCoordParameter())), NoneOr(Coordinate()))
-    def set_offset_coordinates(self, enabled=True, x=None, y=None):
+    def set_offset_coordinates(
+        self,
+        enabled: bool = True,
+        x: WorldCoordinateValue | SkyCoord | None = None,
+        y: WorldCoordinateValue | None = None,
+    ) -> None:
         """Show offsets from a center on the axes, such as arcseconds from a source, or show world coordinates again.
 
         This works like the offset switch in the GUI. Images which are spatially matched share the setting and the center.
@@ -699,8 +724,16 @@ class Image(View, BasePathMixin):
         NoneOr(Number.POSITIVE),
     )
     def add_scale_bar(
-        self, length, *, corner="bottom-left", label=None, distance=None, color=None, line_width=None, font_size=None
-    ):
+        self,
+        length: str | Quantity,
+        *,
+        corner: Literal["bottom-left", "bottom-right", "top-left", "top-right"] = "bottom-left",
+        label: str | None = None,
+        distance: PhysicalValue | None = None,
+        color: str | None = None,
+        line_width: float | None = None,
+        font_size: float | None = None,
+    ) -> ScaleBar:
         """Draw a scale bar in a corner of the view.
 
         The frontend has no scale bar of its own, so this draws a horizontal line annotation with a text annotation above it, both named ``"Scale bar N"``. Set the view first, as for an export: the bar is placed in the visible part of the image, and it is fixed in image coordinates afterwards, so it moves with the image when the view is panned or zoomed. The label keeps its size on the screen.
@@ -761,7 +794,7 @@ class Image(View, BasePathMixin):
             ],
         )
 
-    def scale_bars(self):
+    def scale_bars(self) -> list[ScaleBar]:
         """The scale bars of this image.
 
         These are the pairs of a line annotation and a text annotation which have the same name ``"Scale bar N"``, as drawn by :obj:`carta.image.Image.add_scale_bar`. A pair of which one annotation was deleted or renamed is not listed. For a spatially matched image, this lists the scale bars of all the matched images, because they share their annotations.
@@ -776,7 +809,7 @@ class Image(View, BasePathMixin):
     # NAVIGATION
 
     @property
-    def channel(self):
+    def channel(self) -> int:
         """The current channel.
 
         This is the channel requested by the last change, which the image shows once its data has arrived.
@@ -789,7 +822,7 @@ class Image(View, BasePathMixin):
         return self.get_value("requiredChannel")
 
     @property
-    def polarization(self):
+    def polarization(self) -> Polarization | None:
         """The current polarization.
 
         Returns
@@ -806,7 +839,14 @@ class Image(View, BasePathMixin):
         NoneOr(PhysicalQuantity(VELOCITY)),
         NoneOr(PhysicalQuantity(FREQUENCY)),
     )
-    def set_channel(self, channel=None, recursive=True, *, velocity=None, frequency=None):
+    def set_channel(
+        self,
+        channel: int | None = None,
+        recursive: bool = True,
+        *,
+        velocity: PhysicalValue | None = None,
+        frequency: PhysicalValue | None = None,
+    ) -> int:
         """Set the channel.
 
         Give the channel index, or a velocity or a frequency. A velocity or frequency selects the nearest channel, as :obj:`carta.image.Image.find_channel` describes.
@@ -848,7 +888,7 @@ class Image(View, BasePathMixin):
         return channel
 
     @validate(NoneOr(PhysicalQuantity(VELOCITY)), NoneOr(PhysicalQuantity(FREQUENCY)))
-    def find_channel(self, *, velocity=None, frequency=None):
+    def find_channel(self, *, velocity: PhysicalValue | None = None, frequency: PhysicalValue | None = None) -> int:
         """The channel nearest to a velocity or a frequency.
 
         The velocity or frequency is converted to the spectral coordinate and unit which the image uses (see :obj:`carta.image.Image.spectral_axis`), and the channel whose value is nearest is returned. The spectral settings of the image are not changed.
@@ -888,7 +928,7 @@ class Image(View, BasePathMixin):
         return _nearest_channel(axis, velocity, frequency)
 
     @validate(Evaluate(OneOf, Attrs("polarizations")), Boolean())
-    def set_polarization(self, polarization, recursive=True):
+    def set_polarization(self, polarization: Polarization, recursive: bool = True) -> None:
         """Set the polarization.
 
         Parameters
@@ -902,7 +942,7 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def valid_wcs(self):
+    def valid_wcs(self) -> bool:
         """Whether the image contains valid WCS information.
 
         Returns
@@ -916,7 +956,7 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def is_pv(self):
+    def is_pv(self) -> bool:
         """Whether this is a spatial-spectral image.
 
         Returns
@@ -928,7 +968,7 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def spectral_systems_supported(self):
+    def spectral_systems_supported(self) -> set[SpectralSystem]:
         """The spectral systems supported by this image.
 
         Returns
@@ -940,7 +980,7 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def spectral_coordinate_types_supported(self):
+    def spectral_coordinate_types_supported(self) -> set[SpectralType]:
         """The spectral coordinate types supported by this image.
 
         Returns
@@ -953,7 +993,7 @@ class Image(View, BasePathMixin):
         return {SpectralType(t) for t in types}
 
     @property
-    def spectral_system(self):
+    def spectral_system(self) -> SpectralSystem | None:
         """The coordinate system used for the spectral axis.
 
         Returns
@@ -965,7 +1005,7 @@ class Image(View, BasePathMixin):
         return SpectralSystem(spectral_system) if spectral_system else None
 
     @property
-    def spectral_coordinate(self):
+    def spectral_coordinate(self) -> tuple[SpectralType, SpectralUnit | None] | None:
         """The coordinate type and unit used for the spectral axis.
 
         Returns
@@ -980,7 +1020,7 @@ class Image(View, BasePathMixin):
         return SpectralType(spectral_type), SpectralUnit(spectral_unit) if spectral_unit else None
 
     @property
-    def spectral_axis(self):
+    def spectral_axis(self) -> SpectralAxis | None:
         """The spectral axis: the value of each channel, with its coordinate type, unit and system, and the rest frequency.
 
         The values are in the spectral coordinate and system which the image uses, as the GUI shows them for the channels. They change with :obj:`carta.image.Image.set_spectral_coordinate`, :obj:`carta.image.Image.set_spectral_system` and the rest frequency.
@@ -1026,7 +1066,7 @@ class Image(View, BasePathMixin):
         ), None
 
     @validate(Constant(SpectralSystem))
-    def set_spectral_system(self, spectral_system):
+    def set_spectral_system(self, spectral_system: SpectralSystem) -> None:
         """Set the spectral system of the image.
 
         It is used for the channel values, which the GUI shows, for example in the animator, and which :obj:`carta.image.Image.spectral_axis` gives and :obj:`carta.image.Image.find_channel` uses. It is also used for the spectral axis of a position-velocity image or of a cube with permuted axes like ``RA-FREQ-DEC``. The spectral profiler of the GUI shows and changes the same setting. The frontend applies the change to the spectrally matched images too.
@@ -1054,7 +1094,7 @@ class Image(View, BasePathMixin):
         Constant(SpectralType, exclude=UNSUPPORTED_SPECTRAL_TYPES),
         NoneOr(Constant(SpectralUnit, exclude=UNSUPPORTED_SPECTRAL_UNITS)),
     )
-    def set_spectral_coordinate(self, spectral_type, spectral_unit=None):
+    def set_spectral_coordinate(self, spectral_type: SpectralType, spectral_unit: SpectralUnit | None = None) -> None:
         """Set the spectral coordinate type and unit of the image.
 
         It is used for the channel values, which the GUI shows, for example in the animator, and which :obj:`carta.image.Image.spectral_axis` gives and :obj:`carta.image.Image.find_channel` uses. It is also used for the spectral axis of a position-velocity image or of a cube with permuted axes like ``RA-FREQ-DEC``. The spectral profiler of the GUI shows and changes the same setting. The frontend applies the change to the spectrally matched images too.
@@ -1107,18 +1147,18 @@ class Image(View, BasePathMixin):
     )
     def export_channels(
         self,
-        path_pattern,
-        channels=None,
+        path_pattern: str | os.PathLike[str],
+        channels: Collection[int] | None = None,
         *,
-        scale=1,
-        width=None,
-        height=None,
-        width_cm=None,
-        height_cm=None,
-        dpi=None,
-        background=None,
-        strict=False,
-    ):
+        scale: int = 1,
+        width: int | None = None,
+        height: int | None = None,
+        width_cm: float | None = None,
+        height_cm: float | None = None,
+        dpi: float | None = None,
+        background: str | None = None,
+        strict: bool = False,
+    ) -> list[ExportResult]:
         """Export one PNG file per channel, for example for an animation or a figure with one panel per channel.
 
         The image is made the active view, and each channel is exported with :obj:`carta.session.Session.export_png`. The channel which was shown before is shown again at the end, also when an export fails.
@@ -1313,7 +1353,7 @@ class Image(View, BasePathMixin):
         return converted
 
     @validate(IterableOf(Point.WorldCoordinatePoint()))
-    def from_world_coordinate_points(self, points):
+    def from_world_coordinate_points(self, points: Collection[WorldPointValue]) -> list[tuple[float, float]]:
         """Convert world coordinate points to image coordinate points.
 
         World coordinates do not depend on the session's number format. They can be strings with a unit (``"187.5deg"``, ``"12h30m00s"``, ``"-30d00m00s"``), values with colons (``"12:30:00"``, read in the session's number format for the axis if it is H:M:S or D:M:S, and otherwise as hours for the right ascension of an equatorial system and as degrees for everything else), :obj:`carta.units.WorldValue` objects returned by :obj:`carta.image.Image.to_world_coordinate_points`, or astropy angle quantities. A point can also be a single astropy ``SkyCoord``, which is converted to the session's coordinate system with the equinox which CARTA uses. CARTA takes it from the header which gives the session's WCS settings, usually that of the image with WCS information which was loaded last, which can be another image, when the session's system is that header's system, and otherwise uses J2000 for FK5 and B1950 for FK4.
@@ -1352,7 +1392,9 @@ class Image(View, BasePathMixin):
         return pixels
 
     @validate(IterableOf(Point.NumericPoint()), OneOf("values", "strings", "skycoord"))
-    def to_world_coordinate_points(self, points, output="values"):
+    def to_world_coordinate_points(
+        self, points: Collection[tuple[float, float]], output: Literal["values", "strings", "skycoord"] = "values"
+    ) -> list[Any]:
         """Convert image coordinate points to world coordinate points.
 
         Parameters
@@ -1417,7 +1459,7 @@ class Image(View, BasePathMixin):
         ]
 
     @validate(Size.AngularSize(), Constant(SpatialAxis))
-    def from_angular_size(self, size, axis):
+    def from_angular_size(self, size: AngleValue, axis: SpatialAxis) -> float:
         """Convert angular size to pixel size.
 
         Parameters
@@ -1439,7 +1481,7 @@ class Image(View, BasePathMixin):
             return self.call_action("getImageYValueFromArcsec", arcsec)
 
     @validate(IterableOf(Point.AngularSizePoint()))
-    def from_angular_size_points(self, points):
+    def from_angular_size_points(self, points: Collection[tuple[AngleValue, AngleValue]]) -> list[tuple[float, float]]:
         """Convert angular size points to pixel size points.
 
         The points must be angular sizes: strings with a unit, or astropy angle quantities.
@@ -1462,7 +1504,7 @@ class Image(View, BasePathMixin):
         return converted_points
 
     @validate(IterableOf(Point.NumericPoint()))
-    def to_angular_size_points(self, points):
+    def to_angular_size_points(self, points: Collection[tuple[float, float]]) -> list[tuple[str, str]]:
         """Convert pixel size points to angular size points.
 
         The points must be numeric.
@@ -1485,6 +1527,6 @@ class Image(View, BasePathMixin):
 
     # CLOSE
 
-    def close(self):
+    def close(self) -> None:
         """Close this image."""
         self.session.call_action("closeFile", self._frame, False)

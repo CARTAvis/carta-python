@@ -6,8 +6,13 @@ import json
 import functools
 import re
 import warnings
+from collections.abc import Callable
+from typing import Any, TypeVar, cast
 
 from .units import AngularSize, is_angle_quantity, is_world_value
+
+_F = TypeVar("_F", bound=Callable[..., Any])
+"""A function or method, for decorators which keep its signature."""
 
 logger = logging.getLogger("carta_scripting")
 logger.setLevel(logging.WARNING)
@@ -289,7 +294,7 @@ class CartaEncoder(json.JSONEncoder):
         return json.JSONEncoder.default(self, obj)
 
 
-def deprecated(message):
+def deprecated(message: str) -> Callable[[_F], _F]:
     """Mark a callable as deprecated and warn when it is called.
 
     Parameters
@@ -298,18 +303,18 @@ def deprecated(message):
         The message to include in the :obj:`DeprecationWarning`.
     """
 
-    def decorator(func):
+    def decorator(func: _F) -> _F:
         @functools.wraps(func)
         def newfunc(*args, **kwargs):
             warnings.warn(message, DeprecationWarning, stacklevel=2)
             return func(*args, **kwargs)
 
-        return newfunc
+        return cast(_F, newfunc)
 
     return decorator
 
 
-def cached(func):
+def cached(func: _F) -> _F:
     """A decorator which transparently caches the return value of the decorated method on the parent object.
 
     This should only be used on methods with return values which are not expected to change for the lifetime of the object.
@@ -330,7 +335,7 @@ def cached(func):
             r"($|\n)", r" This value is transparently cached on the parent object.\1", newfunc.__doc__, count=1
         )
 
-    return newfunc
+    return cast(_F, newfunc)
 
 
 def rgba_hex(color):

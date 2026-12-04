@@ -5,8 +5,11 @@ that :obj:`carta.image.Image` and :obj:`carta.color_blending.ColorBlending`
 can share a common protocol without one having to import the other.
 """
 
+from __future__ import annotations
+
 import functools
 import math
+from typing import TYPE_CHECKING
 from abc import ABC, abstractmethod
 from typing import NamedTuple
 
@@ -14,6 +17,12 @@ from .constants import ImageType, SpatialAxis
 from .units import AngularSize, angular_size_arcsec, is_skycoord
 from .util import CartaActionFailed, CartaValidationFailed, none_if_null
 from .validation import Boolean, Constant, Coordinate, NoneOr, Number, Size, SkyCoordParameter, Union, validate
+
+if TYPE_CHECKING:
+    from astropy.coordinates import SkyCoord
+
+    from ._typing import PixelOrAngleValue, WorldCoordinateValue
+    from .session import Session
 
 
 def _check_accepted(accepted, image, action, parameters, message):
@@ -97,7 +106,7 @@ class View(ABC):
         super().__init_subclass__(**kwargs)
         View.CUSTOM_CLASS[cls.VIEW_TYPE] = cls
 
-    def __init__(self, session):
+    def __init__(self, session: Session) -> None:
         self.session = session
 
     @property
@@ -127,7 +136,7 @@ class View(ABC):
 
     @classmethod
     @validate(Constant(ImageType))
-    def view_class(cls, view_type):
+    def view_class(cls, view_type: ImageType) -> type[View]:
         """The wrapper class associated with a view type.
 
         Parameters
@@ -147,7 +156,7 @@ class View(ABC):
         return view_class
 
     @property
-    def view_index(self):
+    def view_index(self) -> int:
         """The current index of this view in the session's views.
 
         Raises
@@ -158,7 +167,7 @@ class View(ABC):
         return self.session._find_view_index(self.VIEW_TYPE, self._stable_id)
 
     @property
-    def is_active(self):
+    def is_active(self) -> bool:
         """Whether this view is the active view.
 
         Returns
@@ -170,14 +179,14 @@ class View(ABC):
         active = none_if_null(lambda: session.get_value("activeImage", return_path={"type": "type", "id": "store.id"}))
         return active is not None and (active["type"], active["id"]) == (self.VIEW_TYPE, self._stable_id)
 
-    def make_active(self):
+    def make_active(self) -> None:
         """Make this view the active view."""
         self.session.call_action("setActiveImageById", self.VIEW_TYPE, self._stable_id)
 
     # NAVIGATION
 
     @validate(Union(Coordinate(), SkyCoordParameter()), NoneOr(Coordinate()))
-    def set_center(self, x, y=None):
+    def set_center(self, x: WorldCoordinateValue | SkyCoord, y: WorldCoordinateValue | None = None) -> None:
         """Set the center position, in image or world coordinates.
 
         Numbers are image coordinates, in pixels. World coordinates do not depend on the session's number format: they can be strings with a unit (``"187.5deg"``, ``"12h30m00s"``, ``"-30d00m00s"``), values with colons (``"12:30:00"``, read in the session's number format for the axis if it is H:M:S or D:M:S, and otherwise as hours for the right ascension of an equatorial system and as degrees for everything else), :obj:`carta.units.WorldValue` objects returned by :obj:`carta.image.Image.to_world_coordinate_points`, or astropy angle quantities. They are in the session's coordinate system, which can be changed with :obj:`carta.wcs_overlay.Global.set_coordinate_system`. Strings without a unit are not accepted.
@@ -214,7 +223,7 @@ class View(ABC):
         )
 
     @validate(Size(), Constant(SpatialAxis))
-    def zoom_to_size(self, size, axis):
+    def zoom_to_size(self, size: PixelOrAngleValue, axis: SpatialAxis) -> None:
         """Zoom to the given size along the specified axis.
 
         Numbers are interpreted as pixel sizes. Angular sizes are strings with a unit, such as ``"2arcmin"``, or astropy angle quantities; strings without a unit are not accepted.
@@ -260,7 +269,7 @@ class View(ABC):
             )
 
     @property
-    def center(self):
+    def center(self) -> tuple[float, float] | None:
         """The center of the view.
 
         For a color blending, this is the center on its base image.
@@ -277,7 +286,7 @@ class View(ABC):
         return center["x"], center["y"]
 
     @property
-    def zoom_level(self):
+    def zoom_level(self) -> float | None:
         """The zoom level.
 
         For a spatially matched image, this is the zoom level of its spatial reference, which :obj:`carta.view.View.set_zoom_level` sets. For an image with separate zoom levels for the two axes, such as a position-velocity image, it is the larger of the two. For a color blending, it is the zoom level of its base image.
@@ -294,7 +303,7 @@ class View(ABC):
         return image.get_value("zoomLevel") if reference_zoom is None else reference_zoom
 
     @property
-    def view_bounds(self):
+    def view_bounds(self) -> ViewBounds | None:
         """The area of the image which the view shows.
 
         For a color blending, this is the area of its base image. Convert the corners with :obj:`carta.image.Image.to_world_coordinate_points` for world coordinates.
@@ -311,7 +320,7 @@ class View(ABC):
         return ViewBounds(bounds["xMin"], bounds["xMax"], bounds["yMin"], bounds["yMax"])
 
     @validate(Number(), Boolean())
-    def set_zoom_level(self, zoom, absolute=True):
+    def set_zoom_level(self, zoom: float, absolute: bool = True) -> None:
         """Set the zoom level.
 
         TODO: explain this more rigorously.

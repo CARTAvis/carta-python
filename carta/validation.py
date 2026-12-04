@@ -6,9 +6,11 @@ import functools
 import inspect
 import itertools
 import os
+from collections.abc import Callable as _Callable
 from enum import Enum
+from typing import cast
 
-from .util import CartaValidationFailed
+from .util import CartaValidationFailed, _F
 from .units import AngularSize, is_quantity, is_skycoord, is_world_value, _quantity_value
 
 
@@ -1288,7 +1290,7 @@ class Evaluate(Parameter):
         return f"{param.description}, evaluated at runtime"
 
 
-def validate(*vargs):
+def validate(*vargs: Parameter) -> _Callable[[_F], _F]:
     """The function which returns the decorator used to validate method parameters.
 
     It is assumed that the function to be decorated is an object method and the first parameter is ``self``; this parameter is therefore ignored by the decorator. The remaining positional and keyword-only parameters are validated in order using the provided descriptors. The descriptors are also combined pairwise with the parameter names in the signature of the original function to create a dictionary for validating keyword parameters.
@@ -1312,7 +1314,7 @@ def validate(*vargs):
         The decorator function.
     """
 
-    def decorator(func):
+    def decorator(func: _F) -> _F:
         spec = inspect.getfullargspec(func)
         parameter_names = spec.args[1:] + spec.kwonlyargs
         kwvargs = {k: v for (k, v) in zip(parameter_names, vargs)}
@@ -1371,7 +1373,7 @@ def validate(*vargs):
         # Add a handle to the validation parameters to allow functions which call other functions to reuse parameters
         newfunc.VARGS = vargs
 
-        return newfunc
+        return cast(_F, newfunc)
 
     return decorator
 
@@ -1393,7 +1395,7 @@ def all_optional(*vargs):
     return tuple(NoneOr(param) if not isinstance(param, NoneOr) else param for param in vargs)
 
 
-def requires_any_argument(*, ignore=()):
+def requires_any_argument(*, ignore=()) -> _Callable[[_F], _F]:
     """The function which returns a decorator for methods whose parameters are all optional.
 
     A method which only changes the settings that it is given does nothing when it is called without any of them. The decorated method raises :obj:`carta.util.CartaValidationFailed` instead, so that a mistake in a script is reported instead of being ignored.
@@ -1411,7 +1413,7 @@ def requires_any_argument(*, ignore=()):
         The decorator function.
     """
 
-    def decorator(func):
+    def decorator(func: _F) -> _F:
         signature = inspect.signature(func)
         names = [name for name in list(signature.parameters)[1:] if name not in ignore]
 
@@ -1429,7 +1431,7 @@ def requires_any_argument(*, ignore=()):
                 )
             return func(self, *args, **kwargs)
 
-        return newfunc
+        return cast(_F, newfunc)
 
     return decorator
 

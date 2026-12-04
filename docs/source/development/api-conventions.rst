@@ -42,6 +42,33 @@ object: the tests in ``tests/test_describe.py`` find every public property,
 check that it is in the description with the same value, and fail for a
 property which is neither described nor in their list of exclusions.
 
+Type annotations
+----------------
+
+The package has a ``py.typed`` marker, so type checkers read its annotations.
+``Session``, ``View``, ``Image`` and the WCS overlay objects are annotated;
+the other modules are not yet (#216). When you annotate a module:
+
+* Start it with ``from __future__ import annotations``, and import types
+  which only the annotations need in an ``if TYPE_CHECKING:`` block, so that
+  the import does not change which modules are loaded. ``carta.session``
+  must not import ``carta.browser`` at run time.
+* Annotate a parameter with the type which its docstring describes. A
+  parameter which takes an enum is annotated with the enum class, even though
+  its values are accepted too.
+* A parameter validated with ``IterableOf`` is a ``Collection``, because
+  iterators are refused, or a ``Sequence`` if the method indexes it.
+* A parameter which takes several kinds of values, such as a world
+  coordinate, uses a type alias from ``carta/_typing.py``.
+* A decorator must keep the signature of the function which it decorates, as
+  ``validate``, ``cached`` and ``deprecated`` do, so that editors still show
+  the parameters.
+* Define enums with a ``class`` statement, not with the functional API,
+  because type checkers cannot see the members of a functional enum.
+
+The docstrings still describe the types, in more detail than the
+annotations. The documentation shows the annotations in the signatures.
+
 Exceptions
 ----------
 

@@ -10,7 +10,7 @@ import textwrap
 
 from .backend import Backend, _stop_after_error
 from .protocol import Protocol
-from .util import CartaBadID, CartaBadSession, CartaBadUrl
+from .util import CartaBadID, CartaBadSession, CartaBadUrl, _F
 
 # These descriptions are inserted before validate formats the docstring, so write any literal { or } as {{ or }}.
 _PARAMETER_DOCS = {
@@ -51,7 +51,7 @@ version_mismatch_action : :obj:`carta.constants.VersionMismatchAction`, optional
 _PLACEHOLDER = re.compile(r"^([ \t]*)<<(\w+)>>[ \t]*$", re.MULTILINE)
 
 
-def _document_parameters(function):
+def _document_parameters(function: _F) -> _F:
     """Replace each ``<<name>>`` line in the docstring with the shared description of that parameter.
 
     Apply this decorator before :obj:`carta.validation.validate`, which formats the docstring again.
