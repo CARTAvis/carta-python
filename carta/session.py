@@ -9,12 +9,13 @@ Alternatively, the user can create a new session which runs in a headless browse
 from __future__ import annotations
 
 import base64
+import json
 import os
 import posixpath
 import sys
 import warnings
 from collections.abc import Collection, Iterable, Sequence
-from typing import TYPE_CHECKING, Any, Self, overload
+from typing import TYPE_CHECKING, Any, Literal, Self, overload
 
 from .image import Image
 from .view import View
@@ -69,6 +70,7 @@ from .validation import (
     InstanceOf,
     MapOf,
     Union,
+    OneOf,
     Parameter,
 )
 from .version import (
@@ -79,6 +81,8 @@ from .version import (
 
 from .wcs_overlay import SessionWCSOverlay
 from .alerts import Alert
+from .jobs import ScriptingJob, _scripting_job_id, finish
+from .workspace import WorkspaceInfo, WorkspaceIssue, WorkspaceLoadResult, _issues
 from .export import ExportResult, _check_output_directory, pixels_from_cm, png_size, png_with_dpi
 from .raster import SessionRaster
 from .channel_map import ChannelMap
@@ -133,6 +137,10 @@ _ACTIVE_VIEW_KEYS = {
     ImageType.COLOR_BLENDING: "color_blending_id",
     ImageType.PV_PREVIEW: "pv_preview_id",
 }
+
+
+# A workspace name is not empty and has no "/". The frontend removes the spaces around it.
+_WORKSPACE_NAME = r"^[^/]*[^/\s][^/]*$"
 
 
 class Session:
@@ -1749,6 +1757,248 @@ class Session:
         """
         self.call_action("activeFrame.setCursorPosition", Pt(x, y))
 
+    # WORKSPACES
+
+    @validate()
+    def list_workspaces(self) -> list[WorkspaceInfo]:
+        """Return the stored workspaces.
+
+        Returns
+        -------
+        list of :obj:`carta.workspace.WorkspaceInfo`
+            The name of each workspace and when it was saved.
+        """
+        items = self.call_action("scripting.listWorkspaces", response_expected=True)
+        if not isinstance(items, list):
+            raise CartaBadResponse(f"The frontend returned a list of workspaces which cannot be read: {items!r}.")
+        return [WorkspaceInfo._from_frontend(item) for item in items]
+
+    @validate(String(_WORKSPACE_NAME))
+    def save_workspace(self, name: str) -> list[WorkspaceIssue]:
+        """Save the session as a workspace, which the GUI and scripts can open later.
+
+        A workspace with the same name is replaced. The workspace has a thumbnail of the whole window. The paths of the images are relative to the top-level folder of the backend, so the same files must be there when the workspace is opened.
+
+        Parameters
+        ----------
+        name : {0}
+            The name of the workspace. Spaces around it are removed.
+
+        Returns
+        -------
+        list of :obj:`carta.workspace.WorkspaceIssue`
+            The items which the workspace leaves out, such as an image which was made by a script and not saved to a file. The list is empty if the workspace has everything.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the workspace cannot be saved. The message starts with a code: ``read_only`` if the backend stores nothing, ``save_blocked`` if the GUI would not save now (for example while an animation runs or a file is still loading; the message says why), or ``storage_failed`` if the storage refuses the workspace.
+        """
+        result = self.call_action(
+            "scripting.saveWorkspace", name, response_expected=True, timeout=self.DRAW_TIMEOUT + self._default_timeout
+        )
+        try:
+            issues = result["issues"]
+        except (KeyError, TypeError) as e:
+            raise CartaBadResponse(f"The frontend returned a saved workspace which cannot be read: {result!r}.") from e
+        return _issues(issues)
+
+    @validate(NoneOr(LocalPath()), Boolean())
+    def export_workspace(
+        self, path: str | os.PathLike[str] | None = None, *, thumbnail: bool = False
+    ) -> dict[str, Any]:
+        """Return the session as a workspace, without storing it.
+
+        This also works if the backend stores nothing. The workspace can be opened with :obj:`carta.session.Session.import_workspace`, also in another session or on another server, and can be kept in a JSON file, for example to reproduce a figure.
+
+        If the workspace leaves out some items, such as an image which was made by a script and not saved to a file, a warning lists them.
+
+        Parameters
+        ----------
+        path : {0}
+            A JSON file to write the workspace to, on the computer where Python runs. By default nothing is written.
+        thumbnail : {1}
+            Whether to add a thumbnail of the whole window. The default is ``False``, because the thumbnail makes the workspace much larger.
+
+        Returns
+        -------
+        dict
+            The workspace.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the GUI would not save now (``save_blocked``), for example while an animation runs or a file is still loading. The message says why.
+        """
+        if path is not None:
+            path = os.fspath(path)
+            _check_output_directory(path)
+        result = self.call_action(
+            "scripting.exportWorkspace",
+            {"thumbnail": thumbnail},
+            response_expected=True,
+            timeout=self.DRAW_TIMEOUT + self._default_timeout,
+        )
+        try:
+            workspace, issues = result["workspace"], _issues(result["issues"])
+        except (KeyError, TypeError) as e:
+            raise CartaBadResponse(f"The frontend returned a workspace which cannot be read: {result!r}.") from e
+        if issues:
+            items = "; ".join(str(issue) for issue in issues)
+            warnings.warn(f"The workspace leaves out some items: {items}", stacklevel=3)
+        if path is not None:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(workspace, f, indent=2)
+        return workspace
+
+    @validate(String(_WORKSPACE_NAME))
+    def delete_workspace(self, name: str) -> None:
+        """Delete a stored workspace.
+
+        Parameters
+        ----------
+        name : {0}
+            The name of the workspace.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the workspace cannot be deleted. The message starts with a code: ``workspace_not_found`` if there is no workspace with this name, ``read_only`` if the backend stores nothing, or ``storage_failed``.
+        """
+        self.call_action("scripting.deleteWorkspace", name)
+
+    def _workspace_load_job(self, state: Any) -> ScriptingJob:
+        return ScriptingJob(
+            self,
+            _scripting_job_id(state),
+            "the workspace load",
+            convert_result=WorkspaceLoadResult._from_frontend,
+            delete_when_done=True,
+        )
+
+    @overload
+    def load_workspace(
+        self, name: str, *, check_window_size: bool = False, wait: Literal[True] = True, timeout: float | None = None
+    ) -> WorkspaceLoadResult: ...
+    @overload
+    def load_workspace(
+        self, name: str, *, check_window_size: bool = False, wait: Literal[False], timeout: float | None = None
+    ) -> ScriptingJob: ...
+    @overload
+    def load_workspace(
+        self, name: str, *, check_window_size: bool = False, wait: bool = True, timeout: float | None = None
+    ) -> WorkspaceLoadResult | ScriptingJob: ...
+
+    @validate(String(_WORKSPACE_NAME), Boolean(), Boolean(), NoneOr(Number.POSITIVE))
+    def load_workspace(
+        self, name: str, *, check_window_size: bool = False, wait: bool = True, timeout: float | None = None
+    ) -> WorkspaceLoadResult | ScriptingJob:
+        """Open a stored workspace. It replaces everything in the session.
+
+        Items which cannot be opened, such as an image whose file is missing, are skipped without asking, and the result lists them.
+
+        Parameters
+        ----------
+        name : {0}
+            The name of the workspace.
+        check_window_size : {1}
+            Whether the result reports that the browser window does not have the size which the workspace was saved in. The default is ``False``. The views of a headless browser can then look different from the saved ones.
+        wait : {2}
+            Whether to wait until the workspace is open. The default is ``True``.
+        timeout : {3}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.workspace.WorkspaceLoadResult` or :obj:`carta.jobs.ScriptingJob`
+            What was not restored, if *wait* is ``True``, otherwise the job, whose :obj:`carta.jobs.Job.wait` returns it. Cancelling the job leaves the session empty, unless the load had not changed it yet.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the load cannot start. The message starts with a code: ``workspace_not_found``, ``invalid_workspace``, ``newer_workspace`` if a newer version of CARTA saved it in a form which this version cannot read, or ``workspace_loading`` if another workspace is loading.
+        CartaJobFailed
+            If the load fails, or another workspace load starts.
+        CartaJobTimeout
+            If the workspace is not open after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
+        """
+        settings = {"checkWindowSize": True} if check_window_size else {}
+        state = self.call_action("scripting.startLoadWorkspace", name, settings, response_expected=True)
+        return finish(self._workspace_load_job(state), wait, timeout)
+
+    @overload
+    def import_workspace(
+        self,
+        workspace: dict[str, Any] | str | os.PathLike[str],
+        *,
+        check_window_size: bool = False,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> WorkspaceLoadResult: ...
+    @overload
+    def import_workspace(
+        self,
+        workspace: dict[str, Any] | str | os.PathLike[str],
+        *,
+        check_window_size: bool = False,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def import_workspace(
+        self,
+        workspace: dict[str, Any] | str | os.PathLike[str],
+        *,
+        check_window_size: bool = False,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> WorkspaceLoadResult | ScriptingJob: ...
+
+    @validate(Union(InstanceOf(dict), LocalPath()), Boolean(), Boolean(), NoneOr(Number.POSITIVE))
+    def import_workspace(
+        self,
+        workspace: dict[str, Any] | str | os.PathLike[str],
+        *,
+        check_window_size: bool = False,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> WorkspaceLoadResult | ScriptingJob:
+        """Open a workspace which is not stored, such as one which :obj:`carta.session.Session.export_workspace` returned. It replaces everything in the session.
+
+        The workspace is checked and upgraded in the same way as a stored workspace. It has no stored name, so the GUI cannot save changes back to it.
+
+        Parameters
+        ----------
+        workspace : {0}
+            The workspace, or a JSON file with the workspace on the computer where Python runs.
+        check_window_size : {1}
+            See :obj:`carta.session.Session.load_workspace`.
+        wait : {2}
+            Whether to wait until the workspace is open. The default is ``True``.
+        timeout : {3}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.workspace.WorkspaceLoadResult` or :obj:`carta.jobs.ScriptingJob`
+            See :obj:`carta.session.Session.load_workspace`.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the load cannot start, for example if the workspace is not valid (``invalid_workspace``). See :obj:`carta.session.Session.load_workspace`.
+        CartaJobFailed
+            If the load fails, or another workspace load starts.
+        CartaJobTimeout
+            If the workspace is not open after *timeout* seconds.
+        """
+        if not isinstance(workspace, dict):
+            with open(os.fspath(workspace), encoding="utf-8") as f:
+                workspace = json.load(f)
+        settings = {"checkWindowSize": True} if check_window_size else {}
+        state = self.call_action("scripting.startImportWorkspace", workspace, settings, response_expected=True)
+        return finish(self._workspace_load_job(state), wait, timeout)
+
     # ALERTS
 
     @validate(NoneOr(Number.ID))
@@ -1810,17 +2060,109 @@ class Session:
         )
         if not isinstance(state, dict) or state.get("isComplete", True):
             return
-        pending = ", ".join(str(item) for item in state.get("pending") or []) or "unknown"
+        # This method, the method which exports, its validate decorator and the caller.
+        self._report_not_drawn(state.get("pending") or [], strict, stacklevel=4)
+
+    def _report_not_drawn(self, pending: list[Any], strict: bool, stacklevel: int) -> None:
+        """Warn, or raise :obj:`carta.util.CartaTimeout` if *strict* is set, that not everything was drawn.
+
+        *stacklevel* counts the frames above this method, up to the caller of the public method."""
+        pending = ", ".join(str(item) for item in pending) or "unknown"
         message = (
             f"Not everything was drawn after {self.DRAW_TIMEOUT} seconds, so the image may be incomplete. "
             f"The frontend was still waiting for: {pending}."
         )
         if strict:
             raise CartaTimeout(message)
-        # One level for this method, one for the method which exports, and one for its validate decorator.
-        warnings.warn(message, stacklevel=4)
+        warnings.warn(message, stacklevel=stacklevel + 1)
 
     # SAVE IMAGE
+
+    @validate(
+        NoneOr(LocalPath()),
+        Boolean(),
+        Number(min=0, step=1),
+        OneOf("png", "jpeg"),
+        NoneOr(Number(min=0, max=1)),
+        Boolean(),
+        Boolean(),
+    )
+    def screenshot(
+        self,
+        path: str | os.PathLike[str] | None = None,
+        *,
+        whole_window: bool = False,
+        max_width: int = 1024,
+        format: str = "png",
+        quality: float | None = None,
+        keep_overlays: bool = False,
+        strict: bool = False,
+    ) -> bytes:
+        """Take a screenshot of the image viewer or of the whole window, as a person sees it.
+
+        Unlike :obj:`carta.session.Session.export_png`, which draws the active view again for a figure, this shows the widgets around the images too, such as the colorbar, and with *whole_window* the docked widgets and dialogs. It is meant for checking what the GUI shows, for example by an agent; use :obj:`carta.session.Session.export_png` for figures. It works in every kind of session, also one attached to the user's own browser or the desktop app.
+
+        The frontend first waits until everything in the image view is drawn, as an export does.
+
+        Parameters
+        ----------
+        path : {0}
+            A file to write the image to, on the computer where Python runs. By default nothing is written.
+        whole_window : {1}
+            Whether to take the whole window instead of the image viewer. The default is ``False``.
+        max_width : {2}
+            The width of the image, in pixels. ``0`` keeps the size on the screen. The default is ``1024``.
+        format : {3}
+            The image format. The default is ``"png"``.
+        quality : {4}
+            The JPEG quality, from 0 to 1. The default is the default of the browser.
+        keep_overlays : {5}
+            Whether to keep all dialogs, alerts, popovers and notifications. The default is ``False``, which leaves out the ones that a workspace would not keep open.
+        strict : {6}
+            Raise an error, instead of giving a warning, if not everything is drawn after :obj:`carta.session.Session.DRAW_TIMEOUT` seconds.
+
+        Returns
+        -------
+        bytes
+            The image.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the browser cannot take the screenshot.
+        CartaTimeout
+            If *strict* is set and not everything is drawn after :obj:`carta.session.Session.DRAW_TIMEOUT` seconds.
+        """
+        if path is not None:
+            path = os.fspath(path)
+            _check_output_directory(path)
+        options: dict[str, Any] = {
+            "wholeApp": whole_window,
+            "maxWidth": max_width,
+            "format": format,
+            "keepOverlays": keep_overlays,
+            "timeoutMs": int(self.DRAW_TIMEOUT * 1000),
+        }
+        if quality is not None:
+            options["quality"] = quality
+        result = self.call_action(
+            "scripting.screenshot",
+            options,
+            response_expected=True,
+            timeout=self.DRAW_TIMEOUT + 2 * self._default_timeout,
+        )
+        try:
+            data_url, pending = result["dataUrl"], result.get("pending") or []
+            data = base64.b64decode(data_url.split(",", 1)[1])
+        except (KeyError, TypeError, AttributeError, IndexError, ValueError) as e:
+            raise CartaBadResponse("The frontend returned a screenshot which cannot be read.") from e
+        if pending:
+            # This method, its validate decorator and the caller.
+            self._report_not_drawn(pending, strict, stacklevel=3)
+        if path is not None:
+            with open(path, "wb") as f:
+                f.write(data)
+        return data
 
     @validate(NoneOr(Color()))
     def rendered_view_url(self, background_color: str | None = None) -> str:

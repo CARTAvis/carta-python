@@ -769,6 +769,44 @@ To export one image per channel, for example for an animation:
 
 Before an export, carta-python waits until the frontend has drawn everything in the view: the image tiles of the shown channel, contours, vector overlays and catalogs. If something is still not drawn after ``Session.DRAW_TIMEOUT`` seconds (60 by default), the export warns that the image may be incomplete; with ``strict=True`` it raises :obj:`carta.util.CartaTimeout` instead.
 
+Screenshots
+-----------
+
+:obj:`carta.session.Session.screenshot` takes a picture of the image viewer, or of the whole window, as a person sees it, for example to check that the contours, the labels and the colorbar look right. It works in every kind of session. Use ``export_png`` for figures.
+
+.. code-block:: python
+
+    png = session.screenshot("view.png", max_width=800)
+    whole = session.screenshot(whole_window=True, format="jpeg")
+
+Workspaces
+----------
+
+A workspace keeps the images, regions, contours, overlays, layout and other settings of a session. A script can save one for a person to open in the GUI, or open one which a person saved:
+
+.. code-block:: python
+
+    left_out = session.save_workspace("figure 1")
+    for issue in left_out:
+        print(issue)  # for example an image which was made by a script and not saved to a file
+
+    print([info.name for info in session.list_workspaces()])
+
+    result = session.load_workspace("figure 1")  # replaces everything in the session
+    for issue in result.issues:
+        print(issue.outcome, issue)  # items which could not be restored, such as a missing file
+
+    session.delete_workspace("figure 1")
+
+A workspace can also be kept in a file, for example to reproduce a figure from version control, or to open it on another server, also if the backend stores nothing:
+
+.. code-block:: python
+
+    session.export_workspace("figure1.json")
+    session.import_workspace("figure1.json")
+
+The paths of the images are relative to the top-level folder of the backend, so the same files must be there when the workspace is opened. A workspace keeps the size of the browser window, and a headless browser may have another size, so its views can look a little different from the saved ones.
+
 Alerts
 ------
 

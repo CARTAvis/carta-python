@@ -4,7 +4,7 @@ Pyright checks this file with ``uv run pyright``; it is never run. ``assert_type
 the one given. Each ``# pyright: ignore[...]`` marks a call which must be reported: the check also fails if it is not.
 """
 
-from typing import Literal, assert_type
+from typing import Any, Literal, assert_type
 
 from carta import auth
 from carta.auth import LoginStatus
@@ -40,6 +40,7 @@ from carta.image import Image
 from carta.session import Session
 from carta.spectral import SpectralAxis
 from carta.alerts import Alert
+from carta.workspace import WorkspaceInfo, WorkspaceIssue, WorkspaceLoadResult
 from carta.channel_map import ChannelMapLabels
 from astropy.coordinates import SkyCoord
 
@@ -93,6 +94,13 @@ assert_type(session.export_png("figure.png", dpi=300, background="white"), Expor
 assert_type(session.alerts(), list[Alert])
 assert_type(session.alerts()[0].text, str)
 session.set_alerts_shown(False)
+assert_type(session.list_workspaces(), list[WorkspaceInfo])
+assert_type(session.save_workspace("figure"), list[WorkspaceIssue])
+assert_type(session.export_workspace(), dict[str, Any])
+assert_type(session.load_workspace("figure"), WorkspaceLoadResult)
+assert_type(session.load_workspace("figure", wait=False), ScriptingJob)
+assert_type(session.import_workspace("figure.json").issues, list[WorkspaceIssue])
+assert_type(session.screenshot(whole_window=True), bytes)
 assert_type(session.wcs.title, Title)
 session.set_viewer_grid(2, 2)
 

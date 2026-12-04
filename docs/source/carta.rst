@@ -330,3 +330,11 @@ carta.wcs_overlay module
    :members:
    :undoc-members:
    :show-inheritance:
+
+carta.workspace module
+----------------------
+
+.. automodule:: carta.workspace
+   :members:
+   :undoc-members:
+   :show-inheritance:
