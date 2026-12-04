@@ -695,10 +695,10 @@ The channel map shows channels of the first visible image in a grid. ``session.c
     session.export_png("channel_map.png")
     cm.disable()
 
-Statistics and spectra
-----------------------
+Statistics, spectra and histograms
+----------------------------------
 
-``image.statistics`` returns the statistics of a region, or of the whole image, in the channel which the image shows, and ``image.spectral_profile`` returns the spectral profile of a region. CARTA computes them in the backend; no widget needs to be open. Both wait for the result by default; with ``wait=False`` they return a job (see :obj:`carta.jobs.Job`).
+``image.statistics`` returns the statistics of a region, or of the whole image, in the channel which the image shows, and ``image.spectral_profile`` returns the spectral profile of a region. ``image.spatial_profile`` returns the values along a line or polyline region, and ``image.histogram`` the histogram of the pixel values of a region or of the whole image, both in the channel which the image shows. CARTA computes them in the backend; no widget needs to be open. Both wait for the result by default; with ``wait=False`` they return a job (see :obj:`carta.jobs.Job`).
 
 .. code-block:: python
 
@@ -718,6 +718,12 @@ Statistics and spectra
     spectrum = source.spectral_profile(Statistic.SUM)
     print(spectrum.x_unit, spectrum.y_unit)
     table = spectrum.to_astropy()  # an astropy QTable with channel, x and y
+
+    # a cut through the source, and the histogram of the whole image
+    cut = cube.regions.add_line((100, 128), (156, 128)).spatial_profile()
+    print(cut.x_unit, cut.y)  # offsets from the centre of the line, such as arcsec
+    histogram = cube.histogram(bins=100)
+    print(histogram.bin_centers, histogram.counts)
 
 The statistics are computed for the channel which the image shows; move it to another channel with ``image.set_channel`` first. The rms of the whole image includes the emission, so measure the noise in a region without emission. The statistics do not include the positions of the minimum and maximum, which the GUI shows, and a spectral profile needs a point, rectangle, ellipse or polygon region.
 
