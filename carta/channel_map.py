@@ -60,7 +60,8 @@ class ChannelMap(BasePathMixin):
     The channel map and the channel of its image follow each other:
 
     - Moving the image to a channel which is not shown, for example with :obj:`carta.image.Image.set_channel`, moves the channel map so that it starts with that channel, also while the channel map is disabled.
-    - While the channel map is enabled, moving it so that the image's channel is not shown moves the image, and the images which are spectrally matched to it, to the first channel shown. This happens about 0.2 seconds later, so a second change within that time can be undone by the first one.
+    - While the channel map is enabled, :obj:`set_start_channel` also moves the image, and the images which are spectrally matched to it, to the start channel.
+    - While the channel map is enabled, another change after which the image's channel is not shown, such as a smaller grid, moves the image to the first channel shown. This happens about 0.2 seconds later.
 
     :obj:`carta.session.Session.export_png` exports the whole grid, and waits until all the channels are drawn.
 
@@ -169,7 +170,7 @@ class ChannelMap(BasePathMixin):
     ) -> int:
         """Set the channel in the top-left corner.
 
-        Give the channel index, or a velocity or a frequency, which selects the nearest channel of :obj:`image` as :obj:`carta.image.Image.find_channel` describes.
+        While the channel map is enabled, this also moves :obj:`image` to the channel. Give the channel index, or a velocity or a frequency, which selects the nearest channel of :obj:`image` as :obj:`carta.image.Image.find_channel` describes.
 
         Parameters
         ----------

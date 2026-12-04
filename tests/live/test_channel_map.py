@@ -79,8 +79,13 @@ def test_image_and_channel_map_follow_each_other(session, channel_map):
     # Moving the image to a channel which is not shown moves the channel map.
     cube.set_channel(12)
     assert wait_for(lambda: channel_map.start_channel, 12) == 12
-    # Moving the channel map away from the image's channel moves the image to the first channel shown.
+    # Setting the start channel moves the image at once.
     channel_map.set_start_channel(5)
+    assert cube.channel == 5
+    # A smaller grid which no longer shows the image's channel moves the image to the first channel shown.
+    cube.set_channel(7)
+    assert channel_map.start_channel == 5
+    channel_map.set_grid(columns=1, rows=1)
     assert wait_for(lambda: cube.channel, 5) == 5
 
 
