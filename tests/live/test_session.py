@@ -44,7 +44,8 @@ def test_describe_two_images(session):
     assert cube.describe()["channel"] == 0
 
 
-def test_export_png(session, tmp_path):
+def test_export_png(own_session, tmp_path):
+    session = own_session
     image = session.open_image("cube.fits")
     result = session.export_png(tmp_path / "first.png")
     first = (tmp_path / "first.png").read_bytes()

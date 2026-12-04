@@ -25,6 +25,20 @@ MATCHING_SHIFT = 3
 Channel ``c`` of ``cube.fits`` has the frequency of channel ``c + MATCHING_SHIFT`` of ``matching-cube.fits``.
 """
 
+SPEED_OF_LIGHT = 299792458.0
+"""The speed of light in m/s."""
+
+
+def frequency(channel, shift=0):
+    """The frequency in Hz of a channel of the cubes, or of ``matching-cube.fits`` with ``shift=MATCHING_SHIFT``."""
+    return REST_FREQUENCY + (channel + 1 - ((CHANNELS + 1) / 2 + shift)) * CHANNEL_WIDTH
+
+
+def velocity(channel):
+    """The radio velocity in km/s of a channel of ``cube.fits``."""
+    return SPEED_OF_LIGHT * (1 - frequency(channel) / REST_FREQUENCY) / 1e3
+
+
 POLARIZATIONS = ("I", "Q", "U", "V")
 """The polarizations of ``iquv.fits``, in order. The source in each is fainter than in the one before."""
 
