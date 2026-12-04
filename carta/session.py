@@ -85,7 +85,7 @@ from .preferences import Preferences
 if TYPE_CHECKING:
     from .browser import Browser
     from .protocol import Protocol
-    from .token import BackendToken, Token
+    from .token import BackendToken, ControllerToken
 
 
 class _BrowserInstance(Parameter):
@@ -234,7 +234,7 @@ class Session:
         cls,
         frontend_url: str,
         session_id: int | str,
-        token: Token | None = None,
+        token: BackendToken | ControllerToken | None = None,
         debug_no_auth: bool = False,
         backend: Backend | None = None,
         connection_check_timeout: float = 10,
@@ -374,7 +374,7 @@ class Session:
         cls,
         browser: Browser,
         frontend_url: str,
-        token: Token | None = None,
+        token: BackendToken | ControllerToken | None = None,
         timeout: float = 10,
         debug_no_auth: bool = False,
         connection_check_timeout: float = 10,
