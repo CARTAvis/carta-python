@@ -748,7 +748,7 @@ Or an image can be saved to a PNG with :obj:`carta.session.Session.export_png`. 
     result = session.export_png("figure.png", width_cm=8.5, dpi=300, scale=2)
     print(result.width, result.height)
 
-For a figure in a journal, :obj:`carta.wcs_overlay.SessionWCSOverlay.set_publication_style` draws the whole WCS overlay in black, and the export puts it on a white background. Call it after all images are open, because opening or generating an image sets the overlay color back to the CARTA preferences:
+For a figure in a journal, :obj:`carta.wcs_overlay.SessionWCSOverlay.set_publication_style` draws the whole WCS overlay in black, and the export puts it on a white background. The style is kept when more images are opened:
 
 .. code-block:: python
 

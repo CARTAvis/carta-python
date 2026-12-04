@@ -52,6 +52,14 @@ def test_publication_style(session, overlay):
     assert all(component.color is PaletteColor.RED for component in components)
 
 
+def test_publication_style_is_kept_when_an_image_opens(session, overlay):
+    session.open_image("cube.fits")
+    overlay.set_publication_style()
+    session.open_image("image.fits", append=True)
+    assert overlay.global_.color is PaletteColor.BLACK
+    assert not any(component.custom_color for component in custom_color_components(overlay))
+
+
 def test_publication_style_with_a_hex_color(session, overlay, tmp_path):
     session.open_image("cube.fits")
     session.export_png(tmp_path / "before.png", background="white", width=400, height=300)
