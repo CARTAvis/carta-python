@@ -186,6 +186,14 @@ carta.region module
    :undoc-members:
    :show-inheritance:
 
+carta.scale_bar module
+----------------------
+
+.. automodule:: carta.scale_bar
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 carta.session module
 --------------------
 

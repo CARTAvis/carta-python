@@ -57,6 +57,8 @@ from .validation import (
     NoneOr,
     IterableOf,
     Point,
+    PhysicalQuantity,
+    String,
     Coordinate,
     SkyCoordParameter,
     Union,
@@ -66,6 +68,7 @@ from .raster import Raster
 from .contours import Contours
 from .vector_overlay import VectorOverlay
 from .wcs_overlay import ImageWCSOverlay
+from . import scale_bar as _scale_bar
 from .region import RegionSet
 
 logger = logging.getLogger(__name__)
@@ -680,6 +683,92 @@ class Image(View, BasePathMixin):
             )
         if state["isOffsetCoord"] != enabled:
             self.call_action("toggleOffsetCoord")
+
+    # SCALE BARS
+
+    @validate(
+        _scale_bar.ScaleBarLength(),
+        OneOf(*_scale_bar.CORNERS),
+        NoneOr(String()),
+        NoneOr(PhysicalQuantity(_scale_bar.DISTANCE)),
+        NoneOr(Color()),
+        NoneOr(Number.POSITIVE),
+        NoneOr(Number.POSITIVE),
+    )
+    def add_scale_bar(
+        self, length, *, corner="bottom-left", label=None, distance=None, color=None, line_width=None, font_size=None
+    ):
+        """Draw a scale bar in a corner of the view.
+
+        The frontend has no scale bar of its own, so this draws a horizontal line annotation with a text annotation above it, both named ``"Scale bar N"``. Set the view first, as for an export: the bar is placed in the visible part of the image, and it is fixed in image coordinates afterwards, so it moves with the image when the view is panned or zoomed. The label keeps its size on the screen.
+
+        The length in pixels comes from the pixel scale of the image at its reference pixel, along the X axis of the image, so no correction for the declination is needed. For a wide field, the scale at the bar can differ from the scale at the reference pixel.
+
+        For a spatially matched image, the annotations belong to the spatial reference, so the bar uses the pixel grid of the spatial reference, and it is shown on every matched image.
+
+        Parameters
+        ----------
+        length : {0}
+            The length.
+        corner : {1}
+            The corner of the view. The default is ``"bottom-left"``.
+        label : {2}
+            The label. By default, the length as given, such as ``1"``, ``50 mas`` or ``100 au``. It can have several lines.
+        distance : {3}
+            The distance of the source, needed for a physical length. For a distant galaxy, give the angular diameter distance.
+        color : {4}
+            The color of the line and the label. By default, the annotation color of the frontend.
+        line_width : {5}
+            The line width, in screen pixels.
+        font_size : {6}
+            The font size of the label, in screen pixels. The default is 20.
+
+        Returns
+        -------
+        :obj:`carta.scale_bar.ScaleBar`
+            The scale bar.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If a physical length is given without a distance or an angle with one; if the image has no valid WCS information or is a PV, UV or swapped-axis image; or if the bar or its label does not fit in the visible part of the image.
+        """
+        return _scale_bar._add_scale_bar(self, length, corner, label, distance, color, line_width, font_size)
+
+    def _region_entries(self):
+        """The ID, type and name of every region of this image, read in one request."""
+        return self.session.get_value(
+            f"frameMap[{self.image_id}].regionSet.regions", return_path=["regionId", "regionType", "name"]
+        )
+
+    def _scale_bar_geometry(self):
+        """The values which place a scale bar on this image, read in one request."""
+        return self.session.get_value(
+            f"frameMap[{self.image_id}]",
+            return_path=[
+                "isValidWcs",
+                "isPVImage",
+                "isSwappedZ",
+                "isUVImage",
+                "zoomLevel",
+                "aspectRatio",
+                "requiredFrameView",
+                "frameInfo.fileInfoExtended.width",
+                "frameInfo.fileInfoExtended.height",
+            ],
+        )
+
+    def scale_bars(self):
+        """The scale bars of this image.
+
+        These are the pairs of a line annotation and a text annotation which have the same name ``"Scale bar N"``, as drawn by :obj:`carta.image.Image.add_scale_bar`. A pair of which one annotation was deleted or renamed is not listed. For a spatially matched image, this lists the scale bars of all the matched images, because they share their annotations.
+
+        Returns
+        -------
+        list of :obj:`carta.scale_bar.ScaleBar`
+            The scale bars.
+        """
+        return _scale_bar._scale_bars(self)
 
     # NAVIGATION
 
