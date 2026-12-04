@@ -7,8 +7,6 @@ class _RegisteredEnum:
     """Mixin implementation shared by externally defined enum registries."""
 
     ENUMS = {}
-    # The functional enum API cannot pass keywords to __init_subclass__, so _registered_enum sets the external name here.
-    _functional_external_name = None
 
     def __init_subclass__(cls, *, external_name=None, **kwargs):
         """Register an enum subclass by its external name."""
@@ -16,7 +14,7 @@ class _RegisteredEnum:
         if not issubclass(cls, Enum):
             return
         registry = next(base for base in cls.__mro__ if "ENUMS" in base.__dict__)
-        external_name = external_name or _RegisteredEnum._functional_external_name or cls.__name__
+        external_name = external_name or cls.__name__
         if external_name in registry.ENUMS:
             raise ValueError(f"Duplicate enum external name {external_name!r} in {registry.__name__}")
         cls.EXTERNAL_NAME = external_name
@@ -41,15 +39,6 @@ class CartaPythonEnum(_RegisteredEnum):
     ENUMS = {}
 
 
-def _registered_enum(registry, enum_type, enum_name, names, external_name=None, **kwargs):
-    """Create a functional enum and register it with the requested mixin."""
-    _RegisteredEnum._functional_external_name = external_name
-    try:
-        return enum_type(enum_name, names, type=registry, **kwargs)
-    finally:
-        _RegisteredEnum._functional_external_name = None
-
-
 class ComplexComponent(CartaPythonEnum, StrEnum):
     """Complex component."""
 
@@ -59,105 +48,96 @@ class ComplexComponent(CartaPythonEnum, StrEnum):
     IMAG = "IMAG"
 
 
-Colormap = _registered_enum(
-    FrontendEnum,
-    StrEnum,
-    "Colormap",
-    {
-        c.upper(): c
-        for c in (
-            "copper",
-            "paired",
-            "gist_heat",
-            "brg",
-            "cool",
-            "summer",
-            "OrRd",
-            "tab20c",
-            "purples",
-            "gray",
-            "terrain",
-            "RdPu",
-            "set2",
-            "spring",
-            "gist_yarg",
-            "RdYlBu",
-            "reds",
-            "winter",
-            "Wistia",
-            "rainbow",
-            "dark2",
-            "oranges",
-            "BuPu",
-            "gist_earth",
-            "PuBu",
-            "pink",
-            "PuOr",
-            "pastel2",
-            "PiYG",
-            "gist_ncar",
-            "PuRd",
-            "plasma",
-            "gist_stern",
-            "hot",
-            "PuBuGn",
-            "YlOrRd",
-            "accent",
-            "magma",
-            "set1",
-            "GnBu",
-            "greens",
-            "CMRmap",
-            "gist_rainbow",
-            "prism",
-            "hsv",
-            "Blues",
-            "viridis",
-            "YlGn",
-            "spectral",
-            "RdBu",
-            "tab20",
-            "greys",
-            "flag",
-            "jet",
-            "seismic",
-            "PRGn",
-            "coolwarm",
-            "YlOrBr",
-            "RdYlGn",
-            "bone",
-            "autumn",
-            "BrBG",
-            "gnuplot2",
-            "RdGy",
-            "binary",
-            "gnuplot",
-            "BuGn",
-            "gist_gray",
-            "nipy_spectral",
-            "set3",
-            "tab20b",
-            "pastel1",
-            "afmhot",
-            "cubehelix",
-            "YlGnBu",
-            "ocean",
-            "tab10",
-            "bwr",
-            "inferno",
-            "Blue",
-            "Cyan",
-            "Green",
-            "Magenta",
-            "Orange",
-            "Red",
-            "Violet",
-            "Yellow",
-        )
-    },
-    external_name="ColorMap",
-)
-Colormap.__doc__ = """All available colormaps."""
+class Colormap(FrontendEnum, StrEnum, external_name="ColorMap"):
+    """All available colormaps."""
+
+    COPPER = "copper"
+    PAIRED = "paired"
+    GIST_HEAT = "gist_heat"
+    BRG = "brg"
+    COOL = "cool"
+    SUMMER = "summer"
+    ORRD = "OrRd"
+    TAB20C = "tab20c"
+    PURPLES = "purples"
+    GRAY = "gray"
+    TERRAIN = "terrain"
+    RDPU = "RdPu"
+    SET2 = "set2"
+    SPRING = "spring"
+    GIST_YARG = "gist_yarg"
+    RDYLBU = "RdYlBu"
+    REDS = "reds"
+    WINTER = "winter"
+    WISTIA = "Wistia"
+    RAINBOW = "rainbow"
+    DARK2 = "dark2"
+    ORANGES = "oranges"
+    BUPU = "BuPu"
+    GIST_EARTH = "gist_earth"
+    PUBU = "PuBu"
+    PINK = "pink"
+    PUOR = "PuOr"
+    PASTEL2 = "pastel2"
+    PIYG = "PiYG"
+    GIST_NCAR = "gist_ncar"
+    PURD = "PuRd"
+    PLASMA = "plasma"
+    GIST_STERN = "gist_stern"
+    HOT = "hot"
+    PUBUGN = "PuBuGn"
+    YLORRD = "YlOrRd"
+    ACCENT = "accent"
+    MAGMA = "magma"
+    SET1 = "set1"
+    GNBU = "GnBu"
+    GREENS = "greens"
+    CMRMAP = "CMRmap"
+    GIST_RAINBOW = "gist_rainbow"
+    PRISM = "prism"
+    HSV = "hsv"
+    BLUES = "Blues"
+    VIRIDIS = "viridis"
+    YLGN = "YlGn"
+    SPECTRAL = "spectral"
+    RDBU = "RdBu"
+    TAB20 = "tab20"
+    GREYS = "greys"
+    FLAG = "flag"
+    JET = "jet"
+    SEISMIC = "seismic"
+    PRGN = "PRGn"
+    COOLWARM = "coolwarm"
+    YLORBR = "YlOrBr"
+    RDYLGN = "RdYlGn"
+    BONE = "bone"
+    AUTUMN = "autumn"
+    BRBG = "BrBG"
+    GNUPLOT2 = "gnuplot2"
+    RDGY = "RdGy"
+    BINARY = "binary"
+    GNUPLOT = "gnuplot"
+    BUGN = "BuGn"
+    GIST_GRAY = "gist_gray"
+    NIPY_SPECTRAL = "nipy_spectral"
+    SET3 = "set3"
+    TAB20B = "tab20b"
+    PASTEL1 = "pastel1"
+    AFMHOT = "afmhot"
+    CUBEHELIX = "cubehelix"
+    YLGNBU = "YlGnBu"
+    OCEAN = "ocean"
+    TAB10 = "tab10"
+    BWR = "bwr"
+    INFERNO = "inferno"
+    BLUE = "Blue"
+    CYAN = "Cyan"
+    GREEN = "Green"
+    MAGENTA = "Magenta"
+    ORANGE = "Orange"
+    RED = "Red"
+    VIOLET = "Violet"
+    YELLOW = "Yellow"
 
 
 class ColormapSet(FrontendEnum, StrEnum):
@@ -192,25 +172,31 @@ class JobStatus(CartaPythonEnum, StrEnum):
     CANCELLED = "cancelled"
 
 
-Scaling = _registered_enum(
-    FrontendEnum,
-    IntEnum,
-    "Scaling",
-    ("LINEAR", "LOG", "SQRT", "SQUARE", "POWER", "GAMMA", "EXP", "CUSTOM", "SINH", "ASINH"),
-    external_name="FrameScaling",
-    start=0,
-)
-Scaling.__doc__ = """Colormap scaling types."""
+class Scaling(FrontendEnum, IntEnum, external_name="FrameScaling"):
+    """Colormap scaling types."""
+
+    LINEAR = 0
+    LOG = 1
+    SQRT = 2
+    SQUARE = 3
+    POWER = 4
+    GAMMA = 5
+    EXP = 6
+    CUSTOM = 7
+    SINH = 8
+    ASINH = 9
 
 
-CoordinateSystem = _registered_enum(
-    FrontendEnum,
-    StrEnum,
-    "CoordinateSystem",
-    {c: c for c in ("AUTO", "ECLIPTIC", "FK4", "FK5", "GALACTIC", "ICRS")} | {"IMAGE": "CARTESIAN"},
-    external_name="SystemType",
-)
-CoordinateSystem.__doc__ = """Coordinate systems."""
+class CoordinateSystem(FrontendEnum, StrEnum, external_name="SystemType"):
+    """Coordinate systems."""
+
+    AUTO = "AUTO"
+    ECLIPTIC = "ECLIPTIC"
+    FK4 = "FK4"
+    FK5 = "FK5"
+    GALACTIC = "GALACTIC"
+    ICRS = "ICRS"
+    IMAGE = "CARTESIAN"
 
 
 class NumberFormat(FrontendEnum, StrEnum, external_name="NumberFormatType"):
@@ -308,48 +294,45 @@ class PaletteColor(CartaPythonEnum, StrEnum):
         self.rgb_light = LIGHT_THEME[name]
         self.rgb_dark = DARK_THEME[name]
 
-    _ignore_ = "PaletteColor c"
-
-    PaletteColor = vars()
-
-    for c in (
-        "BLUE",
-        "ORANGE",
-        "GREEN",
-        "RED",
-        "VERMILION",
-        "ROSE",
-        "VIOLET",
-        "SEPIA",
-        "INDIGO",
-        "GRAY",
-        "LIME",
-        "TURQUOISE",
-        "FOREST",
-        "GOLD",
-        "CERULEAN",
-        "LIGHT_GRAY",
-        "DARK_GRAY",
-        "WHITE",
-        "BLACK",
-    ):
-        PaletteColor[c] = f"auto-{c.lower()}"
-
+    BLUE = "auto-blue"
+    ORANGE = "auto-orange"
+    GREEN = "auto-green"
+    RED = "auto-red"
+    VERMILION = "auto-vermilion"
+    ROSE = "auto-rose"
+    VIOLET = "auto-violet"
+    SEPIA = "auto-sepia"
+    INDIGO = "auto-indigo"
+    GRAY = "auto-gray"
+    LIME = "auto-lime"
+    TURQUOISE = "auto-turquoise"
+    FOREST = "auto-forest"
+    GOLD = "auto-gold"
+    CERULEAN = "auto-cerulean"
+    LIGHT_GRAY = "auto-light_gray"
+    DARK_GRAY = "auto-dark_gray"
+    WHITE = "auto-white"
+    BLACK = "auto-black"
     # The frontend calls this colour cerulean.
-    PaletteColor["COBALT"] = "auto-cerulean"
+    COBALT = "auto-cerulean"
 
 
-Overlay = _registered_enum(
-    CartaPythonEnum,
-    StrEnum,
-    "Overlay",
-    [(c.upper(), c) for c in ("global", "title", "grid", "border", "ticks", "axes", "numbers", "labels", "colorbar")]
-    + [("BEAM", "beam.settingsForDisplay")],
-)
-Overlay.__doc__ = """WCS overlay elements.
+class Overlay(CartaPythonEnum, StrEnum):
+    """WCS overlay elements.
 
     Member values are paths to stores corresponding to these elements, relative to the WCS overlay store.
     """
+
+    GLOBAL = "global"
+    TITLE = "title"
+    GRID = "grid"
+    BORDER = "border"
+    TICKS = "ticks"
+    AXES = "axes"
+    NUMBERS = "numbers"
+    LABELS = "labels"
+    COLORBAR = "colorbar"
+    BEAM = "beam.settingsForDisplay"
 
 
 class SmoothingMode(ProtobufEnum, IntEnum):
@@ -360,10 +343,12 @@ class SmoothingMode(ProtobufEnum, IntEnum):
     GAUSSIAN_BLUR = 2
 
 
-VectorOverlaySource = _registered_enum(
-    FrontendEnum, IntEnum, "VectorOverlaySource", ("NONE", "CURRENT", "COMPUTED"), start=-1
-)
-VectorOverlaySource.__doc__ = """Vector overlay source."""
+class VectorOverlaySource(FrontendEnum, IntEnum):
+    """Vector overlay source."""
+
+    NONE = -1
+    CURRENT = 0
+    COMPUTED = 1
 
 
 class Auto(CartaPythonEnum, StrEnum):
