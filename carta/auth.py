@@ -29,6 +29,7 @@ import dataclasses
 import datetime
 import getpass
 import json
+import math
 import os
 import selectors
 import shutil
@@ -785,7 +786,15 @@ def _chrome_cookie_flags():
 def _find_chrome(browser_path):
     """The path of the Chrome executable."""
     if browser_path is not None:
-        return os.fspath(browser_path)
+        try:
+            path = os.fspath(browser_path)
+        except TypeError:
+            path = None
+        if not isinstance(path, str) or not path:
+            raise CartaValidationFailed(
+                f"browser_path must be a path as a string or a path object, but {browser_path!r} was provided."
+            )
+        return path
     candidates = [
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
         "google-chrome",
@@ -1194,7 +1203,7 @@ def clear_browser_profile():
 
 
 def _validate_timeout(timeout):
-    if isinstance(timeout, bool) or not isinstance(timeout, int | float) or timeout <= 0:
+    if isinstance(timeout, bool) or not isinstance(timeout, int | float) or not math.isfinite(timeout) or timeout <= 0:
         raise CartaValidationFailed(f"timeout must be a positive number of seconds, but {timeout!r} was provided.")
 
 
@@ -1297,7 +1306,9 @@ def _browser_login(url, timeout, browser_path, finished=None, temporary_profile=
 
     if cookie.get("secure") and parsed.scheme == "http":
         # The controller set the cookie over HTTPS, so it must not be sent over HTTP.
-        netloc = parsed.hostname if parsed.port == 80 else parsed.netloc
+        netloc = parsed.netloc
+        if parsed.port == 80:
+            netloc = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
         key = urllib.parse.urlunsplit(("https", netloc, parsed.path, "", ""))
         logger.warning(
             f"The controller redirected to HTTPS, so the login is stored for {key}. Use this URL in scripts."
@@ -1365,8 +1376,12 @@ def login_with_password(url, username):
     key = _controller_url(url)
     if not isinstance(username, str) or not username:
         raise CartaValidationFailed("username must be a non-empty string.")
+    # This refuses a controller with an external login service, or one which redirects to HTTPS, before the password
+    # is typed.
+    _refresh_url(requests, key)
     password = getpass.getpass(f"CARTA password for {username} at {key}: ")
     cookie, expires = _password_login(key, username, password)
+    _validate_cookie(cookie)
     storage = _save_login(key, cookie, expires)
     return LoginStatus(key, storage, _expires_datetime(_clean_expires(expires)), username, True)
 
@@ -1392,17 +1407,24 @@ def status(url=None, check=True):
     results = []
     value = os.environ.get(ENVIRONMENT_VARIABLE, "").strip()
     if value:
+        exported = None
         if value.startswith(_EXPORT_PREFIX):
-            exported_url, cookie, expires = _parse_exported(value)
-            exported_key = _controller_url(exported_url)
+            try:
+                exported_url, cookie, expires = _parse_exported(value)
+                exported = _controller_url(exported_url), cookie, expires
+            except (CartaBadToken, CartaBadUrl) as e:
+                # The stored logins are still listed; a session which would use this login reports the error.
+                logger.warning(f"The login in {ENVIRONMENT_VARIABLE} cannot be read, so it is not shown: {e}")
+        if exported is not None:
+            exported_key, cookie, expires = exported
             if key is None or key == exported_key:
                 results.append(_status_for(exported_key, "environment", _expires_datetime(expires), cookie, check))
                 if key is not None:
                     return results
-        elif key is not None:
-            results.append(_status_for(key, "environment", None, value, check))
-            return results
-        else:
+        elif not value.startswith(_EXPORT_PREFIX):
+            if key is not None:
+                results.append(_status_for(key, "environment", None, value, check))
+                return results
             # A login cookie without a URL is used for every controller, so it cannot be checked here.
             results.append(LoginStatus("(every controller)", "environment"))
     for stored_key, entry in sorted(_read_store().items()):

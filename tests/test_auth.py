@@ -6,6 +6,7 @@ import stat
 import sys
 import time
 import types
+import urllib.parse
 
 import pytest
 import requests
@@ -1794,3 +1795,75 @@ def test_logout_holds_the_lock(isolated_logins, mocker):
     assert auth.logout(URL)
 
     lock.assert_called_once_with()
+
+
+# SMALLER CHECKS
+
+
+def test_login_with_password_refuses_an_external_login_before_the_password(mocker):
+    mocker.patch(
+        "carta.auth.requests.get",
+        return_value=json_response({"apiAddress": "/api", "tokenRefreshAddress": "https://login.example.org/refresh"}),
+    )
+    getpass = mocker.patch("carta.auth.getpass.getpass", return_value="pw")
+
+    with pytest.raises(CartaLoginFailed, match="external login service"):
+        auth.login_with_password(URL, "alice")
+
+    getpass.assert_not_called()
+
+
+def test_login_with_password_refuses_a_cookie_which_cannot_be_sent(mocker, no_config):
+    mocker.patch("carta.auth.getpass.getpass", return_value="pw")
+    mocker.patch("carta.auth.requests.post", return_value=json_response({}, cookie="bad cookie"))
+
+    with pytest.raises(CartaBadToken, match="not a valid cookie value"):
+        auth.login_with_password(URL, "alice")
+
+    assert auth._read_store() == {}
+
+
+@pytest.mark.parametrize("timeout", [float("nan"), float("inf"), 0, -1, True, "10"])
+def test_login_refuses_a_timeout_which_is_not_a_positive_number(display, chrome, timeout):
+    with pytest.raises(CartaValidationFailed, match="timeout"):
+        auth.login(URL, timeout=timeout)
+    chrome.start.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "url, stored",
+    [
+        ("http://[::1]:80", "https://[::1]"),
+        ("http://[::1]", "https://[::1]"),
+        ("http://carta.example.org:80", URL),
+        ("http://carta.example.org:8080", "https://carta.example.org:8080"),
+    ],
+)
+def test_login_redirected_to_https_keeps_a_valid_url(display, chrome, check, url, stored):
+    chrome.found = [dict(LOGIN_COOKIE, domain=urllib.parse.urlsplit(url).hostname)]
+
+    assert auth.login(url).url == stored
+    assert list(auth._read_store()) == [stored]
+
+
+@pytest.mark.parametrize("browser_path", [123, b"/usr/bin/chrome", ""])
+def test_find_chrome_refuses_a_browser_path_which_is_not_a_path(browser_path):
+    with pytest.raises(CartaValidationFailed, match="browser_path"):
+        auth._find_chrome(browser_path)
+
+
+def test_status_lists_the_stored_logins_with_a_broken_exported_login(monkeypatch, caplog):
+    auth._save_login(URL, "cookie")
+    monkeypatch.setenv("CARTA_REFRESH_TOKEN", "carta-login-v1:not-base64!")
+
+    statuses = auth.status(check=False)
+
+    assert [s.url for s in statuses] == [URL]
+    assert "cannot be read" in caplog.text
+
+
+def test_cli_ctrl_d_at_a_prompt_cancels(mocker, capsys):
+    mocker.patch("builtins.input", side_effect=EOFError)
+
+    assert _cli.main(["auth", "login", URL, "--password"]) == 130
+    assert "Cancelled." in capsys.readouterr().err

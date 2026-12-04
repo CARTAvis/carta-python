@@ -187,7 +187,8 @@ def main(argv=None):
     except CartaScriptingException as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, EOFError):
+        # Ctrl+C, or Ctrl+D at a prompt.
         print("Cancelled.", file=sys.stderr)
         return 130
 
