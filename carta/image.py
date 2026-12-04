@@ -696,7 +696,7 @@ class Image(View, BasePathMixin):
         NoneOr(Number.POSITIVE),
     )
     def add_scale_bar(
-        self, length, corner="bottom-left", label=None, distance=None, color=None, line_width=None, font_size=None
+        self, length, *, corner="bottom-left", label=None, distance=None, color=None, line_width=None, font_size=None
     ):
         """Draw a scale bar in a corner of the view.
 

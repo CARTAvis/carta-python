@@ -89,6 +89,11 @@ def test_length_invalid(length, distance, error):
         _length_arcsec(length, distance)
 
 
+def test_add_scale_bar_options_are_keyword_only(image, frontend):
+    with pytest.raises(TypeError, match="takes at most 1 positional argument but 2 were given"):
+        image.add_scale_bar('1"', "top-left")
+
+
 @pytest.mark.parametrize("length", [10, "10", "10 m", None, "1ARCSEC", [1, 2] * u.arcsec])
 def test_add_scale_bar_refuses_length_without_unit(image, frontend, length):
     with pytest.raises(CartaValidationFailed):
