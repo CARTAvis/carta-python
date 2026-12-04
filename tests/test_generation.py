@@ -204,7 +204,11 @@ def test_job_state(session, session_call_action):
 
 
 def test_job_cancel(session, session_call_action):
-    session_call_action.return_value = {"status": "running", "progress": 0, "result": {"images": [], "isImageBusy": False}}
+    session_call_action.return_value = {
+        "status": "running",
+        "progress": 0,
+        "result": {"images": [], "isImageBusy": False},
+    }
     job = moment_job(session)
     job.cancel()
     session_call_action.assert_called_with("scripting.cancelJob", 2)
@@ -215,7 +219,11 @@ def test_generate_waits_for_the_images(moments, session_call_action, mocker):
     session_call_action.side_effect = [
         {"id": 4},
         *job_states(
-            {"status": "done", "progress": 1, "result": {"images": [{"fileId": 3, "moment": 1}, {"fileId": 4, "moment": 9}], "isImageBusy": False}}
+            {
+                "status": "done",
+                "progress": 1,
+                "result": {"images": [{"fileId": 3, "moment": 1}, {"fileId": 4, "moment": 9}], "isImageBusy": False},
+            }
         ),
     ]
     images = moments.generate([M.INTEGRATED, M.MAX])
@@ -243,11 +251,20 @@ def test_job_wait_returns_the_moment_images(moments, session_call_action, mocker
     "state,error,message",
     [
         (
-            {"status": "failed", "progress": 0, "result": {"images": [], "isImageBusy": False}, "error": "the region was deleted"},
+            {
+                "status": "failed",
+                "progress": 0,
+                "result": {"images": [], "isImageBusy": False},
+                "error": "the region was deleted",
+            },
             CartaJobFailed,
             "failed: the region was deleted.",
         ),
-        ({"status": "cancelled", "progress": 0, "result": {"images": [], "isImageBusy": False}}, CartaJobCancelled, "was cancelled."),
+        (
+            {"status": "cancelled", "progress": 0, "result": {"images": [], "isImageBusy": False}},
+            CartaJobCancelled,
+            "was cancelled.",
+        ),
     ],
 )
 def test_generate_raises_when_the_job_ends_without_images(moments, session_call_action, mocker, state, error, message):
@@ -286,7 +303,10 @@ def test_generate_asks_for_each_moment_once(moments, session_call_action):
 @pytest.mark.parametrize(
     "state,message",
     [
-        ({"status": "done", "progress": 1, "result": {"images": [{"fileId": 3}], "isImageBusy": False}}, "could not tell which moment"),
+        (
+            {"status": "done", "progress": 1, "result": {"images": [{"fileId": 3}], "isImageBusy": False}},
+            "could not tell which moment",
+        ),
         ({"status": "paused", "progress": 0, "result": {"images": [], "isImageBusy": False}}, "unknown status"),
     ],
 )
