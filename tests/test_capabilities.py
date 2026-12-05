@@ -395,3 +395,39 @@ def test_classmethod_entry(by_name):
 )
 def test_plain_descriptions(text, expected):
     assert _capabilities._plain(text) == expected
+
+
+def test_parameter_validators_are_left_out(by_name):
+    assert ("carta.scale_bar.ScaleBar", "ScaleBar") in by_name
+    assert ("carta.scale_bar.ScaleBarLength", "ScaleBarLength") not in by_name
+    assert not any(issubclass(cls, carta.validation.Parameter) for cls in _capabilities._public_classes())
+
+
+def test_internal_helper_functions_are_left_out(monkeypatch):
+    module = type(sys)("carta._fake_module")
+
+    def helper(x):
+        """Return something.
+
+        This is an internal helper function which should not be used directly.
+        """
+
+    def public(x: int) -> int:
+        """Return something."""
+
+    helper.__module__ = public.__module__ = module.__name__
+    module.helper, module.public = helper, public
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    assert [name for name, _ in _capabilities._public_functions(module.__name__)] == ["public"]
+
+
+@pytest.mark.parametrize(
+    "annotation,expected", [(inspect.Signature.empty, None), (None, "None"), ("None", "None"), (int, "int")]
+)
+def test_annotation(annotation, expected):
+    assert _capabilities._annotation(annotation) == expected
+
+
+def test_function_returning_none(by_name):
+    assert by_name[("carta", "set_strict_units")]["returns"] == "None"
+    assert by_name[("carta.metadata", "parse_header")]["returns"] is None
