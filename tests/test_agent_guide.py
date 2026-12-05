@@ -24,6 +24,7 @@ OBJECTS = {
     "line": "carta.region.LineRegion",
     "box": "carta.region.RectangularRegion",
     "blending": "carta.color_blending.ColorBlending",
+    "cube": "carta.image.Image",
 }
 
 # Lower-case names in the code of the guide which are not objects of carta-python.
