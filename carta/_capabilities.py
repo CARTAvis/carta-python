@@ -44,7 +44,12 @@ _MODULES = (
 )
 
 # Methods which pass their parameters on to another method which validates them, as "module.Class.method": "module.Class.method". Their parameters without a validator take the description and the choices of the parameter of the same name in the other method.
-_FORWARDED: dict[str, str] = {}
+_FORWARDED: dict[str, str] = {
+    "carta.region.Region.statistics": "carta.image.Image.statistics",
+    "carta.region.Region.spectral_profile": "carta.image.Image.spectral_profile",
+    "carta.region.Region.spatial_profile": "carta.image.Image.spatial_profile",
+    "carta.region.Region.histogram": "carta.image.Image.histogram",
+}
 
 
 def _is_mixin(name: str) -> bool:

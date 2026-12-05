@@ -296,6 +296,32 @@ def test_forwarded_parameters(monkeypatch):
     assert "description" not in other
 
 
+def test_region_analysis_takes_the_parameters_of_the_image(by_name):
+    entry = by_name[("carta.region.RectangularRegion", "histogram")]
+    assert all("description" in p for p in entry["parameters"]), entry
+
+
+def test_every_forwarding_method_is_registered(entries):
+    # A method without descriptions of its parameters, which says that another method describes them or has the name and the parameters of a method of Image, passes them on to that method.
+    image_methods = {
+        entry["name"]: {p["name"] for p in entry["parameters"]}
+        for entry in entries
+        if entry["object"] == "carta.image.Image" and entry["kind"] == "method"
+    }
+    for entry in entries:
+        if entry["kind"] != "method" or entry["object"] == "carta.image.Image":
+            continue
+        path = f"{entry['defined_in']}.{entry['name']}"
+        names = {p["name"] for p in entry["parameters"]}
+        undescribed = [p for p in entry["parameters"] if "description" not in p and not p["kind"].startswith("var_")]
+        doc = inspect.getdoc(_capabilities._resolve(path)) or ""
+        forwards = "for the parameters" in doc or names <= image_methods.get(entry["name"], set())
+        if undescribed and forwards:
+            assert path in _capabilities._FORWARDED, path
+    for path, target in _capabilities._FORWARDED.items():
+        assert _capabilities._resolve(target), path
+
+
 def test_doc_section():
     doc = """Summary.
 
