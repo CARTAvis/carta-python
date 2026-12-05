@@ -85,7 +85,17 @@ from .version import (
 from .wcs_overlay import SessionWCSOverlay
 from .alerts import Alert
 from .lines import LineList, _search
-from .profiles import CONTINUA, FIT_FUNCTIONS, SMOOTHING_METHODS, Line, ProfileFit, _fit, _fit_settings, _smooth
+from .profiles import (
+    CONTINUA,
+    FIT_FUNCTIONS,
+    SMOOTHING_METHODS,
+    Line,
+    ProfileFit,
+    _Finite,
+    _fit,
+    _fit_settings,
+    _smooth,
+)
 from .units import FREQUENCY
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .workspace import WorkspaceInfo, WorkspaceIssue, WorkspaceLoadResult, _issues
@@ -1773,9 +1783,9 @@ class Session:
         IterableOf(AnyParameter()),
         IterableOf(AnyParameter()),
         OneOf(*SMOOTHING_METHODS),
-        NoneOr(Number(min=2, step=1)),
-        NoneOr(Number(min=1)),
-        NoneOr(Number(min=0, max=4, step=1)),
+        NoneOr(_Finite(min=2, step=1)),
+        NoneOr(_Finite(min=1)),
+        NoneOr(_Finite(min=0, max=4, step=1)),
     )
     def smooth_profile(
         self,
@@ -1814,7 +1824,7 @@ class Session:
         Raises
         ------
         CartaValidationFailed
-            If x and y have different lengths, if an x value is missing, or if a parameter does not belong to the method.
+            If x and y have different lengths, if an x value is missing, if a parameter does not belong to the method, or if a number is not finite.
         CartaActionFailed
             If the frontend refuses the settings, for example an even hanning width.
         """
@@ -1826,11 +1836,11 @@ class Session:
         NoneOr(IterableOf(InstanceOf(Line), min_size=1)),
         OneOf(*FIT_FUNCTIONS),
         NoneOr(OneOf(*CONTINUA)),
-        NoneOr(Number()),
-        NoneOr(Number()),
+        NoneOr(_Finite()),
+        NoneOr(_Finite()),
         AnyParameter(),
         Boolean(),
-        NoneOr(IterableOf(Number(), min_size=2, max_size=2)),
+        NoneOr(IterableOf(_Finite(), min_size=2, max_size=2)),
         String(),
         String(),
     )
@@ -1865,17 +1875,17 @@ class Session:
         function : {3}
             The function of the components. The default is ``"gaussian"``.
         continuum : {4}
-            The continuum, ``"constant"`` or ``"linear"``. By default the fit has no continuum.
+            The continuum, ``"constant"`` or ``"linear"``. By default the fit has no continuum, unless *detect_continuum* is set.
         y_intercept : {5}
             The initial continuum at x = 0. The default is 0.
         slope : {6}
             The initial slope of a linear continuum. The default is 0.
         fixed_continuum : collection of strings
-            The continuum parameters which keep their initial values: ``"y_intercept"`` and ``"slope"``.
+            The continuum parameters which keep their initial values: ``"y_intercept"`` and ``"slope"``. With *detect_continuum*, they keep the detected values.
         detect_continuum : {8}
-            Whether the automatic detection also chooses the initial continuum. It needs *continuum* and no *components*. The default is ``False``.
+            Whether the automatic detection also detects the continuum: its order (none, constant or linear, as in *continuum* of the result) and its initial values, as with the Auto detect button of the GUI when it includes the continuum. It needs no *components*, and no *continuum*, *y_intercept* or *slope*. The default is ``False``.
         x_range : {9}
-            The range of x values to fit, as ``(min, max)`` including both ends. The default is the whole profile.
+            The range of x values to fit, as ``(min, max)`` including both ends. Both ends must be finite. The default is the whole profile.
         x_unit : {10}
             The unit of x, for the units of the result and the log.
         y_unit : {11}

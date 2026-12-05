@@ -261,15 +261,22 @@ class SpectralProfile:
     ) -> SpectralProfile:
         """Smooth the profile, as the smoothing of the spectral profiler does.
 
-        This is :obj:`carta.session.Session.smooth_profile` with the x and y of this profile. See it for the parameters and the exceptions.
+        This is :obj:`carta.session.Session.smooth_profile` with the x and y of this profile; channels without a spectral value are left out. See it for the parameters and the exceptions.
 
         Returns
         -------
         :obj:`carta.results.SpectralProfile`
             A new profile with the smoothed values. After decimation or binning it has fewer values, and its *channels* are ``None``.
         """
-        x, y = self._session_or_fail().smooth_profile(self.x, self.y, method, width=width, sigma=sigma, order=order)
-        return replace(self, x=x, y=y, channels=self.channels if len(x) == len(self.x) else None)
+        kept = [i for i, x in enumerate(_plain_values(self.x)) if x is not None]
+        xs, ys = list(self.x), list(self.y)
+        x, y = self._session_or_fail().smooth_profile(
+            [xs[i] for i in kept], [ys[i] for i in kept], method, width=width, sigma=sigma, order=order
+        )
+        channels = None
+        if self.channels is not None and len(x) == len(kept):
+            channels = _array([int(self.channels[i]) for i in kept], "int")
+        return replace(self, x=x, y=y, channels=channels)
 
     def fit(
         self,
