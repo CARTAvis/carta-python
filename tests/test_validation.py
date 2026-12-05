@@ -444,7 +444,21 @@ def test_iterator_advice_is_given_once_by_a_union():
     assert str(e.value).count("Pass a list or a tuple instead") == 1
 
 
-@pytest.mark.parametrize("value", ["#000000", "#ABCDEF", "#abc", "black", "rgb(10, 20, 30)", "hsla(10, 20%, 30%, 0.5)"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "#000000",
+        "#ABCDEF",
+        "#abc",
+        "#abcd",
+        "#0080ff80",
+        "black",
+        "Red",
+        "WHITE",
+        "rgb(10, 20, 30)",
+        "hsla(10, 20%, 30%, 0.5)",
+    ],
+)
 def test_color_accepts_html_colors(value):
     from carta.validation import Color
 
@@ -453,7 +467,20 @@ def test_color_accepts_html_colors(value):
 
 @pytest.mark.parametrize(
     "value",
-    ["#00000", "#0000000", "#12345g", "x#000000", "#000000 ", "#000000\n", "#abc\n", "rgb(1,2,3)junk", "not a color"],
+    [
+        "#00000",
+        "#0000000",
+        "#000000000",
+        "#12345g",
+        "x#000000",
+        "#000000 ",
+        "#000000\n",
+        "#abc\n",
+        "rgb(1,2,3)junk",
+        "not a color",
+        1,
+        None,
+    ],
 )
 def test_color_refuses_partial_hex_triplets(value):
     from carta.validation import Color

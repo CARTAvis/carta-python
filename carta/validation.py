@@ -999,13 +999,12 @@ class TupleColor(Parameter):
 
 
 class Color(Union):
-    """Any valid HTML color specification: a 3- or 6-digit hex triplet, an RBG(A) or HSL(A) tuple, or one of the 147 named colors."""
+    """Any valid HTML color specification: a 3-, 4-, 6- or 8-digit hex color (the 4- and 8-digit forms include the alpha channel), an RBG(A) or HSL(A) tuple, or one of the 147 named colors in any case."""
 
     def __init__(self):
         options = (
-            OneOf(*COLORNAMES, lambda v: v.lower()),  # Named color
-            String(r"^#[0-9a-f]{6}\Z", re.IGNORECASE),  # 6-digit hex
-            String(r"^#[0-9a-f]{3}\Z", re.IGNORECASE),  # 3-digit hex
+            OneOf(*COLORNAMES, normalize=lambda v: v.lower() if isinstance(v, str) else v),  # Named color
+            String(r"^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\Z", re.IGNORECASE),  # Hex, with or without alpha
             TupleColor(),  # RGB, RGBA, HSL, HSLA
         )
         super().__init__(*options, description="an HTML color specification")
