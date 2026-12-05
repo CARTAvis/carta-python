@@ -566,7 +566,7 @@ def test_to_world_coordinate_points_reports_points_the_frontend_cannot_convert(i
 def test_to_world_coordinate_points_invalid(image):
     with pytest.raises(CartaValidationFailed) as e:
         image.to_world_coordinate_points([("1", "2"), ("3", "4"), ("5", "6")])
-    assert "not a pair of numbers" in str(e.value)
+    assert "not a pair of finite numbers" in str(e.value)
 
 
 def test_world_settings(image, mocker):

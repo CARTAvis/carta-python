@@ -11,6 +11,7 @@ from carta.util import (
     Point as Pt,
     deprecated,
     rgba_hex,
+    _plain_numbers,
 )
 
 
@@ -74,6 +75,8 @@ def test_point_equality():
 
 def test_point_is_pixel():
     assert Pt.is_pixel(1, 2)
+    assert Pt.is_pixel(np.int64(1), np.float32(2))
+    assert not Pt.is_pixel(True, 2)
     assert not Pt.is_pixel("1", 2)
     assert not Pt.is_pixel("1", "2")
 
@@ -99,8 +102,21 @@ def test_point_is_angular_size_checks_quantity_units():
 
 
 def test_encoder_writes_numpy_scalars_as_plain_numbers():
-    values = [np.int64(3), np.int32(-2), np.float32(1.5), np.float64(2.25), np.array([1, 2])]
-    assert json.dumps(values, cls=CartaEncoder) == "[3, -2, 1.5, 2.25, [1, 2]]"
+    values = [np.int64(3), np.int32(-2), np.float32(1.5), np.float16(0.5), np.True_, np.array([1, 2]), np.array(4)]
+    assert json.dumps(values, cls=CartaEncoder) == "[3, -2, 1.5, 0.5, true, [1, 2], 4]"
+
+
+def test_encoder_refuses_numpy_time_intervals():
+    with pytest.raises(TypeError, match="is not JSON serializable"):
+        json.dumps(np.timedelta64(5, "s"), cls=CartaEncoder)
+
+
+def test_plain_numbers():
+    value = (np.int64(3), [np.float32(1.5), {np.int64(1): np.True_}], "a", np.array([1, 2]))
+    plain = _plain_numbers(value)
+    assert repr(plain[:3]) == "(3, [1.5, {1: True}], 'a')"
+    assert type(plain[0]) is int and type(plain[1][0]) is float
+    assert plain[3] is value[3]
 
 
 def test_point_json():

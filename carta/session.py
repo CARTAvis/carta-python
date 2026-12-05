@@ -9,7 +9,6 @@ Alternatively, the user can create a new session which runs in a headless browse
 from __future__ import annotations
 
 import base64
-import numbers
 import os
 import posixpath
 import sys
@@ -33,6 +32,7 @@ from . import _launch
 from ._launch import _document_parameters
 from .backend import Backend, _BackendParams, _EXECUTABLE_PATH
 from .token import _ANY_TOKEN, _BACKEND_TOKEN, _url_for_display
+from .units import _is_finite, _is_number
 from .error_messages import (
     format_frontend_version_unavailable_error,
     format_session_validation_error,
@@ -581,8 +581,8 @@ class Session:
 
     @default_timeout.setter
     def default_timeout(self, value: float) -> None:
-        if isinstance(value, bool) or not isinstance(value, numbers.Real) or not value > 0:
-            raise CartaValidationFailed(f"default_timeout must be a positive number of seconds, not {value!r}.")
+        if not (_is_number(value) and _is_finite(value) and value > 0):
+            raise CartaValidationFailed(f"default_timeout must be a positive finite number of seconds, not {value!r}.")
         self._default_timeout = value
 
     def call_action(self, path: str, *args: Any, **kwargs: Any) -> Any:

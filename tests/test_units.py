@@ -553,3 +553,20 @@ def test_value_in_unit_of_a_numpy_number(value):
     from carta.units import VELOCITY
 
     assert VELOCITY.value_in_unit(value) == 5
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), np.float32("-inf"), 10**400, True])
+def test_value_in_unit_refuses_values_which_are_not_finite_numbers(value):
+    from carta.units import ANGLE
+
+    with pytest.raises(ValueError):
+        ANGLE.value_in_unit(value)
+
+
+def test_value_in_unit_refuses_quantities_which_are_not_finite():
+    import astropy.units as u
+
+    from carta.units import ANGLE
+
+    with pytest.raises(ValueError, match="is not finite"):
+        ANGLE.value_in_unit(float("nan") * u.deg)

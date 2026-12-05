@@ -51,9 +51,10 @@ What's new in 2.0
 * **Breaking:** ``Image.from_list`` was removed. Use ``Session.images``.
 * **Breaking:** a parameter which takes a number refuses ``True`` and
   ``False``, NaN and infinity with :obj:`carta.util.CartaValidationFailed`.
+  This includes a number with a unit, such as a rotation, and timeouts.
   In 1.x a boolean was accepted as ``1`` or ``0``, and NaN or infinity made
-  the backend refuse the request with an unclear error. Numbers from numpy,
-  such as ``numpy.int64`` and ``numpy.float32``, are accepted.
+  the request fail with an unclear error. Numbers from numpy, such as
+  ``numpy.int64`` and ``numpy.float32``, are accepted.
 * Selenium is an optional dependency: install
   ``carta-python[browser]`` to create sessions in a browser controlled by the
   wrapper.

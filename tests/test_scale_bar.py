@@ -78,7 +78,6 @@ def test_length(length, distance, arcsec, label):
         ("1arcsec", "100 pc", "only used with a physical length"),
         ("100 au", "0 pc", "must be a positive"),
         ("0arcsec", None, "must be a positive"),
-        ("100 au", float("inf"), "must be a positive finite"),
         ("1ARCSEC", None, "is not an angle"),
         ([1, 2] * u.arcsec, None, "is not an angle"),
         ([100, 200] * u.au, "100 pc", "is not an angle"),
@@ -214,6 +213,7 @@ def test_add_scale_bar_refused(image, frontend, state, error):
         ({"line_width": float("nan")}, "nan is not a finite number"),
         ({"font_size": float("inf")}, "inf is not a finite number"),
         ({"font_size": True}, "but a number was expected"),
+        ({"distance": float("inf")}, "inf is not finite"),
     ],
 )
 def test_add_scale_bar_refuses_style(image, frontend, kwargs, error):

@@ -1,3 +1,5 @@
+import warnings
+
 import astropy.units as u
 import numpy as np
 import pytest
@@ -166,14 +168,16 @@ def test_point_valid(clazz, val):
 @pytest.mark.parametrize(
     "clazz,val,error_contains",
     [
-        (Point, (123, "123deg"), "not a pair of numbers, world coordinates, or angular sizes, or a SkyCoord"),
+        (Point, (123, "123deg"), "not a pair of finite numbers, world coordinates, or angular sizes, or a SkyCoord"),
         (
             Point.CoordinatePoint,
             (123, "123deg"),
-            "not a pair of numbers (pixels), a pair of world coordinates, or a SkyCoord",
+            "not a pair of finite numbers (pixels), a pair of world coordinates, or a SkyCoord",
         ),
-        (Point.SizePoint, (123, "123'"), "not a pair of numbers (pixels) or a pair of angular sizes with units"),
-        (Point.NumericPoint, ("123", "123"), "not a pair of numbers"),
+        (Point.SizePoint, (123, "123'"), "not a pair of finite numbers (pixels) or a pair of angular sizes with units"),
+        (Point.NumericPoint, ("123", "123"), "not a pair of finite numbers"),
+        (Point.NumericPoint, (float("nan"), 1), "not a pair of finite numbers"),
+        (Point.CoordinatePoint, (1, float("inf")), "not a pair of finite numbers (pixels)"),
         (Point.WorldCoordinatePoint, ("123'", "123'"), "not a pair of world coordinates, or a SkyCoord"),
         (Point.WorldCoordinatePoint, ("123", "12"), "not a pair of world coordinates, or a SkyCoord"),
         (Point.WorldCoordinatePoint, (123, 123), "not a pair of world coordinates, or a SkyCoord"),
@@ -213,11 +217,35 @@ def test_number_refuses_values_which_are_not_finite(value):
         Number().validate(value, None)
 
 
-def test_number_accepts_values_which_are_not_finite_on_request():
-    Number(finite=False).validate(float("nan"), None)
+def test_number_accepts_infinity_on_request():
     Number(min=0, finite=False).validate(float("inf"), None)
     with pytest.raises(ValueError, match="smaller than lower bound"):
         Number(min=0, finite=False).validate(-float("inf"), None)
+    with pytest.raises(ValueError, match="nan is not a number"):
+        Number(min=0, finite=False).validate(float("nan"), None)
+    assert Number(finite=False).description == "a number"
+    assert (
+        Number(0, 1).description == "a finite number greater than or equal to ``0`` and smaller than or equal to ``1``"
+    )
+
+
+def test_number_refuses_numpy_time_intervals():
+    with pytest.raises(TypeError, match="a number was expected"):
+        Number().validate(np.timedelta64(5, "s"), None)
+
+
+def test_number_compares_small_numpy_floats_without_overflow():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        Number(0.1, 1000000).validate(np.float16(5), None)
+        with pytest.raises(ValueError, match="greater than upper bound"):
+            Number(0, 3).validate(np.float16(5), None)
+
+
+def test_union_reports_a_number_which_is_not_finite():
+    with pytest.raises(ValueError, match="nan is not a finite number"):
+        Coordinate().validate(float("nan"), None)
+    Coordinate().validate(np.float32(1.5), None)
 
 
 class KeywordOnlyExample:
