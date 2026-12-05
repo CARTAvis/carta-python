@@ -1868,7 +1868,7 @@ class Session:
             _check_output_directory(path)
         result = self.call_action(
             "scripting.exportWorkspace",
-            {"thumbnail": thumbnail},
+            {"thumbnail": bool(thumbnail)},
             response_expected=True,
             timeout=self.DRAW_TIMEOUT + self._default_timeout,
         )
@@ -2081,6 +2081,8 @@ class Session:
         shown : {0}
             Whether to show alert dialogs.
         """
+        # The frontend compares the value with true, so 1 must be sent as a boolean.
+        shown = bool(shown)
         self.call_action("scripting.setAlertsShown", shown)
         self._alerts_shown = shown
 
@@ -2110,9 +2112,9 @@ class Session:
             if shown:
                 self.set_alerts_shown(True)
 
-    def _hide_alerts_in_headless_browser(self) -> None:
-        """Turn the alert dialogs off in a headless browser, where nobody could close them."""
-        if not getattr(self._browser, "headless", False):
+    def _hide_alerts_in_headless_browser(self, browser: Browser | None) -> None:
+        """Turn the alert dialogs off if *browser* is headless, since nobody could close them there."""
+        if not getattr(browser, "headless", False):
             return
         try:
             self.set_alerts_shown(False)
@@ -2208,10 +2210,10 @@ class Session:
             path = os.fspath(path)
             _check_output_directory(path)
         options: dict[str, Any] = {
-            "wholeApp": whole_window,
+            "wholeApp": bool(whole_window),
             "maxWidth": max_width,
             "format": format,
-            "keepOverlays": keep_overlays,
+            "keepOverlays": bool(keep_overlays),
             "timeoutMs": int(self.DRAW_TIMEOUT * 1000),
         }
         if quality is not None:

@@ -2062,16 +2062,26 @@ def test_alerts_that_cannot_be_read(session, call_action, result):
         session.alerts()
 
 
+def test_alerts_with_a_time_out_of_range(session, call_action, mocker):
+    # On Windows, fromtimestamp raises OSError for a time out of its range.
+    mocker.patch("carta.alerts.datetime").datetime.fromtimestamp.side_effect = OSError("out of range")
+    call_action.return_value = {"lastId": 4, "notices": [NOTICE]}
+    with pytest.raises(CartaBadResponse, match="cannot be read"):
+        session.alerts()
+
+
 def test_alerts_invalid_after_id(session, call_action):
     with pytest.raises(CartaValidationFailed):
         session.alerts(after_id=-1)
     call_action.assert_not_called()
 
 
-@pytest.mark.parametrize("shown", [True, False])
-def test_set_alerts_shown(session, call_action, shown):
+@pytest.mark.parametrize("shown,sent", [(True, True), (False, False), (1, True), (0, False)])
+def test_set_alerts_shown(session, call_action, shown, sent):
     session.set_alerts_shown(shown)
-    call_action.assert_called_once_with("scripting.setAlertsShown", shown)
+    call_action.assert_called_once_with("scripting.setAlertsShown", sent)
+    assert type(call_action.call_args.args[1]) is bool
+    assert session._alerts_shown is sent
 
 
 def test_set_alerts_shown_invalid(session, call_action):
@@ -2082,8 +2092,7 @@ def test_set_alerts_shown_invalid(session, call_action):
 
 @pytest.mark.parametrize("is_headless", [True, False])
 def test_hide_alerts_in_headless_browser(session, call_action, mocker, is_headless):
-    session._browser = mocker.Mock(headless=is_headless)
-    session._hide_alerts_in_headless_browser()
+    session._hide_alerts_in_headless_browser(mocker.Mock(headless=is_headless))
     if is_headless:
         call_action.assert_called_once_with("scripting.setAlertsShown", False)
     else:
@@ -2091,14 +2100,13 @@ def test_hide_alerts_in_headless_browser(session, call_action, mocker, is_headle
 
 
 def test_hide_alerts_without_browser(session, call_action):
-    session._hide_alerts_in_headless_browser()
+    session._hide_alerts_in_headless_browser(None)
     call_action.assert_not_called()
 
 
 def test_hide_alerts_in_an_older_frontend(session, call_action, mocker):
-    session._browser = mocker.Mock(headless=True)
     call_action.side_effect = CartaActionFailed("no such action")
-    session._hide_alerts_in_headless_browser()
+    session._hide_alerts_in_headless_browser(mocker.Mock(headless=True))
 
 
 @pytest.mark.parametrize("fails", [False, True])
@@ -2113,7 +2121,7 @@ def test_alerts_hidden(session, call_action, fails):
 
 def test_alerts_stay_hidden_in_headless_browser(session, call_action, mocker):
     session._browser = mocker.Mock(headless=True)
-    session._hide_alerts_in_headless_browser()
+    session._hide_alerts_in_headless_browser(session._browser)
     with session.alerts_hidden():
         pass
     assert call_action.call_args_list == [call("scripting.setAlertsShown", False)] * 2
@@ -2141,7 +2149,7 @@ def test_nested_alerts_hidden(session, call_action):
 
 def test_alerts_hidden_after_set_alerts_shown_true(session, call_action, mocker):
     session._browser = mocker.Mock(headless=True)
-    session._hide_alerts_in_headless_browser()
+    session._hide_alerts_in_headless_browser(session._browser)
     session.set_alerts_shown(True)
     with session.alerts_hidden():
         pass

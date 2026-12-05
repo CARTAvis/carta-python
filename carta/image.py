@@ -2207,6 +2207,7 @@ class Image(View, BasePathMixin):
         CartaJobTimeout
             If the value is not ready after *timeout* seconds.
         """
+        x, y = int(x), int(y)
         if x >= self.width or y >= self.height:
             raise CartaValidationFailed(
                 f"The pixel ({x}, {y}) is outside the image of {self.width} x {self.height} pixels."
@@ -2219,8 +2220,14 @@ class Image(View, BasePathMixin):
         region = self.regions.add_rectangle((x, y), (1, 1))
         try:
             stats = self.statistics(region, polarization=polarization, timeout=timeout)
-        finally:
-            region.delete()
+        except BaseException:
+            # An error in deleting the region should not hide the error in reading the value.
+            try:
+                region.delete()
+            except Exception as e:
+                logger.warning(f"Could not delete the region of the pixel ({x}, {y}): {e}")
+            raise
+        region.delete()
         # The backend counts only the pixels which are not NaN, so a NaN pixel gives 0.
         num_pixels = stats[Statistic.NUM_PIXELS]
         if num_pixels not in (0, 1):
