@@ -26,6 +26,7 @@ from .util import (
     CartaEncoder,
     deprecated,
     split_action_path,
+    _plain_numbers,
 )
 
 
@@ -342,6 +343,7 @@ class Protocol:
         timeout = kwargs.pop("timeout", 10)
         response_expected = kwargs.pop("response_expected", False)
         path, action = split_action_path(path)
+        args = _plain_numbers(args)
 
         request_kwargs = {
             "session_id": session_id,
