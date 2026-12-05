@@ -111,6 +111,8 @@ class Backend:
         How long to keep checking the output for the frontend URL.
     session_creation_timeout : integer
         How long to keep checking the output for a default session ID. If this is set to zero, no attempt is made to parse a session ID from the output.
+    cmd : tuple of strings
+        The command which starts the backend process, with ``ssh`` first if the backend runs on a remote host.
 
     Returns
     -------
