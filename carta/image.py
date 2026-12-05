@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import math
+import numbers
 import os
 import posixpath
 from collections.abc import Collection, Sequence
@@ -1592,7 +1593,9 @@ class Image(View, BasePathMixin):
                 raise CartaValidationFailed(f"The channels must be a range of consecutive channels, not {channels}.")
             first, last = channels[0], channels[-1]
         else:
-            first, last = channels
+            if any(isinstance(c, bool) for c in channels):
+                raise CartaValidationFailed(f"The channels must be channel numbers, not {channels!r}.")
+            first, last = (int(c) for c in channels)
         if not 0 <= first <= last < self.depth:
             raise CartaValidationFailed(
                 f"The channels from {first} to {last} are not a range of the {self.depth} channels of the image."
@@ -1601,6 +1604,8 @@ class Image(View, BasePathMixin):
 
     def _save_polarizations(self, polarizations: Sequence[Polarization]) -> list[int]:
         """Convert polarizations of the file into the range of their indices which the frontend reads."""
+        if any(isinstance(p, bool) for p in polarizations):
+            raise CartaValidationFailed(f"The polarizations must be Polarization values, not {polarizations!r}.")
         available = self.polarizations[: self.num_polarizations]
         try:
             indices = [available.index(Polarization(p)) for p in polarizations]
@@ -1670,9 +1675,14 @@ class Image(View, BasePathMixin):
             )
         ),
         NoneOr(InstanceOf(Region)),
-        NoneOr(Union(InstanceOf(range), IterableOf(Number(min=0, step=1), min_size=2, max_size=2))),
+        NoneOr(
+            Union(
+                InstanceOf(range),
+                IterableOf(Union(InstanceOf(numbers.Integral), description="an integer"), min_size=2, max_size=2),
+            )
+        ),
         NoneOr(IterableOf(Constant(Polarization), min_size=1)),
-        NoneOr(Number.POSITIVE),
+        NoneOr(Union(InstanceOf(numbers.Real), description="a positive number")),
         Boolean(),
         Boolean(),
         Boolean(),
@@ -1699,9 +1709,9 @@ class Image(View, BasePathMixin):
         Parameters
         ----------
         path : {0}
-            The path of the new file, either relative to the session's current directory or an absolute path relative to the CARTA backend's root directory.
+            The path of the new file, either relative to the session's current directory or an absolute path relative to the CARTA backend's root directory. It must end with a file name, not with ``/``, ``.`` or ``..``.
         file_type : {1}
-            The file type. The default is CASA for a CASA image and FITS for the others, as in the Save dialog.
+            The file type. The default is CASA for a CASA image and FITS for the others, as in the Save dialog. An image which a script made, such as a moment image or a PV image, counts as a CASA image.
         region : {2}
             A rectangle, ellipse or polygon region to cut out. The default is the whole image.
         channels : {3}
@@ -1727,7 +1737,7 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the region belongs to another session, or the channels or polarizations are not a range which the backend can save.
+            If the path has no file name, the region belongs to another session, or the channels or polarizations are not a range which the backend can save.
         CartaActionFailed
             If the save cannot start. The message starts with a code: ``read_only`` if the backend does not write files, ``unsupported_image`` for an image with a non-linear spectral axis, ``unsupported_region`` or ``invalid_settings``.
         CartaJobFailed
@@ -1735,9 +1745,14 @@ class Image(View, BasePathMixin):
         CartaJobTimeout
             If the file is not written after *timeout* seconds; the backend still writes it.
         """
-        directory, filename = posixpath.split(self.session.resolve_file_path(path))
-        if not filename or path.endswith("/"):
+        # Check the path as given: after normalising, "sub/.." would name the current directory.
+        if path.rsplit("/", 1)[-1] in ("", ".", ".."):
             raise CartaValidationFailed(f"The path {path!r} has no file name.")
+        if rest_frequency is not None and (
+            isinstance(rest_frequency, bool) or not (math.isfinite(rest_frequency) and rest_frequency > 0)
+        ):
+            raise CartaValidationFailed(f"The rest frequency must be a positive number of Hz, not {rest_frequency!r}.")
+        directory, filename = posixpath.split(self.session.resolve_file_path(path))
         settings: dict[str, Any] = {"directory": directory, "filename": filename}
         if file_type is not None:
             settings["fileType"] = FileType(file_type).name
@@ -1748,7 +1763,7 @@ class Image(View, BasePathMixin):
         if polarizations is not None:
             settings["stokes"] = self._save_polarizations(polarizations)
         if rest_frequency is not None:
-            settings["restFreq"] = rest_frequency
+            settings["restFreq"] = float(rest_frequency)
         if drop_degenerate_axes:
             settings["dropDegenerateAxes"] = True
         if overwrite:
@@ -1818,6 +1833,8 @@ class Image(View, BasePathMixin):
         CARTA computes the statistics in the backend, as the statistics widget of the GUI does, but no widget needs to be open. To get the statistics of another channel, move the image to that channel first with :obj:`carta.image.Image.set_channel`.
 
         Use a region without emission to measure the noise, for example to draw contours at 3, 5 and 10 times the rms. The rms of the whole image includes the emission.
+
+        The statistics are computed from the pixels which are not NaN. :obj:`carta.constants.Statistic.NAN_COUNT` is ``None`` for a region, because the backend does not compute it there.
 
         Parameters
         ----------
@@ -2156,7 +2173,7 @@ class Image(View, BasePathMixin):
     ) -> PixelValue:
         """Read the value of one pixel, in the channel which the image shows.
 
-        The value is read as the statistics of a rectangle region of one pixel, which is deleted afterwards, so the cursor and the profiles of the GUI are not changed. The region is shown in the GUI while the value is read. To read many pixels, read the image file with astropy instead, or save a generated image first with :obj:`carta.image.Image.save`.
+        The value is read as the statistics of a rectangle region of one pixel, which is deleted afterwards, so the cursor and the profiles of the GUI are not changed. The region is shown in the GUI while the value is read. An image which is spatially matched to another image shares the regions of that image, in the pixel coordinates of that image, so this refuses such an image: read the pixel on the spatial reference, or disable spatial matching with :obj:`carta.image.Image.set_spatial_matching` first. To read many pixels, read the image file with astropy instead, or save a generated image first with :obj:`carta.image.Image.save`.
 
         Parameters
         ----------
@@ -2177,7 +2194,7 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the pixel is outside the image.
+            If the pixel is outside the image, or if the image is spatially matched to another image.
         CartaBadResponse
             If the region does not cover exactly one pixel.
         CartaJobTimeout
@@ -2187,12 +2204,19 @@ class Image(View, BasePathMixin):
             raise CartaValidationFailed(
                 f"The pixel ({x}, {y}) is outside the image of {self.width} x {self.height} pixels."
             )
+        if none_if_null(lambda: self.get_value("spatialReference", return_path="frameInfo.fileId")) is not None:
+            raise CartaValidationFailed(
+                f"Image {self.image_id} is spatially matched to another image, so a region of it uses the pixels of the spatial reference. "
+                "Read the pixel on the spatial reference, or disable spatial matching with set_spatial_matching(False) first."
+            )
         region = self.regions.add_rectangle((x, y), (1, 1))
         try:
             stats = self.statistics(region, polarization=polarization, timeout=timeout)
         finally:
             region.delete()
-        if stats[Statistic.NUM_PIXELS] != 1:
+        # The backend counts only the pixels which are not NaN, so a NaN pixel gives 0.
+        num_pixels = stats[Statistic.NUM_PIXELS]
+        if num_pixels not in (0, 1):
             raise CartaBadResponse(
                 f"The region of the pixel ({x}, {y}) covers {stats[Statistic.NUM_PIXELS]} pixels instead of one."
             )
@@ -2202,7 +2226,7 @@ class Image(View, BasePathMixin):
             y=y,
             channel=stats.channel,
             polarization=stats.polarization,
-            value=stats[Statistic.MEAN],
+            value=stats[Statistic.MEAN] if num_pixels == 1 else None,
             unit=stats.units.get(Statistic.MEAN, ""),
         )
 
@@ -2282,9 +2306,11 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the range is not valid or wider than 20 GHz, or if there is no default range because the image has no spectral axis with frequencies.
+            If the range is not valid or wider than 20 GHz, if the intensity limit is not finite, or if there is no default range because the image has no spectral axis with frequencies.
+        CartaActionFailed
+            If the frontend cannot start the search. The message starts with ``[offline]`` if the browser is offline when the search starts.
         CartaJobFailed
-            If the search fails. The exception's ``code`` is ``"offline"`` if the browser is offline, and ``"request_failed"`` if Splatalogue cannot be reached or refuses the query.
+            If the search fails. The exception's ``code`` is ``"offline"`` if the browser goes offline during the search, and ``"request_failed"`` if Splatalogue cannot be reached or refuses the query.
         CartaJobTimeout
             If the lines are not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
@@ -2401,7 +2427,7 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the initial values of a Gaussian are not valid, if every parameter is fixed, or if the region belongs to another session.
+            If the initial values of a Gaussian are not valid, if the offset is not finite, if every parameter is fixed, or if the region belongs to another session.
         CartaActionFailed
             If the frontend cannot start the fit, for example if the region is not a closed region of this image, or if the image is already being fitted.
         CartaJobFailed
@@ -2409,8 +2435,10 @@ class Image(View, BasePathMixin):
         CartaJobTimeout
             If the fit is not done after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
+        if not math.isfinite(offset):
+            raise CartaValidationFailed(f"The offset must be finite, not {offset}.")
         settings: dict[str, Any] = {
-            "offset": offset,
+            "offset": float(offset),
             "offsetFixed": not fit_offset,
             "solver": solver,
             "createModelImage": model_image,
