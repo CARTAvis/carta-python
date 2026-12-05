@@ -8,14 +8,13 @@ can share a common protocol without one having to import the other.
 from __future__ import annotations
 
 import functools
-import math
 from typing import TYPE_CHECKING
 from abc import ABC, abstractmethod
 from typing import NamedTuple
 
 from .constants import ImageType, SpatialAxis
-from .units import AngularSize, angular_size_arcsec, is_skycoord
-from .util import CartaActionFailed, CartaValidationFailed, none_if_null
+from .units import AngularSize, angular_size_arcsec, is_skycoord, _is_number
+from .util import CartaActionFailed, CartaValidationFailed, none_if_null, _plain_numbers
 from .validation import Boolean, Constant, Coordinate, NoneOr, Number, Size, SkyCoordParameter, Union, validate
 
 if TYPE_CHECKING:
@@ -31,14 +30,14 @@ def _check_accepted(accepted, image, action, parameters, message):
     ``None`` is accepted, so that a frontend which returns nothing is not treated as a failure.
     """
     if accepted is False:
-        raise CartaActionFailed(message, path=f"{image._base_path}.{action}", parameters=parameters)
+        raise CartaActionFailed(message, path=f"{image._base_path}.{action}", parameters=_plain_numbers(parameters))
 
 
-def _image_point(get_image, x, y, method, name):
+def _image_point(get_image, x, y, method):
     """Convert a position given as in :obj:`carta.view.View.set_center` to image coordinates.
 
     *get_image* returns the image whose coordinates are used. It is called only for world coordinates, after the
-    arguments are checked. *method* and *name* are the method and the position named in error messages.
+    arguments are checked. *method* is the method named in error messages.
     """
     if is_skycoord(x):
         if y is not None:
@@ -48,16 +47,15 @@ def _image_point(get_image, x, y, method, name):
     else:
         if x is None or y is None:
             raise CartaValidationFailed(f"{method} needs both x and y, unless x is a SkyCoord.")
-        x_is_pixel = isinstance(x, (int, float))
-        y_is_pixel = isinstance(y, (int, float))
+        x_is_pixel = _is_number(x)
+        y_is_pixel = _is_number(y)
         if x_is_pixel != y_is_pixel:
             raise CartaValidationFailed("Cannot mix image and world coordinates.")
         point = (x, y)
         is_pixel = x_is_pixel
 
     if is_pixel:
-        if not (math.isfinite(x) and math.isfinite(y)):
-            raise CartaValidationFailed(f"The {name} ({x}, {y}) is not a finite position in image coordinates.")
+        # The callers validate x and y with Coordinate, which refuses NaN and infinity.
         return x, y
 
     image = get_image()
@@ -211,7 +209,7 @@ class View(ABC):
         """
         # A color blending reads its base image with a request, so it is read once, and only when it is needed.
         navigation_image = functools.cache(self._require_navigation_image)
-        center_x, center_y = _image_point(navigation_image, x, y, "set_center", "center")
+        center_x, center_y = _image_point(navigation_image, x, y, "set_center")
         image = navigation_image()
         accepted = image.call_action("setCenter", center_x, center_y)
         _check_accepted(
@@ -245,7 +243,7 @@ class View(ABC):
             If the frontend could not zoom to the size.
         """
         image = self._require_navigation_image()
-        if isinstance(size, (int, float)):
+        if _is_number(size):
             accepted = image.call_action(f"zoomToSize{axis.upper()}", size)
             _check_accepted(
                 accepted, image, f"zoomToSize{axis.upper()}", (size,), "The frontend could not zoom to this size."

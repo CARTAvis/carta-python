@@ -1867,3 +1867,16 @@ def test_cli_ctrl_d_at_a_prompt_cancels(mocker, capsys):
 
     assert _cli.main(["auth", "login", URL, "--password"]) == 130
     assert "Cancelled." in capsys.readouterr().err
+
+
+def test_validate_timeout_accepts_numpy_numbers():
+    import numpy as np
+
+    auth._validate_timeout(np.float32(5))
+    auth._validate_timeout(np.int64(5))
+
+
+@pytest.mark.parametrize("timeout", [0, -1, True, float("inf"), float("nan"), "5"])
+def test_validate_timeout_refuses_invalid_values(timeout):
+    with pytest.raises(CartaValidationFailed, match="timeout must be a positive number"):
+        auth._validate_timeout(timeout)
