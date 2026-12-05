@@ -2068,10 +2068,12 @@ def test_alerts_invalid_after_id(session, call_action):
     call_action.assert_not_called()
 
 
-@pytest.mark.parametrize("shown", [True, False])
-def test_set_alerts_shown(session, call_action, shown):
+@pytest.mark.parametrize("shown,sent", [(True, True), (False, False), (1, True), (0, False)])
+def test_set_alerts_shown(session, call_action, shown, sent):
     session.set_alerts_shown(shown)
-    call_action.assert_called_once_with("scripting.setAlertsShown", shown)
+    call_action.assert_called_once_with("scripting.setAlertsShown", sent)
+    assert type(call_action.call_args.args[1]) is bool
+    assert session._alerts_shown is sent
 
 
 def test_set_alerts_shown_invalid(session, call_action):

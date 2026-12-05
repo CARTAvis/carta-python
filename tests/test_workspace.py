@@ -105,6 +105,12 @@ def test_export_workspace(session, call_action, tmp_path):
     assert json.loads(path.read_text()) == workspace
 
 
+def test_export_workspace_sends_a_boolean(session, call_action):
+    call_action.return_value = {"workspace": {}, "issues": []}
+    session.export_workspace(thumbnail=1)
+    assert type(call_action.call_args.args[1]["thumbnail"]) is bool
+
+
 def test_export_workspace_warns_about_left_out_items(session, call_action):
     call_action.return_value = {"workspace": {}, "issues": [ISSUE]}
     with pytest.warns(UserWarning, match="leaves out some items: The image moment.fits"):
@@ -232,6 +238,13 @@ def test_screenshot_options(session, call_action):
         "timeoutMs": 60000,
         "quality": 0.8,
     }
+
+
+def test_screenshot_sends_booleans(session, call_action):
+    call_action.return_value = shot()
+    session.screenshot(whole_window=1, keep_overlays=1)
+    options = call_action.call_args.args[1]
+    assert options["wholeApp"] is True and options["keepOverlays"] is True
 
 
 def test_screenshot_warns_when_not_everything_is_drawn(session, call_action):
