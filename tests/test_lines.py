@@ -156,6 +156,11 @@ def test_frequency_range_of_velocities_and_wavelengths():
         (SpectralAxis((0, 1), None, None, None, None), "coordinate of its file"),
         (SpectralAxis((0, 1), T.VRAD, U.KMS, None, None), "no rest frequency"),
         (SpectralAxis((1.0, None), T.FREQ, U.GHZ, None, None), "fewer than two channels"),
+        (SpectralAxis((1.0, 4.0), T.WAVE, U.MM_SQUARE, None, None), "squared wavelength -0.5 mm"),
+        (SpectralAxis((1.0, 3.0), T.WAVE, U.MM, None, None), "wavelength 0 m is not positive"),
+        (SpectralAxis((-1.0, 1.0), T.WAVE, U.MM, None, None), "is not positive"),
+        (SpectralAxis((1.0, 2.0), T.FREQ, None, None, None), "spectral unit of this image is not known"),
+        (SpectralAxis((-299000.0, -299700.0), T.VOPT, U.KMS, None, 1e9), "is not above -c"),
     ],
 )
 def test_frequency_range_refused(axis, message):
