@@ -59,7 +59,9 @@ def test_size_invalid(val):
     v = Size()
     with pytest.raises(ValueError) as e:
         v.validate(val, None)
-    assert "not a number (pixels), a string with an angular size unit, or an astropy angle quantity" in str(e.value)
+    assert "not a finite number (pixels), a string with an angular size unit, or an astropy angle quantity" in str(
+        e.value
+    )
 
 
 @pytest.mark.parametrize(
@@ -135,7 +137,7 @@ def test_coordinate_invalid(val):
     v = Coordinate()
     with pytest.raises(ValueError) as e:
         v.validate(val, None)
-    assert "is not a number (pixels), a world coordinate string with a unit" in str(e.value)
+    assert "is not a finite number (pixels), a world coordinate string with a unit" in str(e.value)
 
 
 @pytest.mark.parametrize(
@@ -199,10 +201,23 @@ def test_number_accepts_numpy_scalars(value):
         Number(step=3).validate(value, None)
 
 
-@pytest.mark.parametrize("value", ["4", np.array([4]), None])
+@pytest.mark.parametrize("value", ["4", np.array([4]), None, True, False, np.True_])
 def test_number_refuses_values_which_are_not_numbers(value):
     with pytest.raises(TypeError, match="but a number was expected"):
         Number().validate(value, None)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf"), np.float32("nan"), 10**400])
+def test_number_refuses_values_which_are_not_finite(value):
+    with pytest.raises(ValueError, match="is not a finite number"):
+        Number().validate(value, None)
+
+
+def test_number_accepts_values_which_are_not_finite_on_request():
+    Number(finite=False).validate(float("nan"), None)
+    Number(min=0, finite=False).validate(float("inf"), None)
+    with pytest.raises(ValueError, match="smaller than lower bound"):
+        Number(min=0, finite=False).validate(-float("inf"), None)
 
 
 class KeywordOnlyExample:

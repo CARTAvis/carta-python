@@ -1,5 +1,6 @@
 """This module provides a collection of descriptors of the permitted types and values of parameters passed to :obj:`carta.session.Session` and :obj:`carta.image.Image` methods. They are associated with methods through a decorator which performs the validation at runtime and also injects parameter descriptions into the methods' docstrings."""
 
+import math
 import numbers
 import difflib
 import re
@@ -197,6 +198,14 @@ class String(Parameter):
         return "a string"
 
 
+def _is_finite(value):
+    """Whether a number is finite. An integer which is too large for a float is not."""
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 class Number(Parameter):
     """An integer or floating point scalar numeric parameter.
 
@@ -212,6 +221,8 @@ class Number(Parameter):
         A step size to which the value must conform. May be a fractional value. If this is unset, any value within the range is permitted.
     offset : number, optional
         A step offset. Ignored if a step size is not set. By default permitted values are aligned with the lower bound if it is set, otherwise with zero.
+    finite : bool, optional
+        Whether the value must be finite. By default NaN and infinity are refused: the backend cannot read them in a request. Set this to ``False`` only for a value which is used in Python and never sent.
 
     Attributes
     ----------
@@ -227,11 +238,14 @@ class Number(Parameter):
         The step size.
     offset : number, optional
         The step offset.
+    finite : bool
+        Whether the value must be finite.
     """
 
     EXCLUDE, INCLUDE_MIN, INCLUDE_MAX, INCLUDE = range(4)
 
-    def __init__(self, min=None, max=None, interval=INCLUDE, step=None, offset=None):
+    def __init__(self, min=None, max=None, interval=INCLUDE, step=None, offset=None, finite=True):
+        self.finite = finite
         self.min = min
         self.max = max
         self.min_included = bool(interval & self.INCLUDE_MIN)
@@ -251,12 +265,14 @@ class Number(Parameter):
     def validate(self, value, parent):
         """Check if the value is a number and falls within any bounds that were provided.
 
-        Any real number is accepted, including numpy integer and floating point scalars such as ``numpy.int64`` and ``numpy.float32``. They are sent to the frontend as plain integers and floats by :obj:`carta.util.CartaEncoder`.
+        Any real number is accepted, including numpy integer and floating point scalars such as ``numpy.int64`` and ``numpy.float32``. They are sent to the frontend as plain integers and floats by :obj:`carta.util.CartaEncoder`. Booleans are refused, although Python counts them as integers, and so are NaN and infinity unless *finite* is ``False``.
 
         See :obj:`carta.validation.Parameter.validate` for general information about this method.
         """
-        if not isinstance(value, numbers.Real):
+        if not isinstance(value, numbers.Real) or isinstance(value, bool):
             raise TypeError(f"{value} has type {type(value)} but a number was expected.")
+        if self.finite and not _is_finite(value):
+            raise ValueError(f"{value} is not a finite number.")
 
         if self.min is not None:
             if self.min_included:
@@ -1035,7 +1051,8 @@ class Size(Union):
             self.AngularSize(),
         )
         super().__init__(
-            *options, description="a number (pixels), a string with an angular size unit, or an astropy angle quantity"
+            *options,
+            description="a finite number (pixels), a string with an angular size unit, or an astropy angle quantity",
         )
 
 
@@ -1074,7 +1091,7 @@ class Coordinate(Union):
         )
         super().__init__(
             *options,
-            description="a number (pixels), a world coordinate string with a unit such as ``'12h30m00s'`` or ``'187.5deg'``, a ``WorldValue``, or an astropy angle quantity",
+            description="a finite number (pixels), a world coordinate string with a unit such as ``'12h30m00s'`` or ``'187.5deg'``, a ``WorldValue``, or an astropy angle quantity",
         )
 
 

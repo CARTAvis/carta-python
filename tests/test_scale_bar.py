@@ -211,9 +211,9 @@ def test_add_scale_bar_refused(image, frontend, state, error):
 @pytest.mark.parametrize(
     "kwargs,error",
     [
-        ({"line_width": float("nan")}, "line width must be a positive finite"),
-        ({"font_size": float("inf")}, "font size must be a positive finite"),
-        ({"font_size": True}, "font size must be a positive finite"),
+        ({"line_width": float("nan")}, "nan is not a finite number"),
+        ({"font_size": float("inf")}, "inf is not a finite number"),
+        ({"font_size": True}, "but a number was expected"),
     ],
 )
 def test_add_scale_bar_refuses_style(image, frontend, kwargs, error):

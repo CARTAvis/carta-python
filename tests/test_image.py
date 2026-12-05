@@ -1013,7 +1013,7 @@ def test_set_center_reports_a_center_the_frontend_refuses(image, call_action):
 
 @pytest.mark.parametrize("x", [float("nan"), float("inf")])
 def test_set_center_refuses_a_center_which_is_not_finite(image, call_action, x):
-    with pytest.raises(CartaValidationFailed, match="not a finite position"):
+    with pytest.raises(CartaValidationFailed, match="is not a finite number"):
         image.set_center(x, 2)
     call_action.assert_not_called()
 
@@ -1105,7 +1105,7 @@ def test_set_offset_coordinates_world_center(image, session_get_value, property_
         (True, offset_state(isUVImage=True), None, "not available for PV"),
         (False, offset_state(isOffsetCoord=True), (1, 2), "only be given when offset coordinates are enabled"),
         (True, offset_state(), (1, "2deg"), "Cannot mix"),
-        (True, offset_state(), (float("nan"), 2), "not a finite position"),
+        (True, offset_state(), (float("nan"), 2), "is not a finite number"),
         (True, offset_state(), (None, 5), "needs both x and y"),
         (True, offset_state(), (None, "10deg"), "needs both x and y"),
     ],
