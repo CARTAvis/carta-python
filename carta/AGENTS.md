@@ -82,7 +82,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | One pixel value | `image.pixel_value(x, y)` (slow: use astropy for many pixels) |
 | Fit Gaussians to sources | `fit = image.fit_gaussians(2)` or `region.fit_gaussians([Gaussian(center, amplitude, fwhm, pa)])`; `fit[0].center_world`, `fit[0].fwhm_arcsec`, `fit[0].integrated_flux`, `fit[0].errors` |
 | Identify spectral lines | `cube.search_lines(intensity_limit=-5)` (the range of the channels) or `session.search_lines(("230.5 GHz", "230.6 GHz"))`; each line is a dict with `species`, `restFrequency` (MHz), `resolvedQNs` and more |
-| Channel map | `session.channel_map.set_grid(columns=4, rows=3)`, `set_start_channel(...)`, `enable()` |
+| Channel map | `session.channel_map.enable()`, then `set_grid(columns=4, rows=3)` and `set_start_channel(...)` (enabling first keeps the start channel) |
 | Several images side by side | `session.set_viewer_mode(PanelMode.MULTIPLE)`, `session.set_viewer_grid(1, 2)` |
 | Match images on the sky | `first.make_spatial_reference()`, `other.set_spatial_matching(True)` |
 | RGB image | `blending = session.create_color_blending([r, g, b])`, `blending.set_colormap_set(ColormapSet.RGB)` |

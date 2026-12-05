@@ -362,9 +362,8 @@ class DerivedImages:
         open_ids = set(self.session.get_value("frames", return_path="frameInfo.fileId"))
         return [_image(self.session, file_id) for file_id in file_ids if file_id in open_ids]
 
-    @property
     def images(self) -> list[Image]:
-        """The images of this kind made from this image that are still open.
+        """Return the images of this kind made from this image that are still open.
 
         Returns
         -------
@@ -375,7 +374,7 @@ class DerivedImages:
 
     def close_all(self) -> None:
         """Close the images of this kind made from this image."""
-        for image in self.images:
+        for image in self.images():
             image.close()
 
 
@@ -533,7 +532,7 @@ class MomentImages(DerivedImages):
         CartaJobTimeout
             If the job is still running after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         CartaBadResponse
-            If the frontend does not say which moment each new image shows, or returns new images that cannot be read. The new images are open all the same, and :obj:`carta.generation.MomentImages.images` lists them.
+            If the frontend does not say which moment each new image shows, or returns new images that cannot be read. The new images are open all the same, and :meth:`carta.generation.MomentImages.images` lists them.
         """
         # Ask for each moment once. The images are returned by moment, so a second image of the same moment would be lost.
         settings = {"moments": list(dict.fromkeys(Moment(m) for m in moments)), "mask": mask, "keep": bool(keep)}
@@ -719,7 +718,7 @@ class PvImages(DerivedImages):
         CartaJobTimeout
             If the job is still running after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         CartaBadResponse
-            If the frontend returns a new image that cannot be read. The image is open all the same, and :obj:`carta.generation.PvImages.images` lists it.
+            If the frontend returns a new image that cannot be read. The image is open all the same, and :meth:`carta.generation.PvImages.images` lists it.
         """
         self._check_region(line_region, LINE_REGION_TYPES, "A PV image is made along a line or polyline region")
         # Leave out the settings that are not given, so that the frontend uses the same defaults as the GUI.

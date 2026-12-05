@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator, Set
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -17,7 +17,7 @@ from .validation import PhysicalQuantity
 if TYPE_CHECKING:
     from .constants import Polarization
     from .image import Image
-    from .units import PhysicalValue
+    from ._typing import PhysicalValue
 
 SOLVERS = ("Cholesky", "QR", "SVD")
 """The solvers which a fit can use, as the Image Fitting dialog names them."""
@@ -40,12 +40,17 @@ def _number(value: Any) -> bool:
     return _is_number(value) and _is_finite(value)
 
 
-def _pair(value: Any) -> bool:
+def _pair(value: Any) -> tuple[Any, Any] | None:
+    """The value as a tuple of two finite numbers, or ``None`` if it is not one. Sets are refused as unordered."""
+    if isinstance(value, (str, bytes, Set)) or not isinstance(value, Iterable):
+        return None
     try:
-        x, y = value
-    except (TypeError, ValueError):
-        return False
-    return _number(x) and _number(y)
+        pair = tuple(value)
+    except TypeError:
+        return None
+    if len(pair) != 2 or not all(_number(v) for v in pair):
+        return None
+    return pair[0], pair[1]
 
 
 @dataclass(frozen=True)
@@ -75,11 +80,12 @@ class Gaussian:
     def _settings(self, index: int) -> dict[str, Any]:
         """The component as the scripting store of the frontend reads it."""
         problems = []
-        if not _pair(self.center):
+        center, fwhm = _pair(self.center), _pair(self.fwhm)
+        if center is None:
             problems.append("the center must be a pair of numbers")
         if not _number(self.amplitude):
             problems.append("the amplitude must be a number")
-        if not _pair(self.fwhm) or min(self.fwhm) <= 0:
+        if fwhm is None or min(fwhm) <= 0:
             problems.append("the FWHM must be a pair of positive numbers")
         pa = None
         if _is_number(self.pa) and not _is_finite(self.pa):
@@ -103,9 +109,9 @@ class Gaussian:
                     problems.append(
                         f"{name!r} is not a parameter: use {', '.join(repr(p) for p in ('center', 'fwhm') + PARAMETERS)}"
                     )
-        if problems:
+        if problems or center is None or fwhm is None:
             raise CartaValidationFailed(f"Gaussian {index} is not valid: {'; '.join(problems)}.")
-        (x, y), (major, minor) = self.center, self.fwhm
+        (x, y), (major, minor) = center, fwhm
         return {
             "center": {"x": float(x), "y": float(y)},
             "amplitude": float(self.amplitude),
@@ -115,8 +121,12 @@ class Gaussian:
         }
 
 
+def _xy(value: Any) -> tuple[Any, Any]:
+    return value["x"], value["y"]
+
+
 def _point(value: Any) -> tuple[Any, Any] | None:
-    return None if value is None else (value["x"], value["y"])
+    return None if value is None else _xy(value)
 
 
 @dataclass(frozen=True)
@@ -125,11 +135,11 @@ class GaussianErrors:
 
     Attributes
     ----------
-    center : pair of floats or None
+    center : pair of floats
         The error of the center, in pixels.
     amplitude : float or None
         The error of the amplitude.
-    fwhm : pair of floats or None
+    fwhm : pair of floats
         The error of the FWHM along the position angle and across it, in pixels.
     fwhm_arcsec : pair of floats or None
         The error of the FWHM in arcsec, or ``None`` if the image has no celestial coordinates. It is converted like :obj:`carta.fitting.FittedGaussian.fwhm_arcsec`, so it is exact only for square pixels.
@@ -164,13 +174,13 @@ class FittedGaussian:
 
     Attributes
     ----------
-    center : pair of floats or None
+    center : pair of floats
         The center, as ``(x, y)`` pixel coordinates.
     center_world : pair of strings or None
         The center in world coordinates, formatted as the WCS overlay shows them, or ``None`` if the image has no celestial coordinates.
     amplitude : float or None
         The amplitude, in the unit of the image (:obj:`carta.fitting.ImageFit.unit`).
-    fwhm : pair of floats or None
+    fwhm : pair of floats
         The FWHM along the position angle and across it, in pixels.
     fwhm_arcsec : pair of floats or None
         The FWHM in arcsec, or ``None`` if the image has no celestial coordinates. Like the Image Fitting dialog, CARTA multiplies the first value by the pixel size along x and the second by the pixel size along y, although they run along the position angle and across it, so the values are exact only for square pixels.
@@ -208,17 +218,17 @@ class FittedGaussian:
 def _component(component: Any, flux: Any) -> FittedGaussian:
     values, errors = component["values"], component["errors"]
     return FittedGaussian(
-        center=_point(values["center"]),
+        center=_xy(values["center"]),
         center_world=_point(values["centerWorld"]),
         amplitude=values["amplitude"],
-        fwhm=_point(values["fwhm"]),
+        fwhm=_xy(values["fwhm"]),
         fwhm_arcsec=_point(values["fwhmArcsec"]),
         pa=values["pa"],
         integrated_flux=None if flux is None else flux["value"],
         errors=GaussianErrors(
-            center=_point(errors["center"]),
+            center=_xy(errors["center"]),
             amplitude=errors["amplitude"],
-            fwhm=_point(errors["fwhm"]),
+            fwhm=_xy(errors["fwhm"]),
             fwhm_arcsec=_point(errors["fwhmArcsec"]),
             pa=errors["pa"],
             integrated_flux=None if flux is None else flux["error"],

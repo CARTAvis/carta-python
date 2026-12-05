@@ -256,7 +256,7 @@ def test_new_session_with_backend_passes_version_options(mocker, browser_module,
     protocol_class.assert_called_once_with("http://localhost:3000", backend.token, debug_no_auth=False)
     session._validate_session.assert_called_once_with(timeout=4, version_mismatch_action=VersionMismatchAction.WARN)
     session._attach_resources.assert_called_once_with(browser=browser, backend=backend)
-    session._hide_alerts_in_headless_browser.assert_called_once_with()
+    session._hide_alerts_in_headless_browser.assert_called_once_with(browser)
 
 
 @pytest.mark.parametrize("stop_error", [None, RuntimeError("stop failed")])
