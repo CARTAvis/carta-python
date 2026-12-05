@@ -153,6 +153,8 @@ def test_fit_needs_region_of_same_session(image, session_call_action):
         (([(1, 2)],), {}),
         ((), {"solver": "LU"}),
         ((), {"offset": "x"}),
+        ((), {"offset": float("nan")}),
+        ((), {"offset": float("inf")}),
         ((), {"timeout": 0}),
     ],
 )
@@ -169,7 +171,10 @@ def test_fit_invalid_parameters(image, session_call_action, args, kwargs):
         (Gaussian((1, float("nan")), 1, (1, 1)), "the center must be a pair of numbers"),
         (Gaussian((1, 1), "1", (1, 1)), "the amplitude must be a number"),
         (Gaussian((1, 1), 1, (1, 0)), "the FWHM must be a pair of positive numbers"),
+        (Gaussian((1, 1), True, (1, 1)), "the amplitude must be a number"),
         (Gaussian((1, 1), 1, (1, 1), "north"), "the P.A. must be"),
+        (Gaussian((1, 1), 1, (1, 1), float("nan")), "the P.A. must be finite"),
+        (Gaussian((1, 1), 1, (1, 1), float("inf")), "the P.A. must be finite"),
         (Gaussian((1, 1), 1, (1, 1), fixed="center"), "the fixed parameters must be a collection"),
         (Gaussian((1, 1), 1, (1, 1), fixed={"size"}), "'size' is not a parameter"),
     ],
@@ -179,6 +184,19 @@ def test_fit_invalid_gaussian(image, session_call_action, gaussian, message):
         image.fit_gaussians([Gaussian((1, 1), 1, (1, 1)), gaussian])
     assert message in str(e.value)
     session_call_action.assert_not_called()
+
+
+def test_fit_gaussian_with_numpy_numbers(image, session_call_action):
+    np = pytest.importorskip("numpy")
+    session_call_action.return_value = {"id": 7, "status": "running"}
+    gaussian = Gaussian((np.int64(10), np.float32(20.5)), np.float32(2), (np.int32(4), np.float64(3)), np.float32(30))
+    image.fit_gaussians([gaussian], wait=False)
+    sent = session_call_action.call_args.args[3]["components"][0]
+    assert sent["center"] == {"x": 10.0, "y": 20.5} and sent["amplitude"] == 2.0
+    assert sent["fwhm"] == {"x": 4.0, "y": 3.0} and sent["pa"] == 30.0
+    assert all(
+        type(v) is float for v in (*sent["center"].values(), sent["amplitude"], *sent["fwhm"].values(), sent["pa"])
+    )
 
 
 def test_fit_with_every_parameter_fixed(image, session_call_action):
@@ -215,6 +233,20 @@ def test_fit_result_values_and_errors():
     assert fit.log.startswith("Gaussian fitting")
 
 
+@pytest.mark.parametrize("stokes", ["I", "Stokes I"])
+def test_fit_result_polarization_name_or_label(stokes):
+    fit = ImageFit._from_frontend(dict(FIT_RESULT, stokes=stokes), lambda file_id: file_id)
+    assert fit.polarization == Pol.I
+
+
+@pytest.mark.parametrize(
+    "stokes, polarization", [("Stokes V", Pol.V), ("XX", Pol.XX), ("Ptotal", Pol.PTOTAL), (None, None)]
+)
+def test_fit_result_other_polarizations(stokes, polarization):
+    fit = ImageFit._from_frontend(dict(FIT_RESULT, stokes=stokes), lambda file_id: file_id)
+    assert fit.polarization is polarization
+
+
 def test_fit_result_without_wcs_or_flux():
     result = dict(FIT_RESULT, components=[component(10.0, world=False)], integratedFlux=[], modelImage=None)
     fit = ImageFit._from_frontend(result, lambda file_id: file_id)
@@ -240,6 +272,7 @@ def test_fit_result_to_dict(image):
         dict(FIT_RESULT, components=None),
         dict(FIT_RESULT, integratedFlux=[{"value": 1, "error": 0, "unit": "Jy"}]),
         dict(FIT_RESULT, offset=None),
+        dict(FIT_RESULT, stokes="Stokes X"),
     ],
 )
 def test_fit_result_that_cannot_be_read(result):

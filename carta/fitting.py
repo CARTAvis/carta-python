@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass, field
+from numbers import Real
 from typing import TYPE_CHECKING, Any
 
 from .results import _polarization, _read
@@ -28,13 +30,15 @@ PARAMETERS = ("center_x", "center_y", "amplitude", "fwhm_x", "fwhm_y", "pa")
 _GROUPS = {"center": ("center_x", "center_y"), "fwhm": ("fwhm_x", "fwhm_y")}
 
 
+def _fit_polarization(name: str | None) -> Polarization | None:
+    # The fit job may send the label of the GUI, such as "Stokes I", instead of the name.
+    if name in ("Stokes I", "Stokes Q", "Stokes U", "Stokes V"):
+        name = name.removeprefix("Stokes ")
+    return _polarization(name)
+
+
 def _number(value: Any) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and value == value
-        and abs(value) != float("inf")
-    )
+    return isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _pair(value: Any) -> bool:
@@ -78,10 +82,13 @@ class Gaussian:
             problems.append("the amplitude must be a number")
         if not _pair(self.fwhm) or min(self.fwhm) <= 0:
             problems.append("the FWHM must be a pair of positive numbers")
+        pa = None
         try:
-            PhysicalQuantity(ANGLE).validate(self.pa, None)
+            pa = ANGLE.value_in_unit(float(self.pa) if _number(self.pa) else self.pa)
         except (TypeError, ValueError):
             problems.append(f"the P.A. must be {PhysicalQuantity(ANGLE).description}")
+        if pa is not None and not math.isfinite(pa):
+            problems.append("the P.A. must be finite")
         if isinstance(self.fixed, str) or not isinstance(self.fixed, Collection):
             problems.append("the fixed parameters must be a collection of names, such as {'center'}")
             fixed = set()
@@ -100,10 +107,10 @@ class Gaussian:
             raise CartaValidationFailed(f"Gaussian {index} is not valid: {'; '.join(problems)}.")
         (x, y), (major, minor) = self.center, self.fwhm
         return {
-            "center": {"x": x, "y": y},
-            "amplitude": self.amplitude,
-            "fwhm": {"x": major, "y": minor},
-            "pa": ANGLE.value_in_unit(self.pa),
+            "center": {"x": float(x), "y": float(y)},
+            "amplitude": float(self.amplitude),
+            "fwhm": {"x": float(major), "y": float(minor)},
+            "pa": pa,
             "fixed": [p in fixed for p in PARAMETERS],
         }
 
@@ -125,7 +132,7 @@ class GaussianErrors:
     fwhm : pair of floats or None
         The error of the FWHM along the position angle and across it, in pixels.
     fwhm_arcsec : pair of floats or None
-        The error of the FWHM in arcsec, or ``None`` if the image has no celestial coordinates.
+        The error of the FWHM in arcsec, or ``None`` if the image has no celestial coordinates. It is converted like :obj:`carta.fitting.FittedGaussian.fwhm_arcsec`, so it is exact only for square pixels.
     pa : float or None
         The error of the position angle, in degrees.
     integrated_flux : float or None
@@ -166,7 +173,7 @@ class FittedGaussian:
     fwhm : pair of floats or None
         The FWHM along the position angle and across it, in pixels.
     fwhm_arcsec : pair of floats or None
-        The FWHM in arcsec, or ``None`` if the image has no celestial coordinates.
+        The FWHM in arcsec, or ``None`` if the image has no celestial coordinates. Like the Image Fitting dialog, CARTA multiplies the first value by the pixel size along x and the second by the pixel size along y, although they run along the position angle and across it, so the values are exact only for square pixels.
     pa : float or None
         The position angle, in degrees, counter-clockwise from the y axis of the image.
     integrated_flux : float or None
@@ -278,7 +285,7 @@ class ImageFit:
                 image_id=result["fileId"],
                 region_id=None if result["regionId"] == -1 else result["regionId"],
                 channel=result["channel"],
-                polarization=_polarization(result["stokes"]),
+                polarization=_fit_polarization(result["stokes"]),
                 components=[_component(c, fluxes[i] if fluxes else None) for i, c in enumerate(components)],
                 offset=result["offset"]["value"],
                 offset_error=result["offset"]["error"],

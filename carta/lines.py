@@ -181,11 +181,15 @@ def _search(
         raise CartaValidationFailed(
             f"The frequency range is {(high - low) / 1e9:g} GHz wide; one search covers at most {MAX_RANGE / 1e9:g} GHz."
         )
+    if intensity_limit is not None and not math.isfinite(intensity_limit):
+        raise CartaValidationFailed(f"The intensity limit must be finite, not {intensity_limit}.")
+    if isinstance(max_rows, bool):
+        raise CartaValidationFailed(f"The largest number of rows must be a number, not {max_rows}.")
     settings: dict[str, Any] = {"frequencyMin": low / 1e6, "frequencyMax": high / 1e6}
     if intensity_limit is not None:
-        settings["intensityLimit"] = intensity_limit
+        settings["intensityLimit"] = float(intensity_limit)
     if max_rows is not None:
-        settings["maxRows"] = max_rows
+        settings["maxRows"] = int(max_rows)
     state = session.call_action("scripting.startLineSearch", settings, response_expected=True)
     job = ScriptingJob(
         session,

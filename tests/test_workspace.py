@@ -1,6 +1,7 @@
 import base64
 import datetime
 import json
+import warnings
 
 import pytest
 
@@ -111,6 +112,17 @@ def test_export_workspace_warns_about_left_out_items(session, call_action):
     assert call_action.call_args.args == ("scripting.exportWorkspace", {"thumbnail": False})
 
 
+def test_export_workspace_writes_the_file_before_it_warns(session, call_action, tmp_path):
+    workspace = {"workspaceVersion": 1, "files": []}
+    call_action.return_value = {"workspace": workspace, "issues": [ISSUE]}
+    path = tmp_path / "figure.json"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(UserWarning, match="leaves out some items"):
+            session.export_workspace(path)
+    assert json.loads(path.read_text()) == workspace
+
+
 def test_export_workspace_checks_the_directory_first(session, call_action, tmp_path):
     with pytest.raises(CartaValidationFailed, match="does not exist"):
         session.export_workspace(tmp_path / "missing" / "figure.json")
@@ -158,6 +170,23 @@ def test_import_workspace(session, call_action, tmp_path, from_file):
     call_action.return_value = {"id": 9, "status": "running"}
     session.import_workspace(path if from_file else workspace, wait=False)
     assert call_action.call_args.args == ("scripting.startImportWorkspace", workspace, {})
+
+
+def test_import_workspace_from_a_missing_file(session, call_action, tmp_path):
+    with pytest.raises(FileNotFoundError):
+        session.import_workspace(tmp_path / "missing.json")
+    call_action.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "text, message", [("{not json", "is not a JSON file"), ("", "is not a JSON file"), ("[1, 2]", "not a JSON object")]
+)
+def test_import_workspace_from_a_file_which_is_not_a_workspace(session, call_action, tmp_path, text, message):
+    path = tmp_path / "figure.json"
+    path.write_text(text)
+    with pytest.raises(CartaValidationFailed, match=message):
+        session.import_workspace(path)
+    call_action.assert_not_called()
 
 
 def test_import_workspace_invalid(session, call_action):
@@ -217,6 +246,16 @@ def test_screenshot_strict(session, call_action, tmp_path):
     with pytest.raises(CartaTimeout):
         session.screenshot(tmp_path / "view.png", strict=True)
     assert not (tmp_path / "view.png").exists()
+
+
+def test_screenshot_writes_the_file_before_it_warns(session, call_action, tmp_path):
+    call_action.return_value = shot(["tiles"])
+    path = tmp_path / "view.png"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(UserWarning, match="still waiting for: tiles"):
+            session.screenshot(path)
+    assert path.read_bytes() == PNG
 
 
 @pytest.mark.parametrize("kwargs", [{"format": "gif"}, {"quality": 2}, {"max_width": -1}, {"whole_window": "yes"}])
