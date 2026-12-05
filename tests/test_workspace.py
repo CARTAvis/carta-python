@@ -1,6 +1,7 @@
 import base64
 import datetime
 import json
+import warnings
 
 import pytest
 
@@ -111,6 +112,17 @@ def test_export_workspace_warns_about_left_out_items(session, call_action):
     assert call_action.call_args.args == ("scripting.exportWorkspace", {"thumbnail": False})
 
 
+def test_export_workspace_writes_the_file_before_it_warns(session, call_action, tmp_path):
+    workspace = {"workspaceVersion": 1, "files": []}
+    call_action.return_value = {"workspace": workspace, "issues": [ISSUE]}
+    path = tmp_path / "figure.json"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(UserWarning, match="leaves out some items"):
+            session.export_workspace(path)
+    assert json.loads(path.read_text()) == workspace
+
+
 def test_export_workspace_checks_the_directory_first(session, call_action, tmp_path):
     with pytest.raises(CartaValidationFailed, match="does not exist"):
         session.export_workspace(tmp_path / "missing" / "figure.json")
@@ -217,6 +229,16 @@ def test_screenshot_strict(session, call_action, tmp_path):
     with pytest.raises(CartaTimeout):
         session.screenshot(tmp_path / "view.png", strict=True)
     assert not (tmp_path / "view.png").exists()
+
+
+def test_screenshot_writes_the_file_before_it_warns(session, call_action, tmp_path):
+    call_action.return_value = shot(["tiles"])
+    path = tmp_path / "view.png"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(UserWarning, match="still waiting for: tiles"):
+            session.screenshot(path)
+    assert path.read_bytes() == PNG
 
 
 @pytest.mark.parametrize("kwargs", [{"format": "gif"}, {"quality": 2}, {"max_width": -1}, {"whole_window": "yes"}])

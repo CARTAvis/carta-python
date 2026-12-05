@@ -1861,12 +1861,12 @@ class Session:
             workspace, issues = result["workspace"], _issues(result["issues"])
         except (KeyError, TypeError) as e:
             raise CartaBadResponse(f"The frontend returned a workspace which cannot be read: {result!r}.") from e
-        if issues:
-            items = "; ".join(str(issue) for issue in issues)
-            warnings.warn(f"The workspace leaves out some items: {items}", stacklevel=3)
         if path is not None:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(workspace, f, indent=2)
+        if issues:
+            items = "; ".join(str(issue) for issue in issues)
+            warnings.warn(f"The workspace leaves out some items: {items}", stacklevel=3)
         return workspace
 
     @validate(String(_WORKSPACE_NAME))
@@ -2201,12 +2201,15 @@ class Session:
             data = base64.b64decode(data_url.split(",", 1)[1])
         except (KeyError, TypeError, AttributeError, IndexError, ValueError) as e:
             raise CartaBadResponse("The frontend returned a screenshot which cannot be read.") from e
-        if pending:
-            # This method, its validate decorator and the caller.
-            self._report_not_drawn(pending, strict, stacklevel=3)
+        # Raise before the file is written, but warn after it, so that a warning which is turned into an error does not lose the image.
+        # The stack level counts this method, its validate decorator and the caller.
+        if pending and strict:
+            self._report_not_drawn(pending, True, stacklevel=3)
         if path is not None:
             with open(path, "wb") as f:
                 f.write(data)
+        if pending and not strict:
+            self._report_not_drawn(pending, False, stacklevel=3)
         return data
 
     @validate(NoneOr(Color()))
