@@ -1,4 +1,5 @@
 import astropy.units as u
+import numpy as np
 import pytest
 from astropy.coordinates import FK5, Angle, SkyCoord
 from astropy.time import Time
@@ -317,6 +318,11 @@ def test_set_center_valid_pixels(image, property_, call_action, x, y):
     call_action.assert_called_with("setCenter", x, y)
 
 
+def test_set_center_with_numpy_pixels(image, property_, call_action):
+    image.set_center(np.int64(3), np.float32(4.5))
+    call_action.assert_called_with("setCenter", np.int64(3), np.float32(4.5))
+
+
 def converted_center(action, *args, **kwargs):
     """A frontend which converts every world point to the image position (5, 6)."""
     return [{"x": 5, "y": 6}] if action == "getImagePosFromWCS" else None
@@ -456,6 +462,16 @@ def test_zoom_to_size_invalid(image, property_, axis, val, wcs, error_contains):
     with pytest.raises(CartaValidationFailed) as e:
         image.zoom_to_size(val, axis)
     assert error_contains in str(e.value)
+
+
+def test_zoom_to_size_with_a_numpy_pixel_size(image, property_, call_action):
+    image.zoom_to_size(np.float32(123), SA.X)
+    call_action.assert_called_with("zoomToSizeX", 123.0)
+
+
+def test_set_zoom_level_with_a_numpy_number(image, call_action):
+    image.set_zoom_level(np.float32(2))
+    call_action.assert_called_once_with("setZoom", np.float32(2), True)
 
 
 def test_navigation_image_is_self(image):

@@ -1,8 +1,11 @@
+import json
 import warnings
 
+import numpy as np
 import pytest
 
 from carta.util import (
+    CartaEncoder,
     CartaScriptingException,
     CartaValidationFailed,
     Point as Pt,
@@ -93,6 +96,11 @@ def test_point_is_angular_size_checks_quantity_units():
     u = pytest.importorskip("astropy.units")
     assert Pt.is_angular_size(2 * u.arcsec, 3 * u.deg)
     assert not Pt.is_angular_size(2 * u.Jy, 3 * u.m)
+
+
+def test_encoder_writes_numpy_scalars_as_plain_numbers():
+    values = [np.int64(3), np.int32(-2), np.float32(1.5), np.float64(2.25), np.array([1, 2])]
+    assert json.dumps(values, cls=CartaEncoder) == "[3, -2, 1.5, 2.25, [1, 2]]"
 
 
 def test_point_json():

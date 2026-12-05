@@ -9,6 +9,7 @@ Alternatively, the user can create a new session which runs in a headless browse
 from __future__ import annotations
 
 import base64
+import numbers
 import os
 import posixpath
 import sys
@@ -580,7 +581,7 @@ class Session:
 
     @default_timeout.setter
     def default_timeout(self, value: float) -> None:
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
+        if isinstance(value, bool) or not isinstance(value, numbers.Real) or not value > 0:
             raise CartaValidationFailed(f"default_timeout must be a positive number of seconds, not {value!r}.")
         self._default_timeout = value
 

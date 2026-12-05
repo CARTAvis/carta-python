@@ -5,6 +5,7 @@ Region and annotation objects should not be instantiated directly, and should on
 
 from __future__ import annotations
 
+import numbers
 import builtins
 from collections.abc import Collection, Mapping
 from typing import Any, Literal, TYPE_CHECKING, overload
@@ -76,7 +77,7 @@ def _is_number_pair(point):
         x, y = point
     except (TypeError, ValueError):
         return False
-    return all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x, y))
+    return all(isinstance(v, numbers.Real) and not isinstance(v, bool) for v in (x, y))
 
 
 class RegionSet(BasePathMixin):
@@ -1399,7 +1400,7 @@ class HasEndpointsMixin:
         length : {0}
             The new length, in pixels or angular size units.
         """
-        if not isinstance(length, (int, float)):
+        if not isinstance(length, numbers.Real):
             length = self.length * angular_size_arcsec(length) / AngularSize.from_string(self.wcs_length).arcsec
 
         rad = math.radians(self.rotation)
@@ -2243,7 +2244,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
         CartaValidationFailed
             If the length is in angular size units, but no spatial axis is provided.
         """
-        if not isinstance(length, (int, float)):
+        if not isinstance(length, numbers.Real):
             if spatial_axis is None:
                 raise CartaValidationFailed(
                     "Please specify a spatial axis to convert length from angular size units, or use pixels instead."

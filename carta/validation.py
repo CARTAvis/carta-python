@@ -1,5 +1,6 @@
 """This module provides a collection of descriptors of the permitted types and values of parameters passed to :obj:`carta.session.Session` and :obj:`carta.image.Image` methods. They are associated with methods through a decorator which performs the validation at runtime and also injects parameter descriptions into the methods' docstrings."""
 
+import numbers
 import difflib
 import re
 import functools
@@ -250,11 +251,11 @@ class Number(Parameter):
     def validate(self, value, parent):
         """Check if the value is a number and falls within any bounds that were provided.
 
-        We check the type by attempting to convert the value to ``float``. We do this instead of comparing types directly to support compatible numeric types from e.g. the numpy library without having to anticipate and check for them explicitly and without introducing import dependencies.
+        Any real number is accepted, including numpy integer and floating point scalars such as ``numpy.int64`` and ``numpy.float32``. They are sent to the frontend as plain integers and floats by :obj:`carta.util.CartaEncoder`.
 
         See :obj:`carta.validation.Parameter.validate` for general information about this method.
         """
-        if not isinstance(value, (int, float)):
+        if not isinstance(value, numbers.Real):
             raise TypeError(f"{value} has type {type(value)} but a number was expected.")
 
         if self.min is not None:

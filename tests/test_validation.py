@@ -1,4 +1,5 @@
 import astropy.units as u
+import numpy as np
 import pytest
 from astropy.coordinates import Angle, SkyCoord
 
@@ -187,6 +188,21 @@ def test_point_invalid(clazz, val, error_contains):
     with pytest.raises(ValueError) as e:
         clazz().validate(val, None)
     assert error_contains in str(e.value)
+
+
+@pytest.mark.parametrize("value", [np.int64(4), np.int32(4), np.float32(4.0), np.float64(4.0)])
+def test_number_accepts_numpy_scalars(value):
+    Number(0, 10, step=2).validate(value, None)
+    with pytest.raises(ValueError, match="greater than upper bound"):
+        Number(0, 3).validate(value, None)
+    with pytest.raises(ValueError, match="not an increment"):
+        Number(step=3).validate(value, None)
+
+
+@pytest.mark.parametrize("value", ["4", np.array([4]), None])
+def test_number_refuses_values_which_are_not_numbers(value):
+    with pytest.raises(TypeError, match="but a number was expected"):
+        Number().validate(value, None)
 
 
 class KeywordOnlyExample:

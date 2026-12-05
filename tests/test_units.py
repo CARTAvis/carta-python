@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 
 from carta.units import (
@@ -545,3 +546,10 @@ def test_velocity_accepts_astropy_strings():
 
     assert VELOCITY.value_in_unit(str(5 * u.km / u.s)) == 5
     assert VELOCITY.value_in_unit(str(2500 * u.m / u.s)) == 2.5
+
+
+@pytest.mark.parametrize("value", [np.int64(5), np.float32(5)])
+def test_value_in_unit_of_a_numpy_number(value):
+    from carta.units import VELOCITY
+
+    assert VELOCITY.value_in_unit(value) == 5

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import numbers
 import re
 import math
 from decimal import Decimal
@@ -693,7 +694,7 @@ class QuantityKind:
         """
         if isinstance(value, bool):
             raise ValueError(f"{value!r} is not {self.description}.")
-        if isinstance(value, (int, float)):
+        if isinstance(value, numbers.Real):
             # Zero is the same in every unit, so it is accepted in strict mode too.
             if _strict_units and value != 0:
                 raise ValueError(

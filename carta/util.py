@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numbers
 import enum
 import logging
 import json
@@ -295,7 +296,7 @@ Macro.UNDEFINED.__doc__ = (
 
 
 class CartaEncoder(json.JSONEncoder):
-    """A custom encoder to JSON which correctly serialises custom objects with a ``json`` method, and numpy arrays."""
+    """A custom encoder to JSON which correctly serialises custom objects with a ``json`` method, numpy arrays and numpy scalars."""
 
     def default(self, obj):
         """This method is overridden from the parent class and performs the substitution."""
@@ -304,6 +305,11 @@ class CartaEncoder(json.JSONEncoder):
         if type(obj).__module__ == "numpy" and type(obj).__name__ == "ndarray":
             # The condition is a workaround to avoid importing numpy
             return obj.tolist()
+        # Numbers which json cannot encode, such as numpy.int64 and numpy.float32.
+        if isinstance(obj, numbers.Integral):
+            return int(obj)
+        if isinstance(obj, numbers.Real):
+            return float(obj)
         return json.JSONEncoder.default(self, obj)
 
 
@@ -527,7 +533,7 @@ class Point:
         boolean
             Whether both values are numeric and should be interpreted as pixels.
         """
-        return isinstance(x, (int, float)) and isinstance(y, (int, float))
+        return all(isinstance(v, numbers.Real) and not isinstance(v, bool) for v in (x, y))
 
     @classmethod
     def is_wcs_coordinate(cls, x, y):

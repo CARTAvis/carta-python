@@ -7,6 +7,7 @@ can share a common protocol without one having to import the other.
 
 from __future__ import annotations
 
+import numbers
 import functools
 import math
 from typing import TYPE_CHECKING
@@ -48,8 +49,8 @@ def _image_point(get_image, x, y, method, name):
     else:
         if x is None or y is None:
             raise CartaValidationFailed(f"{method} needs both x and y, unless x is a SkyCoord.")
-        x_is_pixel = isinstance(x, (int, float))
-        y_is_pixel = isinstance(y, (int, float))
+        x_is_pixel = isinstance(x, numbers.Real) and not isinstance(x, bool)
+        y_is_pixel = isinstance(y, numbers.Real) and not isinstance(y, bool)
         if x_is_pixel != y_is_pixel:
             raise CartaValidationFailed("Cannot mix image and world coordinates.")
         point = (x, y)
@@ -245,7 +246,7 @@ class View(ABC):
             If the frontend could not zoom to the size.
         """
         image = self._require_navigation_image()
-        if isinstance(size, (int, float)):
+        if isinstance(size, numbers.Real):
             accepted = image.call_action(f"zoomToSize{axis.upper()}", size)
             _check_accepted(
                 accepted, image, f"zoomToSize{axis.upper()}", (size,), "The frontend could not zoom to this size."
