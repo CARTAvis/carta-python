@@ -2061,6 +2061,14 @@ def test_alerts_that_cannot_be_read(session, call_action, result):
         session.alerts()
 
 
+def test_alerts_with_a_time_out_of_range(session, call_action, mocker):
+    # On Windows, fromtimestamp raises OSError for a time out of its range.
+    mocker.patch("carta.alerts.datetime").datetime.fromtimestamp.side_effect = OSError("out of range")
+    call_action.return_value = {"lastId": 4, "notices": [NOTICE]}
+    with pytest.raises(CartaBadResponse, match="cannot be read"):
+        session.alerts()
+
+
 def test_alerts_invalid_after_id(session, call_action):
     with pytest.raises(CartaValidationFailed):
         session.alerts(after_id=-1)
