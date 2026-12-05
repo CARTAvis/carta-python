@@ -1631,6 +1631,8 @@ class Image(View, BasePathMixin):
 
         Use a region without emission to measure the noise, for example to draw contours at 3, 5 and 10 times the rms. The rms of the whole image includes the emission.
 
+        The statistics are computed from the pixels which are not NaN. :obj:`carta.constants.Statistic.NAN_COUNT` is ``None`` for a region, because the backend does not compute it there.
+
         Parameters
         ----------
         region : {0}
@@ -2021,7 +2023,7 @@ class Image(View, BasePathMixin):
             y=y,
             channel=stats.channel,
             polarization=stats.polarization,
-            value=stats[Statistic.MEAN],
+            value=stats[Statistic.MEAN] if num_pixels == 1 else None,
             unit=stats.units.get(Statistic.MEAN, ""),
         )
 

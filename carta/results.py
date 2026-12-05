@@ -461,6 +461,8 @@ class SpatialProfile:
 class Histogram:
     """The histogram of the pixel values of a region, or of the whole image, in one channel.
 
+    NaN pixels are not counted. If the region has no pixels which are not NaN, or all its pixels have the same value and no range is given, the backend returns one bin whose width and center are 0, so all the bin edges are 0.
+
     Attributes
     ----------
     image_id : integer
