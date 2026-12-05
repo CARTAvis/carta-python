@@ -193,3 +193,9 @@ def test_save_result_which_cannot_be_read(image, call_action, pwd, no_sleep):
     call_action.side_effect = [{"id": 5, "status": "running"}, done(None)]
     with pytest.raises(CartaBadResponse, match="saved file"):
         image.save("a.fits")
+
+
+def test_save_cursor_region(image, call_action, pwd):
+    with pytest.raises(CartaValidationFailed, match="cursor"):
+        image.save("a.fits", region=Region(image.regions, 0))
+    call_action.assert_not_called()

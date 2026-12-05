@@ -1735,7 +1735,7 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the path has no file name, the region belongs to another session, or the channels or polarizations are not a range which the backend can save.
+            If the path has no file name, the region is the cursor or belongs to another session, or the channels or polarizations are not a range which the backend can save.
         CartaActionFailed
             If the save cannot start. The message starts with a code: ``read_only`` if the backend does not write files, ``unsupported_image`` for an image with a non-linear spectral axis, ``unsupported_region`` or ``invalid_settings``.
         CartaJobFailed
@@ -1751,6 +1751,11 @@ class Image(View, BasePathMixin):
         if file_type is not None:
             settings["fileType"] = FileType(file_type).name
         if region is not None:
+            if region.region_id == 0:
+                # The frontend reads region ID 0 as no region and would save the whole image.
+                raise CartaValidationFailed(
+                    "The cursor region cannot be saved; use a rectangle, ellipse or polygon region."
+                )
             settings["regionId"] = self._region_id(region)
         if channels is not None:
             settings["channels"] = self._save_channels(channels)
