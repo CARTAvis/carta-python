@@ -9,7 +9,7 @@ from carta.jobs import ScriptingJob
 from carta.region import Region
 from carta.results import Histogram, PixelValue, RegionStatistics, SpatialProfile, SpectralProfile, _astropy_unit
 from carta.session import Session
-from carta.util import CartaBadResponse, CartaJobFailed, CartaValidationFailed
+from carta.util import CartaActionFailed, CartaBadResponse, CartaJobFailed, CartaValidationFailed
 
 # FIXTURES
 
@@ -155,10 +155,42 @@ def test_statistics_to_dict_and_astropy():
 
 @pytest.mark.parametrize(
     "text,expected",
-    [("", ""), ("pixel(s)", "pix"), ("%", "%"), ("(Jy/beam)^2", "Jy2 / beam2"), ("degree", "deg"), ("km/s", "km / s")],
+    [
+        ("", ""),
+        ("pixel(s)", "pix"),
+        ("%", "%"),
+        ("(Jy/beam)^2", "Jy2 / beam2"),
+        ("degree", "deg"),
+        ("km/s", "km / s"),
+        ("Jy/beam.km/s", "Jy km / (beam s)"),
+        ("Jy/beam km/s", "Jy km / (beam s)"),
+        ("(Jy/beam.km/s)^2", "Jy2 km2 / (beam2 s2)"),
+        ("Jy.km/s", "Jy km / s"),
+        ("K*arcsec^2", "arcsec2 K"),
+        ("JY/BEAM", "Jy / beam"),
+        ("MJy/sr", "MJy / sr"),
+    ],
 )
 def test_astropy_unit(text, expected):
     assert _astropy_unit(text).to_string() == expected
+
+
+@pytest.mark.parametrize("text", ["counts", "(counts)^2", "Jy/beam.counts", "mJY"])
+def test_astropy_unit_unknown(text):
+    assert _astropy_unit(text) is None
+
+
+def test_statistics_to_astropy_with_an_unknown_unit():
+    stats = RegionStatistics._from_frontend(
+        {
+            **STATS_RESULT,
+            "values": {"Mean": 0.5, "SumSq": 2.0, "NumPixels": 4},
+            "units": {"Mean": "counts", "SumSq": "(counts)^2", "NumPixels": "pixel(s)"},
+        }
+    )
+    quantities = stats.to_astropy()
+    assert quantities[S.MEAN] == 0.5 and quantities[S.SUM_SQ] == 2.0
+    assert quantities[S.NUM_PIXELS].unit.to_string() == "pix"
 
 
 # SPECTRAL PROFILES
@@ -229,6 +261,15 @@ def test_spectral_profile_to_dict_and_astropy():
     assert table.colnames == ["channel", "x", "y"]
     assert table["x"].unit.to_string() == "GHz"
     assert table["y"].unit.to_string() == "Jy / beam"
+
+
+def test_spectral_profile_to_astropy_with_an_unknown_unit():
+    profile = SpectralProfile._from_frontend({**PROFILE_RESULT, "yUnit": "counts"})
+    table = profile.to_astropy()
+    assert table["x"].unit.to_string() == "GHz"
+    assert table["y"].unit is None
+    assert table["y"].description == "counts"
+    assert table["y"][0] == 1.0 and math.isnan(table["y"][1])
 
 
 @pytest.mark.parametrize(
@@ -355,9 +396,12 @@ def test_histogram_that_cannot_be_read():
 
 
 @pytest.fixture
-def pixel_image(image, mocker, mock_property):
+def pixel_image(image, mocker, mock_property, mock_get_value):
     mock_property("carta.image.Image")("width", 64)
     mock_property("carta.image.Image")("height", 48)
+    mock_get_value(image).side_effect = CartaActionFailed(
+        "failed", frontend_message="Cannot read response path from a non-object response: frameInfo.fileId"
+    )
     region = mocker.Mock()
     add = mocker.patch("carta.region.RegionSet.add_rectangle", return_value=region)
     stats = RegionStatistics._from_frontend(
@@ -395,6 +439,26 @@ def test_pixel_value_needs_one_pixel(pixel_image):
     statistics.return_value = RegionStatistics._from_frontend({**STATS_RESULT, "values": {"NumPixels": 4, "Mean": 1}})
     with pytest.raises(CartaBadResponse, match="covers 4 pixels"):
         image.pixel_value(1, 1)
+
+
+def test_pixel_value_of_a_nan_pixel(pixel_image):
+    image, _, _, statistics = pixel_image
+    statistics.return_value = RegionStatistics._from_frontend(
+        {**STATS_RESULT, "values": {"NumPixels": 0, "Mean": None}, "units": {"Mean": "Jy/beam"}}
+    )
+    value = image.pixel_value(1, 1)
+    assert value.value is None
+    assert value.unit == "Jy/beam"
+
+
+def test_pixel_value_refuses_a_spatially_matched_image(pixel_image):
+    image, add, _, _ = pixel_image
+    image.get_value.side_effect = None
+    image.get_value.return_value = 1
+    with pytest.raises(CartaValidationFailed, match="spatially matched"):
+        image.pixel_value(1, 1)
+    image.get_value.assert_called_once_with("spatialReference", return_path="frameInfo.fileId")
+    add.assert_not_called()
 
 
 @pytest.mark.parametrize("x,y", [(64, 0), (0, 48), (-1, 0), (1.5, 0)])

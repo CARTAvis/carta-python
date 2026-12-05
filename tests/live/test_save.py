@@ -43,11 +43,16 @@ def test_save_a_region_and_drop_degenerate_axes(session, live_data):
     assert saved.shape == (9, 9)
 
 
-def test_save_a_polarization(session, live_data):
+@pytest.mark.parametrize("polarizations", [["U"], ["Q", "V"]])
+def test_save_polarizations(session, live_data, polarizations):
     image = session.open_image("iquv.fits")
-    path = image.save("saved_u.fits", polarizations=[Polarization.U], timeout=60)
-    saved, header = read(live_data, path)
-    assert saved.shape[0] == 1
+    name = "saved_" + "".join(polarizations).lower() + ".fits"
+    path = image.save(name, polarizations=[Polarization[p] for p in polarizations], timeout=60)
+    saved, _ = read(live_data, path)
+    source = data._source(data.WIDTH, data.HEIGHT, 4, len(data.POLARIZATIONS))
+    expected = source[[data.POLARIZATIONS.index(p) for p in polarizations]]
+    assert saved.shape == expected.shape
+    assert saved == pytest.approx(expected, rel=1e-6)
 
 
 def test_save_a_moment_image(session, live_data):
