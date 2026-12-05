@@ -42,6 +42,6 @@ def test_search_lines_limits_the_rows(session):
 
 
 def test_search_lines_can_be_cancelled(session):
-    job = session.search_lines(("230 GHz", "240 GHz"), wait=False)
+    job = search(session, ("230 GHz", "240 GHz"), wait=False)
     job.cancel()
     assert job.status.name in ("CANCELLED", "DONE")

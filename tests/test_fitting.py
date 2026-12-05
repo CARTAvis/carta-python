@@ -172,6 +172,10 @@ def test_fit_invalid_parameters(image, session_call_action, args, kwargs):
         (Gaussian((1, float("nan")), 1, (1, 1)), "the center must be a pair of numbers"),
         (Gaussian((1, 1), "1", (1, 1)), "the amplitude must be a number"),
         (Gaussian((1, 1), 1, (1, 0)), "the FWHM must be a pair of positive numbers"),
+        (Gaussian({1, 2}, 1, (1, 1)), "the center must be a pair of numbers"),
+        (Gaussian("12", 1, (1, 1)), "the center must be a pair of numbers"),
+        (Gaussian((1, 1), 1, {1, 2}), "the FWHM must be a pair of positive numbers"),
+        (Gaussian((1, 1), 1, iter((1, 2, 3))), "the FWHM must be a pair of positive numbers"),
         (Gaussian((1, 1), True, (1, 1)), "the amplitude must be a number"),
         (Gaussian((1, 1), 1, (1, 1), "north"), "the P.A. must be"),
         (Gaussian((1, 1), 1, (1, 1), float("nan")), "the P.A. must be finite"),
@@ -201,6 +205,22 @@ def test_fit_gaussian_with_numpy_numbers(image, session_call_action):
     assert all(
         type(v) is float for v in (*sent["center"].values(), sent["amplitude"], *sent["fwhm"].values(), sent["pa"])
     )
+
+
+def test_fit_sends_booleans(image, session_call_action):
+    session_call_action.return_value = {"id": 7, "status": "running"}
+    image.fit_gaussians(fit_offset=1, model_image=1, residual_image=0, wait=False)
+    sent = session_call_action.call_args.args[3]
+    assert sent["offsetFixed"] is False
+    assert sent["createModelImage"] is True and sent["createResidualImage"] is False
+
+
+def test_fit_gaussian_with_iterators(image, session_call_action):
+    session_call_action.return_value = {"id": 7, "status": "running"}
+    gaussian = Gaussian(iter((10, 20)), 2, (v for v in (4, 3)))
+    image.fit_gaussians([gaussian], wait=False)
+    sent = session_call_action.call_args.args[3]["components"][0]
+    assert sent["center"] == {"x": 10.0, "y": 20.0} and sent["fwhm"] == {"x": 4.0, "y": 3.0}
 
 
 def test_fit_with_every_parameter_fixed(image, session_call_action):
@@ -277,6 +297,16 @@ def test_fit_result_to_dict(image):
         dict(FIT_RESULT, integratedFlux=[{"value": 1, "error": 0, "unit": "Jy"}]),
         dict(FIT_RESULT, offset=None),
         dict(FIT_RESULT, stokes="Stokes X"),
+        dict(
+            FIT_RESULT,
+            components=[{"values": dict(component(10.0)["values"], center=None), "errors": component(10.0)["errors"]}],
+            integratedFlux=[],
+        ),
+        dict(
+            FIT_RESULT,
+            components=[{"values": component(10.0)["values"], "errors": dict(component(10.0)["errors"], fwhm=None)}],
+            integratedFlux=[],
+        ),
     ],
 )
 def test_fit_result_that_cannot_be_read(result):
