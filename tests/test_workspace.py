@@ -172,6 +172,23 @@ def test_import_workspace(session, call_action, tmp_path, from_file):
     assert call_action.call_args.args == ("scripting.startImportWorkspace", workspace, {})
 
 
+def test_import_workspace_from_a_missing_file(session, call_action, tmp_path):
+    with pytest.raises(FileNotFoundError):
+        session.import_workspace(tmp_path / "missing.json")
+    call_action.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "text, message", [("{not json", "is not a JSON file"), ("", "is not a JSON file"), ("[1, 2]", "not a JSON object")]
+)
+def test_import_workspace_from_a_file_which_is_not_a_workspace(session, call_action, tmp_path, text, message):
+    path = tmp_path / "figure.json"
+    path.write_text(text)
+    with pytest.raises(CartaValidationFailed, match=message):
+        session.import_workspace(path)
+    call_action.assert_not_called()
+
+
 def test_import_workspace_invalid(session, call_action):
     with pytest.raises(CartaValidationFailed):
         session.import_workspace(["not", "a", "workspace"])

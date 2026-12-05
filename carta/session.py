@@ -2003,6 +2003,10 @@ class Session:
 
         Raises
         ------
+        FileNotFoundError
+            If *workspace* is a file which does not exist. Other errors in reading the file are also raised as :obj:`OSError`.
+        CartaValidationFailed
+            If *workspace* is a file which is not JSON, or whose JSON is not an object.
         CartaActionFailed
             If the load cannot start, for example if the workspace is not valid (``invalid_workspace``). See :obj:`carta.session.Session.load_workspace`.
         CartaJobFailed
@@ -2011,8 +2015,14 @@ class Session:
             If the workspace is not open after *timeout* seconds.
         """
         if not isinstance(workspace, dict):
-            with open(os.fspath(workspace), encoding="utf-8") as f:
-                workspace = json.load(f)
+            path = os.fspath(workspace)
+            with open(path, encoding="utf-8") as f:
+                try:
+                    workspace = json.load(f)
+                except ValueError as e:
+                    raise CartaValidationFailed(f"The file {path!r} is not a JSON file: {e}") from e
+            if not isinstance(workspace, dict):
+                raise CartaValidationFailed(f"The file {path!r} does not hold a workspace: it is not a JSON object.")
         settings = {"checkWindowSize": True} if check_window_size else {}
         state = self.call_action("scripting.startImportWorkspace", workspace, settings, response_expected=True)
         return finish(self._workspace_load_job(state), wait, timeout)
