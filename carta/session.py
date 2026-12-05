@@ -204,6 +204,7 @@ class Session:
         self._browser = browser
         self._backend = backend
         self._preferences = Preferences(self)
+        self._alerts_shown = True
 
         # Sub-objects grouping related functions
         self.wcs = SessionWCSOverlay(self)
@@ -2054,12 +2055,15 @@ class Session:
             Whether to show alert dialogs.
         """
         self.call_action("scripting.setAlertsShown", shown)
+        self._alerts_shown = shown
 
     @contextmanager
     def alerts_hidden(self) -> Iterator[None]:
-        """Turn the alert dialogs off while a block of code runs, and on again afterwards.
+        """Turn the alert dialogs off while a block of code runs, and back to the previous state afterwards.
 
-        Use this in a session which a person also uses, so that the dialogs come back when the script ends, also if it fails. The frontend cannot tell when a script stops, so a dialog which :obj:`carta.session.Session.set_alerts_shown` turned off stays off until it is turned on again. In a headless browser which carta-python started, the dialogs stay off afterwards.
+        Use this in a session which a person also uses, so that the dialogs come back when the script ends, also if it fails. The frontend cannot tell when a script stops, so a dialog which :obj:`carta.session.Session.set_alerts_shown` turned off stays off until it is turned on again.
+
+        The frontend cannot report whether it shows the dialogs, so this object remembers the last state which it set. The dialogs are turned on again only if they were on before the block: not in a headless browser which carta-python started, not after ``set_alerts_shown(False)``, and not at the end of a block inside another one. A session starts with the dialogs on, unless the headless browser turned them off, so a change made by another script in the same browser is not known.
 
         Read the alerts of the block with :obj:`carta.session.Session.alerts`.
 
@@ -2071,11 +2075,12 @@ class Session:
                 session.open_image("cube.fits", append=True)
             errors = [alert for alert in session.alerts() if alert.level == "error"]
         """
+        shown = self._alerts_shown
         self.set_alerts_shown(False)
         try:
             yield
         finally:
-            if not getattr(self._browser, "headless", False):
+            if shown:
                 self.set_alerts_shown(True)
 
     def _hide_alerts_in_headless_browser(self) -> None:
