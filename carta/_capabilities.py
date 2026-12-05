@@ -29,6 +29,7 @@ _MODULES = (
     "spectral",
     "lines",
     "metadata",
+    "profiles",
     "preferences",
     "workspace",
     "jobs",
