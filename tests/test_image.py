@@ -1,4 +1,5 @@
 import astropy.units as u
+import numpy as np
 import pytest
 from astropy.coordinates import FK5, Angle, SkyCoord
 from astropy.time import Time
@@ -318,6 +319,11 @@ def test_set_center_valid_pixels(image, property_, call_action, x, y):
     call_action.assert_called_with("setCenter", x, y)
 
 
+def test_set_center_with_numpy_pixels(image, property_, call_action):
+    image.set_center(np.int64(3), np.float32(4.5))
+    call_action.assert_called_with("setCenter", np.int64(3), np.float32(4.5))
+
+
 def converted_center(action, *args, **kwargs):
     """A frontend which converts every world point to the image position (5, 6)."""
     return [{"x": 5, "y": 6}] if action == "getImagePosFromWCS" else None
@@ -459,6 +465,16 @@ def test_zoom_to_size_invalid(image, property_, axis, val, wcs, error_contains):
     assert error_contains in str(e.value)
 
 
+def test_zoom_to_size_with_a_numpy_pixel_size(image, property_, call_action):
+    image.zoom_to_size(np.float32(123), SA.X)
+    call_action.assert_called_with("zoomToSizeX", 123.0)
+
+
+def test_set_zoom_level_with_a_numpy_number(image, call_action):
+    image.set_zoom_level(np.float32(2))
+    call_action.assert_called_once_with("setZoom", np.float32(2), True)
+
+
 def test_navigation_image_is_self(image):
     assert image._navigation_image is image
 
@@ -551,7 +567,7 @@ def test_to_world_coordinate_points_reports_points_the_frontend_cannot_convert(i
 def test_to_world_coordinate_points_invalid(image):
     with pytest.raises(CartaValidationFailed) as e:
         image.to_world_coordinate_points([("1", "2"), ("3", "4"), ("5", "6")])
-    assert "not a pair of numbers" in str(e.value)
+    assert "not a pair of finite numbers" in str(e.value)
 
 
 def test_world_settings(image, mocker):
@@ -998,7 +1014,7 @@ def test_set_center_reports_a_center_the_frontend_refuses(image, call_action):
 
 @pytest.mark.parametrize("x", [float("nan"), float("inf")])
 def test_set_center_refuses_a_center_which_is_not_finite(image, call_action, x):
-    with pytest.raises(CartaValidationFailed, match="not a finite position"):
+    with pytest.raises(CartaValidationFailed, match="is not a finite number"):
         image.set_center(x, 2)
     call_action.assert_not_called()
 
@@ -1090,7 +1106,7 @@ def test_set_offset_coordinates_world_center(image, session_get_value, property_
         (True, offset_state(isUVImage=True), None, "not available for PV"),
         (False, offset_state(isOffsetCoord=True), (1, 2), "only be given when offset coordinates are enabled"),
         (True, offset_state(), (1, "2deg"), "Cannot mix"),
-        (True, offset_state(), (float("nan"), 2), "not a finite position"),
+        (True, offset_state(), (float("nan"), 2), "is not a finite number"),
         (True, offset_state(), (None, 5), "needs both x and y"),
         (True, offset_state(), (None, "10deg"), "needs both x and y"),
     ],

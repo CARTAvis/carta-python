@@ -737,7 +737,7 @@ class Image(View, BasePathMixin):
             if state["isPVImage"] or state["isSwappedZ"] or state["isUVImage"]:
                 raise CartaValidationFailed("Offset coordinates are not available for PV, UV or swapped-axis images.")
         if x is not None or y is not None:
-            center = _image_point(lambda: self, x, y, "set_offset_coordinates", "offset center")
+            center = _image_point(lambda: self, x, y, "set_offset_coordinates")
             accepted = self.call_action("setOffsetCenter", *center)
             _check_accepted(
                 accepted,
