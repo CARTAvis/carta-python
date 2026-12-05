@@ -1,8 +1,9 @@
 import astropy.units as u
+import numpy as np
 import pytest
 import math
 
-from carta.region import Region, HasSizeMixin
+from carta.region import Region, HasSizeMixin, _is_number_pair
 from carta.units import WorldValue
 from carta.constants import (
     RegionType as RT,
@@ -1300,6 +1301,24 @@ def test_set_length(mocker, region, property_, region_type, length):
     assert math.isclose(s2, -20)
 
 
+def test_set_length_with_a_numpy_number(mocker, region, property_):
+    reg = region(RT.LINE)
+    property_(reg)("length", 100)
+    property_(reg)("rotation", 45)
+    mock_region_set_size = mocker.patch.object(HasSizeMixin, "set_size")
+    reg.set_length(np.float32(math.sqrt(800)))
+    ((s1, s2),) = mock_region_set_size.call_args.args
+    assert (s1, s2) == pytest.approx((20, -20))
+
+
+def test_is_number_pair():
+    assert _is_number_pair((1, 2.5))
+    assert _is_number_pair((np.int64(1), np.float32(2)))
+    assert not _is_number_pair((True, 1))
+    assert not _is_number_pair(("1", "2"))
+    assert not _is_number_pair(1)
+
+
 @pytest.mark.parametrize("region_type", {RT.ANNTEXT, RT.ANNCOMPASS, RT.ANNRULER})
 @pytest.mark.parametrize(
     "method_name,value_name,mocked_value,expected_value",
@@ -1554,6 +1573,7 @@ def test_set_label(mocker, region, call_action, args, kwargs, expected_calls):
     "args,kwargs,expected_calls,error_contains",
     [
         ([100], {}, [("setLength", 100)], None),
+        ([np.int64(100)], {}, [("setLength", 100)], None),
         (['100"', SA.X], {}, [("setLength", 100)], None),
         (['100"'], {"spatial_axis": SA.X}, [("setLength", 100)], None),
         ([100 * u.arcsec, SA.X], {}, [("setLength", 100)], None),
