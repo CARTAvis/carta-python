@@ -5,8 +5,6 @@ The catalogs of an image are reached through :obj:`carta.image.Image.catalogs`, 
 
 from __future__ import annotations
 
-import math
-import numbers
 import posixpath
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -74,49 +72,6 @@ SIZE_COLUMN_UNITS = ("milliarcsec", "arcsec", "arcmin", "deg")
 """The angular units of the values of a size column."""
 
 
-def _finite(value: numbers.Real) -> bool:
-    """Whether a real number is finite. An integer too large for a float is not."""
-    try:
-        return math.isfinite(value)
-    except OverflowError:
-        return False
-
-
-def _plain_radius(radius: Any) -> Any:
-    """The radius, with a numpy number as a float, which the angle parser accepts."""
-    if isinstance(radius, numbers.Real) and not isinstance(radius, bool | int | float):
-        return float(radius)
-    return radius
-
-
-class _Radius(PhysicalQuantity):
-    """An angle, which can also be a numpy number in degrees."""
-
-    def validate(self, value, parent):
-        """Check that the value is an angle."""
-        try:
-            super().validate(_plain_radius(value), parent)
-        except OverflowError:
-            raise ValueError(f"{value} is not a finite angle.") from None
-
-
-class _Real(Number):
-    """A finite real number, such as a numpy scalar, but not a boolean."""
-
-    def validate(self, value, parent):
-        """Check that the value is a finite real number which is not a boolean, and that it is within any bounds."""
-        if isinstance(value, bool) or not isinstance(value, numbers.Real):
-            raise TypeError(f"{value!r} has type {type(value)} but a number was expected.")
-        if not _finite(value):
-            raise ValueError(f"{value} is not a finite number.")
-        super().validate(float(value), parent)
-
-    @property
-    def description(self):
-        """A human-readable description of this parameter descriptor."""
-        return "a finite" + super().description[1:]
-
-
 def _axis(style: dict[str, Any], key: str) -> dict[str, Any]:
     """The settings of a size or color axis in a style, which replace a value in *raw* that is not a mapping."""
     if not isinstance(style.get(key), dict):
@@ -150,13 +105,13 @@ DATABASES = ("simbad", "vizier")
 """The online catalog databases."""
 
 CENTER = Union(
-    IterableOf(_Real(), min_size=2, max_size=2),
+    IterableOf(Number(), min_size=2, max_size=2),
     SkyCoordParameter(),
     description="a pair of numbers (ICRS right ascension and declination in degrees) or an astropy SkyCoord",
 )
 """The validator of the center of an online query."""
 
-RADIUS = _Radius(ANGLE)
+RADIUS = PhysicalQuantity(ANGLE)
 """The validator of the radius of an online query."""
 
 
@@ -166,9 +121,9 @@ def _area(center: Any, object_name: str | None, radius: PhysicalValue) -> dict[s
         raise CartaValidationFailed("The object name must not be blank.")
     if (center is None) == (object_name is None):
         raise CartaValidationFailed("Give either the center or the object name.")
-    area: dict[str, Any] = {"radius": float(ANGLE.value_in_unit(_plain_radius(radius))), "radiusUnit": "deg"}
-    if not (math.isfinite(area["radius"]) and area["radius"] > 0):
-        raise CartaValidationFailed(f"The radius must be a positive finite angle, not {radius}.")
+    area: dict[str, Any] = {"radius": ANGLE.value_in_unit(radius), "radiusUnit": "deg"}
+    if not area["radius"] > 0:
+        raise CartaValidationFailed(f"The radius must be a positive angle, not {radius}.")
     if object_name is not None:
         area["objectName"] = object_name.strip()
     elif hasattr(center, "icrs"):
@@ -409,7 +364,7 @@ class Catalog:
         String(),
         String(),
         NoneOr(OneOf(*SYSTEMS)),
-        NoneOr(_Real(min=1, step=1)),
+        NoneOr(Number(min=1, step=1)),
         NoneOr(MapOf(String(), String())),
         Boolean(),
         NoneOr(Number.POSITIVE),
@@ -483,9 +438,9 @@ class Catalog:
         NoneOr(Color()),
         NoneOr(Color()),
         NoneOr(OneOf(*SHAPES)),
-        NoneOr(_Real(min=0, interval=Number.EXCLUDE)),
+        NoneOr(Number(min=0, interval=Number.EXCLUDE)),
         NoneOr(OneOf(*SIZE_UNITS)),
-        NoneOr(_Real(min=1, max=10)),
+        NoneOr(Number(min=1, max=10)),
         NoneOr(String()),
         NoneOr(OneOf(*SIZE_COLUMN_UNITS)),
         NoneOr(String()),
@@ -734,7 +689,7 @@ class ImageCatalogs:
         NoneOr(CENTER),
         NoneOr(String()),
         NoneOr(Union(String(), IterableOf(String(), min_size=1), description="a table name or a list of table names")),
-        NoneOr(_Real(min=1, step=1)),
+        NoneOr(Number(min=1, step=1)),
         Boolean(),
         NoneOr(Number.POSITIVE),
     )

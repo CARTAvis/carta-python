@@ -7,15 +7,13 @@
 
 from __future__ import annotations
 
-import math
-import numbers
 from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .results import _array, _plain_values, _read
+from .units import _is_finite, _is_number
 from .util import CartaValidationFailed
-from .validation import Number
 
 if TYPE_CHECKING:
     from .session import Session
@@ -40,37 +38,14 @@ _WIDTHS = {
 _FIXED = {"center": "fixedCenter", "amplitude": "fixedAmplitude", "fwhm": "fixedFwhm"}
 
 
-def _finite(value: numbers.Real) -> bool:
-    """Whether a real number is finite. An integer too large for a float is not."""
-    try:
-        return math.isfinite(value)
-    except OverflowError:
-        return False
-
-
 def _number(value: Any) -> bool:
     """Whether the value is a finite number, including a numpy scalar, but not a bool."""
-    return isinstance(value, numbers.Real) and not isinstance(value, bool) and _finite(value)
+    return _is_number(value) and _is_finite(value)
 
 
 def _plain(value: Any) -> float:
     """A number as a plain Python float, which can be sent as JSON."""
     return float(value)
-
-
-class _Finite(Number):
-    """A finite number, which can be a numpy scalar but not a bool."""
-
-    def validate(self, value, parent):
-        if isinstance(value, bool) or not isinstance(value, numbers.Real):
-            raise TypeError(f"{value!r} has type {type(value)} but a number was expected.")
-        if not _finite(value):
-            raise ValueError(f"{value} is not a finite number.")
-        super().validate(float(value), parent)
-
-    @property
-    def description(self):
-        return "a finite" + super().description[1:]
 
 
 def _profile_data(x: Any, y: Any) -> dict[str, list[Any]]:
