@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import time
 
 from .constants import JobStatus
-from .util import CartaActionFailed, CartaBadResponse, CartaJobCancelled, CartaJobFailed, CartaJobTimeout, logger
+from .util import CartaBadResponse, CartaJobCancelled, CartaJobFailed, CartaJobTimeout, CartaScriptingException, logger
 from .validation import validate, Callable as CallableValue, Number, NoneOr
 
 if TYPE_CHECKING:
@@ -320,8 +320,9 @@ class ScriptingJob(Job):
             if self._delete_when_done:
                 try:
                     self.session.call_action("scripting.deleteJob", self.job_id)
-                except CartaActionFailed as e:
-                    logger.debug(f"Could not remove {self._name} from the frontend: {e}")
+                except CartaScriptingException as e:
+                    # The result is converted already, so a failed cleanup does not fail the job.
+                    logger.warning(f"Could not remove {self._name} from the frontend: {e}")
             return value
 
         return convert

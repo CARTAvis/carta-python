@@ -9,7 +9,15 @@ from carta.jobs import ScriptingJob
 from carta.region import Region
 from carta.results import Histogram, PixelValue, RegionStatistics, SpatialProfile, SpectralProfile, _astropy_unit
 from carta.session import Session
-from carta.util import CartaActionFailed, CartaBadResponse, CartaJobFailed, CartaValidationFailed
+from carta.util import (
+    CartaActionFailed,
+    CartaBadResponse,
+    CartaConnectionError,
+    CartaJobFailed,
+    CartaRequestFailed,
+    CartaTimeout,
+    CartaValidationFailed,
+)
 
 # FIXTURES
 
@@ -83,6 +91,18 @@ def test_statistics_of_the_whole_image(image, session_call_action, no_sleep):
     assert stats.units[S.MEAN] == "Jy/beam"
     # A statistic which this version does not know is kept by its name.
     assert stats["NewStat"] == 2
+
+
+@pytest.mark.parametrize(
+    "error",
+    [CartaActionFailed("failed"), CartaTimeout("timeout"), CartaConnectionError("down"), CartaRequestFailed("bad")],
+)
+def test_statistics_when_the_job_cannot_be_removed(image, session_call_action, no_sleep, caplog, error):
+    session_call_action.side_effect = [{"id": 7, "status": "running"}, done(STATS_RESULT), error]
+    with caplog.at_level("WARNING", logger="carta_scripting"):
+        stats = image.statistics()
+    assert stats.channel == 5
+    assert "Could not remove" in caplog.text
 
 
 def test_statistics_of_a_region_and_polarization(image, region, session_call_action):
