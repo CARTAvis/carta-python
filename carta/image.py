@@ -136,14 +136,6 @@ class RestoringBeam(NamedTuple):
     """The position angle of the major axis, in degrees."""
 
 
-def _positive_finite(value: float) -> bool:
-    """Whether a number is finite and above zero. An integer too large for a float is not finite."""
-    try:
-        return math.isfinite(value) and value > 0
-    except OverflowError:
-        return False
-
-
 class Image(View, BasePathMixin):
     """This object corresponds to an image open in a CARTA frontend session.
 
@@ -1694,7 +1686,7 @@ class Image(View, BasePathMixin):
             )
         ),
         NoneOr(IterableOf(Constant(Polarization), min_size=1)),
-        NoneOr(Union(InstanceOf(numbers.Real), description="a positive number")),
+        NoneOr(Number.POSITIVE),
         Boolean(),
         Boolean(),
         Boolean(),
@@ -1760,8 +1752,6 @@ class Image(View, BasePathMixin):
         # Check the path as given: after normalising, "sub/.." would name the current directory.
         if path.rsplit("/", 1)[-1] in ("", ".", ".."):
             raise CartaValidationFailed(f"The path {path!r} has no file name.")
-        if rest_frequency is not None and (isinstance(rest_frequency, bool) or not _positive_finite(rest_frequency)):
-            raise CartaValidationFailed(f"The rest frequency must be a positive number of Hz, not {rest_frequency!r}.")
         directory, filename = posixpath.split(self.session.resolve_file_path(path))
         settings: dict[str, Any] = {"directory": directory, "filename": filename}
         if file_type is not None:
@@ -2445,8 +2435,6 @@ class Image(View, BasePathMixin):
         CartaJobTimeout
             If the fit is not done after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
-        if not math.isfinite(offset):
-            raise CartaValidationFailed(f"The offset must be finite, not {offset}.")
         settings: dict[str, Any] = {
             "offset": float(offset),
             "offsetFixed": not fit_offset,
@@ -2454,8 +2442,6 @@ class Image(View, BasePathMixin):
             "createModelImage": model_image,
             "createResidualImage": residual_image,
         }
-        if isinstance(components, bool):
-            raise CartaValidationFailed(f"The components must be a number or a list of Gaussians, not {components}.")
         if not isinstance(components, Collection):
             settings["count"] = int(components)
         else:
