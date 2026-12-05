@@ -1803,7 +1803,8 @@ class Session:
         shown : {0}
             Whether to show alert dialogs.
         """
-        self.call_action("scripting.setAlertsShown", shown)
+        # The frontend compares the value with true, so 1 must be sent as a boolean.
+        self.call_action("scripting.setAlertsShown", bool(shown))
 
     def _hide_alerts_in_headless_browser(self, browser: Browser | None) -> None:
         """Turn the alert dialogs off if *browser* is headless, since nobody could close them there."""
