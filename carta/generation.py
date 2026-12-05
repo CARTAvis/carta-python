@@ -5,13 +5,14 @@ The classes in this module should not be instantiated directly. When an image ob
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from .constants import ImageType, Moment, MomentMask, RegionType, SpectralSystem, SpectralType, SpectralUnit
 from .jobs import Job, finish
 from .region import Region
-from .util import CartaBadResponse, CartaValidationFailed
+from .util import CartaActionFailed, CartaBadResponse, CartaTimeout, CartaValidationFailed
 from .validation import validate, Number, Constant, Boolean, IterableOf, NoneOr, InstanceOf
 from .view import View
 
@@ -98,7 +99,7 @@ def channel_settings(spectral_range, spectral_type, spectral_unit, spectral_syst
 class GenerationJob(Job):
     """A job which makes images from an image, such as moment images.
 
-    This class should not be instantiated directly. Methods such as :obj:`carta.generation.MomentImages.generate` return a job when they are called with ``wait=False``. It is a :obj:`carta.jobs.Job`: read its status and progress, wait for it, or cancel it.
+    This class should not be instantiated directly. Methods such as :obj:`carta.generation.MomentImages.generate` return a job when they are called with ``wait=False``. It is a :obj:`carta.jobs.Job`: read its status and progress, wait for it, or cancel it. :obj:`carta.generation.GenerationJob.cancel` also waits until the image can start another job.
 
     Parameters
     ----------
@@ -129,6 +130,67 @@ class GenerationJob(Job):
     def _cancel_job(self) -> None:
         self.session.call_action("scripting.cancelJob", self.job_id)
 
+    @validate(Number.POSITIVE)
+    def cancel(self, timeout: float = 60) -> None:
+        """Cancel the job, and wait until its image is free again.
+
+        The job is cancelled at once. The backend can take some time to stop, and until then the image cannot start another job of the same kind. This method waits for that, so that a new job can be started on the image as soon as it returns.
+
+        Images that the backend still makes for the job are closed without being shown. Nothing is cancelled when the job has already ended. If the image was still busy with the job when it ended, this method waits for the image all the same.
+
+        Parameters
+        ----------
+        timeout : {0}
+            The number of seconds to wait for the image to be free. The default is ``60``.
+
+        Raises
+        ------
+        CartaTimeout
+            If the image is still busy after *timeout* seconds. The job is cancelled all the same.
+        """
+        if self._final_state is None:
+            try:
+                super().cancel()
+            except CartaActionFailed as e:
+                # The frontend forgets old jobs only after they have ended.
+                if _is_unknown_job(e):
+                    return
+                raise
+        elif not _is_image_busy(self._final_state.get("result")):
+            # The image is never busy again once it is free, so the frontend is not asked.
+            return
+        end = time.monotonic() + timeout
+        while self._image_busy():
+            if time.monotonic() > end:
+                raise CartaTimeout(
+                    f"The {self.kind} job {self.job_id} was cancelled, but its image is still busy after {timeout} seconds. "
+                    "Wait before starting another job on it."
+                )
+            time.sleep(0.2)
+
+    def _image_busy(self) -> bool:
+        """Whether the image of the job is still busy with it, read from the frontend.
+
+        The state which the job keeps after it ends does not change, so the frontend is asked each time.
+        """
+        try:
+            state = self._fetch_state()
+        except CartaActionFailed as e:
+            if _is_unknown_job(e):
+                return False
+            raise
+        return isinstance(state, dict) and _is_image_busy(state.get("result"))
+
+
+def _is_unknown_job(error: CartaActionFailed) -> bool:
+    """Whether the frontend refused a request because it does not know the job."""
+    return error.code == "unknown_job" or (error.frontend_message or "").startswith("[unknown_job]")
+
+
+def _is_image_busy(result: Any) -> bool:
+    """Whether the result of a job says that its image is still busy with it. A frontend which does not say so is not waited for."""
+    return isinstance(result, dict) and bool(result.get("isImageBusy", False))
+
 
 def _new_images(result: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Return the new images in the result of an image generation job."""
@@ -149,9 +211,12 @@ def _job_id(state: Any) -> int:
 def _moment_images(session: Session, images: list[dict[str, Any]] | None) -> dict[Moment, Image]:
     """Return the moment images of a job by the moment which each image shows."""
     images = images or []
-    if any("moment" not in image for image in images):
-        raise CartaBadResponse("The frontend could not tell which moment each new image shows.")
-    return {Moment(image["moment"]): _image(session, image["fileId"]) for image in images}
+    try:
+        if any("moment" not in image for image in images):
+            raise CartaBadResponse("The frontend could not tell which moment each new image shows.")
+        return {Moment(image["moment"]): _image(session, image["fileId"]) for image in images}
+    except (KeyError, TypeError, ValueError) as e:
+        raise CartaBadResponse(f"The frontend returned new images that cannot be read: {images!r}.") from e
 
 
 class MomentImages:
@@ -309,7 +374,7 @@ class MomentImages:
         CartaJobTimeout
             If the job is still running after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         CartaBadResponse
-            If the frontend does not say which moment each new image shows. The new images are open all the same, and :obj:`carta.generation.MomentImages.images` lists them.
+            If the frontend does not say which moment each new image shows, or returns new images that cannot be read. The new images are open all the same, and :obj:`carta.generation.MomentImages.images` lists them.
         """
         # Ask for each moment once. The images are returned by moment, so a second image of the same moment would be lost.
         settings = {"moments": list(dict.fromkeys(Moment(m) for m in moments)), "mask": mask, "keep": bool(keep)}

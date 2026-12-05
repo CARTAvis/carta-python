@@ -14,7 +14,15 @@ from carta.jobs import Job
 from carta.image import Image
 from carta.region import Region
 from carta.session import Session
-from carta.util import CartaBadResponse, CartaJobCancelled, CartaJobFailed, CartaJobTimeout, CartaValidationFailed
+from carta.util import (
+    CartaActionFailed,
+    CartaBadResponse,
+    CartaJobCancelled,
+    CartaJobFailed,
+    CartaJobTimeout,
+    CartaTimeout,
+    CartaValidationFailed,
+)
 
 # FIXTURES
 
@@ -203,15 +211,108 @@ def test_job_state(session, session_call_action):
     session_call_action.assert_called_with("scripting.getJob", 2, response_expected=True)
 
 
-def test_job_cancel(session, session_call_action):
-    session_call_action.return_value = {
-        "status": "running",
-        "progress": 0,
-        "result": {"images": [], "isImageBusy": False},
-    }
+def ended(status="cancelled", busy=False):
+    return {"status": status, "progress": 0, "result": {"images": [], "isImageBusy": busy}}
+
+
+def unknown_job(job_id=2):
+    message = f"[unknown_job] There is no job with the ID {job_id}"
+    return CartaActionFailed(f"failed: {message}", frontend_message=message)
+
+
+def test_job_cancel_waits_until_image_is_free(session, session_call_action, mocker):
+    sleep = mocker.patch("carta.generation.time.sleep")
+    session_call_action.side_effect = [None, ended(busy=True), ended(busy=True), ended()]
+    moment_job(session).cancel()
+    assert session_call_action.call_args_list == [
+        mocker.call("scripting.cancelJob", 2),
+        *[mocker.call("scripting.getJob", 2, response_expected=True)] * 3,
+    ]
+    assert sleep.call_count == 2
+
+
+def test_job_cancel_then_generate(moments, session_call_action, mocker):
+    """A new job can start on the image as soon as cancel() returns."""
+    mocker.patch("carta.generation.time.sleep")
+    session_call_action.side_effect = [{"id": 4}, None, ended(busy=True), ended(), {"id": 5}]
+    moments.generate([M.MAX], wait=False).cancel()
+    assert moments.generate([M.MAX], wait=False).job_id == 5
+    assert [c.args[0] for c in session_call_action.call_args_list] == [
+        "scripting.startMoments",
+        "scripting.cancelJob",
+        "scripting.getJob",
+        "scripting.getJob",
+        "scripting.startMoments",
+    ]
+
+
+@pytest.mark.parametrize("status", ["done", "failed", "cancelled"])
+def test_job_cancel_after_the_job_ended(session, session_call_action, status):
+    """Nothing is sent once the job is known to have ended and its image is free."""
+    session_call_action.return_value = ended(status)
     job = moment_job(session)
+    assert job.finished
     job.cancel()
-    session_call_action.assert_called_with("scripting.cancelJob", 2)
+    session_call_action.assert_called_once_with("scripting.getJob", 2, response_expected=True)
+
+
+def test_job_cancel_after_the_job_ended_still_waits_for_the_image(session, session_call_action, mocker):
+    """The job keeps its last state once it has ended, but the image can still have been busy then, so the frontend is asked."""
+    mocker.patch("carta.generation.time.sleep")
+    session_call_action.side_effect = [ended(busy=True), ended(busy=True), ended()]
+    job = moment_job(session)
+    assert job.status is JobStatus.CANCELLED
+    job.cancel()
+    # The job is not cancelled again.
+    assert [c.args[0] for c in session_call_action.call_args_list] == ["scripting.getJob"] * 3
+
+
+def test_job_cancel_of_a_job_which_the_frontend_has_removed(session, session_call_action, mocker):
+    """The frontend removes the oldest ended jobs, so such a job has ended."""
+    sleep = mocker.patch("carta.generation.time.sleep")
+    session_call_action.side_effect = [unknown_job()]
+    moment_job(session).cancel()
+    session_call_action.assert_called_once_with("scripting.cancelJob", 2)
+    sleep.assert_not_called()
+
+
+def test_job_cancel_when_the_frontend_removes_the_job_while_waiting(session, session_call_action, mocker):
+    mocker.patch("carta.generation.time.sleep")
+    session_call_action.side_effect = [ended(busy=True), unknown_job()]
+    job = moment_job(session)
+    assert job.finished
+    job.cancel()
+    assert [c.args[0] for c in session_call_action.call_args_list] == ["scripting.getJob"] * 2
+
+
+def test_job_cancel_raises_other_errors(session, session_call_action):
+    session_call_action.side_effect = [CartaActionFailed("failed: no connection", frontend_message="no connection")]
+    with pytest.raises(CartaActionFailed, match="no connection"):
+        moment_job(session).cancel()
+
+
+def test_job_cancel_without_image_busy_in_the_result(session, session_call_action, mocker):
+    """A frontend which does not say whether the image is busy is not waited for."""
+    sleep = mocker.patch("carta.generation.time.sleep")
+    session_call_action.side_effect = [None, {"status": "cancelled", "progress": 0, "result": {"images": []}}]
+    moment_job(session).cancel()
+    sleep.assert_not_called()
+    assert session_call_action.call_count == 2
+
+
+def test_job_cancel_timeout(session, session_call_action, mocker):
+    mocker.patch("carta.generation.time.sleep")
+    mocker.patch("carta.generation.time.monotonic", side_effect=[0, 1, 6])
+    session_call_action.side_effect = [None, ended(busy=True), ended(busy=True)]
+    with pytest.raises(CartaTimeout, match="still busy after 5 seconds"):
+        moment_job(session).cancel(timeout=5)
+
+
+@pytest.mark.parametrize("timeout", [0, -1])
+def test_job_cancel_invalid_timeout(session, session_call_action, timeout):
+    with pytest.raises(CartaValidationFailed):
+        moment_job(session).cancel(timeout=timeout)
+    session_call_action.assert_not_called()
 
 
 def test_generate_waits_for_the_images(moments, session_call_action, mocker):
@@ -308,6 +409,22 @@ def test_generate_asks_for_each_moment_once(moments, session_call_action):
             "could not tell which moment",
         ),
         ({"status": "paused", "progress": 0, "result": {"images": [], "isImageBusy": False}}, "unknown status"),
+        (
+            {
+                "status": "done",
+                "progress": 1,
+                "result": {"images": [{"fileId": 3, "moment": 99}], "isImageBusy": False},
+            },
+            "new images that cannot be read",
+        ),
+        (
+            {"status": "done", "progress": 1, "result": {"images": [{"moment": 9}], "isImageBusy": False}},
+            "new images that cannot be read",
+        ),
+        (
+            {"status": "done", "progress": 1, "result": {"images": [3], "isImageBusy": False}},
+            "new images that cannot be read",
+        ),
     ],
 )
 def test_generate_bad_response(moments, session_call_action, mocker, state, message):
