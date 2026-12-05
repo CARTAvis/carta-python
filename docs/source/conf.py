@@ -107,5 +107,21 @@ def write_llms_txt(app, exception):
         f.write("\n".join(parts))
 
 
+# -- Capability manifest -----------------------------------------------------
+
+
+def write_capabilities(app, exception):
+    """Publish the manifest of carta.capabilities() as capabilities.json next to the HTML pages."""
+    if exception is not None or app.builder.format != "html":
+        return
+    import json
+
+    import carta
+
+    with open(os.path.join(app.outdir, "capabilities.json"), "w", encoding="utf-8") as f:
+        json.dump(carta.capabilities(), f, indent=1)
+
+
 def setup(app):
     app.connect("build-finished", write_llms_txt)
+    app.connect("build-finished", write_capabilities)
