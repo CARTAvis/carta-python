@@ -73,6 +73,7 @@ def test_top_level_exports():
         "Session",
         "WorldValue",
         "agent_guide",
+        "capabilities",
         "set_strict_units",
         "strict_units",
         *TOP_LEVEL_EXCEPTIONS,
