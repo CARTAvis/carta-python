@@ -132,8 +132,15 @@ def test_update_count(session, session_call_action):
     assert PvPreview(session, 5).update_count is None
 
 
+def unknown_preview():
+    message = "[unknown_preview] There is no PV preview with the ID 5"
+    return CartaActionFailed(f"failed: {message}", frontend_message=message)
+
+
 def test_stopped_preview_is_not_running(session, session_call_action):
-    session_call_action.side_effect = CartaActionFailed("[unknown_preview] PV preview 5 is not running")
+    session_call_action.side_effect = unknown_preview()
+    assert not PvPreview(session, 5).is_running
+    session_call_action.side_effect = CartaActionFailed("failed", code="unknown_preview")
     assert not PvPreview(session, 5).is_running
     session_call_action.side_effect = CartaActionFailed("[other] failed")
     with pytest.raises(CartaActionFailed):
@@ -144,10 +151,16 @@ def test_preview_as_a_context_manager(session, session_call_action):
     with PvPreview(session, 5) as preview:
         assert isinstance(preview, PvPreview)
     assert session_call_action.call_args.args == ("scripting.stopPvPreview", 5)
-    session_call_action.side_effect = CartaActionFailed("[unknown_preview] PV preview 5 was stopped")
+    session_call_action.side_effect = unknown_preview()
     with PvPreview(session, 5):
         pass
     session_call_action.side_effect = CartaActionFailed("[other] failed")
+    with pytest.raises(CartaActionFailed), PvPreview(session, 5):
+        pass
+    # Only a frontend message which starts with the code counts.
+    session_call_action.side_effect = CartaActionFailed(
+        "failed: [other] [unknown_preview]", frontend_message="[other] [unknown_preview]"
+    )
     with pytest.raises(CartaActionFailed), PvPreview(session, 5):
         pass
 

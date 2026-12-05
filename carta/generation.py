@@ -301,6 +301,11 @@ def _is_unknown_job(error: CartaActionFailed) -> bool:
     return error.code == "unknown_job" or (error.frontend_message or "").startswith("[unknown_job]")
 
 
+def _is_unknown_preview(error: CartaActionFailed) -> bool:
+    """Whether the frontend refused a request because it does not know the PV preview."""
+    return error.code == "unknown_preview" or (error.frontend_message or "").startswith("[unknown_preview]")
+
+
 def _is_image_busy(result: Any) -> bool:
     """Whether the result of a job says that its image is still busy with it. A frontend which does not say so is not waited for."""
     return isinstance(result, dict) and bool(result.get("isImageBusy", False))
@@ -967,7 +972,7 @@ class PvPreview:
         try:
             self.stop()
         except CartaActionFailed as e:
-            if "[unknown_preview]" not in str(e):
+            if not _is_unknown_preview(e):
                 raise
 
     def describe(self) -> dict[str, Any]:
@@ -991,7 +996,7 @@ class PvPreview:
         try:
             return bool(self.describe()["isRunning"])
         except CartaActionFailed as e:
-            if "[unknown_preview]" in str(e):
+            if _is_unknown_preview(e):
                 return False
             raise
 
