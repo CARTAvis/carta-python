@@ -6,6 +6,7 @@ the one given. Each ``# pyright: ignore[...]`` marks a call which must be report
 
 from typing import Any, Literal, assert_type
 
+import carta
 from carta import auth
 from carta.auth import LoginStatus
 from carta.browser import Chrome
@@ -223,3 +224,4 @@ image.regions.add_rectangle((10, 10), 2)  # pyright: ignore[reportArgumentType]
 image.regions.add_rectangle((10, "-30d00m00s"), (2, 3))  # pyright: ignore[reportArgumentType]
 image.regions.add_rectangle((10, 10), (2, "3arcsec"))  # pyright: ignore[reportArgumentType]
 image.to_world_coordinate_points([(1.0, 2.0)], output="degrees")  # pyright: ignore[reportCallIssue, reportArgumentType]
+assert_type(carta.capabilities(), list[dict])

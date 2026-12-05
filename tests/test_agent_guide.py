@@ -39,9 +39,6 @@ OBJECTS = {
     "carta": carta,
 }
 
-# Calls which the guide names before they are on this branch. carta.capabilities comes with #238.
-NOT_YET = {("carta", "capabilities")}
-
 
 def calls():
     """The ``object.method(`` calls in the code of the guide."""
@@ -62,8 +59,6 @@ def test_the_guide_is_in_the_package():
 def test_every_call_in_the_guide_exists(owner, name):
     if owner not in OBJECTS:
         pytest.skip(f"{owner} is not an object of carta-python")
-    if (owner, name) in NOT_YET and not hasattr(OBJECTS[owner], name):
-        pytest.xfail(f"{owner}.{name} is not on this branch yet")
     assert hasattr(OBJECTS[owner], name), f"{owner}.{name} does not exist"
 
 
