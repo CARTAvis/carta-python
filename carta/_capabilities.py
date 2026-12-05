@@ -27,6 +27,7 @@ _MODULES = (
     "color_blending",
     "scale_bar",
     "spectral",
+    "lines",
     "metadata",
     "preferences",
     "workspace",
