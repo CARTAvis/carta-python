@@ -622,11 +622,14 @@ def _is_finite(value):
 
 
 def _quantity_value(value, unit):
-    """Convert a quantity-like value to a float in the given astropy unit string, or raise :obj:`ValueError`."""
+    """Convert a quantity-like value to a finite float in the given astropy unit string, or raise :obj:`ValueError`."""
     try:
-        return float(value.to_value(unit))
+        result = float(value.to_value(unit))
     except Exception as e:
         raise ValueError(f"{value} cannot be converted to {unit}: {e}") from e
+    if not _is_finite(result):
+        raise ValueError(f"{value} is not finite.")
+    return result
 
 
 # PHYSICAL QUANTITIES
