@@ -248,8 +248,9 @@ def create(
             version_mismatch_action,
             timeout=timeout,
         )
-        session._attach_resources(browser=browser, backend=backend)
-        session._hide_alerts_in_headless_browser()
+        session._hide_alerts_in_headless_browser(browser)
+    # Attach the resources only now, so that a failed session does not close them a second time.
+    session._attach_resources(browser=browser, backend=backend)
     return session
 
 
@@ -290,6 +291,7 @@ def start_and_create(
             version_mismatch_action,
             timeout=timeout,
         )
-        session._attach_resources(browser=browser, backend=backend)
-        session._hide_alerts_in_headless_browser()
+        session._hide_alerts_in_headless_browser(browser)
+    # Attach the resources only now, so that a failed session does not close them a second time.
+    session._attach_resources(browser=browser, backend=backend)
     return session

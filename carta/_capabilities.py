@@ -67,7 +67,9 @@ def _public_classes(module_name: str | None = None):
 
 
 def _classes_in(namespace: Any, module_name: str):
-    """The public classes defined in a module or a class, by name, each followed by the public classes defined in it."""
+    """The public classes defined in a module or a class, by name, each followed by the public classes defined in it. Validators of parameters are left out."""
+    from .validation import Parameter
+
     classes = [
         cls
         for name, cls in vars(namespace).items()
@@ -76,7 +78,7 @@ def _classes_in(namespace: Any, module_name: str):
         and cls.__qualname__ == (name if inspect.ismodule(namespace) else f"{namespace.__qualname__}.{name}")
         and not name.startswith("_")
         and not _is_mixin(name)
-        and not issubclass(cls, (BaseException, enum.Enum))
+        and not issubclass(cls, (BaseException, enum.Enum, Parameter))
     ]
     for cls in sorted(classes, key=lambda cls: cls.__name__):
         yield cls
@@ -293,9 +295,11 @@ def _member_entry(member: Any, path: str) -> dict[str, Any] | None:
 
 
 def _annotation(annotation: Any) -> str | None:
-    """A type annotation as a string."""
-    if annotation is inspect.Signature.empty or annotation is None:
+    """A type annotation as a string, or ``None`` if there is none. An annotation ``None`` is ``"None"``."""
+    if annotation is inspect.Signature.empty:
         return None
+    if annotation is None:
+        return "None"
     if isinstance(annotation, str):
         return annotation
     if isinstance(annotation, ForwardRef):
@@ -324,8 +328,13 @@ def _function_entry(module_name: str, name: str, func) -> dict[str, Any] | None:
     }
 
 
+def _is_internal(func) -> bool:
+    """Whether the docstring of a function says that it should not be used directly, as the internal helpers say."""
+    return "should not be used directly" in " ".join((func.__doc__ or "").split())
+
+
 def _public_functions(module_name: str):
-    """The public functions of a module, as ``(name, function)``. For the package ``carta`` these are the functions in its ``__all__``, which can be defined in its modules."""
+    """The public functions of a module, as ``(name, function)``. For the package ``carta`` these are the functions in its ``__all__``, which can be defined in its modules. Internal helpers are left out."""
     module = importlib.import_module(module_name)
     if module_name == "carta":
         for name in module.__all__:
@@ -333,7 +342,12 @@ def _public_functions(module_name: str):
                 yield name, getattr(module, name)
         return
     for name, func in vars(module).items():
-        if inspect.isfunction(func) and func.__module__ == module_name and not name.startswith("_"):
+        if (
+            inspect.isfunction(func)
+            and func.__module__ == module_name
+            and not name.startswith("_")
+            and not _is_internal(func)
+        ):
             yield name, func
 
 
@@ -424,7 +438,11 @@ def _class_entries(cls: type) -> list[dict[str, Any]]:
         ]
     elif issubclass(cls, tuple) and hasattr(cls, "_fields"):
         fields = [
-            (name, inspect.get_annotations(cls).get(name), cls._field_defaults.get(name, inspect.Parameter.empty))
+            (
+                name,
+                inspect.get_annotations(cls).get(name, inspect.Parameter.empty),
+                cls._field_defaults.get(name, inspect.Parameter.empty),
+            )
             for name in cls._fields
         ]
     else:

@@ -16,7 +16,7 @@ def _read(kind: str, read: Any, value: Any) -> Any:
     """Read a value of the frontend, and raise :obj:`carta.util.CartaBadResponse` if it does not have the expected form."""
     try:
         return read(value)
-    except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as e:
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError, OSError) as e:
         raise CartaBadResponse(f"The frontend returned a {kind} which cannot be read: {value!r}.") from e
 
 

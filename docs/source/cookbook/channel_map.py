@@ -16,12 +16,13 @@ def figure(session, cube_path, output, *, start_channel=0, columns=4, rows=3, st
     cube.set_spectral_coordinate(SpectralType.VRAD, SpectralUnit.KMS)
 
     channel_map = session.channel_map
-    channel_map.set_grid(columns=columns, rows=rows)
-    channel_map.set_channel_step(step)
-    channel_map.set_start_channel(start_channel)
-    channel_map.set_labels(velocity=True, velocity_unit=True)
+    # Enable first: enabling moves the start channel to the image's channel if the grid does not show that channel.
     channel_map.enable()
     try:
+        channel_map.set_grid(columns=columns, rows=rows)
+        channel_map.set_channel_step(step)
+        channel_map.set_start_channel(start_channel)
+        channel_map.set_labels(velocity=True, velocity_unit=True)
         return session.export_png(output, background="white", width_cm=17, dpi=300)
     finally:
         channel_map.disable()
