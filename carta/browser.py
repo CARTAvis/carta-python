@@ -7,6 +7,7 @@ from typing import Any, Literal, Self, TYPE_CHECKING
 
 import os
 import time
+import urllib.parse
 
 try:
     from selenium import webdriver
@@ -242,8 +243,15 @@ class Browser:
         """Open a URL in the browser."""
         self.driver.get(url)
 
-    def _add_cookie(self, cookie):
-        """Add a cookie for the domain of the page which is open."""
+    def _add_cookie(self, cookie, url):
+        """Add a cookie for the domain of the page which is open, which must be the host of *url*."""
+        expected = urllib.parse.urlsplit(url).hostname
+        current = urllib.parse.urlsplit(self.driver.current_url).hostname
+        if current != expected:
+            raise CartaBadSession(
+                f"The browser was sent from {expected} to {current}, so the controller login cannot be added. "
+                "Check the frontend URL, and whether the controller redirects it to another host."
+            )
         self.driver.add_cookie(cookie)
 
     def _wait_for_session_id(self, timeout):

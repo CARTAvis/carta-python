@@ -32,6 +32,10 @@ class FakeDriver:
     def get(self, url):
         self.urls.append(url)
 
+    @property
+    def current_url(self):
+        return self.urls[-1]
+
     def add_cookie(self, cookie):
         self.cookies.append(cookie)
 
@@ -579,3 +583,22 @@ def test_chrome_accepts_path_objects(browser_module, chrome_driver, mocker):
     service = mocker.patch.object(browser_module, "Service")
     browser_module.Chrome(driver_path=Path("/opt/chromedriver"), browser_path=Path("/opt/chrome"))
     service.assert_called_once_with(executable_path="/opt/chromedriver")
+
+
+def test_add_cookie_for_the_host_of_the_page(browser_module):
+    browser = make_browser(browser_module.Browser)
+    browser._open("https://carta.example.org/frontend/")
+
+    browser._add_cookie({"name": "login"}, "https://CARTA.example.org/frontend/")
+
+    assert browser.driver.cookies == [{"name": "login"}]
+
+
+def test_add_cookie_refuses_another_host(browser_module):
+    browser = make_browser(browser_module.Browser)
+    browser._open("https://sso.example.org/login")
+
+    with pytest.raises(CartaBadSession, match="sent from carta.example.org to sso.example.org"):
+        browser._add_cookie({"name": "login"}, "https://carta.example.org/frontend/")
+
+    assert browser.driver.cookies == []

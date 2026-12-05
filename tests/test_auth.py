@@ -1880,3 +1880,80 @@ def test_validate_timeout_accepts_numpy_numbers():
 def test_validate_timeout_refuses_invalid_values(timeout):
     with pytest.raises(CartaValidationFailed, match="timeout must be a positive number"):
         auth._validate_timeout(timeout)
+
+
+# Input checks and error handling
+
+
+@pytest.mark.parametrize("url", ["chrome://settings", "file://host/path", "ftp://carta.example.org"])
+def test_controller_url_must_be_http_or_https(url):
+    with pytest.raises(CartaBadUrl, match="must start with http:// or https://"):
+        auth._controller_url(url)
+
+
+@pytest.mark.parametrize(
+    "expires_in, expected", [(300, 300), (0.5, 0.5), (0, None), (-5, None), (float("nan"), None), (float("inf"), None)]
+)
+def test_exchange_login_ignores_unusable_expiry_times(expires_in, expected):
+    session = requests.Session()
+    session.post = lambda **kwargs: json_response({"access_token": "access", "expires_in": expires_in})
+
+    assert auth._exchange_login(session, URL, auth.ControllerToken("login"))["expires_in"] == expected
+
+
+@pytest.mark.parametrize("expires", [float("inf"), float("nan"), -1, "soon"])
+def test_unusable_stored_expiry_time_is_ignored(expires):
+    assert auth._clean_expires(expires) is None
+
+
+def test_logout_removes_an_older_keyring_copy(keyring):
+    auth._save_login(URL, "old-cookie")
+    keyring.fail_set = True
+    assert auth._save_login(URL, "new-cookie") == "file"
+    assert keyring.passwords
+
+    assert auth.logout(URL) is True
+    assert keyring.passwords == {}
+    assert auth._read_store() == {}
+
+
+def test_logout_of_a_login_in_the_file_without_a_keyring_copy(keyring, caplog):
+    keyring.fail_set = True
+    auth._save_login(URL, "cookie")
+    caplog.clear()
+
+    assert auth.logout(URL) is True
+    assert "keyring" not in caplog.text
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the pipe is used on macOS and Linux")
+def test_devtools_message_which_is_not_json():
+    read_fd, write_fd = os.pipe()
+    try:
+        os.write(write_fd, b"not json\0")
+        devtools = auth._DevTools(None, pipe=(read_fd, write_fd))
+        with pytest.raises(auth._DevToolsUnavailable, match="could not be read"):
+            devtools._receive(time.monotonic() + 5)
+    finally:
+        os.close(read_fd)
+        os.close(write_fd)
+
+
+@pytest.mark.skipif(not hasattr(os, "fchmod"), reason="fchmod is not available")
+def test_write_store_closes_the_file_when_fchmod_fails(mocker):
+    mocker.patch("carta.auth.os.fchmod", side_effect=OSError("not permitted"))
+    mkstemp = mocker.spy(auth.tempfile, "mkstemp")
+    with pytest.raises(OSError, match="not permitted"):
+        auth._write_store({})
+    fd, temporary = mkstemp.spy_return
+    with pytest.raises(OSError):
+        os.fstat(fd)
+    assert not os.path.exists(temporary)
+
+
+def test_cli_export_without_login_gives_no_warning(capsys, monkeypatch):
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+
+    assert _cli.main(["auth", "export", URL]) != 0
+
+    assert "Treat it like a password" not in capsys.readouterr().err

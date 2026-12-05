@@ -145,3 +145,12 @@ def requests_session_factory(mocker):
         return session
 
     return make
+
+
+@pytest.mark.parametrize("status_code", [401, 403])
+def test_session_validation_error_suggests_checking_the_token(status_code):
+    error = CartaRequestFailed("failed", status_code=status_code, backend_message="Could not authenticate.")
+
+    message = format_session_validation_error(session_id=1, uri="http://h:3002/", timeout=10, error=error)
+
+    assert "Check the CARTA token and authentication settings." in message
