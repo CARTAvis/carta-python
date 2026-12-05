@@ -6,7 +6,7 @@ from carta.constants import SpectralType as T, SpectralUnit as U
 from carta.jobs import ScriptingJob
 from carta.lines import LineList
 from carta.spectral import SPEED_OF_LIGHT, SpectralAxis, _frequency_range
-from carta.util import CartaBadResponse, CartaJobFailed, CartaValidationFailed
+from carta.util import CartaActionFailed, CartaBadResponse, CartaJobFailed, CartaValidationFailed
 
 
 @pytest.fixture
@@ -72,7 +72,11 @@ def test_search_lines_without_waiting(session, session_call_action):
         ((1e9,), {}),
         (("1 km/s", "2 km/s"), {}),
         ((1e9, 2e9), {"max_rows": 0}),
+        ((1e9, 2e9), {"max_rows": True}),
         ((1e9, 2e9), {"intensity_limit": "high"}),
+        ((1e9, 2e9), {"intensity_limit": float("nan")}),
+        ((1e9, 2e9), {"intensity_limit": float("inf")}),
+        ((1e9, 2e9), {"intensity_limit": -float("inf")}),
     ],
 )
 def test_search_lines_invalid(session, session_call_action, frequency_range, kwargs):
@@ -88,6 +92,21 @@ def test_search_lines_offline(session, session_call_action, no_sleep):
         session.search_lines((1e9, 2e9))
     assert e.value.code == "offline"
     assert "line search job" in str(e.value)
+
+
+def test_search_lines_offline_at_the_start(session, session_call_action):
+    session_call_action.side_effect = CartaActionFailed(
+        "[offline] The browser is offline, so it cannot reach Splatalogue"
+    )
+    with pytest.raises(CartaActionFailed, match=r"\[offline\]"):
+        session.search_lines((1e9, 2e9))
+    assert session_call_action.call_count == 1
+
+
+def test_image_search_lines_refuses_values_which_are_not_finite(image, session_call_action):
+    with pytest.raises(CartaValidationFailed, match="intensity limit must be finite"):
+        image.search_lines((1e9, 2e9), intensity_limit=float("nan"))
+    session_call_action.assert_not_called()
 
 
 def test_image_search_lines_in_its_frequency_range(image, session_call_action, mocker):

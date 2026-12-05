@@ -2282,9 +2282,11 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the range is not valid or wider than 20 GHz, or if there is no default range because the image has no spectral axis with frequencies.
+            If the range is not valid or wider than 20 GHz, if the intensity limit is not finite, or if there is no default range because the image has no spectral axis with frequencies.
+        CartaActionFailed
+            If the frontend cannot start the search. The message starts with ``[offline]`` if the browser is offline when the search starts.
         CartaJobFailed
-            If the search fails. The exception's ``code`` is ``"offline"`` if the browser is offline, and ``"request_failed"`` if Splatalogue cannot be reached or refuses the query.
+            If the search fails. The exception's ``code`` is ``"offline"`` if the browser goes offline during the search, and ``"request_failed"`` if Splatalogue cannot be reached or refuses the query.
         CartaJobTimeout
             If the lines are not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
