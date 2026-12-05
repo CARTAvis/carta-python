@@ -2307,7 +2307,7 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the initial values of a Gaussian are not valid, if every parameter is fixed, or if the region belongs to another session.
+            If the initial values of a Gaussian are not valid, if the offset is not finite, if every parameter is fixed, or if the region belongs to another session.
         CartaActionFailed
             If the frontend cannot start the fit, for example if the region is not a closed region of this image, or if the image is already being fitted.
         CartaJobFailed
@@ -2315,8 +2315,10 @@ class Image(View, BasePathMixin):
         CartaJobTimeout
             If the fit is not done after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
+        if not math.isfinite(offset):
+            raise CartaValidationFailed(f"The offset must be finite, not {offset}.")
         settings: dict[str, Any] = {
-            "offset": offset,
+            "offset": float(offset),
             "offsetFixed": not fit_offset,
             "solver": solver,
             "createModelImage": model_image,
