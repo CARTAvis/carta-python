@@ -1018,19 +1018,21 @@ class PvPreview:
 
         A newer frontend reports the preview as updating from the moment the line moves until the new preview image is shown, so this method waits for the move which was made before the call. An older frontend reports it as updating only while it reads the image that the backend sent. Then this method can return before the backend answers the move, while the preview still shows the old line. Such a frontend does not give :obj:`carta.generation.PvPreview.update_count`, which is ``None``.
 
-        To be sure that a new image was shown, read :obj:`carta.generation.PvPreview.update_count` before moving the line, and pass it as *after*. The backend updates a preview only when a line region moves. A preview of a polyline does not follow its polyline: a move of the polyline does not make the preview update, so this method returns at once, and with *after* it waits until *timeout*.
+        To be sure that a new image was shown, read :obj:`carta.generation.PvPreview.update_count` before moving the line, and pass it as *after*. The backend updates a preview only when a line region moves. A preview of a polyline does not follow its polyline: a move of the polyline does not make the preview update, so this method returns at once. With *after*, this method waits until *timeout* if no new image comes: for example after a move of a polyline, a move to the same points, or a move to a line which is not valid. Without a timeout it then waits forever, so give a timeout with *after*.
+
+        A preview which is still starting is not running yet, but it is updating, so this method waits until its first image is shown. If the preview ends while this method waits, it stops with an error.
 
         Parameters
         ----------
         timeout : {0}
-            The longest time to wait, in seconds. By default there is no limit.
+            The longest time to wait, in seconds. By default (``None``) there is no limit.
         after : {1}
             A value of :obj:`carta.generation.PvPreview.update_count` which was read earlier. If it is given, also wait until more preview images than this were shown.
 
         Raises
         ------
         CartaActionFailed
-            If the preview is not running, because it was stopped, or because its viewer or image was closed. With ``[unknown_preview]`` if it was stopped with :obj:`carta.generation.PvPreview.stop`.
+            If the preview is not running and not starting, because it was stopped, or because its viewer or image was closed. With ``[unknown_preview]`` if it was stopped with :obj:`carta.generation.PvPreview.stop`.
         CartaUnsupportedVersion
             If *after* is given, but the frontend does not count the preview images.
         CartaTimeout
@@ -1043,7 +1045,7 @@ class PvPreview:
         start = time.monotonic()
         while True:
             description = self.describe()
-            if not description["isRunning"]:
+            if not description["isRunning"] and not description["isUpdating"]:
                 raise CartaActionFailed(
                     f"The PV preview {self.preview_id} is not running: its viewer or its image was closed.",
                     path="scripting.getPvPreview",

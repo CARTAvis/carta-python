@@ -742,11 +742,11 @@ PV previews
         print(preview.size)
         count = preview.update_count  # None on an older frontend
         line.set_endpoints(end=(156, 140))
-        preview.wait_for_update(after=count)  # until a new preview image is shown
+        preview.wait_for_update(timeout=30, after=count)  # until a new preview image is shown
         session.screenshot("preview.png", whole_window=True)  # the viewer is a floating window
     pv = cube.pv.generate(line)
 
-On an older frontend, which does not count the preview images, ``wait_for_update`` can return before the backend answers the move of the line, so the preview may still show the old line. The backend updates a preview only when a line region moves: a preview of a polyline does not follow its polyline.
+On an older frontend, which does not count the preview images, ``wait_for_update`` can return before the backend answers the move of the line, so the preview may still show the old line. The backend updates a preview only when a line region moves: a preview of a polyline does not follow its polyline. With ``after``, ``wait_for_update`` waits until a new image comes, so give it a ``timeout``: a move of a polyline, a move to the same points or a move to a line which is not valid gives no new image.
 
 Smoothing and fitting spectra
 -----------------------------

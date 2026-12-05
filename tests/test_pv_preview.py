@@ -189,6 +189,29 @@ def test_wait_for_update_of_a_preview_which_is_not_running(session, session_call
         PvPreview(session, 5).wait_for_update()
 
 
+def test_wait_for_update_of_a_preview_which_is_starting(session, session_call_action, no_sleep):
+    starting = dict(DESCRIPTION, isRunning=False, isUpdating=True, width=None, height=None, updateCount=0)
+    session_call_action.side_effect = [starting, starting, dict(DESCRIPTION, updateCount=1)]
+    PvPreview(session, 5).wait_for_update()
+    assert session_call_action.call_count == 3
+    session_call_action.reset_mock()
+    session_call_action.side_effect = [
+        starting,
+        dict(DESCRIPTION, isUpdating=True, updateCount=0),
+        dict(DESCRIPTION, updateCount=1),
+    ]
+    PvPreview(session, 5).wait_for_update(after=0)
+    assert session_call_action.call_count == 3
+
+
+def test_wait_for_update_of_a_preview_which_ends_while_waiting(session, session_call_action, no_sleep):
+    ended = dict(DESCRIPTION, isRunning=False, isUpdating=False, width=None, height=None, updateCount=1)
+    session_call_action.side_effect = [dict(DESCRIPTION, isUpdating=True, updateCount=1), ended]
+    with pytest.raises(CartaActionFailed, match="not running"):
+        PvPreview(session, 5).wait_for_update(after=1)
+    assert session_call_action.call_count == 2
+
+
 @pytest.mark.parametrize("kwargs", [{"timeout": 0}, {"timeout": "1"}, {"after": -1}, {"after": 1.5}, {"after": True}])
 def test_wait_for_update_invalid(session, session_call_action, kwargs):
     with pytest.raises(CartaValidationFailed):
