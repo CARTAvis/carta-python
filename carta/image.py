@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import math
+import numbers
 import os
 import posixpath
 from collections.abc import Collection, Sequence
@@ -1590,7 +1591,9 @@ class Image(View, BasePathMixin):
                 raise CartaValidationFailed(f"The channels must be a range of consecutive channels, not {channels}.")
             first, last = channels[0], channels[-1]
         else:
-            first, last = channels
+            if any(isinstance(c, bool) for c in channels):
+                raise CartaValidationFailed(f"The channels must be channel numbers, not {channels!r}.")
+            first, last = (int(c) for c in channels)
         if not 0 <= first <= last < self.depth:
             raise CartaValidationFailed(
                 f"The channels from {first} to {last} are not a range of the {self.depth} channels of the image."
@@ -1599,6 +1602,8 @@ class Image(View, BasePathMixin):
 
     def _save_polarizations(self, polarizations: Sequence[Polarization]) -> list[int]:
         """Convert polarizations of the file into the range of their indices which the frontend reads."""
+        if any(isinstance(p, bool) for p in polarizations):
+            raise CartaValidationFailed(f"The polarizations must be Polarization values, not {polarizations!r}.")
         available = self.polarizations[: self.num_polarizations]
         try:
             indices = [available.index(Polarization(p)) for p in polarizations]
@@ -1668,9 +1673,14 @@ class Image(View, BasePathMixin):
             )
         ),
         NoneOr(InstanceOf(Region)),
-        NoneOr(Union(InstanceOf(range), IterableOf(Number(min=0, step=1), min_size=2, max_size=2))),
+        NoneOr(
+            Union(
+                InstanceOf(range),
+                IterableOf(Union(InstanceOf(numbers.Integral), description="an integer"), min_size=2, max_size=2),
+            )
+        ),
         NoneOr(IterableOf(Constant(Polarization), min_size=1)),
-        NoneOr(Number.POSITIVE),
+        NoneOr(Union(InstanceOf(numbers.Real), description="a positive number")),
         Boolean(),
         Boolean(),
         Boolean(),
@@ -1697,9 +1707,9 @@ class Image(View, BasePathMixin):
         Parameters
         ----------
         path : {0}
-            The path of the new file, either relative to the session's current directory or an absolute path relative to the CARTA backend's root directory.
+            The path of the new file, either relative to the session's current directory or an absolute path relative to the CARTA backend's root directory. It must end with a file name, not with ``/``, ``.`` or ``..``.
         file_type : {1}
-            The file type. The default is CASA for a CASA image and FITS for the others, as in the Save dialog.
+            The file type. The default is CASA for a CASA image and FITS for the others, as in the Save dialog. An image which a script made, such as a moment image or a PV image, counts as a CASA image.
         region : {2}
             A rectangle, ellipse or polygon region to cut out. The default is the whole image.
         channels : {3}
@@ -1725,7 +1735,7 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the region belongs to another session, or the channels or polarizations are not a range which the backend can save.
+            If the path has no file name, the region belongs to another session, or the channels or polarizations are not a range which the backend can save.
         CartaActionFailed
             If the save cannot start. The message starts with a code: ``read_only`` if the backend does not write files, ``unsupported_image`` for an image with a non-linear spectral axis, ``unsupported_region`` or ``invalid_settings``.
         CartaJobFailed
@@ -1733,9 +1743,14 @@ class Image(View, BasePathMixin):
         CartaJobTimeout
             If the file is not written after *timeout* seconds; the backend still writes it.
         """
-        directory, filename = posixpath.split(self.session.resolve_file_path(path))
-        if not filename or path.endswith("/"):
+        # Check the path as given: after normalising, "sub/.." would name the current directory.
+        if path.rsplit("/", 1)[-1] in ("", ".", ".."):
             raise CartaValidationFailed(f"The path {path!r} has no file name.")
+        if rest_frequency is not None and (
+            isinstance(rest_frequency, bool) or not (math.isfinite(rest_frequency) and rest_frequency > 0)
+        ):
+            raise CartaValidationFailed(f"The rest frequency must be a positive number of Hz, not {rest_frequency!r}.")
+        directory, filename = posixpath.split(self.session.resolve_file_path(path))
         settings: dict[str, Any] = {"directory": directory, "filename": filename}
         if file_type is not None:
             settings["fileType"] = FileType(file_type).name
@@ -1746,7 +1761,7 @@ class Image(View, BasePathMixin):
         if polarizations is not None:
             settings["stokes"] = self._save_polarizations(polarizations)
         if rest_frequency is not None:
-            settings["restFreq"] = rest_frequency
+            settings["restFreq"] = float(rest_frequency)
         if drop_degenerate_axes:
             settings["dropDegenerateAxes"] = True
         if overwrite:
