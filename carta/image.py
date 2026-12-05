@@ -2335,8 +2335,6 @@ class Image(View, BasePathMixin):
         CartaJobTimeout
             If the fit is not done after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
-        if not math.isfinite(offset):
-            raise CartaValidationFailed(f"The offset must be finite, not {offset}.")
         settings: dict[str, Any] = {
             "offset": float(offset),
             "offsetFixed": not fit_offset,
@@ -2344,8 +2342,6 @@ class Image(View, BasePathMixin):
             "createModelImage": model_image,
             "createResidualImage": residual_image,
         }
-        if isinstance(components, bool):
-            raise CartaValidationFailed(f"The components must be a number or a list of Gaussians, not {components}.")
         if not isinstance(components, Collection):
             settings["count"] = int(components)
         else:

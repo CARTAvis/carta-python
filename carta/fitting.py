@@ -5,14 +5,12 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass, field
-from numbers import Real
 from typing import TYPE_CHECKING, Any
 
 from .results import _polarization, _read
-from .units import ANGLE
+from .units import ANGLE, _is_finite, _is_number
 from .util import CartaValidationFailed
 from .validation import PhysicalQuantity
 
@@ -37,17 +35,9 @@ def _fit_polarization(name: str | None) -> Polarization | None:
     return _polarization(name)
 
 
-def _real(value: Any) -> bool:
-    """Whether a value is a number, such as a numpy scalar, but not a boolean."""
-    return isinstance(value, Real) and not isinstance(value, bool)
-
-
 def _number(value: Any) -> bool:
-    """Whether a value is a finite number. An integer too large for a float is not finite."""
-    try:
-        return _real(value) and math.isfinite(value)
-    except OverflowError:
-        return False
+    """Whether a value is a finite number, such as a numpy number, but not a boolean."""
+    return _is_number(value) and _is_finite(value)
 
 
 def _pair(value: Any) -> bool:
@@ -92,15 +82,13 @@ class Gaussian:
         if not _pair(self.fwhm) or min(self.fwhm) <= 0:
             problems.append("the FWHM must be a pair of positive numbers")
         pa = None
-        if _real(self.pa) and not _number(self.pa):
+        if _is_number(self.pa) and not _is_finite(self.pa):
             problems.append("the P.A. must be finite")
         else:
             try:
-                pa = ANGLE.value_in_unit(float(self.pa) if _number(self.pa) else self.pa)
+                pa = ANGLE.value_in_unit(self.pa)
             except (TypeError, ValueError):
-                problems.append(f"the P.A. must be {PhysicalQuantity(ANGLE).description}")
-            if pa is not None and not math.isfinite(pa):
-                problems.append("the P.A. must be finite")
+                problems.append(f"the P.A. must be a finite angle: {PhysicalQuantity(ANGLE).description}")
         if isinstance(self.fixed, str) or not isinstance(self.fixed, Collection):
             problems.append("the fixed parameters must be a collection of names, such as {'center'}")
             fixed = set()
