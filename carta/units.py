@@ -117,7 +117,7 @@ class AngularSize:
                 raise ValueError(f"{repr(value)} is not in a recognized {cls.NAME} format.")
         value, unit = m.groups()
         if cls is AngularSize:
-            return cls.FORMATS[unit](float(value))
+            return cls.FORMATS[unit.lower()](float(value))
         return cls(float(value))
 
     @classmethod
