@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 
 from carta.constants import Polarization as Pol
@@ -175,6 +176,9 @@ def test_fit_invalid_parameters(image, session_call_action, args, kwargs):
         (Gaussian((1, 1), 1, (1, 1), "north"), "the P.A. must be"),
         (Gaussian((1, 1), 1, (1, 1), float("nan")), "the P.A. must be finite"),
         (Gaussian((1, 1), 1, (1, 1), float("inf")), "the P.A. must be finite"),
+        (Gaussian((1, 1), 1, (1, 1), np.float32("nan")), "the P.A. must be finite"),
+        (Gaussian((1, 1), 1, (1, 1), 10**400), "the P.A. must be finite"),
+        (Gaussian((1, 1), 10**400, (1, 1)), "the amplitude must be a number"),
         (Gaussian((1, 1), 1, (1, 1), fixed="center"), "the fixed parameters must be a collection"),
         (Gaussian((1, 1), 1, (1, 1), fixed={"size"}), "'size' is not a parameter"),
     ],

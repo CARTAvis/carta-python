@@ -135,6 +135,14 @@ class RestoringBeam(NamedTuple):
     """The position angle of the major axis, in degrees."""
 
 
+def _positive_finite(value: float) -> bool:
+    """Whether a number is finite and above zero. An integer too large for a float is not finite."""
+    try:
+        return math.isfinite(value) and value > 0
+    except OverflowError:
+        return False
+
+
 class Image(View, BasePathMixin):
     """This object corresponds to an image open in a CARTA frontend session.
 
@@ -1604,7 +1612,7 @@ class Image(View, BasePathMixin):
 
     def _save_polarizations(self, polarizations: Sequence[Polarization]) -> list[int]:
         """Convert polarizations of the file into the range of their indices which the frontend reads."""
-        if any(isinstance(p, bool) for p in polarizations):
+        if any(isinstance(p, bool) or type(p).__name__ in ("bool", "bool_") for p in polarizations):
             raise CartaValidationFailed(f"The polarizations must be Polarization values, not {polarizations!r}.")
         available = self.polarizations[: self.num_polarizations]
         try:
@@ -1748,9 +1756,7 @@ class Image(View, BasePathMixin):
         # Check the path as given: after normalising, "sub/.." would name the current directory.
         if path.rsplit("/", 1)[-1] in ("", ".", ".."):
             raise CartaValidationFailed(f"The path {path!r} has no file name.")
-        if rest_frequency is not None and (
-            isinstance(rest_frequency, bool) or not (math.isfinite(rest_frequency) and rest_frequency > 0)
-        ):
+        if rest_frequency is not None and (isinstance(rest_frequency, bool) or not _positive_finite(rest_frequency)):
             raise CartaValidationFailed(f"The rest frequency must be a positive number of Hz, not {rest_frequency!r}.")
         directory, filename = posixpath.split(self.session.resolve_file_path(path))
         settings: dict[str, Any] = {"directory": directory, "filename": filename}
