@@ -518,6 +518,35 @@ def test_pv_generate_waits_for_the_image(pv, session_call_action, region, mocker
         assert isinstance(result, Image)
 
 
+@pytest.mark.parametrize("images", [[{"id": 9}], [9]])
+def test_pv_generate_with_an_image_that_cannot_be_read(pv, session_call_action, region, mocker, images):
+    mocker.patch("carta.jobs.time.sleep")
+    session_call_action.side_effect = [
+        {"id": 6},
+        *job_states({"status": "done", "progress": 1, "result": {"images": images, "isImageBusy": False}}),
+    ]
+    with pytest.raises(CartaBadResponse, match="new image that cannot be read"):
+        pv.generate(region(RT.LINE))
+
+
+@pytest.mark.parametrize(
+    "state,error,message",
+    [
+        ({**ended("failed"), "error": "the region was deleted"}, CartaJobFailed, "failed: the region was deleted."),
+        (ended("cancelled"), CartaJobCancelled, "was cancelled."),
+    ],
+)
+def test_pv_generate_raises_when_the_job_ends_without_an_image(
+    pv, session_call_action, region, mocker, state, error, message
+):
+    mocker.patch("carta.jobs.time.sleep")
+    session_call_action.side_effect = [{"id": 6}, *job_states(state)]
+    with pytest.raises(error) as e:
+        pv.generate(region(RT.LINE))
+    assert str(e.value) == f"The PV image job 6 {message}"
+    assert e.value.job.job_id == 6
+
+
 def test_pv_generate_with_region_of_matched_image(pv, session, session_call_action, region):
     pv.generate(region(RT.LINE, 5, owner=Image(session, 1)), wait=False)
     assert session_call_action.call_args.args[2]["regionId"] == 5

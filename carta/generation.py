@@ -581,7 +581,12 @@ class MomentImages(DerivedImages):
 
 def _pv_image(session: Session, images: list[dict[str, Any]] | None) -> Image | None:
     """Return the PV image of a job, or ``None`` if the backend made none."""
-    return _image(session, images[0]["fileId"]) if images else None
+    if not images:
+        return None
+    try:
+        return _image(session, images[0]["fileId"])
+    except (KeyError, TypeError) as e:
+        raise CartaBadResponse(f"The frontend returned a new image that cannot be read: {images!r}.") from e
 
 
 class PvImages(DerivedImages):
@@ -728,6 +733,8 @@ class PvImages(DerivedImages):
             If the job is cancelled, for example by the user in the GUI.
         CartaJobTimeout
             If the job is still running after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
+        CartaBadResponse
+            If the frontend returns a new image that cannot be read. The image is open all the same, and :obj:`carta.generation.PvImages.images` lists it.
         """
         self._check_region(line_region, LINE_REGION_TYPES, "A PV image is made along a line or polyline region")
         # Leave out the settings that are not given, so that the frontend uses the same defaults as the GUI.
