@@ -108,7 +108,13 @@ def test_save_polarizations(iquv, call_action, pwd, polarizations, expected):
 
 @pytest.mark.parametrize(
     "polarizations,match",
-    [([Pol.U, Pol.Q], "order of the file"), ([Pol.I, Pol.Q, Pol.V], "same step"), ([Pol.PTOTAL], "computed")],
+    [
+        ([Pol.U, Pol.Q], "order of the file"),
+        ([Pol.I, Pol.Q, Pol.V], "same step"),
+        ([Pol.PTOTAL], "computed"),
+        ([True], "Polarization values"),
+        ([np.True_], "Polarization values"),
+    ],
 )
 def test_save_polarizations_which_cannot_be_saved(iquv, call_action, pwd, polarizations, match):
     with pytest.raises(CartaValidationFailed, match=match):
@@ -136,6 +142,7 @@ def test_save_polarizations_which_cannot_be_saved(iquv, call_action, pwd, polari
         {"rest_frequency": float("nan")},
         {"rest_frequency": float("inf")},
         {"rest_frequency": True},
+        {"rest_frequency": 10**400},
         {"overwrite": "yes"},
     ],
 )
