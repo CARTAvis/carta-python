@@ -50,5 +50,5 @@ class Alert:
                 text=notice["text"],
                 shown=bool(notice["isShown"]),
             )
-        except (KeyError, TypeError, ValueError, OverflowError) as e:
+        except (KeyError, TypeError, ValueError, OverflowError, OSError) as e:
             raise CartaBadResponse(f"The frontend returned an alert which cannot be read: {notice!r}.") from e

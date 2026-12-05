@@ -59,6 +59,14 @@ def test_list_workspaces_that_cannot_be_read(session, call_action, result):
         session.list_workspaces()
 
 
+def test_list_workspaces_with_a_date_out_of_range(session, call_action, mocker):
+    # On Windows, fromtimestamp raises OSError for a time out of its range.
+    mocker.patch("carta.workspace.datetime").datetime.fromtimestamp.side_effect = OSError("out of range")
+    call_action.return_value = [{"name": "figure", "date": 1764900000}]
+    with pytest.raises(CartaBadResponse):
+        session.list_workspaces()
+
+
 def test_save_workspace(session, call_action):
     call_action.return_value = {"name": "figure", "issues": [ISSUE]}
     [issue] = session.save_workspace(" figure ")
@@ -103,6 +111,12 @@ def test_export_workspace(session, call_action, tmp_path):
     assert session.export_workspace(path, thumbnail=True) == workspace
     assert call_action.call_args.args == ("scripting.exportWorkspace", {"thumbnail": True})
     assert json.loads(path.read_text()) == workspace
+
+
+def test_export_workspace_sends_a_boolean(session, call_action):
+    call_action.return_value = {"workspace": {}, "issues": []}
+    session.export_workspace(thumbnail=1)
+    assert type(call_action.call_args.args[1]["thumbnail"]) is bool
 
 
 def test_export_workspace_warns_about_left_out_items(session, call_action):
@@ -232,6 +246,13 @@ def test_screenshot_options(session, call_action):
         "timeoutMs": 60000,
         "quality": 0.8,
     }
+
+
+def test_screenshot_sends_booleans(session, call_action):
+    call_action.return_value = shot()
+    session.screenshot(whole_window=1, keep_overlays=1)
+    options = call_action.call_args.args[1]
+    assert options["wholeApp"] is True and options["keepOverlays"] is True
 
 
 def test_screenshot_warns_when_not_everything_is_drawn(session, call_action):

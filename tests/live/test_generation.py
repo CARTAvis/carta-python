@@ -15,13 +15,13 @@ def test_moments_of_the_whole_cube(session):
     images = cube.moments.generate([Moment.INTEGRATED, Moment.MAX], timeout=60)
     assert list(images) == [Moment.INTEGRATED, Moment.MAX]
     assert all(isinstance(image, Image) for image in images.values())
-    assert {image.image_id for image in cube.moments.images} == {image.image_id for image in images.values()}
+    assert {image.image_id for image in cube.moments.images()} == {image.image_id for image in images.values()}
     # The moment images are 2D images of the same size as the cube.
     for image in images.values():
         assert image.depth == 1
         assert (image.width, image.height) == (cube.width, cube.height)
     cube.moments.close_all()
-    assert cube.moments.images == []
+    assert cube.moments.images() == []
 
 
 def test_moments_of_some_channels(session):
@@ -65,7 +65,7 @@ def test_pv_image_along_a_line(session):
         pv = cube.pv.generate(line, timeout=60)
         assert isinstance(pv, Image)
         assert pv.is_pv
-        assert [image.image_id for image in cube.pv.images] == [pv.image_id]
+        assert [image.image_id for image in cube.pv.images()] == [pv.image_id]
     finally:
         line.delete()
 

@@ -9,7 +9,15 @@ from carta.jobs import ScriptingJob
 from carta.region import Region
 from carta.results import Histogram, PixelValue, RegionStatistics, SpatialProfile, SpectralProfile, _astropy_unit
 from carta.session import Session
-from carta.util import CartaActionFailed, CartaBadResponse, CartaJobFailed, CartaValidationFailed
+from carta.util import (
+    CartaActionFailed,
+    CartaBadResponse,
+    CartaConnectionError,
+    CartaJobFailed,
+    CartaRequestFailed,
+    CartaTimeout,
+    CartaValidationFailed,
+)
 
 # FIXTURES
 
@@ -83,6 +91,18 @@ def test_statistics_of_the_whole_image(image, session_call_action, no_sleep):
     assert stats.units[S.MEAN] == "Jy/beam"
     # A statistic which this version does not know is kept by its name.
     assert stats["NewStat"] == 2
+
+
+@pytest.mark.parametrize(
+    "error",
+    [CartaActionFailed("failed"), CartaTimeout("timeout"), CartaConnectionError("down"), CartaRequestFailed("bad")],
+)
+def test_statistics_when_the_job_cannot_be_removed(image, session_call_action, no_sleep, caplog, error):
+    session_call_action.side_effect = [{"id": 7, "status": "running"}, done(STATS_RESULT), error]
+    with caplog.at_level("WARNING", logger="carta_scripting"):
+        stats = image.statistics()
+    assert stats.channel == 5
+    assert "Could not remove" in caplog.text
 
 
 def test_statistics_of_a_region_and_polarization(image, region, session_call_action):
@@ -433,6 +453,30 @@ def test_pixel_value_deletes_the_region_when_it_fails(pixel_image):
     with pytest.raises(CartaJobFailed):
         image.pixel_value(1, 1)
     region.delete.assert_called_once_with()
+
+
+def test_pixel_value_keeps_the_error_when_the_region_cannot_be_deleted(pixel_image):
+    image, _, region, statistics = pixel_image
+    statistics.side_effect = CartaJobFailed("failed")
+    region.delete.side_effect = CartaActionFailed("not deleted")
+    with pytest.raises(CartaJobFailed):
+        image.pixel_value(1, 1)
+
+
+def test_pixel_value_raises_when_the_region_cannot_be_deleted(pixel_image):
+    image, _, region, _ = pixel_image
+    region.delete.side_effect = CartaActionFailed("not deleted")
+    with pytest.raises(CartaActionFailed, match="not deleted"):
+        image.pixel_value(1, 1)
+
+
+@pytest.mark.parametrize("x,y", [(3.0, 4.0), (np.int64(3), np.int64(4))])
+def test_pixel_value_converts_the_coordinates_to_int(pixel_image, x, y):
+    image, add, _, _ = pixel_image
+    value = image.pixel_value(x, y)
+    add.assert_called_once_with((3, 4), (1, 1))
+    assert all(type(c) is int for c in add.call_args.args[0])
+    assert (type(value.x), type(value.y)) == (int, int)
 
 
 def test_pixel_value_needs_one_pixel(pixel_image):

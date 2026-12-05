@@ -85,7 +85,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Identify spectral lines | `cube.search_lines(intensity_limit=-5)` (the range of the channels) or `session.search_lines(("230.5 GHz", "230.6 GHz"))`; each line is a dict with `species`, `restFrequency` (MHz), `resolvedQNs` and more |
 | Mark sources from a catalog | `catalog = image.catalogs.load("sources.vot")`, `catalog.plot("RA", "DEC", filters={"Jmag": "<12"})`, `catalog.set_style(color="yellow", shape="cross")` |
 | Sources from SIMBAD or VizieR | `[cat] = image.catalogs.query("simbad", object_name="M17", radius="3arcmin")`, `session.search_vizier_tables(...)`, then `cat.plot(...)` |
-| Channel map | `session.channel_map.set_grid(columns=4, rows=3)`, `set_start_channel(...)`, `enable()` |
+| Channel map | `session.channel_map.enable()`, then `set_grid(columns=4, rows=3)` and `set_start_channel(...)` (enabling first keeps the start channel) |
 | Several images side by side | `session.set_viewer_mode(PanelMode.MULTIPLE)`, `session.set_viewer_grid(1, 2)` |
 | Match images on the sky | `first.make_spatial_reference()`, `other.set_spatial_matching(True)` |
 | RGB image | `blending = session.create_color_blending([r, g, b])`, `blending.set_colormap_set(ColormapSet.RGB)` |

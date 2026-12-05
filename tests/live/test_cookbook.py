@@ -23,14 +23,22 @@ def recipe(name):
 
 @pytest.fixture
 def restored(session):
-    """The shared session, with the viewer, the WCS overlay colors and the color blendings restored after the test."""
+    """The shared session, with the viewer, the channel map, the WCS overlay colors and the color blendings restored after the test."""
     mode, grid = session.viewer_mode, session.viewer_grid
+    channel_map = session.channel_map
+    channel_map_state = (channel_map.enabled, channel_map.columns, channel_map.rows, channel_map.channel_step)
+    labels = channel_map.labels
     overlay = session.wcs
     global_color = overlay.global_.color
     custom = [(c, c.color, c.custom_color) for c in custom_color_components(overlay)]
     yield session
     for blending in session.color_blendings():
         blending.close()
+    enabled, columns, rows, step = channel_map_state
+    channel_map.set_enabled(enabled)
+    channel_map.set_grid(columns=columns, rows=rows)
+    channel_map.set_channel_step(step)
+    channel_map.set_labels(*labels)
     session.set_viewer_grid(*grid)
     session.set_viewer_mode(mode)
     overlay.global_.set_color(global_color)
@@ -56,6 +64,8 @@ def test_channel_map(restored, tmp_path):
     output = tmp_path / "channels.png"
     check_png(recipe("channel_map").figure(restored, "cube.fits", output, start_channel=2, columns=3, rows=2), output)
     assert not restored.channel_map.enabled
+    # The start channel is kept when the channel map is enabled.
+    assert restored.channel_map.start_channel == 2
 
 
 def test_pv_diagram(restored, tmp_path):
