@@ -172,6 +172,10 @@ def test_fit_invalid_parameters(image, session_call_action, args, kwargs):
         (Gaussian((1, float("nan")), 1, (1, 1)), "the center must be a pair of numbers"),
         (Gaussian((1, 1), "1", (1, 1)), "the amplitude must be a number"),
         (Gaussian((1, 1), 1, (1, 0)), "the FWHM must be a pair of positive numbers"),
+        (Gaussian({1, 2}, 1, (1, 1)), "the center must be a pair of numbers"),
+        (Gaussian("12", 1, (1, 1)), "the center must be a pair of numbers"),
+        (Gaussian((1, 1), 1, {1, 2}), "the FWHM must be a pair of positive numbers"),
+        (Gaussian((1, 1), 1, iter((1, 2, 3))), "the FWHM must be a pair of positive numbers"),
         (Gaussian((1, 1), True, (1, 1)), "the amplitude must be a number"),
         (Gaussian((1, 1), 1, (1, 1), "north"), "the P.A. must be"),
         (Gaussian((1, 1), 1, (1, 1), float("nan")), "the P.A. must be finite"),
@@ -201,6 +205,14 @@ def test_fit_gaussian_with_numpy_numbers(image, session_call_action):
     assert all(
         type(v) is float for v in (*sent["center"].values(), sent["amplitude"], *sent["fwhm"].values(), sent["pa"])
     )
+
+
+def test_fit_gaussian_with_iterators(image, session_call_action):
+    session_call_action.return_value = {"id": 7, "status": "running"}
+    gaussian = Gaussian(iter((10, 20)), 2, (v for v in (4, 3)))
+    image.fit_gaussians([gaussian], wait=False)
+    sent = session_call_action.call_args.args[3]["components"][0]
+    assert sent["center"] == {"x": 10.0, "y": 20.0} and sent["fwhm"] == {"x": 4.0, "y": 3.0}
 
 
 def test_fit_with_every_parameter_fixed(image, session_call_action):

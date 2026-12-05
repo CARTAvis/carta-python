@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator, Set
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -40,12 +40,17 @@ def _number(value: Any) -> bool:
     return _is_number(value) and _is_finite(value)
 
 
-def _pair(value: Any) -> bool:
+def _pair(value: Any) -> tuple[Any, Any] | None:
+    """The value as a tuple of two finite numbers, or ``None`` if it is not one. Sets are refused as unordered."""
+    if isinstance(value, (str, bytes, Set)) or not isinstance(value, Iterable):
+        return None
     try:
-        x, y = value
-    except (TypeError, ValueError):
-        return False
-    return _number(x) and _number(y)
+        pair = tuple(value)
+    except TypeError:
+        return None
+    if len(pair) != 2 or not all(_number(v) for v in pair):
+        return None
+    return pair[0], pair[1]
 
 
 @dataclass(frozen=True)
@@ -75,11 +80,12 @@ class Gaussian:
     def _settings(self, index: int) -> dict[str, Any]:
         """The component as the scripting store of the frontend reads it."""
         problems = []
-        if not _pair(self.center):
+        center, fwhm = _pair(self.center), _pair(self.fwhm)
+        if center is None:
             problems.append("the center must be a pair of numbers")
         if not _number(self.amplitude):
             problems.append("the amplitude must be a number")
-        if not _pair(self.fwhm) or min(self.fwhm) <= 0:
+        if fwhm is None or min(fwhm) <= 0:
             problems.append("the FWHM must be a pair of positive numbers")
         pa = None
         if _is_number(self.pa) and not _is_finite(self.pa):
@@ -103,9 +109,9 @@ class Gaussian:
                     problems.append(
                         f"{name!r} is not a parameter: use {', '.join(repr(p) for p in ('center', 'fwhm') + PARAMETERS)}"
                     )
-        if problems:
+        if problems or center is None or fwhm is None:
             raise CartaValidationFailed(f"Gaussian {index} is not valid: {'; '.join(problems)}.")
-        (x, y), (major, minor) = self.center, self.fwhm
+        (x, y), (major, minor) = center, fwhm
         return {
             "center": {"x": float(x), "y": float(y)},
             "amplitude": float(self.amplitude),
