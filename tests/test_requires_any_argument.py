@@ -114,7 +114,7 @@ def test_requires_any_argument_passes_through_when_one_argument_is_given():
 def test_requires_any_argument_keeps_validation_and_docstring():
     with pytest.raises(CartaValidationFailed, match="Invalid function parameter"):
         Example().set_values("not a number")
-    assert "first : *a number or* ``None``" in Example.set_values.__doc__
+    assert "first : *a finite number or* ``None``" in Example.set_values.__doc__
 
 
 def test_requires_any_argument_leaves_wrong_arguments_to_python():
