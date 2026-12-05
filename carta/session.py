@@ -85,7 +85,7 @@ from .version import (
 from .wcs_overlay import SessionWCSOverlay
 from .alerts import Alert
 from .lines import LineList, _search
-from .catalog import CENTER, VizierTable, _search_vizier_tables
+from .catalog import CENTER, RADIUS, VizierTable, _search_vizier_tables
 from .profiles import (
     CONTINUA,
     FIT_FUNCTIONS,
@@ -97,7 +97,7 @@ from .profiles import (
     _fit_settings,
     _smooth,
 )
-from .units import ANGLE, FREQUENCY
+from .units import FREQUENCY
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .workspace import WorkspaceInfo, WorkspaceIssue, WorkspaceLoadResult, _issues
 from .export import ExportResult, _check_output_directory, pixels_from_cm, png_size, png_with_dpi
@@ -1829,9 +1829,7 @@ class Session:
         timeout: float | None = None,
     ) -> list[VizierTable] | ScriptingJob: ...
 
-    @validate(
-        PhysicalQuantity(ANGLE), NoneOr(CENTER), NoneOr(String()), NoneOr(String()), Boolean(), NoneOr(Number.POSITIVE)
-    )
+    @validate(RADIUS, NoneOr(CENTER), NoneOr(String()), NoneOr(String()), Boolean(), NoneOr(Number.POSITIVE))
     def search_vizier_tables(
         self,
         *,

@@ -74,6 +74,32 @@ SIZE_COLUMN_UNITS = ("milliarcsec", "arcsec", "arcmin", "deg")
 """The angular units of the values of a size column."""
 
 
+def _finite(value: numbers.Real) -> bool:
+    """Whether a real number is finite. An integer too large for a float is not."""
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _plain_radius(radius: Any) -> Any:
+    """The radius, with a numpy number as a float, which the angle parser accepts."""
+    if isinstance(radius, numbers.Real) and not isinstance(radius, bool | int | float):
+        return float(radius)
+    return radius
+
+
+class _Radius(PhysicalQuantity):
+    """An angle, which can also be a numpy number in degrees."""
+
+    def validate(self, value, parent):
+        """Check that the value is an angle."""
+        try:
+            super().validate(_plain_radius(value), parent)
+        except OverflowError:
+            raise ValueError(f"{value} is not a finite angle.") from None
+
+
 class _Real(Number):
     """A finite real number, such as a numpy scalar, but not a boolean."""
 
@@ -81,7 +107,7 @@ class _Real(Number):
         """Check that the value is a finite real number which is not a boolean, and that it is within any bounds."""
         if isinstance(value, bool) or not isinstance(value, numbers.Real):
             raise TypeError(f"{value!r} has type {type(value)} but a number was expected.")
-        if not math.isfinite(value):
+        if not _finite(value):
             raise ValueError(f"{value} is not a finite number.")
         super().validate(float(value), parent)
 
@@ -89,6 +115,13 @@ class _Real(Number):
     def description(self):
         """A human-readable description of this parameter descriptor."""
         return "a finite" + super().description[1:]
+
+
+def _axis(style: dict[str, Any], key: str) -> dict[str, Any]:
+    """The settings of a size or color axis in a style, which replace a value in *raw* that is not a mapping."""
+    if not isinstance(style.get(key), dict):
+        style[key] = {}
+    return style[key]
 
 
 @dataclass(frozen=True)
@@ -123,6 +156,9 @@ CENTER = Union(
 )
 """The validator of the center of an online query."""
 
+RADIUS = _Radius(ANGLE)
+"""The validator of the radius of an online query."""
+
 
 def _area(center: Any, object_name: str | None, radius: PhysicalValue) -> dict[str, Any]:
     """The area of an online query, as the scripting store of the frontend reads it."""
@@ -130,7 +166,7 @@ def _area(center: Any, object_name: str | None, radius: PhysicalValue) -> dict[s
         raise CartaValidationFailed("The object name must not be blank.")
     if (center is None) == (object_name is None):
         raise CartaValidationFailed("Give either the center or the object name.")
-    area: dict[str, Any] = {"radius": float(ANGLE.value_in_unit(radius)), "radiusUnit": "deg"}
+    area: dict[str, Any] = {"radius": float(ANGLE.value_in_unit(_plain_radius(radius))), "radiusUnit": "deg"}
     if not (math.isfinite(area["radius"]) and area["radius"] > 0):
         raise CartaValidationFailed(f"The radius must be a positive finite angle, not {radius}.")
     if object_name is not None:
@@ -532,22 +568,27 @@ class Catalog:
             style["canvasSizeUnit"] = size_unit
         if size_column_unit is not None:
             column = size_column
-            if column is None:
-                column = style.get("sizeAxis", {}).get("mapColumn")
-            if column is None:
+            if column is None and "sizeAxis" in style:
+                # A size axis in raw which is not a mapping, or a column of None, gives no column.
+                size_axis = style["sizeAxis"]
+                if not isinstance(size_axis, Mapping):
+                    column = ""
+                elif "mapColumn" in size_axis:
+                    column = size_axis["mapColumn"]
+            if column is None and "mapColumn" not in style.get("sizeAxis", {}):
                 column = self.style.get("sizeAxis", {}).get("mapColumn", "None")
-            if column in ("", "None"):
+            if not isinstance(column, str) or column in ("", "None"):
                 raise CartaValidationFailed("Give a size column with size_column_unit.")
             style["displayMode"] = "Angular size"
             style["worldSizeUnit"] = size_column_unit
         if thickness is not None:
             style["thickness"] = float(thickness)
         if size_column is not None:
-            style.setdefault("sizeAxis", {})["mapColumn"] = size_column or "None"
+            _axis(style, "sizeAxis")["mapColumn"] = size_column or "None"
         if color_column is not None:
-            style.setdefault("colorAxis", {})["mapColumn"] = color_column or "None"
+            _axis(style, "colorAxis")["mapColumn"] = color_column or "None"
         if colormap is not None:
-            style.setdefault("colorAxis", {})["colorMap"] = colormap
+            _axis(style, "colorAxis")["colorMap"] = colormap
         if not style:
             raise CartaValidationFailed("Give at least one setting of the style.")
         self.session.call_action("scripting.setCatalogStyle", self.catalog_id, style, response_expected=True)
@@ -689,7 +730,7 @@ class ImageCatalogs:
 
     @validate(
         OneOf(*DATABASES),
-        PhysicalQuantity(ANGLE),
+        RADIUS,
         NoneOr(CENTER),
         NoneOr(String()),
         NoneOr(Union(String(), IterableOf(String(), min_size=1), description="a table name or a list of table names")),

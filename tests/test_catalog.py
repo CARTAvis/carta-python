@@ -143,6 +143,16 @@ def test_plot_invalid(catalog, session_call_action, kwargs):
             {"color_column": "Jmag", "colormap": "viridis", "raw": {"colorAxis": {"inverted": True}, "sizeAxis": {}}},
             {"colorAxis": {"mapColumn": "Jmag", "colorMap": "viridis", "inverted": True}, "sizeAxis": {}},
         ),
+        (
+            {"size_column": "Diam", "size_column_unit": "arcsec", "raw": {"sizeAxis": None, "colorAxis": None}},
+            {
+                "displayMode": "Angular size",
+                "worldSizeUnit": "arcsec",
+                "sizeAxis": {"mapColumn": "Diam"},
+                "colorAxis": None,
+            },
+        ),
+        ({"color_column": "Jmag", "raw": {"colorAxis": None}}, {"colorAxis": {"mapColumn": "Jmag"}}),
     ],
 )
 def test_set_style(catalog, session_call_action, kwargs, style):
@@ -159,6 +169,17 @@ def test_set_style_size_column_unit_reads_the_current_size_column(catalog, sessi
         2,
         {"displayMode": "Angular size", "worldSizeUnit": "arcsec"},
     )
+
+
+def test_set_style_size_column_unit_with_raw_settings_of_the_size_column(catalog, session_call_action):
+    session_call_action.return_value = dict(DESCRIPTION, style={"sizeAxis": {"mapColumn": "Diam"}})
+    catalog.set_style(size_column_unit="arcsec", raw={"sizeAxis": {"clipMin": 1}})
+    assert session_call_action.call_args.args[2]["sizeAxis"] == {"clipMin": 1}
+    for raw in ({"sizeAxis": None}, {"sizeAxis": {"mapColumn": None}}, {"sizeAxis": {"mapColumn": "None"}}):
+        session_call_action.reset_mock()
+        with pytest.raises(CartaValidationFailed, match="Give a size column"):
+            catalog.set_style(size_column_unit="arcsec", raw=raw)
+        session_call_action.assert_not_called()
 
 
 def test_set_style_size_column_unit_without_a_size_column(catalog, session_call_action):
@@ -239,6 +260,17 @@ def test_query_vizier_with_one_table_and_numpy_numbers(image, session_call_actio
     assert settings["tables"] == ["II/246/out"] and settings["maxObjects"] == 5 and type(settings["maxObjects"]) is int
 
 
+@pytest.mark.parametrize("radius", [np.float32(2), np.int64(2), np.float64(2)])
+def test_query_with_a_numpy_radius(image, session, session_call_action, radius):
+    session_call_action.return_value = {"id": 7, "status": "running"}
+    image.catalogs.query("simbad", object_name="M17", radius=radius, wait=False)
+    settings = session_call_action.call_args.args[2]
+    assert settings["radius"] == 2 and type(settings["radius"]) is float
+    session.search_vizier_tables(object_name="M17", radius=radius, wait=False)
+    settings = session_call_action.call_args.args[1]
+    assert settings["radius"] == 2 and type(settings["radius"]) is float
+
+
 def test_query_at_a_skycoord(image, session_call_action):
     from astropy.coordinates import SkyCoord
 
@@ -264,6 +296,9 @@ def test_query_at_a_skycoord(image, session_call_action):
         ("simbad", {"radius": 1, "center": (1, 90.5)}, "declination"),
         ("simbad", {"radius": float("nan"), "object_name": "M17"}, "positive finite"),
         ("simbad", {"radius": float("inf"), "object_name": "M17"}, "positive finite"),
+        ("simbad", {"radius": 10**400, "object_name": "M17"}, "finite"),
+        ("simbad", {"radius": np.float32("nan"), "object_name": "M17"}, "positive finite"),
+        ("simbad", {"radius": 1, "center": (10**400, 2)}, "pair of numbers"),
         ("simbad", {"radius": 1, "object_name": "  "}, "blank"),
         ("simbad", {"radius": 1, "object_name": ""}, "blank"),
         ("vizier", {"radius": 1, "object_name": "M17", "tables": ["II/246/out", " "]}, "blank"),
@@ -304,7 +339,13 @@ def test_search_vizier_tables(session, session_call_action, no_sleep):
 
 @pytest.mark.parametrize(
     "kwargs",
-    [{"object_name": " ", "radius": 1}, {"center": (1, -91), "radius": 1}, {"center": (1, 2), "radius": float("nan")}],
+    [
+        {"object_name": " ", "radius": 1},
+        {"center": (1, -91), "radius": 1},
+        {"center": (1, 2), "radius": float("nan")},
+        {"center": (1, 2), "radius": 10**400},
+        {"center": (1, 2), "radius": np.bool_(True)},
+    ],
 )
 def test_search_vizier_tables_invalid(session, session_call_action, kwargs):
     with pytest.raises(CartaValidationFailed):
