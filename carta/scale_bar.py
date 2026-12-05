@@ -153,8 +153,8 @@ def _length_arcsec(length, distance):
             raise CartaValidationFailed(f"A physical length such as {length!r} needs a distance, such as '140 pc'.")
         au = LENGTH.value_in_unit(length)
         parsec = DISTANCE.value_in_unit(distance)
-        if not (math.isfinite(parsec) and parsec > 0):
-            raise CartaValidationFailed(f"The distance must be a positive finite value, not {distance!r}.")
+        if not parsec > 0:
+            raise CartaValidationFailed(f"The distance must be a positive value, not {distance!r}.")
         # One au at one parsec subtends one arcsecond.
         arcsec = au / parsec
         if isinstance(length, str):
@@ -205,11 +205,6 @@ def _numbers(entries):
     return complete, set(found)
 
 
-def _positive(name, value):
-    if value is not None and (isinstance(value, bool) or not (math.isfinite(value) and value > 0)):
-        raise CartaValidationFailed(f"The {name} must be a positive finite number, not {value!r}.")
-
-
 def _scale_bars(image):
     """The complete scale bars of an image. See :obj:`carta.image.Image.scale_bars`."""
     complete, _ = _numbers(_region_entries(image))
@@ -218,8 +213,6 @@ def _scale_bars(image):
 
 def _add_scale_bar(image, length, corner, label, distance, color, line_width, font_size):
     """Add a scale bar to an image. See :obj:`carta.image.Image.add_scale_bar`."""
-    _positive("line width", line_width)
-    _positive("font size", font_size)
     arcsec, default_label = _length_arcsec(length, distance)
     label = default_label if label is None else label
     font_size = DEFAULT_FONT_SIZE if font_size is None else font_size
