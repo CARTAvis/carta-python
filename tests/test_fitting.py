@@ -289,6 +289,16 @@ def test_fit_result_to_dict(image):
         dict(FIT_RESULT, integratedFlux=[{"value": 1, "error": 0, "unit": "Jy"}]),
         dict(FIT_RESULT, offset=None),
         dict(FIT_RESULT, stokes="Stokes X"),
+        dict(
+            FIT_RESULT,
+            components=[{"values": dict(component(10.0)["values"], center=None), "errors": component(10.0)["errors"]}],
+            integratedFlux=[],
+        ),
+        dict(
+            FIT_RESULT,
+            components=[{"values": component(10.0)["values"], "errors": dict(component(10.0)["errors"], fwhm=None)}],
+            integratedFlux=[],
+        ),
     ],
 )
 def test_fit_result_that_cannot_be_read(result):

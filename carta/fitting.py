@@ -17,7 +17,7 @@ from .validation import PhysicalQuantity
 if TYPE_CHECKING:
     from .constants import Polarization
     from .image import Image
-    from .units import PhysicalValue
+    from ._typing import PhysicalValue
 
 SOLVERS = ("Cholesky", "QR", "SVD")
 """The solvers which a fit can use, as the Image Fitting dialog names them."""
@@ -121,8 +121,12 @@ class Gaussian:
         }
 
 
+def _xy(value: Any) -> tuple[Any, Any]:
+    return value["x"], value["y"]
+
+
 def _point(value: Any) -> tuple[Any, Any] | None:
-    return None if value is None else (value["x"], value["y"])
+    return None if value is None else _xy(value)
 
 
 @dataclass(frozen=True)
@@ -131,11 +135,11 @@ class GaussianErrors:
 
     Attributes
     ----------
-    center : pair of floats or None
+    center : pair of floats
         The error of the center, in pixels.
     amplitude : float or None
         The error of the amplitude.
-    fwhm : pair of floats or None
+    fwhm : pair of floats
         The error of the FWHM along the position angle and across it, in pixels.
     fwhm_arcsec : pair of floats or None
         The error of the FWHM in arcsec, or ``None`` if the image has no celestial coordinates. It is converted like :obj:`carta.fitting.FittedGaussian.fwhm_arcsec`, so it is exact only for square pixels.
@@ -170,13 +174,13 @@ class FittedGaussian:
 
     Attributes
     ----------
-    center : pair of floats or None
+    center : pair of floats
         The center, as ``(x, y)`` pixel coordinates.
     center_world : pair of strings or None
         The center in world coordinates, formatted as the WCS overlay shows them, or ``None`` if the image has no celestial coordinates.
     amplitude : float or None
         The amplitude, in the unit of the image (:obj:`carta.fitting.ImageFit.unit`).
-    fwhm : pair of floats or None
+    fwhm : pair of floats
         The FWHM along the position angle and across it, in pixels.
     fwhm_arcsec : pair of floats or None
         The FWHM in arcsec, or ``None`` if the image has no celestial coordinates. Like the Image Fitting dialog, CARTA multiplies the first value by the pixel size along x and the second by the pixel size along y, although they run along the position angle and across it, so the values are exact only for square pixels.
@@ -214,17 +218,17 @@ class FittedGaussian:
 def _component(component: Any, flux: Any) -> FittedGaussian:
     values, errors = component["values"], component["errors"]
     return FittedGaussian(
-        center=_point(values["center"]),
+        center=_xy(values["center"]),
         center_world=_point(values["centerWorld"]),
         amplitude=values["amplitude"],
-        fwhm=_point(values["fwhm"]),
+        fwhm=_xy(values["fwhm"]),
         fwhm_arcsec=_point(values["fwhmArcsec"]),
         pa=values["pa"],
         integrated_flux=None if flux is None else flux["value"],
         errors=GaussianErrors(
-            center=_point(errors["center"]),
+            center=_xy(errors["center"]),
             amplitude=errors["amplitude"],
-            fwhm=_point(errors["fwhm"]),
+            fwhm=_xy(errors["fwhm"]),
             fwhm_arcsec=_point(errors["fwhmArcsec"]),
             pa=errors["pa"],
             integrated_flux=None if flux is None else flux["error"],
