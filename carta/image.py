@@ -10,7 +10,7 @@ import math
 import numbers
 import os
 import posixpath
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Sequence, Set
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, overload
 
 from .constants import (
@@ -1591,6 +1591,10 @@ class Image(View, BasePathMixin):
                 raise CartaValidationFailed(f"The channels must be a range of consecutive channels, not {channels}.")
             first, last = channels[0], channels[-1]
         else:
+            if isinstance(channels, Set):
+                raise CartaValidationFailed(
+                    f"The channels must be a range or a tuple (first, last), not a set: {channels!r}."
+                )
             if any(isinstance(c, bool) for c in channels):
                 raise CartaValidationFailed(f"The channels must be channel numbers, not {channels!r}.")
             first, last = (int(c) for c in channels)
@@ -1602,6 +1606,10 @@ class Image(View, BasePathMixin):
 
     def _save_polarizations(self, polarizations: Sequence[Polarization]) -> list[int]:
         """Convert polarizations of the file into the range of their indices which the frontend reads."""
+        if isinstance(polarizations, Set):
+            raise CartaValidationFailed(
+                f"The polarizations must be a list in the order of the file, not a set: {polarizations!r}."
+            )
         if any(isinstance(p, bool) or type(p).__name__ in ("bool", "bool_") for p in polarizations):
             raise CartaValidationFailed(f"The polarizations must be Polarization values, not {polarizations!r}.")
         available = self.polarizations[: self.num_polarizations]
@@ -1735,7 +1743,7 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the path has no file name, the region belongs to another session, or the channels or polarizations are not a range which the backend can save.
+            If the path has no file name, the region is the cursor or belongs to another session, or the channels or polarizations are not a range which the backend can save.
         CartaActionFailed
             If the save cannot start. The message starts with a code: ``read_only`` if the backend does not write files, ``unsupported_image`` for an image with a non-linear spectral axis, ``unsupported_region`` or ``invalid_settings``.
         CartaJobFailed
@@ -1751,6 +1759,11 @@ class Image(View, BasePathMixin):
         if file_type is not None:
             settings["fileType"] = FileType(file_type).name
         if region is not None:
+            if region.region_id == 0:
+                # The frontend reads region ID 0 as no region and would save the whole image.
+                raise CartaValidationFailed(
+                    "The cursor region cannot be saved; use a rectangle, ellipse or polygon region."
+                )
             settings["regionId"] = self._region_id(region)
         if channels is not None:
             settings["channels"] = self._save_channels(channels)
@@ -2194,6 +2207,7 @@ class Image(View, BasePathMixin):
         CartaJobTimeout
             If the value is not ready after *timeout* seconds.
         """
+        x, y = int(x), int(y)
         if x >= self.width or y >= self.height:
             raise CartaValidationFailed(
                 f"The pixel ({x}, {y}) is outside the image of {self.width} x {self.height} pixels."
@@ -2206,8 +2220,14 @@ class Image(View, BasePathMixin):
         region = self.regions.add_rectangle((x, y), (1, 1))
         try:
             stats = self.statistics(region, polarization=polarization, timeout=timeout)
-        finally:
-            region.delete()
+        except BaseException:
+            # An error in deleting the region should not hide the error in reading the value.
+            try:
+                region.delete()
+            except Exception as e:
+                logger.warning(f"Could not delete the region of the pixel ({x}, {y}): {e}")
+            raise
+        region.delete()
         # The backend counts only the pixels which are not NaN, so a NaN pixel gives 0.
         num_pixels = stats[Statistic.NUM_PIXELS]
         if num_pixels not in (0, 1):
