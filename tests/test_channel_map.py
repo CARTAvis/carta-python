@@ -160,10 +160,19 @@ def test_set_channel_step_refuses_an_invalid_step(channel_map, get_value, call_a
     call_action.assert_not_called()
 
 
-def test_set_channel_step_refuses_a_step_larger_than_the_image(channel_map, get_value, call_action):
+def test_set_channel_step_refuses_a_step_larger_than_the_image(channel_map, get_value, call_action, mocker):
+    mocker.patch.object(type(channel_map), "image", new_callable=mocker.PropertyMock, return_value=object())
     get_value.return_value = 20
     with pytest.raises(CartaValidationFailed, match="largest step for this image is 20"):
         channel_map.set_channel_step(21)
+    call_action.assert_not_called()
+
+
+def test_set_channel_step_without_an_image(channel_map, get_value, call_action, mocker):
+    mocker.patch.object(type(channel_map), "image", new_callable=mocker.PropertyMock, return_value=None)
+    get_value.return_value = 1
+    with pytest.raises(CartaValidationFailed, match="No image is open, so the largest step is 1"):
+        channel_map.set_channel_step(2)
     call_action.assert_not_called()
 
 

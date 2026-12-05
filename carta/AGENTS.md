@@ -92,7 +92,8 @@ When you attach to a window that a person is using, the images, regions and sett
 
 The enums are in `carta.constants`, for example `from carta.constants import Colormap, Moment, Statistic`.
 `Gaussian` is in `carta.fitting`.
-`carta.capabilities()` lists every public method with its parameters; search it before you guess a name.
+`carta.capabilities()` lists every public class, function, method, property, attribute (such as `image.raster`) and
+result field, with the parameters and the values which they accept; search it before you guess a name.
 
 ## Units and coordinates
 

@@ -30,6 +30,11 @@ class AngularSize:
     This class provides methods for parsing angular sizes with any known unit, and should not be instantiated directly. Child classes can be used directly if the unit is known.
 
     Child class instances have a string representation in a normalized format which can be parsed by the frontend.
+
+    Attributes
+    ----------
+    value : number
+        The size, in the unit of the child class.
     """
 
     FORMATS = {}
@@ -309,7 +314,13 @@ class WorldCoordinate:
 
 
 class DegreesCoordinate(WorldCoordinate):
-    """A world coordinate in decimal degree format."""
+    """A world coordinate in decimal degree format.
+
+    Attributes
+    ----------
+    degrees : number
+        The coordinate, in degrees.
+    """
 
     FMT = NumberFormat.DEGREES
     """The number format."""
@@ -368,6 +379,15 @@ class SexagesimalCoordinate(WorldCoordinate):
     """A world coordinate in sexagesimal format.
 
     This class contains common functionality for parsing the HMS and DMS formats.
+
+    Attributes
+    ----------
+    hours_or_degrees : number
+        The hours of an HMS coordinate, or the degrees of a DMS coordinate.
+    minutes : number
+        The minutes.
+    seconds : number
+        The seconds.
     """
 
     @classmethod
@@ -632,6 +652,19 @@ class QuantityKind:
         A mapping of accepted unit strings (case-sensitive) to the factor which converts a value in that unit to the documented unit.
     example : string
         An example string with a unit, used in error messages.
+
+    Attributes
+    ----------
+    name : string
+        A descriptive name.
+    unit : string
+        The documented unit.
+    astropy_unit : string
+        The same unit as an astropy unit string.
+    factors : dict
+        A mapping of accepted unit strings to the factor which converts a value in that unit to the documented unit.
+    example : string
+        An example string with a unit.
     """
 
     def __init__(self, name, unit, astropy_unit, factors, example):
