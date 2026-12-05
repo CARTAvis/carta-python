@@ -435,6 +435,30 @@ def test_pixel_value_deletes_the_region_when_it_fails(pixel_image):
     region.delete.assert_called_once_with()
 
 
+def test_pixel_value_keeps_the_error_when_the_region_cannot_be_deleted(pixel_image):
+    image, _, region, statistics = pixel_image
+    statistics.side_effect = CartaJobFailed("failed")
+    region.delete.side_effect = CartaActionFailed("not deleted")
+    with pytest.raises(CartaJobFailed):
+        image.pixel_value(1, 1)
+
+
+def test_pixel_value_raises_when_the_region_cannot_be_deleted(pixel_image):
+    image, _, region, _ = pixel_image
+    region.delete.side_effect = CartaActionFailed("not deleted")
+    with pytest.raises(CartaActionFailed, match="not deleted"):
+        image.pixel_value(1, 1)
+
+
+@pytest.mark.parametrize("x,y", [(3.0, 4.0), (np.int64(3), np.int64(4))])
+def test_pixel_value_converts_the_coordinates_to_int(pixel_image, x, y):
+    image, add, _, _ = pixel_image
+    value = image.pixel_value(x, y)
+    add.assert_called_once_with((3, 4), (1, 1))
+    assert all(type(c) is int for c in add.call_args.args[0])
+    assert (type(value.x), type(value.y)) == (int, int)
+
+
 def test_pixel_value_needs_one_pixel(pixel_image):
     image, _, _, statistics = pixel_image
     statistics.return_value = RegionStatistics._from_frontend({**STATS_RESULT, "values": {"NumPixels": 4, "Mean": 1}})
