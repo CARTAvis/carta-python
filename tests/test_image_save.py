@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 
 from carta.constants import FileType, Polarization as Pol
@@ -128,6 +129,13 @@ def test_save_polarizations_which_cannot_be_saved(iquv, call_action, pwd, polari
         {"file_type": FileType.HDF5},
         {"rest_frequency": 0},
         {"polarizations": []},
+        {"polarizations": [True]},
+        {"channels": (True, True)},
+        {"channels": (0, 1.5)},
+        {"channels": (-1, 2)},
+        {"rest_frequency": float("nan")},
+        {"rest_frequency": float("inf")},
+        {"rest_frequency": True},
         {"overwrite": "yes"},
     ],
 )
@@ -137,9 +145,20 @@ def test_save_invalid(cube, call_action, pwd, kwargs):
     call_action.assert_not_called()
 
 
-def test_save_needs_a_file_name(image, call_action, pwd):
+@pytest.mark.parametrize("path", ["", "out/", "/", ".", "..", "out/.", "out/..", "/data/out/.."])
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_save_needs_a_file_name(image, call_action, pwd, path, overwrite):
     with pytest.raises(CartaValidationFailed, match="no file name"):
-        image.save("out/")
+        image.save(path, overwrite=overwrite)
+    call_action.assert_not_called()
+
+
+def test_save_numpy_numbers(cube, call_action, pwd):
+    call_action.return_value = {"id": 5, "status": "running"}
+    cube.save("a.fits", channels=(np.int64(3), np.int32(7)), rest_frequency=np.float32(1.5e9), wait=False)
+    settings = started(call_action)[2]
+    assert settings["channels"] == [3, 7, 1] and type(settings["channels"][0]) is int
+    assert type(settings["restFreq"]) is float
 
 
 def test_save_region_of_another_session(image, call_action, pwd):

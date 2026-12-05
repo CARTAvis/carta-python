@@ -23,7 +23,8 @@ the same objects as in the submodules, and are documented there:
   :obj:`carta.units.strict_units`
 * :obj:`carta.jobs.Job`
 * :obj:`carta.agent_guide`, the path of the guide for AI agents
-* :obj:`carta.capabilities`, a manifest of the public methods and properties,
+* :obj:`carta.capabilities`, a manifest of the public classes, functions,
+  methods, properties, attributes and fields,
   which the documentation also publishes as `capabilities.json <capabilities.json>`_
 
 .. autofunction:: carta.agent_guide
