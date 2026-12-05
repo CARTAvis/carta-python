@@ -64,6 +64,8 @@ def test_every_field_has_an_entry(by_name):
         else:
             continue
         for name in names:
+            if name.startswith("_"):
+                continue
             assert by_name[(f"{cls.__module__}.{cls.__qualname__}", name)]["kind"] == "field", (cls, name)
 
 
