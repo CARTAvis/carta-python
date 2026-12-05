@@ -186,7 +186,7 @@ def test_generate_invalid(moments, session_call_action, kwargs):
 def test_images_leaves_out_closed_images(moments, image, session, mocker):
     get_value = mocker.patch.object(image, "get_value", return_value=[3, 4, 5])
     session_get_value = mocker.patch.object(session, "get_value", return_value=[0, 3, 5])
-    images = moments.images
+    images = moments.images()
     get_value.assert_called_with("momentImages", return_path="frameInfo.fileId")
     session_get_value.assert_called_with("frames", return_path="frameInfo.fileId")
     assert [i.image_id for i in images] == [3, 5]
@@ -495,7 +495,7 @@ def test_pv_generate_invalid_width(pv, session_call_action, region, width):
 def test_pv_images(pv, image, session, mocker):
     get_value = mocker.patch.object(image, "get_value", return_value=[7, 8])
     mocker.patch.object(session, "get_value", return_value=[0, 8])
-    assert [i.image_id for i in pv.images] == [8]
+    assert [i.image_id for i in pv.images()] == [8]
     get_value.assert_called_with("pvImages", return_path="frameInfo.fileId")
 
 
