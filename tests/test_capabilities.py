@@ -1,5 +1,6 @@
 import inspect
 import json
+import pathlib
 
 import pytest
 
@@ -84,3 +85,26 @@ def test_classmethod_entry(by_name):
 )
 def test_plain_descriptions(text, expected):
     assert _capabilities._plain(text) == expected
+
+
+# The modules which define no classes that scripts use: helpers, enums and internals.
+NOT_LISTED = {
+    "__init__",
+    "__main__",
+    "_capabilities",
+    "_cli",
+    "_launch",
+    "_typing",
+    "compatibility",
+    "constants",
+    "error_messages",
+    "protocol",
+    "util",
+    "validation",
+    "version",
+}
+
+
+def test_every_module_is_listed_or_left_out_on_purpose():
+    modules = {path.stem for path in pathlib.Path(carta.__file__).parent.glob("*.py")}
+    assert modules - NOT_LISTED == set(_capabilities._MODULES)
