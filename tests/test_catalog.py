@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from carta.constants import Colormap
 from carta.catalog import Catalog, CatalogColumn, ImageCatalogs, VizierTable
 from carta.jobs import ScriptingJob
 from carta.util import CartaBadResponse, CartaValidationFailed
@@ -153,6 +154,7 @@ def test_plot_invalid(catalog, session_call_action, kwargs):
             },
         ),
         ({"color_column": "Jmag", "raw": {"colorAxis": None}}, {"colorAxis": {"mapColumn": "Jmag"}}),
+        ({"colormap": Colormap.GIST_HEAT}, {"colorAxis": {"colorMap": "gist_heat"}}),
     ],
 )
 def test_set_style(catalog, session_call_action, kwargs, style):
@@ -204,6 +206,7 @@ def test_set_style_size_column_unit_without_a_size_column(catalog, session_call_
         {"size_unit": "arcsec", "size_column_unit": "arcsec", "size_column": "Diam"},
         {"size_column": "", "size_column_unit": "arcsec"},
         {"color": "not a color"},
+        {"colormap": "not a colormap"},
     ],
 )
 def test_set_style_invalid(catalog, session_call_action, kwargs):
