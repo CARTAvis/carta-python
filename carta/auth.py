@@ -32,7 +32,6 @@ import dataclasses
 import datetime
 import getpass
 import json
-import math
 import os
 import selectors
 import shutil
@@ -50,6 +49,7 @@ if sys.platform != "win32":
     import fcntl
 
 from .token import BackendToken, ControllerToken, _url_for_display
+from .units import _is_finite, _is_number
 from .util import (
     CartaBadResponse,
     CartaBadRequest,
@@ -1206,7 +1206,7 @@ def clear_browser_profile() -> bool:
 
 
 def _validate_timeout(timeout):
-    if isinstance(timeout, bool) or not isinstance(timeout, int | float) or not math.isfinite(timeout) or timeout <= 0:
+    if not (_is_number(timeout) and _is_finite(timeout) and timeout > 0):
         raise CartaValidationFailed(f"timeout must be a positive number of seconds, but {timeout!r} was provided.")
 
 
