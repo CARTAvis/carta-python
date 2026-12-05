@@ -139,6 +139,9 @@ def test_save_polarizations_which_cannot_be_saved(iquv, call_action, pwd, polari
         {"channels": (True, True)},
         {"channels": (0, 1.5)},
         {"channels": (-1, 2)},
+        {"channels": {3, 7}},
+        {"channels": frozenset({3, 7})},
+        {"polarizations": {Pol.I}},
         {"rest_frequency": float("nan")},
         {"rest_frequency": float("inf")},
         {"rest_frequency": True},
@@ -198,4 +201,12 @@ def test_save_result_which_cannot_be_read(image, call_action, pwd, no_sleep):
 def test_save_cursor_region(image, call_action, pwd):
     with pytest.raises(CartaValidationFailed, match="cursor"):
         image.save("a.fits", region=Region(image.regions, 0))
+    call_action.assert_not_called()
+
+
+@pytest.mark.parametrize("kwargs", [{"channels": {3, 7}}, {"polarizations": {Pol.Q, Pol.U}}])
+def test_save_refuses_sets(iquv, call_action, pwd, mock_property, kwargs):
+    mock_property("carta.image.Image")("depth", 20)
+    with pytest.raises(CartaValidationFailed, match="not a set"):
+        iquv.save("a.fits", **kwargs)
     call_action.assert_not_called()
