@@ -1038,10 +1038,6 @@ class PvPreview:
         CartaTimeout
             If the preview is still updating after *timeout* seconds.
         """
-        if isinstance(after, bool):
-            raise CartaValidationFailed(
-                f"Invalid function parameter passed to wait_for_update: after must be a whole number, not {after!r}."
-            )
         start = time.monotonic()
         while True:
             description = self.describe()
