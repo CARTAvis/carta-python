@@ -570,3 +570,12 @@ def test_value_in_unit_refuses_quantities_which_are_not_finite():
 
     with pytest.raises(ValueError, match="is not finite"):
         ANGLE.value_in_unit(float("nan") * u.deg)
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+def test_angular_size_quantity_must_be_finite(value):
+    from astropy import units as u
+    from carta.units import _quantity_value
+
+    with pytest.raises(ValueError):
+        _quantity_value(value * u.arcsec, "arcsec")
