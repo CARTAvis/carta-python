@@ -497,7 +497,7 @@ class HasRotation:
 
         Parameters
         ----------
-        rotation: {0}
+        rotation : {0}
             The rotation in degrees.
         """
         self.call_action("setRotation", rotation)
@@ -548,7 +548,7 @@ class HasCustomPrecision:
 
         Parameters
         ----------
-        state
+        state : boolean
             Whether a custom precision should be applied.
         """
         self.call_action("setCustomPrecision", state)
@@ -1695,8 +1695,6 @@ class ImageWCSOverlay(BasePathMixin):
 
         Attributes
         ----------
-        image : :obj:`carta.image.Image` object
-            The image object associated with this overlay component.
         session : :obj:`carta.session.Session` object
             The session object associated with this overlay component.
         """
