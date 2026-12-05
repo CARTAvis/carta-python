@@ -122,6 +122,20 @@ def _set_zoom(image, zoom, ratio=1):
         image.call_action("setZoom", zoom * ratio, True)
 
 
+def _warning_stacklevel():
+    """The stack level, for :obj:`warnings.warn` in the caller of this function, of the first frame outside carta-python.
+
+    A warning then points to the line of the script, also when an export is reached through another method, such as :obj:`carta.image.Image.export_channels`.
+    """
+    package = os.path.dirname(os.path.abspath(__file__)) + os.sep
+    frame = sys._getframe(1)
+    level = 1
+    while frame is not None and os.path.abspath(frame.f_code.co_filename).startswith(package):
+        frame = frame.f_back
+        level += 1
+    return level
+
+
 def _render_size(image):
     """The size of the area in which an image is drawn, inside the margins for the labels and the colorbar, in browser pixels."""
     return image.get_value("renderWidth"), image.get_value("renderHeight")
@@ -1802,7 +1816,7 @@ class Session:
     def _wait_for_drawn(self, strict: bool = False) -> None:
         """Wait until everything in the image view is drawn, before an export.
 
-        If not everything is drawn after :obj:`carta.session.Session.DRAW_TIMEOUT` seconds, this warns, or raises :obj:`carta.util.CartaTimeout` if *strict* is set.
+        If not everything is drawn after :obj:`carta.session.Session.DRAW_TIMEOUT` seconds, this warns, or raises :obj:`carta.util.CartaTimeout` if *strict* is set. A reply which cannot be read raises :obj:`carta.util.CartaBadResponse`.
         """
         state = self.call_action(
             "scripting.waitForDrawn",
@@ -1810,7 +1824,9 @@ class Session:
             response_expected=True,
             timeout=self.DRAW_TIMEOUT + self._default_timeout,
         )
-        if not isinstance(state, dict) or state.get("isComplete", True):
+        if not isinstance(state, dict) or not isinstance(state.get("isComplete"), bool):
+            raise CartaBadResponse(f"The frontend returned a drawing state which cannot be read: {state!r}.")
+        if state["isComplete"]:
             return
         pending = ", ".join(str(item) for item in state.get("pending") or []) or "unknown"
         message = (
@@ -1819,8 +1835,7 @@ class Session:
         )
         if strict:
             raise CartaTimeout(message)
-        # One level for this method, one for the method which exports, and one for its validate decorator.
-        warnings.warn(message, stacklevel=4)
+        warnings.warn(message, stacklevel=_warning_stacklevel())
 
     # SAVE IMAGE
 
@@ -2093,8 +2108,7 @@ class Session:
             )
             if strict:
                 raise CartaValidationFailed(message)
-            # One level for the validate decorator, one for this method.
-            warnings.warn(message, stacklevel=3)
+            warnings.warn(message, stacklevel=_warning_stacklevel())
 
         with open(path, "wb") as f:
             f.write(data)

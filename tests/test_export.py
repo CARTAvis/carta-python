@@ -6,7 +6,7 @@ import zlib
 import pytest
 
 from carta.export import ExportResult, png_dpi, png_size, png_with_dpi, pixels_from_cm
-from carta.util import CartaActionFailed, CartaTimeout, CartaValidationFailed
+from carta.util import CartaActionFailed, CartaBadResponse, CartaTimeout, CartaValidationFailed
 
 
 def make_png(width, height):
@@ -635,3 +635,28 @@ def test_export_png_waits_longer_than_a_request(session, frontend, tmp_path, moc
     session.export_png(tmp_path / "out.png")
     [(_, kwargs)] = [c for c in calls if c[0] == "scripting.waitForDrawn"]
     assert kwargs["timeout"] == session.DRAW_TIMEOUT + session.default_timeout
+
+
+@pytest.mark.parametrize("drawn", [None, "done", [], {}, {"isComplete": None}, {"pending": []}])
+def test_export_png_refuses_a_drawing_state_which_cannot_be_read(session, frontend, tmp_path, drawn):
+    fake = frontend(make_png(10, 10))
+    fake.drawn = drawn
+    with pytest.raises(CartaBadResponse, match="drawing state"):
+        session.export_png(tmp_path / "out.png")
+    assert not (tmp_path / "out.png").exists()
+
+
+def test_export_warnings_point_to_the_script(mocker, session, image, frontend, tmp_path):
+    fake = frontend(make_png(10, 10), lowered_ratio=1)
+    fake.drawn = {"isComplete": False, "pending": ["tiles"]}
+    mocker.patch("carta.image.Image.depth", new_callable=mocker.PropertyMock, return_value=5)
+    mocker.patch.object(image, "get_value", return_value=2)
+    mocker.patch.object(image, "make_active")
+    mocker.patch.object(image, "set_channel")
+    with pytest.warns(UserWarning) as direct:
+        session.export_png(tmp_path / "out.png", scale=2)
+    with pytest.warns(UserWarning) as through_image:
+        image.export_channels(str(tmp_path / "c{channel}.png"), [1], scale=2)
+    for record in [*direct, *through_image]:
+        assert record.filename == __file__
+    assert len(direct) == len(through_image) == 2
