@@ -607,9 +607,25 @@ def test_world_coordinate_conversions_of_no_points(image, call_action):
         (100 * u.arcsec, SA.X, ("getImageXValueFromArcsec", 100)),
     ],
 )
-def test_from_angular_size(image, call_action, size, axis, expected_call):
+def test_from_angular_size(image, call_action, property_, size, axis, expected_call):
+    property_("valid_wcs", True)
     image.from_angular_size(size, axis)
     call_action.assert_called_with(*expected_call)
+
+
+@pytest.mark.parametrize(
+    "convert",
+    [
+        lambda image: image.from_angular_size('100"', SA.X),
+        lambda image: image.from_angular_size_points([('1"', '2"')]),
+        lambda image: image.to_angular_size_points([(1, 2)]),
+    ],
+)
+def test_angular_sizes_need_valid_wcs(image, call_action, property_, convert):
+    property_("valid_wcs", False)
+    with pytest.raises(CartaValidationFailed, match="no valid WCS information, so angular sizes cannot be used"):
+        convert(image)
+    call_action.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -640,7 +656,8 @@ def test_from_angular_size_points(mocker, image, method):
     assert points == [(1, 2), (3, 4)]
 
 
-def test_to_angular_size_points(mocker, image, call_action):
+def test_to_angular_size_points(mocker, image, call_action, property_):
+    property_("valid_wcs", True)
     call_action.side_effect = [{"x": 1.5, "y": 2}, {"x": 3, "y": 4}]
     points = image.to_angular_size_points([(1, 2), (3, 4)])
     call_action.assert_has_calls(
