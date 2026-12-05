@@ -18,6 +18,7 @@ _MODULES = (
     "generation",
     "view",
     "region",
+    "fitting",
     "raster",
     "contours",
     "vector_overlay",
