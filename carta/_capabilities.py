@@ -1,15 +1,17 @@
-"""Build the capability manifest: a list of the public methods and properties of carta-python, from their signatures, validators and docstrings.
+"""Build the capability manifest: a list of the public classes, functions, methods, properties, attributes and fields of carta-python, from their signatures, validators and docstrings.
 
 See :obj:`carta.capabilities`.
 """
 
 from __future__ import annotations
 
+import ast
+import dataclasses
 import enum
 import importlib
 import inspect
 import re
-from typing import Any
+from typing import Any, ForwardRef
 
 # The modules whose classes scripts use. The helper modules (validation, util, protocol, constants and so on) are left out.
 _MODULES = (
@@ -36,16 +38,19 @@ _MODULES = (
     "token",
 )
 
+# Methods which pass their parameters on to another method which validates them, as "module.Class.method": "module.Class.method". Their parameters without a validator take the description and the choices of the parameter of the same name in the other method.
+_FORWARDED: dict[str, str] = {}
+
 
 def _is_mixin(name: str) -> bool:
     """Whether a class only adds members to other classes, such as ``HasColor``. Its members are listed with those classes."""
     return name.endswith("Mixin") or re.match(r"Has[A-Z]", name) is not None
 
 
-def _public_classes():
-    """The public classes defined in the modules, in the order of the modules and then by name."""
-    for module_name in _MODULES:
-        module = importlib.import_module(f"carta.{module_name}")
+def _public_classes(module_name: str | None = None):
+    """The public classes defined in a module such as ``"carta.image"``, by name, or in all the modules, in the order of the modules."""
+    for short_name in _MODULES if module_name is None else [module_name.removeprefix("carta.")]:
+        module = importlib.import_module(f"carta.{short_name}")
         classes = [
             cls
             for name, cls in vars(module).items()
@@ -63,7 +68,37 @@ def _summary(doc: str | None) -> str | None:
     if not doc:
         return None
     paragraph = inspect.cleandoc(doc).split("\n\n", 1)[0]
-    return " ".join(paragraph.split())
+    return _plain(" ".join(paragraph.split()))
+
+
+def _doc_section(doc: str | None, title: str) -> dict[str, tuple[str, str]]:
+    """The entries of a numpydoc section of a docstring, such as ``"Attributes"``, as ``{name: (type, description)}``."""
+    if not doc:
+        return {}
+    lines = inspect.cleandoc(doc).splitlines()
+    for start in range(len(lines) - 1):
+        if lines[start].strip() == title and re.fullmatch(r"-{3,}", lines[start + 1].strip()):
+            break
+    else:
+        return {}
+    entries: dict[str, tuple[str, str]] = {}
+    names: list[str] = []
+    for i in range(start + 2, len(lines)):
+        line = lines[i]
+        if not line.strip():
+            continue
+        if line[0].isspace():
+            for name in names:
+                type_, description = entries[name]
+                entries[name] = (type_, f"{description} {line.strip()}".strip())
+            continue
+        if i + 1 < len(lines) and re.fullmatch(r"-{3,}", lines[i + 1].strip()):
+            break  # The next section
+        name_text, _, type_ = line.partition(" : ")
+        names = [name.strip().lstrip("*").replace("\\_", "_") for name in name_text.split(",")]
+        for name in names:
+            entries[name] = (type_.strip(), "")
+    return entries
 
 
 def _plain(text: str) -> str:
@@ -103,10 +138,70 @@ def _choices(param) -> list[Any] | None:
     return None
 
 
-def _parameters(func, signature: inspect.Signature) -> list[dict[str, Any]]:
-    validators = dict(
-        zip([name for name in signature.parameters if name not in ("self", "cls")], getattr(func, "VARGS", ()))
-    )
+def _literal_choices(annotation: Any) -> list[Any] | None:
+    """The values of a ``Literal`` annotation such as ``Literal["light", "dark"] | None``, if the annotation permits only those values."""
+    text = _annotation(annotation)
+    if text is None:
+        return None
+    try:
+        node = ast.parse(text, mode="eval").body
+    except SyntaxError:
+        return None
+    parts = []
+    while isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        parts.insert(0, node.right)
+        node = node.left
+    parts.insert(0, node)
+    choices: list[Any] = []
+    for part in parts:
+        if isinstance(part, ast.Constant) and part.value is None:
+            choices.append(None)
+        elif isinstance(part, ast.Subscript) and (
+            getattr(part.value, "id", None) == "Literal" or getattr(part.value, "attr", None) == "Literal"
+        ):
+            values = part.slice.elts if isinstance(part.slice, ast.Tuple) else [part.slice]
+            try:
+                choices.extend(ast.literal_eval(value) for value in values)
+            except ValueError:
+                return None
+        else:
+            return None
+    return [_json(choice) for choice in choices] if any(choice is not None for choice in choices) else None
+
+
+def _validators(func) -> dict[str, Any]:
+    """The validators of the parameters of a function decorated with :obj:`carta.validation.validate`, by name."""
+    try:
+        names = [name for name in inspect.signature(func).parameters if name not in ("self", "cls")]
+    except (TypeError, ValueError):
+        return {}
+    return dict(zip(names, getattr(func, "VARGS", ())))
+
+
+def _resolve(path: str) -> Any:
+    """The object with a dotted path such as ``"carta.session.Session.smooth_profile"``."""
+    parts = path.split(".")
+    for split in range(len(parts) - 1, 0, -1):
+        try:
+            target = importlib.import_module(".".join(parts[:split]))
+        except ImportError:
+            continue
+        for part in parts[split:]:
+            target = getattr(target, part)
+        return target
+    raise ImportError(path)
+
+
+def _parameters(
+    func, signature: inspect.Signature, documented: dict[str, tuple[str, str]], path: str | None = None
+) -> list[dict[str, Any]]:
+    """The entries of the parameters of a function.
+
+    A parameter without a validator takes its description from the type in *documented*, the parameters of the docstring, and its choices from a ``Literal`` annotation. If *path* is in ``_FORWARDED``, it first takes the validator of the parameter of the same name in the other method.
+    """
+    validators = _validators(func)
+    if path in _FORWARDED:
+        validators = {**_validators(_resolve(_FORWARDED[path])), **validators}
     parameters = []
     for name, parameter in signature.parameters.items():
         if name in ("self", "cls"):
@@ -119,7 +214,7 @@ def _parameters(func, signature: inspect.Signature) -> list[dict[str, Any]]:
                 inspect.Parameter.VAR_KEYWORD: "var_keyword",
                 inspect.Parameter.POSITIONAL_ONLY: "positional",
             }.get(parameter.kind, "positional_or_keyword"),
-            "type": None if parameter.annotation is inspect.Parameter.empty else str(parameter.annotation),
+            "type": _annotation(parameter.annotation),
             "required": parameter.default is inspect.Parameter.empty
             and parameter.kind not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD),
         }
@@ -129,21 +224,27 @@ def _parameters(func, signature: inspect.Signature) -> list[dict[str, Any]]:
         if validator is not None:
             entry["description"] = _plain(validator.description)
             choices = _choices(validator)
-            if choices is not None:
-                entry["choices"] = choices
+        else:
+            type_text = documented.get(name, ("", ""))[0]
+            # A placeholder such as "{0}" is filled in only by a validator.
+            if type_text and not re.fullmatch(r"\{\d*\}", type_text):
+                entry["description"] = _plain(type_text)
+            choices = _literal_choices(parameter.annotation)
+        if choices is not None:
+            entry["choices"] = choices
         parameters.append(entry)
     return parameters
 
 
-def _member_entry(member: Any) -> dict[str, Any] | None:
-    """The entry of one public member of a class, or ``None`` if it is not a method or a property."""
+def _member_entry(member: Any, path: str) -> dict[str, Any] | None:
+    """The entry of one public member of a class, or ``None`` if it is not a method or a property. *path* is the dotted path of the member."""
     if isinstance(member, property):
         getter = member.fget
         returns = inspect.signature(getter).return_annotation if getter is not None else inspect.Signature.empty
         return {
             "kind": "property",
             "summary": _summary(member.__doc__),
-            "returns": None if returns is inspect.Signature.empty else str(returns),
+            "returns": _annotation(returns),
         }
     if isinstance(member, (classmethod, staticmethod)):
         kind = "classmethod" if isinstance(member, classmethod) else "staticmethod"
@@ -160,33 +261,166 @@ def _member_entry(member: Any) -> dict[str, Any] | None:
     return {
         "kind": kind,
         "summary": _summary(func.__doc__),
-        "parameters": _parameters(func, signature),
-        "returns": None if signature.return_annotation is inspect.Signature.empty else str(signature.return_annotation),
+        "parameters": _parameters(func, signature, _doc_section(func.__doc__, "Parameters"), path),
+        "returns": _annotation(signature.return_annotation),
     }
+
+
+def _annotation(annotation: Any) -> str | None:
+    """A type annotation as a string."""
+    if annotation is inspect.Signature.empty or annotation is None:
+        return None
+    if isinstance(annotation, str):
+        return annotation
+    if isinstance(annotation, ForwardRef):
+        return annotation.__forward_arg__
+    if isinstance(annotation, type):
+        return annotation.__qualname__
+    return str(annotation)
+
+
+def _function_entry(module_name: str, name: str, func) -> dict[str, Any] | None:
+    """The entry of a public function of a module."""
+    try:
+        signature = inspect.signature(func)
+    except (TypeError, ValueError):
+        return None
+    return {
+        "object": module_name,
+        "name": name,
+        "kind": "function",
+        "summary": _summary(func.__doc__),
+        "parameters": _parameters(
+            func, signature, _doc_section(func.__doc__, "Parameters"), f"{func.__module__}.{func.__qualname__}"
+        ),
+        "returns": _annotation(signature.return_annotation),
+        "defined_in": func.__module__,
+    }
+
+
+def _public_functions(module_name: str):
+    """The public functions of a module, as ``(name, function)``. For the package ``carta`` these are the functions in its ``__all__``, which can be defined in its modules."""
+    module = importlib.import_module(module_name)
+    if module_name == "carta":
+        for name in module.__all__:
+            if inspect.isfunction(getattr(module, name)):
+                yield name, getattr(module, name)
+        return
+    for name, func in vars(module).items():
+        if inspect.isfunction(func) and func.__module__ == module_name and not name.startswith("_"):
+            yield name, func
+
+
+def _path(cls: type) -> str:
+    return f"{cls.__module__}.{cls.__qualname__}"
+
+
+def _class_entries(cls: type) -> list[dict[str, Any]]:
+    """The entries of a class: the class with the parameters of its constructor, its fields, its documented attributes, and its methods and properties."""
+    entries = []
+    try:
+        signature = inspect.signature(cls)
+    except (TypeError, ValueError):
+        signature = None
+    # The parameters of the constructor are documented by the class which defines it. A dataclass documents them as its attributes.
+    constructor_owner = next((owner for owner in cls.__mro__ if "__init__" in vars(owner)), cls)
+    constructor_docs = {
+        **_doc_section(constructor_owner.__doc__, "Attributes"),
+        **_doc_section(constructor_owner.__doc__, "Parameters"),
+        **_doc_section(cls.__doc__, "Attributes"),
+        **_doc_section(cls.__doc__, "Parameters"),
+    }
+    entries.append(
+        {
+            "object": _path(cls),
+            "name": cls.__qualname__,
+            "kind": "class",
+            "summary": _summary(cls.__doc__),
+            "parameters": [] if signature is None else _parameters(cls.__init__, signature, constructor_docs),
+            "defined_in": _path(cls),
+        }
+    )
+
+    owners = [owner for owner in cls.__mro__ if owner is not object]
+    members = {
+        name
+        for owner in owners
+        for name, member in vars(owner).items()
+        if isinstance(member, (property, classmethod, staticmethod)) or inspect.isfunction(member)
+    }
+    documented = {}
+    for owner in reversed(owners):
+        documented.update({name: (owner, *entry) for name, entry in _doc_section(owner.__doc__, "Attributes").items()})
+    seen = set()
+
+    # Fields of a dataclass or a NamedTuple
+    if dataclasses.is_dataclass(cls):
+        fields = [
+            (f.name, f.type, f.default if f.default is not dataclasses.MISSING else inspect.Parameter.empty)
+            for f in dataclasses.fields(cls)
+        ]
+    elif issubclass(cls, tuple) and hasattr(cls, "_fields"):
+        fields = [
+            (name, inspect.get_annotations(cls).get(name), cls._field_defaults.get(name, inspect.Parameter.empty))
+            for name in cls._fields
+        ]
+    else:
+        fields = []
+    for name, type_, default in fields:
+        if name.startswith("_"):
+            continue
+        seen.add(name)
+        owner = next((o for o in owners if name in inspect.get_annotations(o)), cls)
+        entry: dict[str, Any] = {
+            "object": _path(cls),
+            "name": name,
+            "kind": "field",
+            "summary": _plain(documented[name][2]) if name in documented else None,
+            "type": _annotation(type_),
+        }
+        if default is not inspect.Parameter.empty:
+            entry["default"] = _json(default)
+        entry["defined_in"] = _path(owner)
+        entries.append(entry)
+
+    # Attributes set on the instances, from the "Attributes" sections of the docstrings. A property or a method is listed as such.
+    for name, (owner, type_, description) in documented.items():
+        if name in seen or name in members or name.startswith("_"):
+            continue
+        seen.add(name)
+        entries.append(
+            {
+                "object": _path(cls),
+                "name": name,
+                "kind": "attribute",
+                "summary": _plain(description) or None,
+                "type": re.sub(r"\s+object$", "", _plain(type_)) or None,
+                "defined_in": _path(owner),
+            }
+        )
+
+    # The class first, then its bases, so that an overridden member is described by the class which defines it.
+    for owner in owners:
+        for name, member in vars(owner).items():
+            if name.startswith("_") or name in seen:
+                continue
+            seen.add(name)
+            entry = _member_entry(member, f"{_path(owner)}.{name}")
+            if entry is None:
+                continue
+            entries.append({"object": _path(cls), "name": name, **entry, "defined_in": _path(owner)})
+    return entries
 
 
 def capabilities() -> list[dict[str, Any]]:
     """Return a manifest of what carta-python can do. See :obj:`carta.capabilities`."""
     entries = []
-    for cls in _public_classes():
-        seen = set()
-        # The class first, then its bases, so that an overridden member is described by the class which defines it.
-        for owner in cls.__mro__:
-            if owner is object:
-                continue
-            for name, member in vars(owner).items():
-                if name.startswith("_") or name in seen:
-                    continue
-                seen.add(name)
-                entry = _member_entry(member)
-                if entry is None:
-                    continue
-                entries.append(
-                    {
-                        "object": f"{cls.__module__}.{cls.__qualname__}",
-                        "name": name,
-                        **entry,
-                        "defined_in": f"{owner.__module__}.{owner.__qualname__}",
-                    }
-                )
+    for module_name in ("carta", *(f"carta.{name}" for name in _MODULES)):
+        for name, func in _public_functions(module_name):
+            entry = _function_entry(module_name, name, func)
+            if entry is not None:
+                entries.append(entry)
+        if module_name != "carta":
+            for cls in _public_classes(module_name):
+                entries.extend(_class_entries(cls))
     return entries

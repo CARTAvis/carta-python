@@ -1,5 +1,8 @@
+import ast
+import dataclasses
 import inspect
 import json
+import textwrap
 
 import pytest
 
@@ -21,6 +24,193 @@ def by_name(entries):
 def test_entries_are_json_and_unique(entries, by_name):
     assert json.loads(json.dumps(entries)) == entries
     assert len(by_name) == len(entries)
+
+
+def test_every_kind_is_listed(entries):
+    assert {entry["kind"] for entry in entries} == {
+        "class",
+        "function",
+        "method",
+        "classmethod",
+        "staticmethod",
+        "property",
+        "attribute",
+        "field",
+    }
+
+
+def test_every_public_class_has_an_entry(by_name):
+    for cls in _capabilities._public_classes():
+        entry = by_name[(f"{cls.__module__}.{cls.__qualname__}", cls.__qualname__)]
+        assert entry["kind"] == "class"
+        assert "returns" not in entry
+
+
+def test_every_public_function_has_an_entry(by_name):
+    for module_name in ("carta", *(f"carta.{name}" for name in _capabilities._MODULES)):
+        for name, _ in _capabilities._public_functions(module_name):
+            assert by_name[(module_name, name)]["kind"] == "function"
+    assert by_name[("carta", "set_strict_units")]["defined_in"] == "carta.units"
+    assert by_name[("carta.auth", "login")]["parameters"][0]["name"] == "url"
+    assert ("carta", "capabilities") in by_name
+
+
+def test_every_field_has_an_entry(by_name):
+    for cls in _capabilities._public_classes():
+        if dataclasses.is_dataclass(cls):
+            names = [f.name for f in dataclasses.fields(cls)]
+        elif issubclass(cls, tuple) and hasattr(cls, "_fields"):
+            names = list(cls._fields)
+        else:
+            continue
+        for name in names:
+            assert by_name[(f"{cls.__module__}.{cls.__qualname__}", name)]["kind"] == "field", (cls, name)
+
+
+def _assigned_attributes(cls):
+    """The public attributes which the methods of a class set on ``self``."""
+    names = set()
+    for member in vars(cls).values():
+        try:
+            source = inspect.getsource(member) if inspect.isfunction(member) else None
+        except OSError:  # A generated function, such as the __init__ of a dataclass
+            source = None
+        if source is None:
+            continue
+        for node in ast.walk(ast.parse(textwrap.dedent(source))):
+            targets = (
+                node.targets
+                if isinstance(node, ast.Assign)
+                else [node.target]
+                if isinstance(node, ast.AnnAssign)
+                else []
+            )
+            for target in targets:
+                if (
+                    isinstance(target, ast.Attribute)
+                    and isinstance(target.value, ast.Name)
+                    and target.value.id == "self"
+                    and not target.attr.startswith("_")
+                ):
+                    names.add(target.attr)
+    return names
+
+
+def test_every_attribute_which_is_set_has_an_entry(by_name):
+    # An attribute which a method sets on the object must be documented in the "Attributes" section of the class, which is where the manifest finds it.
+    for cls in _capabilities._public_classes():
+        for owner in cls.__mro__:
+            if owner is object or not owner.__module__.startswith("carta."):
+                continue
+            for name in _assigned_attributes(owner):
+                assert (f"{cls.__module__}.{cls.__qualname__}", name) in by_name, (cls, name)
+
+
+def test_every_documented_attribute_exists(entries):
+    for entry in entries:
+        if entry["kind"] != "attribute":
+            continue
+        cls = _capabilities._resolve(entry["object"])
+        assert any(
+            entry["name"] in _assigned_attributes(owner) or entry["name"] in vars(owner)
+            for owner in cls.__mro__
+            if owner is not object
+        ), entry
+
+
+def test_attribute_entry(by_name):
+    entry = by_name[("carta.image.Image", "raster")]
+    assert entry["kind"] == "attribute"
+    assert entry["type"] == "carta.raster.Raster"
+    assert entry["summary"]
+    assert by_name[("carta.session.Session", "channel_map")]["type"] == "carta.channel_map.ChannelMap"
+    assert by_name[("carta.wcs_overlay.SessionWCSOverlay", "global_")]["type"] == "carta.wcs_overlay.Global"
+    # An attribute which is documented by a base class is listed with the subclass too.
+    assert by_name[("carta.region.RectangularRegion", "region_id")]["defined_in"] == "carta.region.Region"
+    # A property which is also documented as an attribute is listed as a property.
+    assert by_name[("carta.session.Session", "carta_version")]["kind"] == "property"
+
+
+def test_field_entry(by_name):
+    entry = by_name[("carta.export.ExportResult", "dpi")]
+    assert entry["kind"] == "field"
+    assert entry["type"] == "float | None"
+    assert entry["default"] is None
+    assert entry["summary"]
+    assert by_name[("carta.image.RestoringBeam", "major")]["type"] == "float"
+
+
+def test_class_entry(by_name):
+    entry = by_name[("carta.browser.Chrome", "Chrome")]
+    color_scheme = [p for p in entry["parameters"] if p["name"] == "color_scheme"][0]
+    assert color_scheme["choices"] == ["light", "dark", None]
+    entry = by_name[("carta.export.ExportResult", "ExportResult")]
+    assert [p["name"] for p in entry["parameters"]][:2] == ["path", "width"]
+    # A dataclass documents the parameters of its constructor as its attributes.
+    assert entry["parameters"][0]["description"] == "string"
+
+
+def test_summaries_are_plain_text(entries):
+    for entry in entries:
+        assert ":obj:" not in (entry["summary"] or "") and "``" not in (entry["summary"] or ""), entry
+
+
+def test_parameter_without_validator_uses_the_docstring_and_literal(by_name):
+    path = by_name[("carta.token.ControllerToken", "save")]["parameters"][0]
+    assert path["description"]
+    corner = [p for p in by_name[("carta.image.Image", "add_scale_bar")]["parameters"] if p["name"] == "corner"][0]
+    assert corner["choices"] == ["bottom-left", "bottom-right", "top-left", "top-right"]
+
+
+@pytest.mark.parametrize(
+    "annotation,expected",
+    [
+        ("Literal['a', 'b']", ["a", "b"]),
+        ("Literal['a'] | None", ["a", None]),
+        ("typing.Literal[1, 2]", [1, 2]),
+        ("str | None", None),
+        ("int", None),
+        (None, None),
+    ],
+)
+def test_literal_choices(annotation, expected):
+    assert _capabilities._literal_choices(annotation) == expected
+
+
+def test_forwarded_parameters(monkeypatch):
+    # A method which passes its parameters on takes the validators of the parameters of the same name.
+    monkeypatch.setitem(_capabilities._FORWARDED, "tests.forwarding", "carta.raster.Raster.set_colormap")
+
+    def forwarding(colormap, other):
+        pass
+
+    colormap, other = _capabilities._parameters(forwarding, inspect.signature(forwarding), {}, "tests.forwarding")
+    assert set(colormap["choices"]) == {c.value for c in Colormap}
+    assert "description" not in other
+
+
+def test_doc_section():
+    doc = """Summary.
+
+    Parameters
+    ----------
+    a, b : string
+        The first
+        and second.
+    c\\_ : {0}
+        Third.
+
+    Returns
+    -------
+    int
+        A number.
+    """
+    assert _capabilities._doc_section(doc, "Parameters") == {
+        "a": ("string", "The first and second."),
+        "b": ("string", "The first and second."),
+        "c_": ("{0}", "Third."),
+    }
+    assert _capabilities._doc_section(doc, "Attributes") == {}
 
 
 def test_every_public_method_and_property_has_an_entry(by_name):
