@@ -151,8 +151,11 @@ def _length_arcsec(length, distance):
     elif _is_length(length):
         if distance is None:
             raise CartaValidationFailed(f"A physical length such as {length!r} needs a distance, such as '140 pc'.")
-        au = LENGTH.value_in_unit(length)
-        parsec = DISTANCE.value_in_unit(distance)
+        try:
+            au = LENGTH.value_in_unit(length)
+            parsec = DISTANCE.value_in_unit(distance)
+        except ValueError as e:
+            raise CartaValidationFailed(str(e)) from e
         if not parsec > 0:
             raise CartaValidationFailed(f"The distance must be a positive value, not {distance!r}.")
         # One au at one parsec subtends one arcsecond.

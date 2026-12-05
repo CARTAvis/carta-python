@@ -256,6 +256,14 @@ def test_angular_size_from_string_one_invalid(clazz, size):
     assert "not in a recognized" in str(e.value)
 
 
+@pytest.mark.parametrize(
+    "size,norm", [("10ARCSEC", '10"'), ("2Deg", "2deg"), ("3 ArcMin", "3'"), ("5MAS", '0.005"'), ("7UAS", '0.000007"')]
+)
+def test_angular_size_from_string_in_any_case(size, norm):
+    assert AngularSize.valid(size)
+    assert str(AngularSize.from_string(size)) == norm
+
+
 @pytest.mark.parametrize("size", ["123cm", "abc", "123px"])
 def test_angular_size_from_string_all_invalid(size):
     with pytest.raises(ValueError) as e:

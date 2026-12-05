@@ -117,7 +117,8 @@ class AngularSize:
                 raise ValueError(f"{repr(value)} is not in a recognized {cls.NAME} format.")
         value, unit = m.groups()
         if cls is AngularSize:
-            return cls.FORMATS[unit](float(value))
+            # The unit is matched without regard to case, but the units are stored in lowercase.
+            return cls.FORMATS[unit.lower()](float(value))
         return cls(float(value))
 
     @classmethod
@@ -594,9 +595,9 @@ def is_angle_quantity(value: object) -> bool:
     Returns
     -------
     boolean
-        Whether the value is a quantity which can be converted to degrees.
+        Whether the value is a single quantity which can be converted to degrees.
     """
-    if not is_quantity(value):
+    if not is_quantity(value) or not getattr(value, "isscalar", True):
         return False
     try:
         value.to_value("deg")
@@ -621,12 +622,18 @@ def _is_finite(value):
         return False
 
 
-def _quantity_value(value, unit):
-    """Convert a quantity-like value to a float in the given astropy unit string, or raise :obj:`ValueError`."""
+def _quantity_value(value, unit, finite=True):
+    """Convert a quantity-like value to a float in the given astropy unit string, or raise :obj:`ValueError`.
+
+    The value must be finite unless *finite* is false.
+    """
     try:
-        return float(value.to_value(unit))
+        result = float(value.to_value(unit))
     except Exception as e:
         raise ValueError(f"{value} cannot be converted to {unit}: {e}") from e
+    if finite and not math.isfinite(result):
+        raise ValueError(f"{value} is not finite.")
+    return result
 
 
 # PHYSICAL QUANTITIES
@@ -718,7 +725,8 @@ class QuantityKind:
         elif isinstance(value, str):
             result = self.parse_string(value)
         elif is_quantity(value):
-            result = _quantity_value(value, self.astropy_unit)
+            # The check below gives a clearer message for a value which is not finite.
+            result = _quantity_value(value, self.astropy_unit, finite=False)
         else:
             raise ValueError(f"{value!r} is not {self.description}.")
         if not math.isfinite(result):
@@ -1043,7 +1051,7 @@ def is_world_value(value):
         Whether the value is a single world coordinate.
     """
     if isinstance(value, WorldValue):
-        return True
+        return math.isfinite(value.degrees)
     if isinstance(value, str):
         return is_world_string(value)
     if is_quantity(value):
