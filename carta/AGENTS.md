@@ -80,7 +80,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Cut along a line | `line.spatial_profile()` |
 | Histogram | `image.histogram(bins=100)` |
 | One pixel value | `image.pixel_value(x, y)` (slow: use astropy for many pixels) |
-| Channel map | `session.channel_map.set_grid(columns=4, rows=3)`, `set_start_channel(...)`, `enable()` |
+| Channel map | `session.channel_map.enable()`, then `set_grid(columns=4, rows=3)` and `set_start_channel(...)` (enabling first keeps the start channel) |
 | Several images side by side | `session.set_viewer_mode(PanelMode.MULTIPLE)`, `session.set_viewer_grid(1, 2)` |
 | Match images on the sky | `first.make_spatial_reference()`, `other.set_spatial_matching(True)` |
 | RGB image | `blending = session.create_color_blending([r, g, b])`, `blending.set_colormap_set(ColormapSet.RGB)` |
