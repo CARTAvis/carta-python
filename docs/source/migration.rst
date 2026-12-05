@@ -55,6 +55,12 @@ What's new in 2.0
   In 1.x a boolean was accepted as ``1`` or ``0``, and NaN or infinity made
   the request fail with an unclear error. Numbers from numpy, such as
   ``numpy.int64`` and ``numpy.float32``, are accepted.
+* **Breaking:** a parameter which takes a boolean refuses numbers such as
+  ``1`` and ``0`` with :obj:`carta.util.CartaValidationFailed`, and a
+  parameter which takes a constant, such as a moment mask, refuses ``True``
+  and ``False``. In 1.x these values were sent to the frontend unchanged,
+  and it read them differently from the wrapper. ``numpy.bool_`` is
+  accepted as a boolean.
 * Selenium is an optional dependency: install
   ``carta-python[browser]`` to create sessions in a browser controlled by the
   wrapper.
@@ -732,8 +738,8 @@ Vector overlay
 * All parameters are keyword-only. Positional calls raise ``TypeError``.
 * ``pixel_averaging_enabled`` was removed. To turn off pixel averaging, set
   ``pixel_averaging=1``. ``pixel_averaging`` must be a positive integer.
-* ``fractional_intensity`` must be a boolean (``0`` and ``1`` are also
-  accepted). Other numbers, such as ``0.5``, are rejected.
+* ``fractional_intensity`` must be a boolean. Numbers, such as ``1`` or
+  ``0.5``, are rejected.
 * The new ``threshold_option`` parameter selects whether the threshold applies
   to Stokes I or to linear polarization.
 

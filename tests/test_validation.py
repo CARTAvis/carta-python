@@ -460,3 +460,28 @@ def test_color_refuses_partial_hex_triplets(value):
 
     with pytest.raises((TypeError, ValueError)):
         Color().validate(value, None)
+
+
+@pytest.mark.parametrize("value", [True, False, np.True_, np.bool_(False)])
+def test_boolean_accepts_booleans(value):
+    Boolean().validate(value, None)
+
+
+@pytest.mark.parametrize("value", [0, 1, 1.0, np.int64(1), "true", None, np.array([True])])
+def test_boolean_refuses_values_which_are_not_booleans(value):
+    with pytest.raises(TypeError, match=r"is not a boolean \(True or False\)"):
+        Boolean().validate(value, None)
+
+
+def test_constant_refuses_booleans_for_integer_members():
+    import enum
+
+    class Mask(enum.IntEnum):
+        NONE = 0
+        ABOVE = 1
+
+    Constant(Mask).validate(1, None)
+    Constant(Mask).validate(Mask.NONE, None)
+    for value in (True, False, np.True_):
+        with pytest.raises(ValueError, match="is not a member of"):
+            Constant(Mask).validate(value, None)

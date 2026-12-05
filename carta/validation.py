@@ -327,16 +327,23 @@ Number.PERCENTAGE = Number(0, 100)
 Number.ID = Number(min=0, step=1)
 
 
+def _is_bool(value):
+    """Whether a value is ``True`` or ``False``, as a Python or a numpy boolean."""
+    return isinstance(value, bool) or (
+        getattr(getattr(value, "dtype", None), "kind", None) == "b" and getattr(value, "ndim", None) == 0
+    )
+
+
 class Boolean(Parameter):
     """A boolean parameter."""
 
     def validate(self, value, parent):
-        """Check if the value is boolean. It may be expressed as a numeric 1 or 0 value.
+        """Check if the value is ``True`` or ``False``. A numpy boolean is also accepted, but a number such as 1 or 0 is not, because the frontend does not read it as a boolean.
 
         See :obj:`carta.validation.Parameter.validate` for general information about this method.
         """
-        if value not in (0, 1):
-            raise TypeError(f"{value} is not a boolean value.")
+        if not _is_bool(value):
+            raise TypeError(f"{value!r} is not a boolean (True or False).")
 
     @property
     def description(self):
@@ -514,7 +521,7 @@ class LocalPath(Union):
 
 
 class Constant(OneOf):
-    """A parameter which must be a member of the given enum class. For consistency and compatibility, a parameter will be accepted if it evaluates as equal to a member of the enum. Intended for use with the string and integer constants defined in :obj:`carta.constants`.
+    """A parameter which must be a member of the given enum class. For consistency and compatibility, a parameter will be accepted if it evaluates as equal to a member of the enum, except a boolean, which the frontend reads differently from a number. Intended for use with the string and integer constants defined in :obj:`carta.constants`.
 
     Parameters
     ----------
@@ -547,7 +554,8 @@ class Constant(OneOf):
 
         See :obj:`carta.validation.Parameter.validate` for general information about this method.
         """
-        if value in self.options:
+        # True and False are equal to 1 and 0, so they would match an integer member.
+        if value in self.options and not _is_bool(value):
             return
 
         accepted = [member for member in self.clazz if member in self.options]
