@@ -97,7 +97,7 @@ When you attach to a window that a person is using, the images, regions and sett
 
 The enums are in `carta.constants`, for example `from carta.constants import Colormap, Moment, Statistic`.
 `Gaussian` is in `carta.fitting`, and `Line` (initial values of a spectral line fit) in `carta.profiles`.
-`carta.capabilities()`, where it is available, lists every public method with its parameters.
+`carta.capabilities()` lists every public method with its parameters; search it before you guess a name.
 
 ## Units and coordinates
 
