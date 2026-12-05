@@ -698,7 +698,7 @@ The channel map shows channels of the first visible image in a grid. ``session.c
 Statistics, spectra and histograms
 ----------------------------------
 
-``image.statistics`` returns the statistics of a region, or of the whole image, in the channel which the image shows, and ``image.spectral_profile`` returns the spectral profile of a region. ``image.spatial_profile`` returns the values along a line or polyline region, and ``image.histogram`` the histogram of the pixel values of a region or of the whole image, both in the channel which the image shows. CARTA computes them in the backend; no widget needs to be open. Both wait for the result by default; with ``wait=False`` they return a job (see :obj:`carta.jobs.Job`).
+``image.statistics`` returns the statistics of a region, or of the whole image, in the channel which the image shows, and ``image.spectral_profile`` returns the spectral profile of a region. ``image.spatial_profile`` returns the values along a line or polyline region, and ``image.histogram`` the histogram of the pixel values of a region or of the whole image, both in the channel which the image shows. CARTA computes them in the backend; no widget needs to be open. These four methods wait for the result by default; with ``wait=False`` they return a job (see :obj:`carta.jobs.Job`).
 
 .. code-block:: python
 
@@ -827,7 +827,7 @@ CARTA reports many problems, such as a file which cannot be opened, in an alert 
         if alert.level == "error":
             print(alert.time, alert.text)
 
-Each call returns the alerts since the previous call. A headless browser which carta-python starts does not show alert dialogs, because nobody could close them; an alert which asks a question is answered "No". In a session which a person also uses, turn the dialogs off only while the script runs:
+Each call returns the alerts since the previous call. The frontend keeps this "previous call" pointer for the session, so it is shared by every script which uses the session, and ``session.alerts(after_id=...)`` moves it too. A headless browser which carta-python starts does not show alert dialogs, because nobody could close them. An alert which asks a question is then answered at once: "No" for most questions, but "Yes" for the question whether to keep waiting for a slow channel map update. In a session which a person also uses, turn the dialogs off only while the script runs:
 
 .. code-block:: python
 
