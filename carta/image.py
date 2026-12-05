@@ -2339,8 +2339,8 @@ class Image(View, BasePathMixin):
             "offset": float(offset),
             "offsetFixed": not fit_offset,
             "solver": solver,
-            "createModelImage": model_image,
-            "createResidualImage": residual_image,
+            "createModelImage": bool(model_image),
+            "createResidualImage": bool(residual_image),
         }
         if not isinstance(components, Collection):
             settings["count"] = int(components)

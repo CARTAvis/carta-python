@@ -207,6 +207,14 @@ def test_fit_gaussian_with_numpy_numbers(image, session_call_action):
     )
 
 
+def test_fit_sends_booleans(image, session_call_action):
+    session_call_action.return_value = {"id": 7, "status": "running"}
+    image.fit_gaussians(fit_offset=1, model_image=1, residual_image=0, wait=False)
+    sent = session_call_action.call_args.args[3]
+    assert sent["offsetFixed"] is False
+    assert sent["createModelImage"] is True and sent["createResidualImage"] is False
+
+
 def test_fit_gaussian_with_iterators(image, session_call_action):
     session_call_action.return_value = {"id": 7, "status": "running"}
     gaussian = Gaussian(iter((10, 20)), 2, (v for v in (4, 3)))
