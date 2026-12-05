@@ -1,5 +1,6 @@
 import ast
 import dataclasses
+import enum
 import inspect
 import json
 import os
@@ -7,8 +8,6 @@ import re
 import subprocess
 import sys
 import textwrap
-
-import enum
 
 import pytest
 
