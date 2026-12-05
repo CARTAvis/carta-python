@@ -160,13 +160,23 @@ def _value_frequency(axis, value):
             f"Cannot find the frequencies of the channels, because the spectral coordinate of this image is {coordinate}. "
             "Set a velocity, frequency or vacuum wavelength coordinate with Image.set_spectral_coordinate first."
         )
-    if axis.unit in _SQUARED_UNITS:
-        si = math.sqrt(value) * _SI_FACTORS[_SQUARED_UNITS[axis.unit]]
-    else:
-        si = value * _SI_FACTORS[axis.unit]
+    unit = _SQUARED_UNITS.get(axis.unit, axis.unit)
+    if unit not in _SI_FACTORS:
+        raise CartaValidationFailed(
+            f"Cannot find the frequencies of the channels, because the spectral unit of this image is {axis.unit or 'not known'}."
+        )
+    if axis.unit in _SQUARED_UNITS and value < 0:
+        raise CartaValidationFailed(
+            f"Cannot find the frequencies of the channels, because the squared wavelength {value:g} {axis.unit} is negative."
+        )
+    si = (math.sqrt(value) if axis.unit in _SQUARED_UNITS else value) * _SI_FACTORS[unit]
     if spectral_type == SpectralType.FREQ:
         return si
     if spectral_type == SpectralType.WAVE:
+        if si <= 0:
+            raise CartaValidationFailed(
+                f"Cannot find the frequencies of the channels, because the wavelength {si:g} m is not positive."
+            )
         return SPEED_OF_LIGHT / si
     rest = axis.rest_frequency
     if rest is None or not math.isfinite(rest) or rest <= 0:
@@ -176,6 +186,10 @@ def _value_frequency(axis, value):
         )
     if spectral_type == SpectralType.VRAD:
         return rest * (1 - si / SPEED_OF_LIGHT)
+    if si <= -SPEED_OF_LIGHT:
+        raise CartaValidationFailed(
+            f"Cannot find the frequencies of the channels, because the optical velocity {si / 1e3:g} km/s is not above -c."
+        )
     return rest / (1 + si / SPEED_OF_LIGHT)
 
 

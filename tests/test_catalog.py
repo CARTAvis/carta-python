@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 
 from carta.catalog import Catalog, CatalogColumn, ImageCatalogs, VizierTable
@@ -62,6 +63,13 @@ def test_load_a_catalog(image, session_call_action, mocker, no_sleep):
     assert repr(catalog) == "Catalog(catalog_id=2)"
 
 
+@pytest.mark.parametrize("path", ["", "  ", "catalogs/", ".", "catalogs/.."])
+def test_load_a_path_which_is_not_a_file(image, session_call_action, path):
+    with pytest.raises(CartaValidationFailed, match="does not name a file"):
+        image.catalogs.load(path)
+    session_call_action.assert_not_called()
+
+
 def test_load_without_waiting(image, session_call_action, mocker):
     mocker.patch.object(image.session, "pwd", return_value="/")
     session_call_action.return_value = {"id": 7, "status": "running"}
@@ -118,10 +126,19 @@ def test_plot_invalid(catalog, session_call_action, kwargs):
     [
         ({"color": "red", "shape": "box", "thickness": 2}, {"color": "red", "shape": 1, "thickness": 2}),
         ({"size": 5, "size_unit": "image px"}, {"size": 5, "displayMode": "Custom", "canvasSizeUnit": "image px"}),
-        ({"size": 1, "size_unit": "arcsec"}, {"size": 1, "displayMode": "Angular size", "worldSizeUnit": "arcsec"}),
+        ({"size": 1, "size_unit": "arcsec"}, {"size": 1, "displayMode": "Custom", "canvasSizeUnit": "arcsec"}),
+        ({"size": np.float32(2), "thickness": np.int64(3)}, {"size": 2, "thickness": 3}),
+        (
+            {"size_column": "Diam", "size_column_unit": "arcmin"},
+            {"displayMode": "Angular size", "worldSizeUnit": "arcmin", "sizeAxis": {"mapColumn": "Diam"}},
+        ),
+        (
+            {"size_column_unit": "deg", "raw": {"sizeAxis": {"mapColumn": "Diam"}}},
+            {"displayMode": "Angular size", "worldSizeUnit": "deg", "sizeAxis": {"mapColumn": "Diam"}},
+        ),
         ({"highlight_color": "#ffffff"}, {"highlightColor": "#ffffff"}),
         ({"size_column": "Jmag"}, {"sizeAxis": {"mapColumn": "Jmag"}}),
-        ({"size_column": ""}, {"sizeAxis": {"mapColumn": "None"}}),
+        ({"size_column": ""}, {"displayMode": "Custom", "sizeAxis": {"mapColumn": "None"}}),
         (
             {"color_column": "Jmag", "colormap": "viridis", "raw": {"colorAxis": {"inverted": True}, "sizeAxis": {}}},
             {"colorAxis": {"mapColumn": "Jmag", "colorMap": "viridis", "inverted": True}, "sizeAxis": {}},
@@ -133,9 +150,40 @@ def test_set_style(catalog, session_call_action, kwargs, style):
     assert session_call_action.call_args.args == ("scripting.setCatalogStyle", 2, style)
 
 
+def test_set_style_size_column_unit_reads_the_current_size_column(catalog, session_call_action):
+    session_call_action.return_value = dict(DESCRIPTION, style={"sizeAxis": {"mapColumn": "Diam"}})
+    catalog.set_style(size_column_unit="arcsec")
+    assert session_call_action.call_args_list[0].args == ("scripting.getCatalog", 2)
+    assert session_call_action.call_args.args == (
+        "scripting.setCatalogStyle",
+        2,
+        {"displayMode": "Angular size", "worldSizeUnit": "arcsec"},
+    )
+
+
+def test_set_style_size_column_unit_without_a_size_column(catalog, session_call_action):
+    session_call_action.return_value = dict(DESCRIPTION, style={"sizeAxis": {"mapColumn": "None"}})
+    with pytest.raises(CartaValidationFailed, match="size column"):
+        catalog.set_style(size_column_unit="arcsec")
+    assert session_call_action.call_args.args == ("scripting.getCatalog", 2)
+
+
 @pytest.mark.parametrize(
     "kwargs",
-    [{}, {"shape": "star"}, {"size": 0}, {"thickness": 11}, {"size_unit": "pc"}, {"color": "not a color"}],
+    [
+        {},
+        {"shape": "star"},
+        {"size": 0},
+        {"size": float("nan")},
+        {"size": float("inf")},
+        {"size": True},
+        {"thickness": 11},
+        {"size_unit": "pc"},
+        {"size_column_unit": "image px", "size_column": "Diam"},
+        {"size_unit": "arcsec", "size_column_unit": "arcsec", "size_column": "Diam"},
+        {"size_column": "", "size_column_unit": "arcsec"},
+        {"color": "not a color"},
+    ],
 )
 def test_set_style_invalid(catalog, session_call_action, kwargs):
     with pytest.raises(CartaValidationFailed):
@@ -176,6 +224,21 @@ def test_query_vizier_at_a_center(image, session_call_action):
     }
 
 
+def test_query_vizier_with_one_table_and_numpy_numbers(image, session_call_action):
+    session_call_action.return_value = {"id": 7, "status": "running"}
+    image.catalogs.query(
+        "vizier",
+        center=(np.int64(270), np.float32(-22.5)),
+        radius=0.1,
+        tables="II/246/out",
+        max_objects=np.int64(5),
+        wait=False,
+    )
+    settings = session_call_action.call_args.args[2]
+    assert settings["center"] == {"ra": 270.0, "dec": -22.5} and type(settings["center"]["ra"]) is float
+    assert settings["tables"] == ["II/246/out"] and settings["maxObjects"] == 5 and type(settings["maxObjects"]) is int
+
+
 def test_query_at_a_skycoord(image, session_call_action):
     from astropy.coordinates import SkyCoord
 
@@ -195,7 +258,18 @@ def test_query_at_a_skycoord(image, session_call_action):
         ("vizier", {"radius": 1, "object_name": "M17"}, "tables for VizieR"),
         ("ned", {"radius": 1, "object_name": "M17"}, "ned"),
         ("simbad", {"radius": 1, "center": (1, 2, 3)}, "pair of numbers"),
+        ("simbad", {"radius": 1, "center": (1, float("nan"))}, "pair of numbers"),
+        ("simbad", {"radius": 1, "center": (float("inf"), 2)}, "pair of numbers"),
+        ("simbad", {"radius": 1, "center": (True, 2)}, "pair of numbers"),
+        ("simbad", {"radius": 1, "center": (1, 90.5)}, "declination"),
+        ("simbad", {"radius": float("nan"), "object_name": "M17"}, "positive finite"),
+        ("simbad", {"radius": float("inf"), "object_name": "M17"}, "positive finite"),
+        ("simbad", {"radius": 1, "object_name": "  "}, "blank"),
+        ("simbad", {"radius": 1, "object_name": ""}, "blank"),
+        ("vizier", {"radius": 1, "object_name": "M17", "tables": ["II/246/out", " "]}, "blank"),
+        ("vizier", {"radius": 1, "object_name": "M17", "tables": [1]}, "table name"),
         ("simbad", {"radius": 1, "object_name": "M17", "max_objects": 0}, "0"),
+        ("simbad", {"radius": 1, "object_name": "M17", "max_objects": True}, "True"),
     ],
 )
 def test_query_invalid(image, session_call_action, database, kwargs, message):
@@ -226,3 +300,13 @@ def test_search_vizier_tables(session, session_call_action, no_sleep):
     session_call_action.side_effect = [{"id": 7, "status": "running"}, done({"tables": [{}]}), None]
     with pytest.raises(CartaBadResponse):
         session.search_vizier_tables(object_name="M17", radius=1)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"object_name": " ", "radius": 1}, {"center": (1, -91), "radius": 1}, {"center": (1, 2), "radius": float("nan")}],
+)
+def test_search_vizier_tables_invalid(session, session_call_action, kwargs):
+    with pytest.raises(CartaValidationFailed):
+        session.search_vizier_tables(**kwargs)
+    session_call_action.assert_not_called()

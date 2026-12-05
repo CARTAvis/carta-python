@@ -8,12 +8,14 @@
 from __future__ import annotations
 
 import math
+import numbers
 from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .results import _array, _plain_values, _read
 from .util import CartaValidationFailed
+from .validation import Number
 
 if TYPE_CHECKING:
     from .session import Session
@@ -39,13 +41,37 @@ _FIXED = {"center": "fixedCenter", "amplitude": "fixedAmplitude", "fwhm": "fixed
 
 
 def _number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    """Whether the value is a finite number, including a numpy scalar, but not a bool."""
+    return isinstance(value, numbers.Real) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _plain(value: Any) -> Any:
+    """A number as a plain Python number, which can be sent as JSON."""
+    return value.item() if hasattr(value, "item") else value
+
+
+class _Finite(Number):
+    """A finite number, which can be a numpy scalar but not a bool."""
+
+    def validate(self, value, parent):
+        if isinstance(value, bool) or not isinstance(value, numbers.Real):
+            raise TypeError(f"{value!r} has type {type(value)} but a number was expected.")
+        if not math.isfinite(value):
+            raise ValueError(f"{value} is not a finite number.")
+        super().validate(float(value), parent)
+
+    @property
+    def description(self):
+        return "a finite" + super().description[1:]
 
 
 def _profile_data(x: Any, y: Any) -> dict[str, list[Any]]:
     """A profile as the scripting store of the frontend reads it: x as numbers, and y with ``None`` for NaN."""
-    x = _plain_values(x)
-    y = _plain_values(y)
+    try:
+        x = _plain_values(x)
+        y = _plain_values(y)
+    except (TypeError, ValueError):
+        raise CartaValidationFailed("x and y must be one-dimensional lists or arrays of numbers.") from None
     if len(x) != len(y):
         raise CartaValidationFailed(f"x and y must have the same length, not {len(x)} and {len(y)}.")
     if not all(_number(v) for v in x):
@@ -66,11 +92,11 @@ def _smoothing_settings(method: str, width: int | None, sigma: float | None, ord
         raise CartaValidationFailed("Only the savitzky_golay method has an order.")
     settings: dict[str, Any] = {"method": "savitzkyGolay" if method == "savitzky_golay" else method}
     if width is not None:
-        settings[_WIDTHS[method]] = width
+        settings[_WIDTHS[method]] = int(width)
     if sigma is not None:
-        settings["gaussianSigma"] = sigma
+        settings["gaussianSigma"] = _plain(sigma)
     if order is not None:
-        settings["savitzkyGolayOrder"] = order
+        settings["savitzkyGolayOrder"] = int(order)
     return settings
 
 
@@ -96,13 +122,19 @@ class Line:
     fwhm : number
         The FWHM, in the unit of x. It cannot be 0.
     fixed : collection of strings
-        The parameters which keep their initial values: ``"center"``, ``"amplitude"`` and ``"fwhm"``. By default every parameter is fitted.
+        The parameters which keep their initial values: ``"center"``, ``"amplitude"`` and ``"fwhm"``. By default every parameter is fitted. They are stored as a sorted tuple, so lines with the same values are equal whatever collection is given.
     """
 
     center: float
     amplitude: float
     fwhm: float
     fixed: Collection[str] = field(default=())
+
+    def __post_init__(self):
+        """Store the fixed parameters as a sorted tuple, so that equal lines compare equal and can be hashed."""
+        fixed = self.fixed
+        if isinstance(fixed, Collection) and not isinstance(fixed, str) and all(isinstance(n, str) for n in fixed):
+            object.__setattr__(self, "fixed", tuple(sorted(set(fixed))))
 
     def _settings(self, index: int) -> dict[str, Any]:
         problems = []
@@ -118,11 +150,15 @@ class Line:
             problems += [
                 f"{name!r} is not a parameter: use 'center', 'amplitude' or 'fwhm'"
                 for name in self.fixed
-                if name not in _FIXED
+                if not (isinstance(name, str) and name in _FIXED)
             ]
         if problems:
             raise CartaValidationFailed(f"Line {index} is not valid: {'; '.join(problems)}.")
-        settings: dict[str, Any] = {"center": self.center, "amplitude": self.amplitude, "fwhm": self.fwhm}
+        settings: dict[str, Any] = {
+            "center": _plain(self.center),
+            "amplitude": _plain(self.amplitude),
+            "fwhm": _plain(self.fwhm),
+        }
         settings.update({key: name in self.fixed for name, key in _FIXED.items()})
         return settings
 
@@ -180,13 +216,13 @@ class ProfileFit:
     continuum : string or None
         ``"constant"``, ``"linear"`` or ``None`` if the fit has no continuum.
     y_intercept : float or None
-        The continuum at x = 0, in the unit of y.
+        The continuum at x = 0, in the unit of y, or ``None`` if the fit has no continuum.
     y_intercept_error : float or None
-        The error of *y_intercept*.
+        The error of *y_intercept*, or ``None`` if the fit has no continuum.
     slope : float or None
-        The slope of the continuum, in the unit of y per unit of x.
+        The slope of the continuum, in the unit of y per unit of x, or ``None`` if the fit has no continuum. It is 0 for a constant continuum.
     slope_error : float or None
-        The error of *slope*.
+        The error of *slope*, or ``None`` if the fit has no continuum.
     units : dict
         The units of ``"center"``, ``"amplitude"``, ``"fwhm"``, ``"integral"``, ``"y_intercept"`` and ``"slope"``. They are empty if the units of the profile are not known.
     detected_components : integer or None
@@ -223,6 +259,8 @@ class ProfileFit:
         def read(result):
             continuum = result["continuum"]
             units = result["units"]
+            # Without a continuum, the frontend fixes its values at 0.
+            has_continuum = continuum["order"] != "none"
             return cls(
                 function=result["function"],
                 components=[
@@ -238,11 +276,11 @@ class ProfileFit:
                     )
                     for c in result["components"]
                 ],
-                continuum=None if continuum["order"] == "none" else continuum["order"],
-                y_intercept=continuum["yIntercept"],
-                y_intercept_error=continuum["yInterceptError"],
-                slope=continuum["slope"],
-                slope_error=continuum["slopeError"],
+                continuum=continuum["order"] if has_continuum else None,
+                y_intercept=continuum["yIntercept"] if has_continuum else None,
+                y_intercept_error=continuum["yInterceptError"] if has_continuum else None,
+                slope=continuum["slope"] if has_continuum else None,
+                slope_error=continuum["slopeError"] if has_continuum else None,
                 units={
                     "center": units["center"],
                     "amplitude": units["amplitude"],
@@ -329,33 +367,40 @@ def _fit_settings(
         if detect_continuum:
             raise CartaValidationFailed("detect_continuum needs the automatic detection: leave out the components.")
         settings["components"] = [line._settings(i) for i, line in enumerate(components)]
-    if isinstance(fixed_continuum, str) or not set(fixed_continuum) <= {"y_intercept", "slope"}:
+    if (
+        isinstance(fixed_continuum, str)
+        or not isinstance(fixed_continuum, Collection)
+        or not all(name in ("y_intercept", "slope") for name in fixed_continuum)
+    ):
         raise CartaValidationFailed(
             f"The fixed continuum parameters must be a collection of 'y_intercept' and 'slope', not {fixed_continuum!r}."
         )
-    if continuum is None:
+    fixed = {"fixedYIntercept": "y_intercept" in fixed_continuum, "fixedSlope": "slope" in fixed_continuum}
+    if detect_continuum:
+        if continuum is not None or y_intercept is not None or slope is not None:
+            raise CartaValidationFailed(
+                "detect_continuum detects the continuum and its initial values: leave out continuum, y_intercept and slope."
+            )
+        if any(fixed.values()):
+            settings["continuum"] = {key: True for key, value in fixed.items() if value}
+    elif continuum is None:
         if y_intercept is not None or slope is not None or fixed_continuum:
             raise CartaValidationFailed("Give the continuum, 'constant' or 'linear', to set its values.")
-        if detect_continuum:
-            raise CartaValidationFailed("Give the continuum, 'constant' or 'linear', to detect it.")
     else:
         if continuum == "constant" and (slope is not None or "slope" in fixed_continuum):
             raise CartaValidationFailed("A constant continuum has no slope.")
         values: dict[str, Any] = {"order": continuum}
         if y_intercept is not None:
-            values["yIntercept"] = y_intercept
+            values["yIntercept"] = _plain(y_intercept)
         if slope is not None:
-            values["slope"] = slope
-        if "y_intercept" in fixed_continuum:
-            values["fixedYIntercept"] = True
-        if "slope" in fixed_continuum:
-            values["fixedSlope"] = True
+            values["slope"] = _plain(slope)
+        values.update({key: True for key, value in fixed.items() if value})
         settings["continuum"] = values
     if x_range is not None:
         low, high = x_range
         if not low < high:
             raise CartaValidationFailed(f"The range must be (min, max), with min below max, not {x_range}.")
-        settings["range"] = [low, high]
+        settings["range"] = [_plain(low), _plain(high)]
     if x_unit:
         settings["xUnit"] = x_unit
     if y_unit:

@@ -73,8 +73,40 @@ def _plain_values(values: Any) -> list[Any]:
     return [None if v != v else v for v in (v.item() if hasattr(v, "item") else v for v in values)]
 
 
-def _astropy_unit(text: str | None) -> UnitBase:
-    """Return an astropy unit for a unit string of the frontend, such as ``"Jy/beam"``, ``"pixel(s)"`` or ``"(Jy/beam)^2"``."""
+# Unit names which FITS headers often write in upper case. Other names are not matched without case, because a prefix such as "m" or "M" depends on it.
+_UPPER_CASE_UNITS = {"jy": "Jy", "beam": "beam", "pixel": "pix", "pixels": "pix"}
+
+
+def _unit_factors(text: str) -> list[str]:
+    """Split a unit string at the ``.``, ``*`` or spaces which multiply its factors, outside brackets.
+
+    CASA and FITS headers write ``"Jy/beam.km/s"`` for (Jy/beam) (km/s), which astropy reads as Jy / (beam km s), so each factor is read on its own.
+    """
+    factors = []
+    depth = 0
+    start = 0
+    for i, char in enumerate(text):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        elif (
+            depth == 0
+            and char in ". *"
+            and 0 < i < len(text) - 1
+            and re.match(r"[A-Za-z0-9)]", text[i - 1])
+            and re.match(r"[A-Za-z(]", text[i + 1])
+        ):
+            factors.append(text[start:i])
+            start = i + 1
+    factors.append(text[start:])
+    return factors
+
+
+def _astropy_unit(text: str | None) -> UnitBase | None:
+    """Return an astropy unit for a unit string of the frontend, such as ``"Jy/beam"``, ``"pixel(s)"``, ``"(Jy/beam)^2"`` or ``"Jy/beam.km/s"``, or ``None`` if astropy does not know the unit."""
+    import warnings
+
     import astropy.units as u
 
     if not text:
@@ -85,8 +117,38 @@ def _astropy_unit(text: str | None) -> UnitBase:
         return u.percent
     squared = re.fullmatch(r"\((.*)\)\^2", text)
     if squared:
-        return _astropy_unit(squared.group(1)) ** 2
-    return u.Unit(text, parse_strict="silent")
+        unit = _astropy_unit(squared.group(1))
+        return None if unit is None else unit**2
+    factors = _unit_factors(text)
+    if len(factors) > 1:
+        units = [_astropy_unit(factor) for factor in factors]
+        if any(unit is None for unit in units):
+            return None
+        result = u.dimensionless_unscaled
+        for unit in units:
+            result = result * unit
+        return result
+    upper_case = re.sub(r"[A-Za-z]+", lambda m: _UPPER_CASE_UNITS.get(m.group().lower(), m.group()), text)
+    for candidate in (text, upper_case):
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", u.UnitsWarning)
+                return u.Unit(candidate)
+        except ValueError:
+            continue
+    return None
+
+
+def _quantity_column(values: Any, unit_text: str) -> Any:
+    """Return the values as a quantity with their unit, or as a column with the unit in its description if astropy does not know the unit."""
+    import numpy as np
+    from astropy.table import Column
+
+    values = np.array([np.nan if v is None else v for v in values], dtype=float)
+    unit = _astropy_unit(unit_text)
+    if unit is None:
+        return Column(values, description=unit_text)
+    return values * unit
 
 
 def _read(kind: str, read: Any, result: Any) -> Any:
@@ -161,23 +223,25 @@ class RegionStatistics:
             "units": {str(name): unit for name, unit in self.units.items()},
         }
 
-    def to_astropy(self) -> dict[Statistic | str, Quantity]:
+    def to_astropy(self) -> dict[Statistic | str, Quantity | float]:
         """Return the statistics as astropy quantities.
 
         Returns
         -------
         dict of :obj:`astropy.units.Quantity`
-            The value of each statistic with its unit, by :obj:`carta.constants.Statistic`. A missing value is ``nan``.
+            The value of each statistic with its unit, by :obj:`carta.constants.Statistic`. A missing value is ``nan``. A value whose unit astropy does not know, such as ``"counts"``, is a plain number; its unit is in :obj:`carta.results.RegionStatistics.units`.
 
         Raises
         ------
         ImportError
             If astropy is not installed.
         """
-        return {
-            name: (float("nan") if value is None else value) * _astropy_unit(self.units.get(name))
-            for name, value in self.values.items()
-        }
+        quantities: dict[Statistic | str, Quantity | float] = {}
+        for name, value in self.values.items():
+            number = float("nan") if value is None else value
+            unit = _astropy_unit(self.units.get(name))
+            quantities[name] = number if unit is None else number * unit
+        return quantities
 
 
 @dataclass(frozen=True, eq=False)
@@ -261,15 +325,22 @@ class SpectralProfile:
     ) -> SpectralProfile:
         """Smooth the profile, as the smoothing of the spectral profiler does.
 
-        This is :obj:`carta.session.Session.smooth_profile` with the x and y of this profile. See it for the parameters and the exceptions.
+        This is :obj:`carta.session.Session.smooth_profile` with the x and y of this profile; channels without a spectral value are left out. See it for the parameters and the exceptions.
 
         Returns
         -------
         :obj:`carta.results.SpectralProfile`
             A new profile with the smoothed values. After decimation or binning it has fewer values, and its *channels* are ``None``.
         """
-        x, y = self._session_or_fail().smooth_profile(self.x, self.y, method, width=width, sigma=sigma, order=order)
-        return replace(self, x=x, y=y, channels=self.channels if len(x) == len(self.x) else None)
+        kept = [i for i, x in enumerate(_plain_values(self.x)) if x is not None]
+        xs, ys = list(self.x), list(self.y)
+        x, y = self._session_or_fail().smooth_profile(
+            [xs[i] for i in kept], [ys[i] for i in kept], method, width=width, sigma=sigma, order=order
+        )
+        channels = None
+        if self.channels is not None and len(x) == len(kept):
+            channels = _array([int(self.channels[i]) for i in kept], "int")
+        return replace(self, x=x, y=y, channels=channels)
 
     def fit(
         self,
@@ -337,7 +408,7 @@ class SpectralProfile:
         Returns
         -------
         :obj:`astropy.table.QTable`
-            A table with the columns ``channel``, ``x`` and ``y``, where *x* and *y* have their units. A decimated or binned profile has no ``channel`` column.
+            A table with the columns ``channel``, ``x`` and ``y``, where *x* and *y* have their units. A decimated or binned profile has no ``channel`` column. A column whose unit astropy does not know holds plain numbers, and its unit is in the description of the column.
 
         Raises
         ------
@@ -347,12 +418,9 @@ class SpectralProfile:
         import numpy as np
         from astropy.table import QTable
 
-        def values(array):
-            return np.array([np.nan if v is None else v for v in array], dtype=float)
-
         columns = {} if self.channels is None else {"channel": np.array(list(self.channels), dtype=int)}
-        columns["x"] = values(self.x) * _astropy_unit(self.x_unit)
-        columns["y"] = values(self.y) * _astropy_unit(self.y_unit)
+        columns["x"] = _quantity_column(self.x, self.x_unit)
+        columns["y"] = _quantity_column(self.y, self.y_unit)
         return QTable(columns)
 
 
@@ -446,27 +514,23 @@ class SpatialProfile:
         Returns
         -------
         :obj:`astropy.table.QTable`
-            A table with the columns ``x`` and ``y``, with their units.
+            A table with the columns ``x`` and ``y``, with their units. A column whose unit astropy does not know holds plain numbers, and its unit is in the description of the column.
 
         Raises
         ------
         ImportError
             If astropy is not installed.
         """
-        import numpy as np
         from astropy.table import QTable
 
-        def values(array):
-            return np.array([np.nan if v is None else v for v in array], dtype=float)
-
-        return QTable(
-            {"x": values(self.x) * _astropy_unit(self.x_unit), "y": values(self.y) * _astropy_unit(self.y_unit)}
-        )
+        return QTable({"x": _quantity_column(self.x, self.x_unit), "y": _quantity_column(self.y, self.y_unit)})
 
 
 @dataclass(frozen=True, eq=False)
 class Histogram:
     """The histogram of the pixel values of a region, or of the whole image, in one channel.
+
+    NaN pixels are not counted. If the region has no pixels which are not NaN, or all its pixels have the same value and no range is given, the backend returns one bin whose width and center are 0, so all the bin edges are 0.
 
     Attributes
     ----------

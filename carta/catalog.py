@@ -5,6 +5,8 @@ The catalogs of an image are reached through :obj:`carta.image.Image.catalogs`, 
 
 from __future__ import annotations
 
+import math
+import numbers
 import posixpath
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -58,6 +60,36 @@ SYSTEMS = ("ICRS", "FK5", "FK4", "GALACTIC", "ECLIPTIC", "Pixel0", "Pixel1")
 SIZE_UNITS = ("screen px", "image px", "milliarcsec", "arcsec", "arcmin", "deg")
 """The units of a fixed marker size."""
 
+SIZE_RANGES = {
+    "screen px": (1, 50),
+    "image px": (1, 50),
+    "milliarcsec": (0.01, 200),
+    "arcsec": (0.01, 120),
+    "arcmin": (0.01, 120),
+    "deg": (0.01, 10),
+}
+"""The smallest and largest fixed marker size in each unit of :obj:`carta.catalog.SIZE_UNITS`. The frontend clamps a size to this range."""
+
+SIZE_COLUMN_UNITS = ("milliarcsec", "arcsec", "arcmin", "deg")
+"""The angular units of the values of a size column."""
+
+
+class _Real(Number):
+    """A finite real number, such as a numpy scalar, but not a boolean."""
+
+    def validate(self, value, parent):
+        """Check that the value is a finite real number which is not a boolean, and that it is within any bounds."""
+        if isinstance(value, bool) or not isinstance(value, numbers.Real):
+            raise TypeError(f"{value!r} has type {type(value)} but a number was expected.")
+        if not math.isfinite(value):
+            raise ValueError(f"{value} is not a finite number.")
+        super().validate(float(value), parent)
+
+    @property
+    def description(self):
+        """A human-readable description of this parameter descriptor."""
+        return "a finite" + super().description[1:]
+
 
 @dataclass(frozen=True)
 class CatalogColumn:
@@ -85,7 +117,7 @@ DATABASES = ("simbad", "vizier")
 """The online catalog databases."""
 
 CENTER = Union(
-    IterableOf(Number(), min_size=2, max_size=2),
+    IterableOf(_Real(), min_size=2, max_size=2),
     SkyCoordParameter(),
     description="a pair of numbers (ICRS right ascension and declination in degrees) or an astropy SkyCoord",
 )
@@ -94,18 +126,22 @@ CENTER = Union(
 
 def _area(center: Any, object_name: str | None, radius: PhysicalValue) -> dict[str, Any]:
     """The area of an online query, as the scripting store of the frontend reads it."""
-    if (center is None) == (not object_name):
+    if object_name is not None and not object_name.strip():
+        raise CartaValidationFailed("The object name must not be blank.")
+    if (center is None) == (object_name is None):
         raise CartaValidationFailed("Give either the center or the object name.")
-    area: dict[str, Any] = {"radius": ANGLE.value_in_unit(radius), "radiusUnit": "deg"}
-    if area["radius"] <= 0:
-        raise CartaValidationFailed(f"The radius must be positive, not {radius}.")
-    if object_name:
-        area["objectName"] = object_name
+    area: dict[str, Any] = {"radius": float(ANGLE.value_in_unit(radius)), "radiusUnit": "deg"}
+    if not (math.isfinite(area["radius"]) and area["radius"] > 0):
+        raise CartaValidationFailed(f"The radius must be a positive finite angle, not {radius}.")
+    if object_name is not None:
+        area["objectName"] = object_name.strip()
     elif hasattr(center, "icrs"):
         icrs = center.icrs
         area["center"] = {"ra": float(icrs.ra.deg), "dec": float(icrs.dec.deg)}
     else:
-        ra, dec = center
+        ra, dec = (float(v) for v in center)
+        if abs(dec) > 90:
+            raise CartaValidationFailed(f"The declination must be from -90 to 90 degrees, not {dec}.")
         area["center"] = {"ra": ra, "dec": dec}
     return area
 
@@ -337,7 +373,7 @@ class Catalog:
         String(),
         String(),
         NoneOr(OneOf(*SYSTEMS)),
-        NoneOr(Number(min=1, step=1)),
+        NoneOr(_Real(min=1, step=1)),
         NoneOr(MapOf(String(), String())),
         Boolean(),
         NoneOr(Number.POSITIVE),
@@ -392,7 +428,7 @@ class Catalog:
         if system is not None:
             settings["system"] = system
         if max_rows is not None:
-            settings["maxRows"] = max_rows
+            settings["maxRows"] = int(max_rows)
         if filters is not None:
             settings["filters"] = dict(filters)
         state = self.session.call_action(
@@ -411,10 +447,11 @@ class Catalog:
         NoneOr(Color()),
         NoneOr(Color()),
         NoneOr(OneOf(*SHAPES)),
-        NoneOr(Number(min=0, interval=Number.EXCLUDE)),
+        NoneOr(_Real(min=0, interval=Number.EXCLUDE)),
         NoneOr(OneOf(*SIZE_UNITS)),
-        NoneOr(Number(min=1, max=10)),
+        NoneOr(_Real(min=1, max=10)),
         NoneOr(String()),
+        NoneOr(OneOf(*SIZE_COLUMN_UNITS)),
         NoneOr(String()),
         NoneOr(String()),
         NoneOr(MapOf(String(), AnyParameter())),
@@ -428,6 +465,7 @@ class Catalog:
         size_unit: str | None = None,
         thickness: float | None = None,
         size_column: str | None = None,
+        size_column_unit: str | None = None,
         color_column: str | None = None,
         colormap: str | None = None,
         raw: Mapping[str, Any] | None = None,
@@ -435,6 +473,11 @@ class Catalog:
         """Change the style of the markers.
 
         Parameters which are not given keep their value.
+
+        The markers have one of two size modes, as in the Mode buttons of the catalog widget:
+
+        * A fixed size (``"Custom"`` in the widget). Every marker has the size *size* in *size_unit*, which may be pixels or an angle on the sky. A *size_column* in this mode scales the markers between the smallest and the largest size of ``"sizeAxis"`` in *raw*, in *size_unit*. Giving *size_unit* chooses this mode.
+        * Angular sizes from a column (``"Angular size"`` in the widget). Each marker is as large on the sky as the value of *size_column*, read in *size_column_unit*. The values are diameters, or radii with ``raw={{"sourceRadiusType": "radius"}}``. Without a size column, no marker is drawn. Giving *size_column_unit* chooses this mode. The widget offers only circles and ellipses in this mode.
 
         Parameters
         ----------
@@ -445,22 +488,26 @@ class Catalog:
         shape : {2}
             The marker shape.
         size : {3}
-            The size of the markers, in *size_unit*.
+            The fixed size of the markers, in *size_unit*. The frontend clamps it to the range of the unit in :obj:`carta.catalog.SIZE_RANGES`: 1 to 50 screen or image pixels, 0.01 to 200 milliarcseconds, 0.01 to 120 arcseconds or arcminutes, or 0.01 to 10 degrees. It is not used while the sizes come from a column in *size_column_unit*.
         size_unit : {4}
-            The unit of *size*. A unit other than ``"screen px"`` or ``"image px"`` makes the markers an angular size on the sky.
+            The unit of the fixed size. Giving it chooses the fixed size mode, even if *size* is not given; then the current size is clamped to the range of the new unit.
         thickness : {5}
             The line width of the markers, from 1 to 10.
         size_column : {6}
-            A numeric column which sets the size of each marker, or ``""`` to use the same size for every marker.
-        color_column : {7}
+            A numeric column which sets the size of each marker, or ``""`` to give every marker the fixed size. ``""`` also chooses the fixed size mode.
+        size_column_unit : {7}
+            The angular unit of the values of *size_column*. Giving it chooses the mode of angular sizes from a column. It needs a size column: *size_column*, or the size column which the catalog already has.
+        color_column : {8}
             A numeric column which sets the color of each marker, or ``""`` to use *color* for every marker.
-        colormap : {8}
+        colormap : {9}
             The colormap of *color_column*, by the name which the catalog widget shows, such as ``"viridis"``.
-        raw : {9}
+        raw : {10}
             More settings, in the format of :obj:`carta.catalog.Catalog.style`, which a workspace saves, for example the clip and scaling of the size column under ``"sizeAxis"``. They are merged with the other parameters, which take precedence.
 
         Raises
         ------
+        CartaValidationFailed
+            If both *size_unit* and *size_column_unit* are given, or if *size_column_unit* is given without a size column.
         CartaActionFailed
             If the frontend refuses the style, for example for an unknown or non-numeric column, or if the catalog is reading rows.
         """
@@ -474,16 +521,27 @@ class Catalog:
         if shape is not None:
             style["shape"] = SHAPES[shape]
         if size is not None:
-            style["size"] = size
+            style["size"] = float(size)
+        if size_unit is not None and size_column_unit is not None:
+            raise CartaValidationFailed(
+                "Give size_unit for a fixed size, or size_column_unit for angular sizes from a column, not both."
+            )
+        if size_unit is not None or size_column == "":
+            style["displayMode"] = "Custom"
         if size_unit is not None:
-            if size_unit in ("screen px", "image px"):
-                style["displayMode"] = "Custom"
-                style["canvasSizeUnit"] = size_unit
-            else:
-                style["displayMode"] = "Angular size"
-                style["worldSizeUnit"] = size_unit
+            style["canvasSizeUnit"] = size_unit
+        if size_column_unit is not None:
+            column = size_column
+            if column is None:
+                column = style.get("sizeAxis", {}).get("mapColumn")
+            if column is None:
+                column = self.style.get("sizeAxis", {}).get("mapColumn", "None")
+            if column in ("", "None"):
+                raise CartaValidationFailed("Give a size column with size_column_unit.")
+            style["displayMode"] = "Angular size"
+            style["worldSizeUnit"] = size_column_unit
         if thickness is not None:
-            style["thickness"] = thickness
+            style["thickness"] = float(thickness)
         if size_column is not None:
             style.setdefault("sizeAxis", {})["mapColumn"] = size_column or "None"
         if color_column is not None:
@@ -562,11 +620,17 @@ class ImageCatalogs:
 
         Raises
         ------
+        CartaValidationFailed
+            If *path* does not name a file, for example ``""`` or a path which ends with ``"/"``.
         CartaJobFailed
             If the catalog cannot be loaded, for example because the file cannot be read (code ``"request_failed"``) or the image was closed.
         CartaJobTimeout
             If the catalog is not loaded after *timeout* seconds.
         """
+        if posixpath.basename(path.strip()) in ("", ".", ".."):
+            raise CartaValidationFailed(
+                f"The catalog path {path!r} does not name a file. Give the path of a catalog file."
+            )
         directory, filename = posixpath.split(self.session.resolve_file_path(path))
         state = self.session.call_action(
             "scripting.startLoadCatalog",
@@ -591,7 +655,7 @@ class ImageCatalogs:
         radius: PhysicalValue,
         center: Any = None,
         object_name: str | None = None,
-        tables: Sequence[str] | None = None,
+        tables: str | Sequence[str] | None = None,
         max_objects: int | None = None,
         wait: Literal[True] = True,
         timeout: float | None = None,
@@ -604,7 +668,7 @@ class ImageCatalogs:
         radius: PhysicalValue,
         center: Any = None,
         object_name: str | None = None,
-        tables: Sequence[str] | None = None,
+        tables: str | Sequence[str] | None = None,
         max_objects: int | None = None,
         wait: Literal[False],
         timeout: float | None = None,
@@ -617,7 +681,7 @@ class ImageCatalogs:
         radius: PhysicalValue,
         center: Any = None,
         object_name: str | None = None,
-        tables: Sequence[str] | None = None,
+        tables: str | Sequence[str] | None = None,
         max_objects: int | None = None,
         wait: bool = True,
         timeout: float | None = None,
@@ -628,8 +692,8 @@ class ImageCatalogs:
         PhysicalQuantity(ANGLE),
         NoneOr(CENTER),
         NoneOr(String()),
-        NoneOr(IterableOf(String(), min_size=1)),
-        NoneOr(Number(min=1, step=1)),
+        NoneOr(Union(String(), IterableOf(String(), min_size=1), description="a table name or a list of table names")),
+        NoneOr(_Real(min=1, step=1)),
         Boolean(),
         NoneOr(Number.POSITIVE),
     )
@@ -640,7 +704,7 @@ class ImageCatalogs:
         radius: PhysicalValue,
         center: Any = None,
         object_name: str | None = None,
-        tables: Sequence[str] | None = None,
+        tables: str | Sequence[str] | None = None,
         max_objects: int | None = None,
         wait: bool = True,
         timeout: float | None = None,
@@ -660,7 +724,7 @@ class ImageCatalogs:
         object_name : {3}
             The name of an object whose position SIMBAD knows, such as ``"M17"``, as the center instead of *center*.
         tables : {4}
-            The VizieR tables to read, such as ``["II/246/out"]``. :obj:`carta.session.Session.search_vizier_tables` finds them. VizieR only, and needed for it.
+            The VizieR tables to read, such as ``["II/246/out"]``, or the name of one table, such as ``"II/246/out"``. :obj:`carta.session.Session.search_vizier_tables` finds them. VizieR only, and needed for it.
         max_objects : {5}
             The largest number of sources of each catalog. The default is 1000.
         wait : {6}
@@ -676,7 +740,9 @@ class ImageCatalogs:
         Raises
         ------
         CartaValidationFailed
-            If neither or both of *center* and *object_name* are given, or if *tables* is missing for VizieR or given for SIMBAD.
+            If neither or both of *center* and *object_name* are given, if *object_name* is blank, if the declination of *center* is not from -90 to 90 degrees, if the radius is not a positive finite angle, if *tables* is missing for VizieR or given for SIMBAD, or if a table name is blank.
+        CartaActionFailed
+            If the frontend cannot start the query: ``[offline]`` if the browser is offline, ``[invalid_settings]`` if it refuses the settings, ``[image_not_open]`` if the image was closed, or ``[workspace_loading]`` if a workspace is loading.
         CartaJobFailed
             If the query fails. The exception's ``code`` is ``"not_found"`` if SIMBAD does not know the object, ``"offline"`` if the browser is offline, and ``"request_failed"`` if the mirror cannot be reached; then choose another mirror in the preferences.
         CartaJobTimeout
@@ -686,9 +752,11 @@ class ImageCatalogs:
             raise CartaValidationFailed("Give the tables for VizieR, and no tables for SIMBAD.")
         settings: dict[str, Any] = {"database": database, **_area(center, object_name, radius)}
         if tables is not None:
-            settings["tables"] = list(tables)
+            settings["tables"] = [tables] if isinstance(tables, str) else list(tables)
+            if any(not table.strip() for table in settings["tables"]):
+                raise CartaValidationFailed("The names of the tables must not be blank.")
         if max_objects is not None:
-            settings["maxObjects"] = max_objects
+            settings["maxObjects"] = int(max_objects)
         state = self.session.call_action(
             "scripting.startQueryCatalog", self.image.image_id, settings, response_expected=True
         )

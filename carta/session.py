@@ -86,7 +86,17 @@ from .wcs_overlay import SessionWCSOverlay
 from .alerts import Alert
 from .lines import LineList, _search
 from .catalog import CENTER, VizierTable, _search_vizier_tables
-from .profiles import CONTINUA, FIT_FUNCTIONS, SMOOTHING_METHODS, Line, ProfileFit, _fit, _fit_settings, _smooth
+from .profiles import (
+    CONTINUA,
+    FIT_FUNCTIONS,
+    SMOOTHING_METHODS,
+    Line,
+    ProfileFit,
+    _Finite,
+    _fit,
+    _fit_settings,
+    _smooth,
+)
 from .units import ANGLE, FREQUENCY
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .workspace import WorkspaceInfo, WorkspaceIssue, WorkspaceLoadResult, _issues
@@ -132,6 +142,20 @@ def _set_zoom(image, zoom, ratio=1):
         image.call_action("setAxisZoom", zoom[0] * ratio, zoom[1] * ratio)
     else:
         image.call_action("setZoom", zoom * ratio, True)
+
+
+def _warning_stacklevel():
+    """The stack level, for :obj:`warnings.warn` in the caller of this function, of the first frame outside carta-python.
+
+    A warning then points to the line of the script, also when an export is reached through another method, such as :obj:`carta.image.Image.export_channels`.
+    """
+    package = os.path.dirname(os.path.abspath(__file__)) + os.sep
+    frame = sys._getframe(1)
+    level = 1
+    while frame is not None and os.path.abspath(frame.f_code.co_filename).startswith(package):
+        frame = frame.f_back
+        level += 1
+    return level
 
 
 def _render_size(image):
@@ -211,6 +235,7 @@ class Session:
         self._browser = browser
         self._backend = backend
         self._preferences = Preferences(self)
+        self._alerts_shown = True
 
         # Sub-objects grouping related functions
         self.wcs = SessionWCSOverlay(self)
@@ -1844,7 +1869,9 @@ class Session:
         Raises
         ------
         CartaValidationFailed
-            If neither or both of *center* and *object_name* are given.
+            If neither or both of *center* and *object_name* are given, if *object_name* is blank, if the declination of *center* is not from -90 to 90 degrees, or if the radius is not a positive finite angle.
+        CartaActionFailed
+            If the frontend cannot start the search: ``[offline]`` if the browser is offline, or ``[invalid_settings]`` if it refuses the settings.
         CartaJobFailed
             If the search fails, with the codes of :obj:`carta.catalog.ImageCatalogs.query`.
         CartaJobTimeout
@@ -1858,9 +1885,9 @@ class Session:
         IterableOf(AnyParameter()),
         IterableOf(AnyParameter()),
         OneOf(*SMOOTHING_METHODS),
-        NoneOr(Number(min=2, step=1)),
-        NoneOr(Number(min=1)),
-        NoneOr(Number(min=0, max=4, step=1)),
+        NoneOr(_Finite(min=2, step=1)),
+        NoneOr(_Finite(min=1)),
+        NoneOr(_Finite(min=0, max=4, step=1)),
     )
     def smooth_profile(
         self,
@@ -1899,7 +1926,7 @@ class Session:
         Raises
         ------
         CartaValidationFailed
-            If x and y have different lengths, if an x value is missing, or if a parameter does not belong to the method.
+            If x and y have different lengths, if an x value is missing, if a parameter does not belong to the method, or if a number is not finite.
         CartaActionFailed
             If the frontend refuses the settings, for example an even hanning width.
         """
@@ -1911,11 +1938,11 @@ class Session:
         NoneOr(IterableOf(InstanceOf(Line), min_size=1)),
         OneOf(*FIT_FUNCTIONS),
         NoneOr(OneOf(*CONTINUA)),
-        NoneOr(Number()),
-        NoneOr(Number()),
+        NoneOr(_Finite()),
+        NoneOr(_Finite()),
         AnyParameter(),
         Boolean(),
-        NoneOr(IterableOf(Number(), min_size=2, max_size=2)),
+        NoneOr(IterableOf(_Finite(), min_size=2, max_size=2)),
         String(),
         String(),
     )
@@ -1950,17 +1977,17 @@ class Session:
         function : {3}
             The function of the components. The default is ``"gaussian"``.
         continuum : {4}
-            The continuum, ``"constant"`` or ``"linear"``. By default the fit has no continuum.
+            The continuum, ``"constant"`` or ``"linear"``. By default the fit has no continuum, unless *detect_continuum* is set.
         y_intercept : {5}
             The initial continuum at x = 0. The default is 0.
         slope : {6}
             The initial slope of a linear continuum. The default is 0.
         fixed_continuum : collection of strings
-            The continuum parameters which keep their initial values: ``"y_intercept"`` and ``"slope"``.
+            The continuum parameters which keep their initial values: ``"y_intercept"`` and ``"slope"``. With *detect_continuum*, they keep the detected values.
         detect_continuum : {8}
-            Whether the automatic detection also chooses the initial continuum. It needs *continuum* and no *components*. The default is ``False``.
+            Whether the automatic detection also detects the continuum: its order (none, constant or linear, as in *continuum* of the result) and its initial values, as with the Auto detect button of the GUI when it includes the continuum. It needs no *components*, and no *continuum*, *y_intercept* or *slope*. The default is ``False``.
         x_range : {9}
-            The range of x values to fit, as ``(min, max)`` including both ends. The default is the whole profile.
+            The range of x values to fit, as ``(min, max)`` including both ends. Both ends must be finite. The default is the whole profile.
         x_unit : {10}
             The unit of x, for the units of the result and the log.
         y_unit : {11}
@@ -2066,9 +2093,11 @@ class Session:
         Raises
         ------
         CartaValidationFailed
-            If the range is not valid or wider than 20 GHz.
+            If the range is not valid or wider than 20 GHz, or if the intensity limit is not finite.
+        CartaActionFailed
+            If the frontend cannot start the search. The message starts with ``[offline]`` if the browser is offline when the search starts.
         CartaJobFailed
-            If the search fails. The exception's ``code`` is ``"offline"`` if the browser is offline, and ``"request_failed"`` if Splatalogue cannot be reached or refuses the query.
+            If the search fails. The exception's ``code`` is ``"offline"`` if the browser goes offline during the search, and ``"request_failed"`` if Splatalogue cannot be reached or refuses the query.
         CartaJobTimeout
             If the lines are not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
@@ -2123,7 +2152,7 @@ class Session:
         Raises
         ------
         CartaActionFailed
-            If the workspace cannot be saved. The message starts with a code: ``read_only`` if the backend stores nothing, ``save_blocked`` if the GUI would not save now (for example while an animation runs or a file is still loading; the message says why), or ``storage_failed`` if the storage refuses the workspace.
+            If the workspace cannot be saved. The message starts with a code: ``read_only`` if the server keeps the user data of CARTA, such as workspaces, but does not accept changes to it, ``save_blocked`` if the GUI would not save now (for example while an animation runs or a file is still loading; the message says why), ``storage_failed`` if the storage refuses the workspace, or ``invalid_workspace`` if the workspace does not pass the schema check of the storage. The ``read_only`` code does not depend on :obj:`carta.session.Session.read_only`, which is about the files of the backend.
         """
         result = self.call_action(
             "scripting.saveWorkspace", name, response_expected=True, timeout=self.DRAW_TIMEOUT + self._default_timeout
@@ -2140,7 +2169,7 @@ class Session:
     ) -> dict[str, Any]:
         """Return the session as a workspace, without storing it.
 
-        This also works if the backend stores nothing. The workspace can be opened with :obj:`carta.session.Session.import_workspace`, also in another session or on another server, and can be kept in a JSON file, for example to reproduce a figure.
+        This also works if the server does not accept changes to stored workspaces. The workspace can be opened with :obj:`carta.session.Session.import_workspace`, also in another session or on another server, and can be kept in a JSON file, for example to reproduce a figure.
 
         If the workspace leaves out some items, such as an image which was made by a script and not saved to a file, a warning lists them.
 
@@ -2174,12 +2203,12 @@ class Session:
             workspace, issues = result["workspace"], _issues(result["issues"])
         except (KeyError, TypeError) as e:
             raise CartaBadResponse(f"The frontend returned a workspace which cannot be read: {result!r}.") from e
-        if issues:
-            items = "; ".join(str(issue) for issue in issues)
-            warnings.warn(f"The workspace leaves out some items: {items}", stacklevel=3)
         if path is not None:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(workspace, f, indent=2)
+        if issues:
+            items = "; ".join(str(issue) for issue in issues)
+            warnings.warn(f"The workspace leaves out some items: {items}", stacklevel=3)
         return workspace
 
     @validate(String(_WORKSPACE_NAME))
@@ -2194,7 +2223,7 @@ class Session:
         Raises
         ------
         CartaActionFailed
-            If the workspace cannot be deleted. The message starts with a code: ``workspace_not_found`` if there is no workspace with this name, ``read_only`` if the backend stores nothing, or ``storage_failed``.
+            If the workspace cannot be deleted. The message starts with a code: ``workspace_not_found`` if there is no workspace with this name, ``read_only`` if the server keeps the user data of CARTA but does not accept changes to it (see :obj:`carta.session.Session.save_workspace`), or ``storage_failed``.
         """
         self.call_action("scripting.deleteWorkspace", name)
 
@@ -2316,6 +2345,10 @@ class Session:
 
         Raises
         ------
+        FileNotFoundError
+            If *workspace* is a file which does not exist. Other errors in reading the file are also raised as :obj:`OSError`.
+        CartaValidationFailed
+            If *workspace* is a file which is not JSON, or whose JSON is not an object.
         CartaActionFailed
             If the load cannot start, for example if the workspace is not valid (``invalid_workspace``). See :obj:`carta.session.Session.load_workspace`.
         CartaJobFailed
@@ -2324,8 +2357,14 @@ class Session:
             If the workspace is not open after *timeout* seconds.
         """
         if not isinstance(workspace, dict):
-            with open(os.fspath(workspace), encoding="utf-8") as f:
-                workspace = json.load(f)
+            path = os.fspath(workspace)
+            with open(path, encoding="utf-8") as f:
+                try:
+                    workspace = json.load(f)
+                except ValueError as e:
+                    raise CartaValidationFailed(f"The file {path!r} is not a JSON file: {e}") from e
+            if not isinstance(workspace, dict):
+                raise CartaValidationFailed(f"The file {path!r} does not hold a workspace: it is not a JSON object.")
         settings = {"checkWindowSize": True} if check_window_size else {}
         state = self.call_action("scripting.startImportWorkspace", workspace, settings, response_expected=True)
         return finish(self._workspace_load_job(state), wait, timeout)
@@ -2342,6 +2381,8 @@ class Session:
         ----------
         after_id : {0}
             Return the alerts with a larger ID than this. By default the alerts since the previous call are returned.
+
+            The frontend keeps one "previous call" pointer for the session, which every call moves to the latest alert, also a call with *after_id*. So alerts which a large *after_id* skips are not returned by the next call without it. Every client of the session, such as another script, shares the pointer.
 
         Returns
         -------
@@ -2360,7 +2401,7 @@ class Session:
     def set_alerts_shown(self, shown: bool) -> None:
         """Set whether the frontend shows alert dialogs.
 
-        While alerts are not shown, they are only recorded for :obj:`carta.session.Session.alerts`, and an alert which asks a question is answered "No" at once, so that nothing waits for a click. Notifications are still shown. A session in a headless browser which carta-python started does not show alerts, because nobody could close them.
+        While alerts are not shown, they are only recorded for :obj:`carta.session.Session.alerts`, and an alert which asks a question is answered at once, so that nothing waits for a click. Most questions, such as whether to delete or replace something, are answered "No". A question whose "No" would undo what a script asked for is answered "Yes": this is the question whether to keep waiting when the channel map takes long to update. Notifications are still shown. A session in a headless browser which carta-python started does not show alerts, because nobody could close them.
 
         Parameters
         ----------
@@ -2368,12 +2409,15 @@ class Session:
             Whether to show alert dialogs.
         """
         self.call_action("scripting.setAlertsShown", shown)
+        self._alerts_shown = shown
 
     @contextmanager
     def alerts_hidden(self) -> Iterator[None]:
-        """Turn the alert dialogs off while a block of code runs, and on again afterwards.
+        """Turn the alert dialogs off while a block of code runs, and back to the previous state afterwards.
 
-        Use this in a session which a person also uses, so that the dialogs come back when the script ends, also if it fails. The frontend cannot tell when a script stops, so a dialog which :obj:`carta.session.Session.set_alerts_shown` turned off stays off until it is turned on again. In a headless browser which carta-python started, the dialogs stay off afterwards.
+        Use this in a session which a person also uses, so that the dialogs come back when the script ends, also if it fails. The frontend cannot tell when a script stops, so a dialog which :obj:`carta.session.Session.set_alerts_shown` turned off stays off until it is turned on again.
+
+        The frontend cannot report whether it shows the dialogs, so this object remembers the last state which it set. The dialogs are turned on again only if they were on before the block: not in a headless browser which carta-python started, not after ``set_alerts_shown(False)``, and not at the end of a block inside another one. A session starts with the dialogs on, unless the headless browser turned them off, so a change made by another script in the same browser is not known.
 
         Read the alerts of the block with :obj:`carta.session.Session.alerts`.
 
@@ -2385,11 +2429,12 @@ class Session:
                 session.open_image("cube.fits", append=True)
             errors = [alert for alert in session.alerts() if alert.level == "error"]
         """
+        shown = self._alerts_shown
         self.set_alerts_shown(False)
         try:
             yield
         finally:
-            if not getattr(self._browser, "headless", False):
+            if shown:
                 self.set_alerts_shown(True)
 
     def _hide_alerts_in_headless_browser(self) -> None:
@@ -2404,7 +2449,7 @@ class Session:
     def _wait_for_drawn(self, strict: bool = False) -> None:
         """Wait until everything in the image view is drawn, before an export.
 
-        If not everything is drawn after :obj:`carta.session.Session.DRAW_TIMEOUT` seconds, this warns, or raises :obj:`carta.util.CartaTimeout` if *strict* is set.
+        If not everything is drawn after :obj:`carta.session.Session.DRAW_TIMEOUT` seconds, this warns, or raises :obj:`carta.util.CartaTimeout` if *strict* is set. A reply which cannot be read raises :obj:`carta.util.CartaBadResponse`.
         """
         state = self.call_action(
             "scripting.waitForDrawn",
@@ -2412,15 +2457,14 @@ class Session:
             response_expected=True,
             timeout=self.DRAW_TIMEOUT + self._default_timeout,
         )
-        if not isinstance(state, dict) or state.get("isComplete", True):
+        if not isinstance(state, dict) or not isinstance(state.get("isComplete"), bool):
+            raise CartaBadResponse(f"The frontend returned a drawing state which cannot be read: {state!r}.")
+        if state["isComplete"]:
             return
-        # This method, the method which exports, its validate decorator and the caller.
-        self._report_not_drawn(state.get("pending") or [], strict, stacklevel=4)
+        self._report_not_drawn(state.get("pending") or [], strict)
 
-    def _report_not_drawn(self, pending: list[Any], strict: bool, stacklevel: int) -> None:
-        """Warn, or raise :obj:`carta.util.CartaTimeout` if *strict* is set, that not everything was drawn.
-
-        *stacklevel* counts the frames above this method, up to the caller of the public method."""
+    def _report_not_drawn(self, pending: list[Any], strict: bool) -> None:
+        """Warn, or raise :obj:`carta.util.CartaTimeout` if *strict* is set, that not everything was drawn."""
         pending = ", ".join(str(item) for item in pending) or "unknown"
         message = (
             f"Not everything was drawn after {self.DRAW_TIMEOUT} seconds, so the image may be incomplete. "
@@ -2428,7 +2472,7 @@ class Session:
         )
         if strict:
             raise CartaTimeout(message)
-        warnings.warn(message, stacklevel=stacklevel + 1)
+        warnings.warn(message, stacklevel=_warning_stacklevel())
 
     # SAVE IMAGE
 
@@ -2469,7 +2513,7 @@ class Session:
         format : {3}
             The image format. The default is ``"png"``.
         quality : {4}
-            The JPEG quality, from 0 to 1. The default is the default of the browser.
+            The JPEG quality, from 0 to 1. The default is ``0.92``.
         keep_overlays : {5}
             Whether to keep all dialogs, alerts, popovers and notifications. The default is ``False``, which leaves out the ones that a workspace would not keep open.
         strict : {6}
@@ -2510,12 +2554,15 @@ class Session:
             data = base64.b64decode(data_url.split(",", 1)[1])
         except (KeyError, TypeError, AttributeError, IndexError, ValueError) as e:
             raise CartaBadResponse("The frontend returned a screenshot which cannot be read.") from e
-        if pending:
-            # This method, its validate decorator and the caller.
-            self._report_not_drawn(pending, strict, stacklevel=3)
+        # Raise before the file is written, but warn after it, so that a warning which is turned into an error does not lose the image.
+        # The stack level counts this method, its validate decorator and the caller.
+        if pending and strict:
+            self._report_not_drawn(pending, True)
         if path is not None:
             with open(path, "wb") as f:
                 f.write(data)
+        if pending and not strict:
+            self._report_not_drawn(pending, False)
         return data
 
     @validate(NoneOr(Color()))
@@ -2787,8 +2834,7 @@ class Session:
             )
             if strict:
                 raise CartaValidationFailed(message)
-            # One level for the validate decorator, one for this method.
-            warnings.warn(message, stacklevel=3)
+            warnings.warn(message, stacklevel=_warning_stacklevel())
 
         with open(path, "wb") as f:
             f.write(data)

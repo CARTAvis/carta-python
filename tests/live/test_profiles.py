@@ -71,3 +71,10 @@ def test_smooth_and_fit_the_spectrum_of_a_cube(session):
     assert len(fit) >= 1 and fit.units["center"] == "km/s" and fit.units["amplitude"] == profile.y_unit
     finite = ~np.isnan(fit.model)
     assert np.allclose(np.asarray(profile.y)[finite] - fit.model[finite], fit.residual[finite], atol=1e-6)
+
+
+def test_smooth_with_savitzky_golay(session):
+    x = np.arange(20, dtype=float)
+    # A Savitzky-Golay filter keeps a polynomial of its order, away from the ends.
+    smoothed_x, y = session.smooth_profile(x, x**2, "savitzky_golay", width=5, order=2)
+    assert len(smoothed_x) == 20 and np.allclose(y[2:-2], (x**2)[2:-2])
