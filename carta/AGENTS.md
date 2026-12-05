@@ -51,7 +51,7 @@ When you attach to a window that a person is using, the images, regions and sett
 
 ## The object model
 
-- `Session`: one CARTA window. `session.images()` lists the open images; `session.active_frame` is the active image.
+- `Session`: one CARTA window. `session.images()` lists the open images; `session.active_frame()` returns the active image.
   Session-wide settings: `session.wcs` (the WCS overlay: grid, labels, colorbar, beam, title), `session.raster`,
   `session.channel_map`, `session.set_viewer_mode`, `session.set_viewer_grid`.
 - `Image`: one open image. Its parts are `image.raster` (colormap, scaling, clip), `image.contours`,
@@ -90,7 +90,8 @@ When you attach to a window that a person is using, the images, regions and sett
 | Save the state for a person | `session.save_workspace("figure 1")` |
 
 The enums are in `carta.constants`, for example `from carta.constants import Colormap, Moment, Statistic`.
-`carta.capabilities()` lists every public method with its parameters; search it before you guess a name.
+`carta.capabilities()` lists every public class, function, method, property, attribute (such as `image.raster`) and
+result field, with the parameters and the values which they accept; search it before you guess a name.
 
 ## Units and coordinates
 
