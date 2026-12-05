@@ -25,6 +25,7 @@ _MODULES = (
     "wcs_overlay",
     "channel_map",
     "color_blending",
+    "catalog",
     "scale_bar",
     "spectral",
     "lines",
