@@ -1,4 +1,6 @@
-"""Live tests of saving images, which write into the temporary data folder of the live tests."""
+"""Live tests of saving images, which write into the temporary data folder of the live tests and remove the files afterwards."""
+
+import shutil
 
 import pytest
 
@@ -7,6 +9,19 @@ from carta.util import CartaJobFailed
 from tests.live import data
 
 pytestmark = pytest.mark.live
+
+
+@pytest.fixture(autouse=True)
+def remove_saved_files(session, live_data):
+    """Remove the saved files after each test, because other tests check the files of the data folder."""
+    yield
+    for image in session.images():
+        image.close()
+    for path in live_data.glob("saved_*"):
+        if path.is_dir():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
 
 
 def read(live_data, path):

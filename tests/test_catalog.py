@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from carta.constants import Colormap
 from carta.catalog import Catalog, CatalogColumn, ImageCatalogs, VizierTable
 from carta.jobs import ScriptingJob
 from carta.util import CartaBadResponse, CartaValidationFailed
@@ -80,9 +81,10 @@ def test_list_catalogs(image, session_call_action):
     session_call_action.return_value = [DESCRIPTION, dict(DESCRIPTION, catalogFileId=3)]
     assert [c.catalog_id for c in image.catalogs.list()] == [2, 3]
     assert session_call_action.call_args.args == ("scripting.listCatalogs", 0)
-    session_call_action.return_value = [{}]
-    with pytest.raises(CartaBadResponse):
-        image.catalogs.list()
+    for result in ([{}], None, 3):
+        session_call_action.return_value = result
+        with pytest.raises(CartaBadResponse):
+            image.catalogs.list()
 
 
 def test_catalog_properties(catalog, session_call_action):
@@ -153,6 +155,7 @@ def test_plot_invalid(catalog, session_call_action, kwargs):
             },
         ),
         ({"color_column": "Jmag", "raw": {"colorAxis": None}}, {"colorAxis": {"mapColumn": "Jmag"}}),
+        ({"colormap": Colormap.GIST_HEAT}, {"colorAxis": {"colorMap": "gist_heat"}}),
     ],
 )
 def test_set_style(catalog, session_call_action, kwargs, style):
@@ -204,6 +207,7 @@ def test_set_style_size_column_unit_without_a_size_column(catalog, session_call_
         {"size_unit": "arcsec", "size_column_unit": "arcsec", "size_column": "Diam"},
         {"size_column": "", "size_column_unit": "arcsec"},
         {"color": "not a color"},
+        {"colormap": "not a colormap"},
     ],
 )
 def test_set_style_invalid(catalog, session_call_action, kwargs):
@@ -278,6 +282,15 @@ def test_query_at_a_skycoord(image, session_call_action):
     image.catalogs.query("simbad", center=SkyCoord(0, 0, unit="deg", frame="galactic"), radius="1arcmin", wait=False)
     center = session_call_action.call_args.args[2]["center"]
     assert center["ra"] == pytest.approx(266.405, abs=1e-3) and center["dec"] == pytest.approx(-28.936, abs=1e-3)
+
+
+@pytest.mark.parametrize("ra, dec", [(float("nan"), 0), (0, float("nan")), (float("inf"), 0)])
+def test_query_at_a_skycoord_which_is_not_finite(image, session_call_action, ra, dec):
+    from astropy.coordinates import SkyCoord
+
+    with pytest.raises(CartaValidationFailed, match="finite right ascension and declination"):
+        image.catalogs.query("simbad", center=SkyCoord(ra, dec, unit="deg"), radius="1arcmin")
+    session_call_action.assert_not_called()
 
 
 @pytest.mark.parametrize(

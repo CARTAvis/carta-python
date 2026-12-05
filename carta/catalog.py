@@ -5,11 +5,13 @@ The catalogs of an image are reached through :obj:`carta.image.Image.catalogs`, 
 
 from __future__ import annotations
 
+import math
 import posixpath
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, overload
 
+from .constants import Colormap
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .units import ANGLE
 from .util import CartaBadResponse, CartaValidationFailed
@@ -17,6 +19,7 @@ from .validation import (
     Any as AnyParameter,
     Boolean,
     Color,
+    Constant,
     IterableOf,
     MapOf,
     NoneOr,
@@ -128,7 +131,10 @@ def _area(center: Any, object_name: str | None, radius: PhysicalValue) -> dict[s
         area["objectName"] = object_name.strip()
     elif hasattr(center, "icrs"):
         icrs = center.icrs
-        area["center"] = {"ra": float(icrs.ra.deg), "dec": float(icrs.dec.deg)}
+        ra, dec = float(icrs.ra.deg), float(icrs.dec.deg)
+        if not (math.isfinite(ra) and math.isfinite(dec)):
+            raise CartaValidationFailed(f"The center must have a finite right ascension and declination, not {center}.")
+        area["center"] = {"ra": ra, "dec": dec}
     else:
         ra, dec = (float(v) for v in center)
         if abs(dec) > 90:
@@ -444,7 +450,7 @@ class Catalog:
         NoneOr(String()),
         NoneOr(OneOf(*SIZE_COLUMN_UNITS)),
         NoneOr(String()),
-        NoneOr(String()),
+        NoneOr(Constant(Colormap)),
         NoneOr(MapOf(String(), AnyParameter())),
     )
     def set_style(
@@ -458,7 +464,7 @@ class Catalog:
         size_column: str | None = None,
         size_column_unit: str | None = None,
         color_column: str | None = None,
-        colormap: str | None = None,
+        colormap: Colormap | None = None,
         raw: Mapping[str, Any] | None = None,
     ) -> None:
         """Change the style of the markers.
@@ -491,7 +497,7 @@ class Catalog:
         color_column : {8}
             A numeric column which sets the color of each marker, or ``""`` to use *color* for every marker.
         colormap : {9}
-            The colormap of *color_column*, by the name which the catalog widget shows, such as ``"viridis"``.
+            The colormap of *color_column*.
         raw : {10}
             More settings, in the format of :obj:`carta.catalog.Catalog.style`, which a workspace saves, for example the clip and scaling of the size column under ``"sizeAxis"``. They are merged with the other parameters, which take precedence.
 
@@ -543,7 +549,7 @@ class Catalog:
         if color_column is not None:
             _axis(style, "colorAxis")["mapColumn"] = color_column or "None"
         if colormap is not None:
-            _axis(style, "colorAxis")["colorMap"] = colormap
+            _axis(style, "colorAxis")["colorMap"] = Colormap(colormap).value
         if not style:
             raise CartaValidationFailed("Give at least one setting of the style.")
         self.session.call_action("scripting.setCatalogStyle", self.catalog_id, style, response_expected=True)
@@ -585,7 +591,10 @@ class ImageCatalogs:
         """
         result = self.session.call_action("scripting.listCatalogs", self.image.image_id, response_expected=True)
         read = _description_reader(self.session)
-        return [read(item) for item in result]
+        try:
+            return [read(item) for item in result]
+        except TypeError as e:
+            raise CartaBadResponse(f"The frontend returned a list of catalogs which cannot be read: {result!r}.") from e
 
     @overload
     def load(self, path: str, *, wait: Literal[True] = True, timeout: float | None = None) -> Catalog: ...
