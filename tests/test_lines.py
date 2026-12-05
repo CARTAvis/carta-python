@@ -104,7 +104,7 @@ def test_search_lines_offline_at_the_start(session, session_call_action):
 
 
 def test_image_search_lines_refuses_values_which_are_not_finite(image, session_call_action):
-    with pytest.raises(CartaValidationFailed, match="intensity limit must be finite"):
+    with pytest.raises(CartaValidationFailed, match="nan is not a finite number"):
         image.search_lines((1e9, 2e9), intensity_limit=float("nan"))
     session_call_action.assert_not_called()
 
