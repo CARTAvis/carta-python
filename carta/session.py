@@ -1805,9 +1805,9 @@ class Session:
         """
         self.call_action("scripting.setAlertsShown", shown)
 
-    def _hide_alerts_in_headless_browser(self) -> None:
-        """Turn the alert dialogs off in a headless browser, where nobody could close them."""
-        if not getattr(self._browser, "headless", False):
+    def _hide_alerts_in_headless_browser(self, browser: Browser | None) -> None:
+        """Turn the alert dialogs off if *browser* is headless, since nobody could close them there."""
+        if not getattr(browser, "headless", False):
             return
         try:
             self.set_alerts_shown(False)

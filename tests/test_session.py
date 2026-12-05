@@ -2081,8 +2081,7 @@ def test_set_alerts_shown_invalid(session, call_action):
 
 @pytest.mark.parametrize("is_headless", [True, False])
 def test_hide_alerts_in_headless_browser(session, call_action, mocker, is_headless):
-    session._browser = mocker.Mock(headless=is_headless)
-    session._hide_alerts_in_headless_browser()
+    session._hide_alerts_in_headless_browser(mocker.Mock(headless=is_headless))
     if is_headless:
         call_action.assert_called_once_with("scripting.setAlertsShown", False)
     else:
@@ -2090,11 +2089,10 @@ def test_hide_alerts_in_headless_browser(session, call_action, mocker, is_headle
 
 
 def test_hide_alerts_without_browser(session, call_action):
-    session._hide_alerts_in_headless_browser()
+    session._hide_alerts_in_headless_browser(None)
     call_action.assert_not_called()
 
 
 def test_hide_alerts_in_an_older_frontend(session, call_action, mocker):
-    session._browser = mocker.Mock(headless=True)
     call_action.side_effect = CartaActionFailed("no such action")
-    session._hide_alerts_in_headless_browser()
+    session._hide_alerts_in_headless_browser(mocker.Mock(headless=True))
