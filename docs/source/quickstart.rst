@@ -698,7 +698,7 @@ The channel map shows channels of the first visible image in a grid. ``session.c
 Statistics, spectra and histograms
 ----------------------------------
 
-``image.statistics`` returns the statistics of a region, or of the whole image, in the channel which the image shows, and ``image.spectral_profile`` returns the spectral profile of a region. ``image.spatial_profile`` returns the values along a line or polyline region, and ``image.histogram`` the histogram of the pixel values of a region or of the whole image, both in the channel which the image shows. CARTA computes them in the backend; no widget needs to be open. Both wait for the result by default; with ``wait=False`` they return a job (see :obj:`carta.jobs.Job`).
+``image.statistics`` returns the statistics of a region, or of the whole image, in the channel which the image shows, and ``image.spectral_profile`` returns the spectral profile of a region. ``image.spatial_profile`` returns the values along a line or polyline region, and ``image.histogram`` the histogram of the pixel values of a region or of the whole image, both in the channel which the image shows. CARTA computes them in the backend; no widget needs to be open. These four methods wait for the result by default; with ``wait=False`` they return a job (see :obj:`carta.jobs.Job`).
 
 .. code-block:: python
 
