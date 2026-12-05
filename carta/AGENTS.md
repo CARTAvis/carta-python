@@ -141,7 +141,7 @@ The statistics are computed for the channel that the image shows.
 - Statistics of another channel: move the image there first with `image.set_channel`.
 - A spectral profile of the whole image or of the cursor: use a region that covers the area.
 - A feature which this guide does not list may not be available from scripts. Do not invent methods, such as
-  `image.get_spectrum`; check `carta.capabilities()` where it is available, or tell the user.
+  `image.get_spectrum`; search `carta.capabilities()`, or tell the user.
 
 ## Common errors
 
