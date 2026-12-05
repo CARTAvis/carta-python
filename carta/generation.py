@@ -878,7 +878,7 @@ class PvImages(DerivedImages):
 class PvPreview:
     """A PV preview, which :obj:`carta.generation.PvImages.preview` starts.
 
-    It is shown until :obj:`carta.generation.PvPreview.stop` stops it, or until the user closes its viewer. Used as a context manager, it stops when the block ends.
+    It is shown until :obj:`carta.generation.PvPreview.stop` stops it, or until the user closes its viewer or the image. A preview whose viewer or image was closed is no longer running, but it is listed by :obj:`carta.generation.PvImages.previews` until it is stopped. Used as a context manager, it stops when the block ends.
 
     Parameters
     ----------
@@ -916,9 +916,12 @@ class PvPreview:
         return self
 
     def __exit__(self, *exc: object) -> None:
-        """Stop the preview, if it is still running."""
-        if self.is_running:
+        """Stop the preview, unless it was already stopped."""
+        try:
             self.stop()
+        except CartaActionFailed as e:
+            if "[unknown_preview]" not in str(e):
+                raise
 
     def describe(self) -> dict[str, Any]:
         """The state of the preview, as the frontend describes it.
@@ -973,5 +976,11 @@ class PvPreview:
             time.sleep(0.1)
 
     def stop(self) -> None:
-        """Stop the preview and close its viewer."""
+        """Stop the preview and close its viewer. If the job which starts it is still running, the job is cancelled.
+
+        Raises
+        ------
+        CartaActionFailed
+            With ``[unknown_preview]`` if the preview was already stopped.
+        """
         self.session.call_action("scripting.stopPvPreview", self.preview_id)

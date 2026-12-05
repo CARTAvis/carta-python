@@ -119,10 +119,15 @@ def test_stopped_preview_is_not_running(session, session_call_action):
 
 
 def test_preview_as_a_context_manager(session, session_call_action):
-    session_call_action.side_effect = [DESCRIPTION, None]
     with PvPreview(session, 5) as preview:
         assert isinstance(preview, PvPreview)
     assert session_call_action.call_args.args == ("scripting.stopPvPreview", 5)
+    session_call_action.side_effect = CartaActionFailed("[unknown_preview] PV preview 5 was stopped")
+    with PvPreview(session, 5):
+        pass
+    session_call_action.side_effect = CartaActionFailed("[other] failed")
+    with pytest.raises(CartaActionFailed), PvPreview(session, 5):
+        pass
 
 
 def test_wait_for_update(session, session_call_action, no_sleep):

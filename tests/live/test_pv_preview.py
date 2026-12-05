@@ -64,3 +64,17 @@ def test_cancel_a_preview(session):
     job = cube.pv.preview(line, wait=False)
     job.cancel()
     assert cube.pv.previews() == []
+
+
+def test_preview_ends_when_its_image_closes(session):
+    cube = session.open_image("cube.fits")
+    line = cube.regions.add_line((10, 24), (50, 24))
+    preview = cube.pv.preview(line)
+    assert preview.preview_id >= 1000
+    cube.close()
+    assert not preview.is_running
+    assert preview.describe()["previewId"] == preview.preview_id  # still listed until it is stopped
+    with preview:
+        pass
+    with pytest.raises(CartaActionFailed, match="unknown_preview"):
+        preview.describe()
