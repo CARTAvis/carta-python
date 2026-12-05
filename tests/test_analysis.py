@@ -9,7 +9,7 @@ from carta.jobs import ScriptingJob
 from carta.region import Region
 from carta.results import Histogram, PixelValue, RegionStatistics, SpatialProfile, SpectralProfile, _astropy_unit
 from carta.session import Session
-from carta.util import CartaBadResponse, CartaJobFailed, CartaValidationFailed
+from carta.util import CartaActionFailed, CartaBadResponse, CartaJobFailed, CartaValidationFailed
 
 # FIXTURES
 
@@ -231,6 +231,15 @@ def test_spectral_profile_to_dict_and_astropy():
     assert table["y"].unit.to_string() == "Jy / beam"
 
 
+def test_spectral_profile_to_astropy_with_an_unknown_unit():
+    profile = SpectralProfile._from_frontend({**PROFILE_RESULT, "yUnit": "counts"})
+    table = profile.to_astropy()
+    assert table["x"].unit.to_string() == "GHz"
+    assert table["y"].unit is None
+    assert table["y"].description == "counts"
+    assert table["y"][0] == 1.0 and math.isnan(table["y"][1])
+
+
 @pytest.mark.parametrize(
     "result",
     [
@@ -355,9 +364,12 @@ def test_histogram_that_cannot_be_read():
 
 
 @pytest.fixture
-def pixel_image(image, mocker, mock_property):
+def pixel_image(image, mocker, mock_property, mock_get_value):
     mock_property("carta.image.Image")("width", 64)
     mock_property("carta.image.Image")("height", 48)
+    mock_get_value(image).side_effect = CartaActionFailed(
+        "failed", frontend_message="Cannot read response path from a non-object response: frameInfo.fileId"
+    )
     region = mocker.Mock()
     add = mocker.patch("carta.region.RegionSet.add_rectangle", return_value=region)
     stats = RegionStatistics._from_frontend(
