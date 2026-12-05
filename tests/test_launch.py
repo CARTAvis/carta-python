@@ -248,6 +248,17 @@ def test_create_attaches_given_backend(backend, browser, protocol, session_class
     session._attach_resources.assert_called_once_with(browser=browser, backend=backend)
 
 
+@pytest.mark.parametrize("launch", [create, start_and_create], ids=["create", "start_and_create"])
+def test_session_creation_hides_alerts_after_attaching_the_browser(backend, browser, protocol, session_class, launch):
+    session = launch(session_class, browser)
+
+    assert [c[0] for c in session.mock_calls if c[0] in ("_attach_resources", "_hide_alerts_in_headless_browser")] == [
+        "_attach_resources",
+        "_hide_alerts_in_headless_browser",
+    ]
+    session._hide_alerts_in_headless_browser.assert_called_once_with()
+
+
 @pytest.mark.parametrize("launch", [create, start_and_create])
 def test_missing_selenium_is_reported_before_anything_starts(mocker, browser, protocol, backend, session_class, launch):
     error = CartaBadSession("selenium is missing")
