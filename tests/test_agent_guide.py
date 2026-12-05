@@ -1,3 +1,4 @@
+import ast
 import importlib.util
 import pathlib
 import re
@@ -5,6 +6,7 @@ import re
 import pytest
 
 import carta
+import carta.constants
 
 GUIDE = pathlib.Path(carta.agent_guide())
 
@@ -73,11 +75,21 @@ def _class_of(type_text, classes):
 def resolve(chain, manifest):
     """Follow a chain such as ``image.raster.set_colormap`` through the manifest, and return the entry of its last part.
 
-    A chain through a module of the package, such as ``carta.constants.Colormap``, is checked with ``hasattr``.
+    A chain through a module of the package, such as ``carta.constants.Colormap``, or through an enum of
+    :obj:`carta.constants`, such as ``Colormap.INFERNO``, is checked with ``hasattr``. Another capitalised root, such as
+    ``Session``, must be a class in the manifest.
     """
     by_name, classes = manifest
     root, *parts = chain.split(".")
-    current = OBJECTS[root]
+    if root not in OBJECTS and hasattr(carta.constants, root):
+        target = getattr(carta.constants, root)
+        for part in parts:
+            assert hasattr(target, part), f"{chain} does not exist"
+            target = getattr(target, part)
+        return {"kind": "constant"}
+    if root not in OBJECTS:
+        assert root[0].isupper() and root in classes, f"{chain}: {root} is not an object, an enum or a class"
+    current = OBJECTS.get(root) or classes[root]
     entry = None
     for i, part in enumerate(parts):
         if current is None:
@@ -119,7 +131,7 @@ def test_the_guide_is_in_the_package():
 
 @pytest.mark.parametrize("owner,name", calls())
 def test_every_call_in_the_guide_exists(owner, name, manifest):
-    if owner.split(".")[0] not in OBJECTS:
+    if owner.split(".")[0] in OTHER_NAMES:
         pytest.skip(f"{owner} is not an object of carta-python")
     entry = resolve(f"{owner}.{name}", manifest)
     assert entry["kind"] in ("method", "classmethod", "staticmethod", "function", "class", "module"), (
@@ -129,13 +141,40 @@ def test_every_call_in_the_guide_exists(owner, name, manifest):
 
 @pytest.mark.parametrize("chain", references())
 def test_every_attribute_in_the_guide_exists(chain, manifest):
-    if chain.split(".")[0] not in OBJECTS:
+    if chain.split(".")[0] in OTHER_NAMES:
         pytest.skip(f"{chain} is not an object of carta-python")
     if chain in MISSING_ON_PURPOSE:
         with pytest.raises(AssertionError):
             resolve(chain, manifest)
         return
     resolve(chain, manifest)
+
+
+@pytest.mark.parametrize(
+    "chain",
+    ["Colormap.INFERNOO", "Statistic.RMSS", "Sesion.interact", "Session.interactt", "carta.constants.Colormapp"],
+)
+def test_a_misspelled_name_is_refused(chain, manifest):
+    with pytest.raises(AssertionError):
+        resolve(chain, manifest)
+
+
+def test_the_keyword_arguments_in_the_guide_exist(manifest):
+    blocks = re.findall(r"```python\n(.*?)```", GUIDE.read_text(), flags=re.S)
+    checked = 0
+    for node in ast.walk(ast.parse("\n".join(blocks))):
+        if not (isinstance(node, ast.Call) and node.keywords and isinstance(node.func, ast.Attribute)):
+            continue
+        chain = ast.unparse(node.func)
+        if chain.split(".")[0] in OTHER_NAMES:
+            continue
+        parameters = resolve(chain, manifest).get("parameters", [])
+        if any(p["kind"] == "var_keyword" for p in parameters):
+            continue
+        for keyword in node.keywords:
+            assert keyword.arg in {p["name"] for p in parameters}, f"{chain} has no parameter {keyword.arg}"
+        checked += 1
+    assert checked
 
 
 def test_the_guide_checks_enough_calls():

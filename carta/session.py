@@ -2316,7 +2316,6 @@ class Session:
         except (KeyError, TypeError, AttributeError, IndexError, ValueError) as e:
             raise CartaBadResponse("The frontend returned a screenshot which cannot be read.") from e
         # Raise before the file is written, but warn after it, so that a warning which is turned into an error does not lose the image.
-        # The stack level counts this method, its validate decorator and the caller.
         if pending and strict:
             self._report_not_drawn(pending, True)
         if path is not None:
