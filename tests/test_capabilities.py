@@ -2,7 +2,13 @@ import ast
 import dataclasses
 import inspect
 import json
+import os
+import re
+import subprocess
+import sys
 import textwrap
+
+import enum
 
 import pytest
 
@@ -87,6 +93,18 @@ def _assigned_attributes(cls):
                 if isinstance(node, ast.AnnAssign)
                 else []
             )
+            while any(isinstance(target, (ast.Tuple, ast.List, ast.Starred)) for target in targets):
+                targets = [
+                    part
+                    for target in targets
+                    for part in (
+                        target.elts
+                        if isinstance(target, (ast.Tuple, ast.List))
+                        else [target.value]
+                        if isinstance(target, ast.Starred)
+                        else [target]
+                    )
+                ]
             for target in targets:
                 if (
                     isinstance(target, ast.Attribute)
@@ -108,16 +126,103 @@ def test_every_attribute_which_is_set_has_an_entry(by_name):
                 assert (f"{cls.__module__}.{cls.__qualname__}", name) in by_name, (cls, name)
 
 
+def test_assigned_attributes_include_tuple_targets():
+    class Example:
+        def __init__(self):
+            self.a, (self.b, *self.c) = 1, (2, 3)
+            self._d = 4
+
+    assert _assigned_attributes(Example) == {"a", "b", "c"}
+
+
 def test_every_documented_attribute_exists(entries):
+    # A documented attribute must be set on the instances. A class constant of the same name is not enough.
     for entry in entries:
         if entry["kind"] != "attribute":
             continue
         cls = _capabilities._resolve(entry["object"])
-        assert any(
-            entry["name"] in _assigned_attributes(owner) or entry["name"] in vars(owner)
-            for owner in cls.__mro__
-            if owner is not object
-        ), entry
+        assert any(entry["name"] in _assigned_attributes(owner) for owner in cls.__mro__ if owner is not object), entry
+
+
+def test_every_field_has_a_summary(entries):
+    for entry in entries:
+        if entry["kind"] == "field":
+            assert entry["summary"], entry
+
+
+def test_field_summaries_come_from_the_docstrings_after_the_fields(by_name):
+    assert by_name[("carta.view.ViewBounds", "x_min")]["summary"] == "The left edge."
+    beam = by_name[("carta.image.RestoringBeam", "RestoringBeam")]
+    assert beam["parameters"][0]["description"].startswith("The full width at half maximum")
+
+
+def test_private_constructor_parameters_are_left_out(entries):
+    for entry in entries:
+        for parameter in entry.get("parameters", []):
+            assert not parameter["name"].startswith("_"), entry
+
+
+def test_capabilities_are_the_same_in_every_process():
+    # The members of an enum are hashed by name, so a set of them has a different order with a different hash seed.
+    code = "import json, carta; print(json.dumps(carta.capabilities()))"
+    outputs = [
+        subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=True,
+            env={**os.environ, "PYTHONHASHSEED": seed},
+        ).stdout
+        for seed in ("1", "2")
+    ]
+    assert outputs[0] == outputs[1]
+
+
+def test_nested_classes_are_listed(by_name):
+    entry = by_name[("carta.wcs_overlay.ImageWCSOverlay.ImageTitle", "ImageWCSOverlay.ImageTitle")]
+    assert entry["kind"] == "class"
+    assert by_name[("carta.wcs_overlay.ImageWCSOverlay.ImageTitle", "set_text")]["kind"] == "method"
+
+
+def _carta_classes():
+    """The classes defined in the carta modules, by qualified name and by dotted path."""
+    import pkgutil
+
+    classes = {}
+    for module_info in pkgutil.iter_modules(carta.__path__):
+        if module_info.name == "__main__":
+            continue
+        module = __import__(f"carta.{module_info.name}", fromlist=["_"])
+        stack = [cls for cls in vars(module).values() if inspect.isclass(cls) and cls.__module__ == module.__name__]
+        while stack:
+            cls = stack.pop()
+            classes.setdefault(cls.__qualname__, cls)
+            classes[f"{cls.__module__}.{cls.__qualname__}"] = cls
+            stack.extend(
+                member
+                for member in vars(cls).values()
+                if inspect.isclass(member) and member.__qualname__.startswith(f"{cls.__qualname__}.")
+            )
+    return classes
+
+
+def test_every_type_which_names_a_carta_class_is_listed(entries):
+    classes = _carta_classes()
+    listed = {entry["object"] for entry in entries if entry["kind"] == "class"}
+    for entry in entries:
+        for key in ("type", "returns"):
+            for name in re.findall(r"[A-Za-z_][\w.]*", entry.get(key) or ""):
+                cls = classes.get(name)
+                if cls is None:
+                    assert not name.startswith("carta."), (entry, name)
+                    continue
+                if issubclass(cls, (BaseException, enum.Enum)) or not cls.__module__.startswith("carta."):
+                    continue
+                if cls.__module__ in ("carta.units", "carta.util", "carta.validation") or _capabilities._is_mixin(
+                    cls.__name__
+                ):
+                    continue
+                assert f"{cls.__module__}.{cls.__qualname__}" in listed, (entry, name)
 
 
 def test_attribute_entry(by_name):
@@ -213,6 +318,21 @@ def test_doc_section():
         "c_": ("{0}", "Third."),
     }
     assert _capabilities._doc_section(doc, "Attributes") == {}
+
+
+@pytest.mark.parametrize("line", ["a: string", "a"])
+def test_doc_section_refuses_a_line_without_a_type(line):
+    doc = f"""Summary.
+
+    Parameters
+    ----------
+    {line}
+        The first.
+    *args
+        Other values.
+    """
+    with pytest.raises(ValueError, match="without a type"):
+        _capabilities._doc_section(doc, "Parameters")
 
 
 def test_every_public_method_and_property_has_an_entry(by_name):

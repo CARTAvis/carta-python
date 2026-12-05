@@ -11,6 +11,7 @@ import enum
 import importlib
 import inspect
 import re
+import textwrap
 from typing import Any, ForwardRef
 
 # The modules whose classes scripts use. The helper modules (validation, util, protocol, constants and so on) are left out.
@@ -48,19 +49,27 @@ def _is_mixin(name: str) -> bool:
 
 
 def _public_classes(module_name: str | None = None):
-    """The public classes defined in a module such as ``"carta.image"``, by name, or in all the modules, in the order of the modules."""
+    """The public classes defined in a module such as ``"carta.image"``, by name, or in all the modules, in the order of the modules. A public class defined in a class, such as ``ImageWCSOverlay.ImageTitle``, follows that class."""
     for short_name in _MODULES if module_name is None else [module_name.removeprefix("carta.")]:
         module = importlib.import_module(f"carta.{short_name}")
-        classes = [
-            cls
-            for name, cls in vars(module).items()
-            if inspect.isclass(cls)
-            and cls.__module__ == module.__name__
-            and not name.startswith("_")
-            and not _is_mixin(name)
-            and not issubclass(cls, (BaseException, enum.Enum))
-        ]
-        yield from sorted(classes, key=lambda cls: cls.__name__)
+        yield from _classes_in(module, module.__name__)
+
+
+def _classes_in(namespace: Any, module_name: str):
+    """The public classes defined in a module or a class, by name, each followed by the public classes defined in it."""
+    classes = [
+        cls
+        for name, cls in vars(namespace).items()
+        if inspect.isclass(cls)
+        and cls.__module__ == module_name
+        and cls.__qualname__ == (name if inspect.ismodule(namespace) else f"{namespace.__qualname__}.{name}")
+        and not name.startswith("_")
+        and not _is_mixin(name)
+        and not issubclass(cls, (BaseException, enum.Enum))
+    ]
+    for cls in sorted(classes, key=lambda cls: cls.__name__):
+        yield cls
+        yield from _classes_in(cls, module_name)
 
 
 def _summary(doc: str | None) -> str | None:
@@ -94,7 +103,10 @@ def _doc_section(doc: str | None, title: str) -> dict[str, tuple[str, str]]:
             continue
         if i + 1 < len(lines) and re.fullmatch(r"-{3,}", lines[i + 1].strip()):
             break  # The next section
-        name_text, _, type_ = line.partition(" : ")
+        name_text, separator, type_ = line.partition(" : ")
+        if not separator:
+            if not re.fullmatch(r"\*{1,2}\w+", line.strip()):
+                raise ValueError(f"The {title} section has a line without a type: {line!r}")
         names = [name.strip().lstrip("*").replace("\\_", "_") for name in name_text.split(",")]
         for name in names:
             entries[name] = (type_.strip(), "")
@@ -120,8 +132,11 @@ def _json(value: Any) -> Any:
 
 def _choices(param) -> list[Any] | None:
     """The permitted values of a validator, if it permits only some values."""
-    from .validation import NoneParameter, OneOf, Union
+    from .validation import Constant, NoneParameter, OneOf, Union
 
+    if isinstance(param, Constant):
+        # The options of a Constant are a set, so they are listed in the order of the enum, which does not change between processes.
+        return [_json(member) for member in param.clazz if member in param.options]
     if isinstance(param, OneOf):
         return [_json(option) for option in param.options]
     if isinstance(param, Union):
@@ -197,14 +212,14 @@ def _parameters(
 ) -> list[dict[str, Any]]:
     """The entries of the parameters of a function.
 
-    A parameter without a validator takes its description from the type in *documented*, the parameters of the docstring, and its choices from a ``Literal`` annotation. If *path* is in ``_FORWARDED``, it first takes the validator of the parameter of the same name in the other method.
+    A parameter whose name starts with ``_`` is private and is left out. A parameter without a validator takes its description from the type in *documented*, the parameters of the docstring, and its choices from a ``Literal`` annotation. If *path* is in ``_FORWARDED``, it first takes the validator of the parameter of the same name in the other method.
     """
     validators = _validators(func)
     if path in _FORWARDED:
         validators = {**_validators(_resolve(_FORWARDED[path])), **validators}
     parameters = []
     for name, parameter in signature.parameters.items():
-        if name in ("self", "cls"):
+        if name in ("self", "cls") or name.startswith("_"):
             continue
         entry: dict[str, Any] = {
             "name": name,
@@ -315,6 +330,32 @@ def _path(cls: type) -> str:
     return f"{cls.__module__}.{cls.__qualname__}"
 
 
+def _attribute_docstrings(cls: type) -> dict[str, str]:
+    """The docstrings which follow the fields or the class attributes in the body of a class, such as ``x_min: float`` followed by ``\"\"\"The left edge.\"\"\"``, by name."""
+    try:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(cls)))
+    except (OSError, TypeError, SyntaxError):
+        return {}
+    body = tree.body[0].body if tree.body and isinstance(tree.body[0], ast.ClassDef) else []
+    docstrings = {}
+    for statement, following in zip(body, body[1:]):
+        if isinstance(statement, ast.AnnAssign):
+            targets = [statement.target]
+        elif isinstance(statement, ast.Assign):
+            targets = statement.targets
+        else:
+            continue
+        if (
+            isinstance(following, ast.Expr)
+            and isinstance(following.value, ast.Constant)
+            and isinstance(following.value.value, str)
+        ):
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    docstrings[target.id] = following.value.value
+    return docstrings
+
+
 def _class_entries(cls: type) -> list[dict[str, Any]]:
     """The entries of a class: the class with the parameters of its constructor, its fields, its documented attributes, and its methods and properties."""
     entries = []
@@ -322,9 +363,21 @@ def _class_entries(cls: type) -> list[dict[str, Any]]:
         signature = inspect.signature(cls)
     except (TypeError, ValueError):
         signature = None
-    # The parameters of the constructor are documented by the class which defines it. A dataclass documents them as its attributes.
+    owners = [owner for owner in cls.__mro__ if owner is not object]
+    # The summaries of the fields, in order of preference: the "Attributes" sections, the "Parameters" sections, and the docstrings after the fields.
+    field_docs: dict[str, str] = {}
+    for owner in reversed(owners):
+        field_docs.update({name: _summary(doc) or "" for name, doc in _attribute_docstrings(owner).items()})
+    for section in ("Parameters", "Attributes"):
+        for owner in reversed(owners):
+            field_docs.update(
+                {name: entry[1] for name, entry in _doc_section(owner.__doc__, section).items() if entry[1]}
+            )
+
+    # The parameters of the constructor are documented by the class which defines it. A dataclass documents them as its attributes, and a NamedTuple can document them with docstrings after its fields.
     constructor_owner = next((owner for owner in cls.__mro__ if "__init__" in vars(owner)), cls)
     constructor_docs = {
+        **{name: (summary, "") for name, summary in field_docs.items()},
         **_doc_section(constructor_owner.__doc__, "Attributes"),
         **_doc_section(constructor_owner.__doc__, "Parameters"),
         **_doc_section(cls.__doc__, "Attributes"),
@@ -341,7 +394,6 @@ def _class_entries(cls: type) -> list[dict[str, Any]]:
         }
     )
 
-    owners = [owner for owner in cls.__mro__ if owner is not object]
     members = {
         name
         for owner in owners
@@ -375,7 +427,7 @@ def _class_entries(cls: type) -> list[dict[str, Any]]:
             "object": _path(cls),
             "name": name,
             "kind": "field",
-            "summary": _plain(documented[name][2]) if name in documented else None,
+            "summary": _plain(field_docs[name]) if field_docs.get(name) else None,
             "type": _annotation(type_),
         }
         if default is not inspect.Parameter.empty:
