@@ -59,6 +59,14 @@ def test_list_workspaces_that_cannot_be_read(session, call_action, result):
         session.list_workspaces()
 
 
+def test_list_workspaces_with_a_date_out_of_range(session, call_action, mocker):
+    # On Windows, fromtimestamp raises OSError for a time out of its range.
+    mocker.patch("carta.workspace.datetime").datetime.fromtimestamp.side_effect = OSError("out of range")
+    call_action.return_value = [{"name": "figure", "date": 1764900000}]
+    with pytest.raises(CartaBadResponse):
+        session.list_workspaces()
+
+
 def test_save_workspace(session, call_action):
     call_action.return_value = {"name": "figure", "issues": [ISSUE]}
     [issue] = session.save_workspace(" figure ")
