@@ -62,14 +62,14 @@ class AngularSize:
         words = units - symbols
 
         # A class without symbol units must not match a number without a unit.
-        cls.SYMBOL_UNIT_REGEX = rf"^(-?\d+(?:\.\d+)?)({'|'.join(symbols)})$" if symbols else r"(?!)"
-        cls.WORD_UNIT_REGEX = rf"^(-?\d+(?:\.\d+)?)\s*({'|'.join(words)})$"
+        cls.SYMBOL_UNIT_REGEX = rf"^(-?\d+(?:\.\d+)?)({'|'.join(symbols)})\Z" if symbols else r"(?!)"
+        cls.WORD_UNIT_REGEX = rf"^(-?\d+(?:\.\d+)?)\s*({'|'.join(words)})\Z"
 
     @classmethod
     def valid(cls, value: str) -> bool:
         """Whether the input string is a numeric value followed by an angular size unit.
 
-        A number without a unit is not accepted. Permitted unit strings and their mappings to normalized units are stored in subclasses of :obj:`carta.util.AngularSize`. Whitespace is permitted after the number and before a unit which is a word, but not before a single-character unit.
+        A number without a unit is not accepted. Permitted unit strings and their mappings to normalized units are stored in subclasses of :obj:`carta.units.AngularSize`. Whitespace is permitted after the number and before a unit which is a word, but not before a single-character unit.
 
         This method may also be used from child classes if a specific format is required.
 
@@ -91,7 +91,7 @@ class AngularSize:
     def from_string(cls, value: str) -> AngularSize:
         """Construct an angular size object from a string.
 
-        A number without a unit is not accepted. Permitted unit strings and their mappings to normalized units are stored in subclasses of :obj:`carta.util.AngularSize`. Whitespace is permitted after the number and before a unit which is a word, but not before a single-character unit.
+        A number without a unit is not accepted. Permitted unit strings and their mappings to normalized units are stored in subclasses of :obj:`carta.units.AngularSize`. Whitespace is permitted after the number and before a unit which is a word, but not before a single-character unit.
 
         This method may also be used from child classes if a specific format is required.
 
@@ -102,7 +102,7 @@ class AngularSize:
 
         Returns
         -------
-        :obj:`carta.util.AngularSize`
+        :obj:`carta.units.AngularSize`
             The angular size object.
 
         Raises
@@ -265,7 +265,7 @@ class WorldCoordinate:
     def valid(cls, value):
         """Whether the input string is a world coordinate string in any of the recognised formats.
 
-        Coordinates may be provided in HMS or DMS format (with colons or letters as separators), or in degrees (with or without an explicit unit). Permitted degree unit strings are stored in :obj:`carta.util.DegreesCoordinate.DEGREE_UNITS`.
+        Coordinates may be provided in HMS or DMS format (with colons or letters as separators), or in degrees (with or without an explicit unit). Permitted degree unit strings are stored in :obj:`carta.units.DegreesCoordinate.DEGREE_UNITS`.
 
         Parameters
         ----------
@@ -283,7 +283,7 @@ class WorldCoordinate:
 
     @classmethod
     def with_format(cls, fmt):
-        """Return the subclass of :obj:`carta.util.WorldCoordinate` corresponding to the specified format."""
+        """Return the subclass of :obj:`carta.units.WorldCoordinate` corresponding to the specified format."""
         if isinstance(fmt, NumberFormat):
             return cls.FORMATS[fmt]
         raise ValueError(f"Unknown number format: {fmt}")
@@ -303,7 +303,7 @@ class WorldCoordinate:
 
         Returns
         -------
-        :obj:`carta.util.WorldCoordinate`
+        :obj:`carta.units.WorldCoordinate`
             The coordinate object.
         """
         raise NotImplementedError()
@@ -317,8 +317,8 @@ class DegreesCoordinate(WorldCoordinate):
     DEGREE_UNITS = DegreesSize.INPUT_UNITS
     """All recognised degree units."""
     REGEX = {
-        "DEGREE_UNIT": rf"^(-?\d+(?:\.\d+)?)\s*({'|'.join(DEGREE_UNITS)})$",
-        "DECIMAL": r"^-?\d+(\.\d+)?$",
+        "DEGREE_UNIT": rf"^(-?\d+(?:\.\d+)?)\s*({'|'.join(DEGREE_UNITS)})\Z",
+        "DECIMAL": r"^-?\d+(\.\d+)?\Z",
     }
     """All recognised input string formats."""
 
@@ -326,7 +326,7 @@ class DegreesCoordinate(WorldCoordinate):
     def from_string(cls, value, axis):
         """Construct a world coordinate object in decimal degree format from a string.
 
-        Coordinates may be provided with or without an explicit unit. Permitted degree unit strings are stored in :obj:`carta.util.DegreesCoordinate.DEGREE_UNITS`.
+        Coordinates may be provided with or without an explicit unit. Permitted degree unit strings are stored in :obj:`carta.units.DegreesCoordinate.DEGREE_UNITS`.
 
         Parameters
         ----------
@@ -337,7 +337,7 @@ class DegreesCoordinate(WorldCoordinate):
 
         Returns
         -------
-        :obj:`carta.util.DegreesCoordinate`
+        :obj:`carta.units.DegreesCoordinate`
             The coordinate object.
         """
         m = re.match(cls.REGEX["DECIMAL"], value, re.IGNORECASE)
@@ -386,7 +386,7 @@ class SexagesimalCoordinate(WorldCoordinate):
 
         Returns
         -------
-        :obj:`carta.util.SexagesimalCoordinate`
+        :obj:`carta.units.SexagesimalCoordinate`
             The coordinate object.
         """
 
@@ -426,8 +426,8 @@ class HMSCoordinate(SexagesimalCoordinate):
     """The number format."""
     # Temporarily allow negative H values to account for frontend custom format oddity
     REGEX = {
-        "COLON": r"^(-?(?:\d|[01]\d|2[0-3]))?:([0-5]?\d)?:([0-5]?\d(?:\.\d+)?)?$",
-        "LETTER": r"^(?:(-?(?:\d|[01]\d|2[0-3]))h)?(?:([0-5]?\d)m)?(?:([0-5]?\d(?:\.\d+)?)s)?$",
+        "COLON": r"^(-?(?:\d|[01]\d|2[0-3]))?:([0-5]?\d)?:([0-5]?\d(?:\.\d+)?)?\Z",
+        "LETTER": r"^(?:(-?(?:\d|[01]\d|2[0-3]))h)?(?:([0-5]?\d)m)?(?:([0-5]?\d(?:\.\d+)?)s)?\Z",
     }
     """All recognised input string formats."""
 
@@ -446,7 +446,7 @@ class HMSCoordinate(SexagesimalCoordinate):
 
         Returns
         -------
-        :obj:`carta.util.HMSCoordinate`
+        :obj:`carta.units.HMSCoordinate`
             The coordinate object.
         """
         H, M, S = super().from_string(value, axis).as_tuple()
@@ -471,8 +471,8 @@ class DMSCoordinate(SexagesimalCoordinate):
     FMT = NumberFormat.DMS
     """The number format."""
     REGEX = {
-        "COLON": r"^(-?\d+)?:([0-5]?\d)?:([0-5]?\d(?:\.\d+)?)?$",
-        "LETTER": r"^(?:(-?\d+)d)?(?:([0-5]?\d)m)?(?:([0-5]?\d(?:\.\d+)?)s)?$",
+        "COLON": r"^(-?\d+)?:([0-5]?\d)?:([0-5]?\d(?:\.\d+)?)?\Z",
+        "LETTER": r"^(?:(-?\d+)d)?(?:([0-5]?\d)m)?(?:([0-5]?\d(?:\.\d+)?)s)?\Z",
     }
     """All recognised input string formats."""
 
@@ -491,7 +491,7 @@ class DMSCoordinate(SexagesimalCoordinate):
 
         Returns
         -------
-        :obj:`carta.util.DMSCoordinate`
+        :obj:`carta.units.DMSCoordinate`
             The coordinate object.
         """
         D, M, S = super().from_string(value, axis).as_tuple()

@@ -570,3 +570,13 @@ def test_value_in_unit_refuses_quantities_which_are_not_finite():
 
     with pytest.raises(ValueError, match="is not finite"):
         ANGLE.value_in_unit(float("nan") * u.deg)
+
+
+@pytest.mark.parametrize("value", ["5arcsec\n", '5"\n', "5deg\n"])
+def test_angular_size_refuses_a_trailing_newline(value):
+    assert not AngularSize.valid(value)
+
+
+@pytest.mark.parametrize("value", ["12:30:00\n", "12h30m00s\n", "10deg\n", "10\n", "-30:00:00\n"])
+def test_world_coordinate_refuses_a_trailing_newline(value):
+    assert not WorldCoordinate.valid(value)

@@ -97,7 +97,8 @@ What's new in 2.0
   to use them; astropy is not required otherwise.
 * Rotations accept values with units, for example ``"30deg"`` or
   ``"0.5rad"``. ``carta.set_strict_units()`` makes a unit mandatory for
-  them.
+  them, and for the other parameters with one documented unit, such as
+  velocities and frequencies.
 * **Breaking:** in a session attached to the user's browser or the desktop
   app (``Session.interact`` and ``Session.start_and_interact``),
   ``open_image`` and the other methods which open images raise
@@ -647,7 +648,10 @@ a unit, which meant arcseconds in 1.x, is refused.
 
 **Physical quantities.** Parameters with one documented unit accept a plain
 number in that unit, a string with a unit or an astropy quantity. These are
-the region rotations and the vector overlay rotation offset, in degrees. With
+the region rotations and the vector overlay rotation offset, in degrees; the
+``velocity`` and ``frequency`` of ``Image.set_channel``,
+``Image.find_channel`` and ``ChannelMap.set_start_channel``, in km/s and Hz;
+and the ``distance`` of ``Image.add_scale_bar``, in parsecs. With
 ``carta.set_strict_units()``, a plain number other than zero is refused for
 these parameters, so that a value in the wrong unit is not used by mistake.
 Values in the unit of the image, such as contour levels, the clip range and
