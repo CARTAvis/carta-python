@@ -1,4 +1,6 @@
+import json
 import math
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -107,6 +109,9 @@ def test_smooth_profile(session, session_call_action, method, kwargs, settings):
         ([1, 2], [1, 2], "boxcar", {"width": True}, "number was expected"),
         ([1, 2], [1, 2], "gaussian", {"sigma": float("nan")}, "finite"),
         ([1, 2], [1, 2], "gaussian", {"sigma": float("inf")}, "finite"),
+        ([1, 2], [1, 2], "gaussian", {"sigma": 10**400}, "finite"),
+        ([1, 10**400], [1, 2], "boxcar", {}, "Every x value"),
+        ([1, 2], [1, 10**400], "boxcar", {}, "Every y value"),
         (np.zeros((2, 2)), [1, 2], "boxcar", {}, "one-dimensional"),
     ],
 )
@@ -248,6 +253,33 @@ def test_fit_profile_with_numpy_scalars(session, session_call_action):
     assert not any(type(v).__module__ == "numpy" for v in values)
 
 
+def test_fit_profile_with_other_real_numbers(session, session_call_action):
+    session_call_action.return_value = FIT
+    session.fit_profile(
+        [Fraction(1), Fraction(2), 3],
+        [1, Fraction(1, 2), Fraction(1, 4)],
+        [Line(Fraction(2), Fraction(3, 2), Fraction(1, 2))],
+        continuum="linear",
+        y_intercept=Fraction(1, 2),
+        slope=Fraction(3, 2),
+        x_range=(Fraction(1), Fraction(3)),
+    )
+    profile, settings = session_call_action.call_args.args[1:3]
+    assert profile == {"x": [1.0, 2.0, 3.0], "y": [1.0, 0.5, 0.25]}
+    assert settings["continuum"] == {"order": "linear", "yIntercept": 0.5, "slope": 1.5} and settings["range"] == [1, 3]
+    json.dumps([profile, settings])
+
+
+def test_smooth_profile_with_other_real_numbers(session, session_call_action):
+    session_call_action.return_value = {"x": [1, 2], "y": [0.5, 0.6]}
+    session.smooth_profile([1, 2], [1, 2], "savitzky_golay", width=Fraction(7), order=Fraction(2))
+    session.smooth_profile([1, 2], [1, 2], "gaussian", sigma=Fraction(5, 2))
+    first, second = (c.args[2] for c in session_call_action.call_args_list)
+    assert first == {"method": "savitzkyGolay", "savitzkyGolaySize": 7, "savitzkyGolayOrder": 2}
+    assert second["gaussianSigma"] == 2.5
+    json.dumps([first, second])
+
+
 def test_fit_profile_with_every_value_fixed_is_sent_to_the_frontend(session, session_call_action):
     # The frontend refuses it with [invalid_settings].
     session_call_action.return_value = FIT
@@ -275,6 +307,8 @@ def test_line_fixed_parameters_are_normalised():
         ((), {"continuum": "linear", "fixed_continuum": [["slope"]]}, "fixed continuum"),
         ((), {"continuum": "linear", "y_intercept": float("nan")}, "finite"),
         ((), {"continuum": "linear", "slope": float("inf")}, "finite"),
+        ((), {"continuum": "linear", "y_intercept": 10**400}, "finite"),
+        (([Line(1, 10**400, 1)],), {}, "the amplitude"),
         ((), {"x_range": (float("-inf"), 3)}, "finite"),
         ((), {"continuum": "linear", "slope": True}, "number was expected"),
         (([Line(1, 1, float("nan"))],), {}, "the FWHM"),

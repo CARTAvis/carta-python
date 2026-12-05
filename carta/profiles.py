@@ -40,14 +40,22 @@ _WIDTHS = {
 _FIXED = {"center": "fixedCenter", "amplitude": "fixedAmplitude", "fwhm": "fixedFwhm"}
 
 
+def _finite(value: numbers.Real) -> bool:
+    """Whether a real number is finite. An integer too large for a float is not."""
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def _number(value: Any) -> bool:
     """Whether the value is a finite number, including a numpy scalar, but not a bool."""
-    return isinstance(value, numbers.Real) and not isinstance(value, bool) and math.isfinite(value)
+    return isinstance(value, numbers.Real) and not isinstance(value, bool) and _finite(value)
 
 
-def _plain(value: Any) -> Any:
-    """A number as a plain Python number, which can be sent as JSON."""
-    return value.item() if hasattr(value, "item") else value
+def _plain(value: Any) -> float:
+    """A number as a plain Python float, which can be sent as JSON."""
+    return float(value)
 
 
 class _Finite(Number):
@@ -56,7 +64,7 @@ class _Finite(Number):
     def validate(self, value, parent):
         if isinstance(value, bool) or not isinstance(value, numbers.Real):
             raise TypeError(f"{value!r} has type {type(value)} but a number was expected.")
-        if not math.isfinite(value):
+        if not _finite(value):
             raise ValueError(f"{value} is not a finite number.")
         super().validate(float(value), parent)
 
@@ -80,7 +88,7 @@ def _profile_data(x: Any, y: Any) -> dict[str, list[Any]]:
         )
     if not all(v is None or _number(v) for v in y):
         raise CartaValidationFailed("Every y value must be a number, or NaN or None for a missing value.")
-    return {"x": x, "y": y}
+    return {"x": [float(v) for v in x], "y": [None if v is None else float(v) for v in y]}
 
 
 def _smoothing_settings(method: str, width: int | None, sigma: float | None, order: int | None) -> dict[str, Any]:
