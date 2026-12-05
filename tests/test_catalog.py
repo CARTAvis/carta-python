@@ -81,9 +81,10 @@ def test_list_catalogs(image, session_call_action):
     session_call_action.return_value = [DESCRIPTION, dict(DESCRIPTION, catalogFileId=3)]
     assert [c.catalog_id for c in image.catalogs.list()] == [2, 3]
     assert session_call_action.call_args.args == ("scripting.listCatalogs", 0)
-    session_call_action.return_value = [{}]
-    with pytest.raises(CartaBadResponse):
-        image.catalogs.list()
+    for result in ([{}], None, 3):
+        session_call_action.return_value = result
+        with pytest.raises(CartaBadResponse):
+            image.catalogs.list()
 
 
 def test_catalog_properties(catalog, session_call_action):

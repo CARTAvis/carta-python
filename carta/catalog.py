@@ -591,7 +591,10 @@ class ImageCatalogs:
         """
         result = self.session.call_action("scripting.listCatalogs", self.image.image_id, response_expected=True)
         read = _description_reader(self.session)
-        return [read(item) for item in result]
+        try:
+            return [read(item) for item in result]
+        except TypeError as e:
+            raise CartaBadResponse(f"The frontend returned a list of catalogs which cannot be read: {result!r}.") from e
 
     @overload
     def load(self, path: str, *, wait: Literal[True] = True, timeout: float | None = None) -> Catalog: ...
