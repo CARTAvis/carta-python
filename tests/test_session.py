@@ -2107,9 +2107,39 @@ def test_alerts_hidden(session, call_action, fails):
 
 def test_alerts_stay_hidden_in_headless_browser(session, call_action, mocker):
     session._browser = mocker.Mock(headless=True)
+    session._hide_alerts_in_headless_browser()
     with session.alerts_hidden():
         pass
-    assert call_action.call_args_list == [call("scripting.setAlertsShown", False)]
+    assert call_action.call_args_list == [call("scripting.setAlertsShown", False)] * 2
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_alerts_stay_hidden_after_set_alerts_shown(session, call_action, fails):
+    session.set_alerts_shown(False)
+    with pytest.raises(RuntimeError) if fails else contextlib.nullcontext():
+        with session.alerts_hidden():
+            if fails:
+                raise RuntimeError("the script failed")
+    assert call_action.call_args_list == [call("scripting.setAlertsShown", False)] * 2
+
+
+def test_nested_alerts_hidden(session, call_action):
+    with session.alerts_hidden():
+        with session.alerts_hidden():
+            pass
+        assert call("scripting.setAlertsShown", True) not in call_action.call_args_list
+    assert call_action.call_args_list == [call("scripting.setAlertsShown", False)] * 2 + [
+        call("scripting.setAlertsShown", True)
+    ]
+
+
+def test_alerts_hidden_after_set_alerts_shown_true(session, call_action, mocker):
+    session._browser = mocker.Mock(headless=True)
+    session._hide_alerts_in_headless_browser()
+    session.set_alerts_shown(True)
+    with session.alerts_hidden():
+        pass
+    assert call_action.call_args_list[-1] == call("scripting.setAlertsShown", True)
 
 
 @pytest.mark.parametrize("value", [True, False])

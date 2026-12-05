@@ -204,6 +204,7 @@ class Session:
         self._browser = browser
         self._backend = backend
         self._preferences = Preferences(self)
+        self._alerts_shown = True
 
         # Sub-objects grouping related functions
         self.wcs = SessionWCSOverlay(self)
@@ -1809,7 +1810,7 @@ class Session:
         Raises
         ------
         CartaActionFailed
-            If the workspace cannot be saved. The message starts with a code: ``read_only`` if the backend stores nothing, ``save_blocked`` if the GUI would not save now (for example while an animation runs or a file is still loading; the message says why), or ``storage_failed`` if the storage refuses the workspace.
+            If the workspace cannot be saved. The message starts with a code: ``read_only`` if the server keeps the user data of CARTA, such as workspaces, but does not accept changes to it, ``save_blocked`` if the GUI would not save now (for example while an animation runs or a file is still loading; the message says why), ``storage_failed`` if the storage refuses the workspace, or ``invalid_workspace`` if the workspace does not pass the schema check of the storage. The ``read_only`` code does not depend on :obj:`carta.session.Session.read_only`, which is about the files of the backend.
         """
         result = self.call_action(
             "scripting.saveWorkspace", name, response_expected=True, timeout=self.DRAW_TIMEOUT + self._default_timeout
@@ -1826,7 +1827,7 @@ class Session:
     ) -> dict[str, Any]:
         """Return the session as a workspace, without storing it.
 
-        This also works if the backend stores nothing. The workspace can be opened with :obj:`carta.session.Session.import_workspace`, also in another session or on another server, and can be kept in a JSON file, for example to reproduce a figure.
+        This also works if the server does not accept changes to stored workspaces. The workspace can be opened with :obj:`carta.session.Session.import_workspace`, also in another session or on another server, and can be kept in a JSON file, for example to reproduce a figure.
 
         If the workspace leaves out some items, such as an image which was made by a script and not saved to a file, a warning lists them.
 
@@ -1860,12 +1861,12 @@ class Session:
             workspace, issues = result["workspace"], _issues(result["issues"])
         except (KeyError, TypeError) as e:
             raise CartaBadResponse(f"The frontend returned a workspace which cannot be read: {result!r}.") from e
-        if issues:
-            items = "; ".join(str(issue) for issue in issues)
-            warnings.warn(f"The workspace leaves out some items: {items}", stacklevel=3)
         if path is not None:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(workspace, f, indent=2)
+        if issues:
+            items = "; ".join(str(issue) for issue in issues)
+            warnings.warn(f"The workspace leaves out some items: {items}", stacklevel=3)
         return workspace
 
     @validate(String(_WORKSPACE_NAME))
@@ -1880,7 +1881,7 @@ class Session:
         Raises
         ------
         CartaActionFailed
-            If the workspace cannot be deleted. The message starts with a code: ``workspace_not_found`` if there is no workspace with this name, ``read_only`` if the backend stores nothing, or ``storage_failed``.
+            If the workspace cannot be deleted. The message starts with a code: ``workspace_not_found`` if there is no workspace with this name, ``read_only`` if the server keeps the user data of CARTA but does not accept changes to it (see :obj:`carta.session.Session.save_workspace`), or ``storage_failed``.
         """
         self.call_action("scripting.deleteWorkspace", name)
 
@@ -2002,6 +2003,10 @@ class Session:
 
         Raises
         ------
+        FileNotFoundError
+            If *workspace* is a file which does not exist. Other errors in reading the file are also raised as :obj:`OSError`.
+        CartaValidationFailed
+            If *workspace* is a file which is not JSON, or whose JSON is not an object.
         CartaActionFailed
             If the load cannot start, for example if the workspace is not valid (``invalid_workspace``). See :obj:`carta.session.Session.load_workspace`.
         CartaJobFailed
@@ -2010,8 +2015,14 @@ class Session:
             If the workspace is not open after *timeout* seconds.
         """
         if not isinstance(workspace, dict):
-            with open(os.fspath(workspace), encoding="utf-8") as f:
-                workspace = json.load(f)
+            path = os.fspath(workspace)
+            with open(path, encoding="utf-8") as f:
+                try:
+                    workspace = json.load(f)
+                except ValueError as e:
+                    raise CartaValidationFailed(f"The file {path!r} is not a JSON file: {e}") from e
+            if not isinstance(workspace, dict):
+                raise CartaValidationFailed(f"The file {path!r} does not hold a workspace: it is not a JSON object.")
         settings = {"checkWindowSize": True} if check_window_size else {}
         state = self.call_action("scripting.startImportWorkspace", workspace, settings, response_expected=True)
         return finish(self._workspace_load_job(state), wait, timeout)
@@ -2054,12 +2065,15 @@ class Session:
             Whether to show alert dialogs.
         """
         self.call_action("scripting.setAlertsShown", shown)
+        self._alerts_shown = shown
 
     @contextmanager
     def alerts_hidden(self) -> Iterator[None]:
-        """Turn the alert dialogs off while a block of code runs, and on again afterwards.
+        """Turn the alert dialogs off while a block of code runs, and back to the previous state afterwards.
 
-        Use this in a session which a person also uses, so that the dialogs come back when the script ends, also if it fails. The frontend cannot tell when a script stops, so a dialog which :obj:`carta.session.Session.set_alerts_shown` turned off stays off until it is turned on again. In a headless browser which carta-python started, the dialogs stay off afterwards.
+        Use this in a session which a person also uses, so that the dialogs come back when the script ends, also if it fails. The frontend cannot tell when a script stops, so a dialog which :obj:`carta.session.Session.set_alerts_shown` turned off stays off until it is turned on again.
+
+        The frontend cannot report whether it shows the dialogs, so this object remembers the last state which it set. The dialogs are turned on again only if they were on before the block: not in a headless browser which carta-python started, not after ``set_alerts_shown(False)``, and not at the end of a block inside another one. A session starts with the dialogs on, unless the headless browser turned them off, so a change made by another script in the same browser is not known.
 
         Read the alerts of the block with :obj:`carta.session.Session.alerts`.
 
@@ -2071,11 +2085,12 @@ class Session:
                 session.open_image("cube.fits", append=True)
             errors = [alert for alert in session.alerts() if alert.level == "error"]
         """
+        shown = self._alerts_shown
         self.set_alerts_shown(False)
         try:
             yield
         finally:
-            if not getattr(self._browser, "headless", False):
+            if shown:
                 self.set_alerts_shown(True)
 
     def _hide_alerts_in_headless_browser(self) -> None:
@@ -2155,7 +2170,7 @@ class Session:
         format : {3}
             The image format. The default is ``"png"``.
         quality : {4}
-            The JPEG quality, from 0 to 1. The default is the default of the browser.
+            The JPEG quality, from 0 to 1. The default is ``0.92``.
         keep_overlays : {5}
             Whether to keep all dialogs, alerts, popovers and notifications. The default is ``False``, which leaves out the ones that a workspace would not keep open.
         strict : {6}
@@ -2196,12 +2211,15 @@ class Session:
             data = base64.b64decode(data_url.split(",", 1)[1])
         except (KeyError, TypeError, AttributeError, IndexError, ValueError) as e:
             raise CartaBadResponse("The frontend returned a screenshot which cannot be read.") from e
-        if pending:
-            # This method, its validate decorator and the caller.
-            self._report_not_drawn(pending, strict, stacklevel=3)
+        # Raise before the file is written, but warn after it, so that a warning which is turned into an error does not lose the image.
+        # The stack level counts this method, its validate decorator and the caller.
+        if pending and strict:
+            self._report_not_drawn(pending, True, stacklevel=3)
         if path is not None:
             with open(path, "wb") as f:
                 f.write(data)
+        if pending and not strict:
+            self._report_not_drawn(pending, False, stacklevel=3)
         return data
 
     @validate(NoneOr(Color()))

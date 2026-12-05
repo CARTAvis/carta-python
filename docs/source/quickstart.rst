@@ -825,7 +825,7 @@ A workspace keeps the images, regions, contours, overlays, layout and other sett
 
     session.delete_workspace("figure 1")
 
-A workspace can also be kept in a file, for example to reproduce a figure from version control, or to open it on another server, also if the backend stores nothing:
+A workspace can also be kept in a file, for example to reproduce a figure from version control, or to open it on another server. This also works if the server does not accept changes to stored workspaces:
 
 .. code-block:: python
 
