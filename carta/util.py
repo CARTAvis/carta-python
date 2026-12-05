@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numbers
 import enum
 import logging
 import json
@@ -11,7 +12,7 @@ import warnings
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
-from .units import AngularSize, is_angle_quantity, is_world_value
+from .units import AngularSize, is_angle_quantity, is_world_value, _is_number
 
 if TYPE_CHECKING:
     from .jobs import Job
@@ -294,8 +295,25 @@ Macro.UNDEFINED.__doc__ = (
 )
 
 
+def _plain_numbers(value):
+    """Replace numpy booleans and numbers with plain ones, in lists, tuples and dictionaries too, keys included.
+
+    Action parameters go through this before they are sent, so that a numpy number can be a dictionary key, and errors and logs show ``1.5`` instead of ``np.float32(1.5)``.
+    """
+    if type(value) in (list, tuple):
+        return type(value)(_plain_numbers(v) for v in value)
+    if type(value) is dict:
+        return {_plain_numbers(k): _plain_numbers(v) for k, v in value.items()}
+    if type(value).__module__ == "numpy" and getattr(value, "ndim", None) == 0:
+        if value.dtype.kind == "b":
+            return bool(value)
+        if _is_number(value):
+            return int(value) if isinstance(value, numbers.Integral) else float(value)
+    return value
+
+
 class CartaEncoder(json.JSONEncoder):
-    """A custom encoder to JSON which correctly serialises custom objects with a ``json`` method, and numpy arrays."""
+    """A custom encoder to JSON which correctly serialises custom objects with a ``json`` method, numpy arrays, and numpy booleans and numbers."""
 
     def default(self, obj):
         """This method is overridden from the parent class and performs the substitution."""
@@ -304,6 +322,11 @@ class CartaEncoder(json.JSONEncoder):
         if type(obj).__module__ == "numpy" and type(obj).__name__ == "ndarray":
             # The condition is a workaround to avoid importing numpy
             return obj.tolist()
+        # Numbers which json cannot encode, such as numpy.bool_, numpy.int64 and numpy.float32.
+        if getattr(getattr(obj, "dtype", None), "kind", None) == "b":
+            return bool(obj)
+        if _is_number(obj):
+            return int(obj) if isinstance(obj, numbers.Integral) else float(obj)
         return json.JSONEncoder.default(self, obj)
 
 
@@ -525,9 +548,9 @@ class Point:
         Returns
         -------
         boolean
-            Whether both values are numeric and should be interpreted as pixels.
+            Whether both values are numbers, which are interpreted as pixels. A boolean is not a number here.
         """
-        return isinstance(x, (int, float)) and isinstance(y, (int, float))
+        return _is_number(x) and _is_number(y)
 
     @classmethod
     def is_wcs_coordinate(cls, x, y):

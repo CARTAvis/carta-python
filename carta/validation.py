@@ -1,5 +1,6 @@
 """This module provides a collection of descriptors of the permitted types and values of parameters passed to :obj:`carta.session.Session` and :obj:`carta.image.Image` methods. They are associated with methods through a decorator which performs the validation at runtime and also injects parameter descriptions into the methods' docstrings."""
 
+import numbers
 import difflib
 import re
 import functools
@@ -11,7 +12,7 @@ from enum import Enum
 from typing import cast
 
 from .util import CartaValidationFailed, _F
-from .units import AngularSize, is_quantity, is_skycoord, is_world_value, _quantity_value
+from .units import AngularSize, is_quantity, is_skycoord, is_world_value, _is_finite, _is_number, _quantity_value
 
 
 def iter_is_self(value):
@@ -211,6 +212,8 @@ class Number(Parameter):
         A step size to which the value must conform. May be a fractional value. If this is unset, any value within the range is permitted.
     offset : number, optional
         A step offset. Ignored if a step size is not set. By default permitted values are aligned with the lower bound if it is set, otherwise with zero.
+    finite : bool, optional
+        Whether the value must be finite. By default infinity is refused: the backend cannot read it in a request. Set this to ``False`` only for a value which is used in Python and never sent. NaN is always refused.
 
     Attributes
     ----------
@@ -226,11 +229,14 @@ class Number(Parameter):
         The step size.
     offset : number, optional
         The step offset.
+    finite : bool
+        Whether the value must be finite.
     """
 
     EXCLUDE, INCLUDE_MIN, INCLUDE_MAX, INCLUDE = range(4)
 
-    def __init__(self, min=None, max=None, interval=INCLUDE, step=None, offset=None):
+    def __init__(self, min=None, max=None, interval=INCLUDE, step=None, offset=None, finite=True):
+        self.finite = finite
         self.min = min
         self.max = max
         self.min_included = bool(interval & self.INCLUDE_MIN)
@@ -250,12 +256,19 @@ class Number(Parameter):
     def validate(self, value, parent):
         """Check if the value is a number and falls within any bounds that were provided.
 
-        We check the type by attempting to convert the value to ``float``. We do this instead of comparing types directly to support compatible numeric types from e.g. the numpy library without having to anticipate and check for them explicitly and without introducing import dependencies.
+        Any real number is accepted, including numpy integer and floating point scalars such as ``numpy.int64`` and ``numpy.float32``. They are sent to the frontend as plain integers and floats by :obj:`carta.util.CartaEncoder`. Booleans are refused, although Python counts them as integers, and so is NaN. Infinity is refused unless *finite* is ``False``.
 
         See :obj:`carta.validation.Parameter.validate` for general information about this method.
         """
-        if not isinstance(value, (int, float)):
+        if not _is_number(value):
             raise TypeError(f"{value} has type {type(value)} but a number was expected.")
+        if value != value:
+            raise ValueError(f"{value} is not a {'finite ' if self.finite else ''}number.")
+        if self.finite and not _is_finite(value):
+            raise ValueError(f"{value} is not a finite number.")
+        # A numpy number is compared as a plain one: numpy would convert the bounds to its own type, which can overflow.
+        if type(value).__module__ == "numpy":
+            value = int(value) if isinstance(value, numbers.Integral) else float(value)
 
         if self.min is not None:
             if self.min_included:
@@ -291,7 +304,7 @@ class Number(Parameter):
         string
             The description.
         """
-        desc = ["a number"]
+        desc = ["a finite number" if self.finite else "a number"]
 
         if self.min is not None:
             desc.append(f"greater than{' or equal to' if self.min_included else ''} ``{self.min}``")
@@ -1034,7 +1047,8 @@ class Size(Union):
             self.AngularSize(),
         )
         super().__init__(
-            *options, description="a number (pixels), a string with an angular size unit, or an astropy angle quantity"
+            *options,
+            description="a finite number (pixels), a string with an angular size unit, or an astropy angle quantity",
         )
 
 
@@ -1073,7 +1087,7 @@ class Coordinate(Union):
         )
         super().__init__(
             *options,
-            description="a number (pixels), a world coordinate string with a unit such as ``'12h30m00s'`` or ``'187.5deg'``, a ``WorldValue``, or an astropy angle quantity",
+            description="a finite number (pixels), a world coordinate string with a unit such as ``'12h30m00s'`` or ``'187.5deg'``, a ``WorldValue``, or an astropy angle quantity",
         )
 
 
@@ -1113,7 +1127,7 @@ class Point(Union):
 
         def __init__(self):
             options = (IterableOf(Number(), min_size=2, max_size=2),)
-            super().__init__(*options, description="a pair of numbers")
+            super().__init__(*options, description="a pair of finite numbers")
 
     class WorldCoordinatePoint(Union):
         """A pair of world coordinates, or a single astropy ``SkyCoord``."""
@@ -1141,7 +1155,7 @@ class Point(Union):
                 Point.WorldCoordinatePoint(),
             )
             super().__init__(
-                *options, description="a pair of numbers (pixels), a pair of world coordinates, or a SkyCoord"
+                *options, description="a pair of finite numbers (pixels), a pair of world coordinates, or a SkyCoord"
             )
 
     class SizePoint(Union):
@@ -1152,7 +1166,9 @@ class Point(Union):
                 Point.NumericPoint(),
                 Point.AngularSizePoint(),
             )
-            super().__init__(*options, description="a pair of numbers (pixels) or a pair of angular sizes with units")
+            super().__init__(
+                *options, description="a pair of finite numbers (pixels) or a pair of angular sizes with units"
+            )
 
     def __init__(self):
         options = (
@@ -1160,7 +1176,9 @@ class Point(Union):
             self.WorldCoordinatePoint(),
             self.AngularSizePoint(),
         )
-        super().__init__(*options, description="a pair of numbers, world coordinates, or angular sizes, or a SkyCoord")
+        super().__init__(
+            *options, description="a pair of finite numbers, world coordinates, or angular sizes, or a SkyCoord"
+        )
 
 
 class PhysicalQuantity(Parameter):

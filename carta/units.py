@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import numbers
 import re
 import math
 from decimal import Decimal
@@ -604,6 +605,22 @@ def is_angle_quantity(value: object) -> bool:
     return True
 
 
+def _is_number(value):
+    """Whether a value is a real number, such as an int, a float or a numpy number, but not a boolean."""
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        return False
+    # numpy registers its time intervals (timedelta64) as integers.
+    return getattr(getattr(value, "dtype", None), "kind", None) != "m"
+
+
+def _is_finite(value):
+    """Whether a number is finite. An integer which is too large for a float is not."""
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def _quantity_value(value, unit):
     """Convert a quantity-like value to a float in the given astropy unit string, or raise :obj:`ValueError`."""
     try:
@@ -689,22 +706,24 @@ class QuantityKind:
         Raises
         ------
         ValueError
-            If the value cannot be converted, or if it is a plain number and strict mode is enabled.
+            If the value cannot be converted, if it is not finite (NaN or infinity), or if it is a plain number and strict mode is enabled.
         """
-        if isinstance(value, bool):
-            raise ValueError(f"{value!r} is not {self.description}.")
-        if isinstance(value, (int, float)):
+        if _is_number(value):
             # Zero is the same in every unit, so it is accepted in strict mode too.
             if _strict_units and value != 0:
                 raise ValueError(
                     f"{value!r} has no unit. Strict units are enabled, so give a unit, for example {self.example!r}."
                 )
-            return float(value)
-        if isinstance(value, str):
-            return self.parse_string(value)
-        if is_quantity(value):
-            return _quantity_value(value, self.astropy_unit)
-        raise ValueError(f"{value!r} is not {self.description}.")
+            result = float(value) if _is_finite(value) else math.nan
+        elif isinstance(value, str):
+            result = self.parse_string(value)
+        elif is_quantity(value):
+            result = _quantity_value(value, self.astropy_unit)
+        else:
+            raise ValueError(f"{value!r} is not {self.description}.")
+        if not math.isfinite(result):
+            raise ValueError(f"{value!r} is not finite; give {self.description}.")
+        return result
 
     @property
     def description(self):
