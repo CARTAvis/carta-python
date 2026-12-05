@@ -868,7 +868,7 @@ class PvImages(DerivedImages):
         Returns
         -------
         :obj:`carta.generation.PvPreview` or :obj:`carta.jobs.ScriptingJob`
-            The preview if *wait* is ``True``, otherwise the job. Cancelling the job stops the preview.
+            The preview if *wait* is ``True``, otherwise the job. Cancelling the job while the preview is starting stops it. After the job is done, cancelling does nothing, so stop the preview with :obj:`carta.generation.PvPreview.stop`.
 
         Raises
         ------

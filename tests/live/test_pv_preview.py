@@ -2,6 +2,7 @@
 
 import pytest
 
+from carta.constants import JobStatus
 from carta.generation import PvPreview
 from carta.util import CartaActionFailed
 from tests.live import data
@@ -51,39 +52,52 @@ def test_preview_settings(session):
         preview.describe()
 
 
+def stop_previews(image):
+    for preview in image.pv.previews():
+        preview.stop()
+
+
 def test_two_previews_of_one_image(session):
     cube = session.open_image("cube.fits")
     first = cube.regions.add_line((10, 24), (50, 24))
     second = cube.regions.add_line((32, 5), (32, 40))
-    with cube.pv.preview(first) as a, cube.pv.preview(second) as b:
-        assert cube.pv.previews() == [a, b]
-        assert a.size[0] == pytest.approx(41, abs=1) and b.size[0] == pytest.approx(36, abs=1)
-        a.stop()
-        assert b.is_running and cube.pv.previews() == [b]
-    with pytest.raises(CartaActionFailed, match="image_busy"):
-        cube.pv.preview(first, wait=False)
-        cube.pv.preview(second, wait=False)
-    for preview in cube.pv.previews():
-        preview.stop()
+    try:
+        with cube.pv.preview(first) as a, cube.pv.preview(second) as b:
+            assert cube.pv.previews() == [a, b]
+            assert a.size[0] == pytest.approx(41, abs=1) and b.size[0] == pytest.approx(36, abs=1)
+            a.stop()
+            assert b.is_running and cube.pv.previews() == [b]
+        with pytest.raises(CartaActionFailed, match="image_busy"):
+            cube.pv.preview(first, wait=False)
+            cube.pv.preview(second, wait=False)
+    finally:
+        stop_previews(cube)
 
 
 def test_cancel_a_preview(session):
     cube = session.open_image("cube.fits")
     line = cube.regions.add_line((10, 24), (50, 24))
-    job = cube.pv.preview(line, wait=False)
-    job.cancel()
-    assert cube.pv.previews() == []
+    try:
+        job = cube.pv.preview(line, wait=False)
+        job.cancel()
+        if job.status == JobStatus.DONE:
+            # The small cube can start the preview before the cancel arrives, and then the cancel does nothing.
+            [preview] = cube.pv.previews()
+            preview.stop()
+        else:
+            assert job.status == JobStatus.CANCELLED
+        assert cube.pv.previews() == []
+    finally:
+        stop_previews(cube)
 
 
 def test_preview_ends_when_its_image_closes(session):
     cube = session.open_image("cube.fits")
     line = cube.regions.add_line((10, 24), (50, 24))
-    preview = cube.pv.preview(line)
-    assert preview.preview_id >= 1000
-    cube.close()
-    assert not preview.is_running
-    assert preview.describe()["previewId"] == preview.preview_id  # still listed until it is stopped
-    with preview:
-        pass
+    with cube.pv.preview(line) as preview:
+        assert preview.preview_id >= 1000
+        cube.close()
+        assert not preview.is_running
+        assert preview.describe()["previewId"] == preview.preview_id  # still listed until it is stopped
     with pytest.raises(CartaActionFailed, match="unknown_preview"):
         preview.describe()
