@@ -8,6 +8,7 @@ import sys
 from unittest.mock import call
 import logging
 
+import numpy as np
 import pytest
 
 from carta.image import Image
@@ -1877,9 +1878,14 @@ def test_call_action_timeout_overrides_default_timeout(mocker):
     protocol.request_scripting_action.assert_called_with(1, "doSomething", timeout=5)
 
 
-@pytest.mark.parametrize("value", [0, -1, "10", None, True])
+def test_default_timeout_accepts_numpy_numbers(session):
+    session.default_timeout = np.float32(2.5)
+    assert session.default_timeout == 2.5
+
+
+@pytest.mark.parametrize("value", [0, -1, "10", None, True, float("inf"), float("nan")])
 def test_default_timeout_rejects_invalid_values(session, value):
-    with pytest.raises(CartaValidationFailed, match="default_timeout must be a positive number"):
+    with pytest.raises(CartaValidationFailed, match="default_timeout must be a positive finite number"):
         session.default_timeout = value
     assert session.default_timeout == 10
 
