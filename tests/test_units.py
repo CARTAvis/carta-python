@@ -166,6 +166,20 @@ def test_arcmin_size_from_string(size, norm):
 @pytest.mark.parametrize(
     "size,norm",
     [
+        ("10ARCSEC", '10"'),
+        ("2Deg", "2deg"),
+        ("5 ArcMin", "5'"),
+        ("3MAS", '0.003"'),
+    ],
+)
+def test_angular_size_from_string_is_case_insensitive(size, norm):
+    assert AngularSize.valid(size)
+    assert str(AngularSize.from_string(size)) == norm
+
+
+@pytest.mark.parametrize(
+    "size,norm",
+    [
         ("123arcseconds", '123"'),
         ("123arcsecond", '123"'),
         ("123arcsec", '123"'),
