@@ -137,6 +137,36 @@ def test_set_start_channel_without_an_image(channel_map, call_action, displayed)
     call_action.assert_not_called()
 
 
+def test_channel_step(channel_map, get_value):
+    get_value.return_value = 3
+    assert channel_map.channel_step == 3
+    get_value.assert_called_with("channelMapStore.channelStep", return_path=None)
+
+
+def test_set_channel_step(channel_map, get_value, call_action):
+    get_value.return_value = 20
+    channel_map.set_channel_step(20)
+    get_value.assert_called_with("channelMapStore.maxChannelStep", return_path=None)
+    call_action.assert_called_with("channelMapStore.setChannelStep", 20)
+    channel_map.set_channel_step(2.0)
+    assert call_action.call_args.args == ("channelMapStore.setChannelStep", 2)
+    assert isinstance(call_action.call_args.args[1], int)
+
+
+@pytest.mark.parametrize("step", [0, -1, 1.5, "2"])
+def test_set_channel_step_refuses_an_invalid_step(channel_map, get_value, call_action, step):
+    with pytest.raises(CartaValidationFailed):
+        channel_map.set_channel_step(step)
+    call_action.assert_not_called()
+
+
+def test_set_channel_step_refuses_a_step_larger_than_the_image(channel_map, get_value, call_action):
+    get_value.return_value = 20
+    with pytest.raises(CartaValidationFailed, match="largest step for this image is 20"):
+        channel_map.set_channel_step(21)
+    call_action.assert_not_called()
+
+
 # GRID
 
 

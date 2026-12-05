@@ -21,18 +21,18 @@ CHROMEDRIVER = os.environ.get("CARTA_LIVE_CHROMEDRIVER")
 PORT = os.environ.get("CARTA_LIVE_PORT")
 
 
-def backend_params(data_folder, port=PORT):
+def backend_params(data_folder):
     """The backend parameters, apart from those which carta-python adds.
 
     The backend only listens on this computer and only reads the test images, and it ignores the user's and the
-    system's CARTA configuration files, so that their folders, host and port do not apply. It uses the first free
-    port from 3002 unless a port is given, which is ``CARTA_LIVE_PORT`` by default.
+    system's CARTA configuration files, so that their folders, host and port do not apply. It uses
+    ``CARTA_LIVE_PORT``, or else the first free port from 3002.
     """
     params = ["--host", "127.0.0.1", "--top_level_folder", str(data_folder), "--no_user_config", "--no_system_config"]
     if FRONTEND:
         params += ["--frontend_folder", FRONTEND]
-    if port:
-        params += ["--port", port]
+    if PORT:
+        params += ["--port", PORT]
     return [*params, str(data_folder)]
 
 
@@ -66,7 +66,7 @@ def _home(folder):
             os.environ["HOME"] = home
 
 
-def _start_session(data_folder, home_folder, port=PORT):
+def _start_session(data_folder, home_folder):
     """A session with a new backend and a new headless Chrome.
 
     The backend gets an empty home folder, so that it uses the default CARTA preferences rather than those of the user
@@ -79,7 +79,7 @@ def _start_session(data_folder, home_folder, port=PORT):
     browser = Chrome(driver_path=CHROMEDRIVER) if CHROMEDRIVER else Chrome()
     with _home(home_folder):
         return Session.start_and_create(
-            browser, executable_path=BACKEND, params=backend_params(data_folder, port), version_mismatch_action="warn"
+            browser, executable_path=BACKEND, params=backend_params(data_folder), version_mismatch_action="warn"
         )
 
 
@@ -101,17 +101,3 @@ def session(live_session):
     for image in live_session.images():
         image.close()
     return live_session
-
-
-@pytest.fixture
-def own_session(live_data, tmp_path_factory):
-    """A session of its own, for a test which needs a frontend that no earlier test has used.
-
-    The frontend can keep counting an image tile as on its way after the image is closed, for example after spectrally
-    matched images change their channels, and then every later export of the session waits for that tile until it
-    times out (CARTAvis/carta-frontend#3125, fixed by CARTAvis/carta-frontend#2863). Its backend uses the first free port, because the shared backend
-    still runs.
-    """
-    session = _start_session(live_data, tmp_path_factory.mktemp("carta-live-home"), port=None)
-    yield session
-    session.close()
