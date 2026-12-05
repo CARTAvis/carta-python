@@ -90,7 +90,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Save the state for a person | `session.save_workspace("figure 1")` |
 
 The enums are in `carta.constants`, for example `from carta.constants import Colormap, Moment, Statistic`.
-`carta.capabilities()`, where it is available, lists every public method with its parameters.
+`carta.capabilities()` lists every public method with its parameters; search it before you guess a name.
 
 ## Units and coordinates
 
