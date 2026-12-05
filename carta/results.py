@@ -76,8 +76,9 @@ _UPPER_CASE_UNITS = {"jy": "Jy", "beam": "beam", "pixel": "pix", "pixels": "pix"
 def _unit_factors(text: str) -> list[str]:
     """Split a unit string at the ``.``, ``*`` or spaces which multiply its factors, outside brackets.
 
-    CASA and FITS headers write ``"Jy/beam.km/s"`` for (Jy/beam) (km/s), which astropy reads as Jy / (beam km s), so each factor is read on its own.
+    CASA and FITS headers write ``"Jy/beam.km/s"`` for (Jy/beam) (km/s), which astropy reads as Jy / (beam km s), so each factor is read on its own. A space before a bracket does not multiply, so that a label such as ``"K (Tb)"`` stays one unknown unit.
     """
+    text = re.sub(r"\s*([.*])\s*", r"\1", text.strip())
     factors = []
     depth = 0
     start = 0
@@ -91,7 +92,7 @@ def _unit_factors(text: str) -> list[str]:
             and char in ". *"
             and 0 < i < len(text) - 1
             and re.match(r"[A-Za-z0-9)]", text[i - 1])
-            and re.match(r"[A-Za-z(]", text[i + 1])
+            and re.match(r"[A-Za-z]" if char == " " else r"[A-Za-z(]", text[i + 1])
         ):
             factors.append(text[start:i])
             start = i + 1
@@ -105,6 +106,8 @@ def _astropy_unit(text: str | None) -> UnitBase | None:
 
     import astropy.units as u
 
+    if text is not None and not isinstance(text, str):
+        return None
     if not text:
         return u.dimensionless_unscaled
     if text == "pixel(s)":
