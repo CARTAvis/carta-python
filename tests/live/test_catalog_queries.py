@@ -4,7 +4,7 @@ be reached. The CfA Harvard mirrors are tried first; afterwards the mirrors are 
 import pytest
 
 from carta.catalog import Catalog, CatalogQuery, VizierTable
-from carta.util import CartaJobFailed
+from carta.util import CartaActionFailed, CartaJobFailed
 
 pytestmark = pytest.mark.live
 
@@ -43,6 +43,11 @@ def online(call):
         return call()
     except CartaJobFailed as e:
         if e.code in ("offline", "request_failed"):
+            pytest.skip(f"The catalog service cannot be reached: {e}")
+        raise
+    except CartaActionFailed as e:
+        # The frontend refuses to start a query while the browser is offline.
+        if "[offline]" in str(e):
             pytest.skip(f"The catalog service cannot be reached: {e}")
         raise
 
