@@ -740,10 +740,13 @@ PV previews
     line = cube.regions.add_line((100, 128), (156, 128))
     with cube.pv.preview(line, xy_rebin=2) as preview:  # stopped when the block ends
         print(preview.size)
+        count = preview.update_count  # None on an older frontend
         line.set_endpoints(end=(156, 140))
-        preview.wait_for_update()
+        preview.wait_for_update(after=count)  # until a new preview image is shown
         session.screenshot("preview.png", whole_window=True)  # the viewer is a floating window
     pv = cube.pv.generate(line)
+
+On an older frontend, which does not count the preview images, ``wait_for_update`` can return before the backend answers the move of the line, so the preview may still show the old line. The backend updates a preview only when a line region moves: a preview of a polyline does not follow its polyline.
 
 Smoothing and fitting spectra
 -----------------------------

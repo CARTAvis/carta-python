@@ -1,10 +1,18 @@
+import itertools
+
 import pytest
 
 from carta.constants import RegionType
 from carta.generation import PvPreview
 from carta.jobs import ScriptingJob
 from carta.region import Region
-from carta.util import CartaActionFailed, CartaBadResponse, CartaTimeout, CartaValidationFailed
+from carta.util import (
+    CartaActionFailed,
+    CartaBadResponse,
+    CartaTimeout,
+    CartaUnsupportedVersion,
+    CartaValidationFailed,
+)
 
 
 @pytest.fixture
@@ -101,6 +109,13 @@ def test_previews_of_an_image(image, session_call_action):
     assert session_call_action.call_args.args == ("scripting.listPvPreviews",)
 
 
+@pytest.mark.parametrize("result", [None, [{"fileId": 0}], [{"previewId": 5}], [{"previewId": "x", "fileId": 0}]])
+def test_previews_that_cannot_be_read(image, session_call_action, result):
+    session_call_action.return_value = result
+    with pytest.raises(CartaBadResponse):
+        image.pv.previews()
+
+
 def test_preview_state(session, session_call_action):
     preview = PvPreview(session, 5)
     session_call_action.return_value = DESCRIPTION
@@ -108,6 +123,13 @@ def test_preview_state(session, session_call_action):
     assert session_call_action.call_args.args == ("scripting.getPvPreview", 5)
     session_call_action.return_value = dict(DESCRIPTION, width=None, height=None, isRunning=False)
     assert preview.size is None and not preview.is_running
+
+
+def test_update_count(session, session_call_action):
+    session_call_action.return_value = dict(DESCRIPTION, updateCount=3)
+    assert PvPreview(session, 5).update_count == 3
+    session_call_action.return_value = DESCRIPTION
+    assert PvPreview(session, 5).update_count is None
 
 
 def test_stopped_preview_is_not_running(session, session_call_action):
@@ -130,11 +152,45 @@ def test_preview_as_a_context_manager(session, session_call_action):
         pass
 
 
-def test_wait_for_update(session, session_call_action, no_sleep):
+def test_wait_for_update(session, session_call_action, no_sleep, mocker):
     session_call_action.side_effect = [dict(DESCRIPTION, isUpdating=True), DESCRIPTION]
     PvPreview(session, 5).wait_for_update()
     assert session_call_action.call_count == 2
     session_call_action.side_effect = None
     session_call_action.return_value = dict(DESCRIPTION, isUpdating=True)
+    mocker.patch("carta.generation.time.monotonic", side_effect=itertools.count())
     with pytest.raises(CartaTimeout):
-        PvPreview(session, 5).wait_for_update(timeout=0)
+        PvPreview(session, 5).wait_for_update(timeout=1)
+
+
+def test_wait_for_update_after_a_count(session, session_call_action, no_sleep):
+    session_call_action.side_effect = [
+        dict(DESCRIPTION, updateCount=1),
+        dict(DESCRIPTION, isUpdating=True, updateCount=1),
+        dict(DESCRIPTION, isUpdating=True, updateCount=2),
+        dict(DESCRIPTION, updateCount=2),
+    ]
+    PvPreview(session, 5).wait_for_update(after=1)
+    assert session_call_action.call_count == 4
+
+
+def test_wait_for_update_after_a_count_on_an_older_frontend(session, session_call_action):
+    session_call_action.return_value = DESCRIPTION
+    with pytest.raises(CartaUnsupportedVersion):
+        PvPreview(session, 5).wait_for_update(after=1)
+
+
+def test_wait_for_update_of_a_preview_which_is_not_running(session, session_call_action):
+    session_call_action.return_value = dict(DESCRIPTION, isRunning=False)
+    with pytest.raises(CartaActionFailed, match="not running"):
+        PvPreview(session, 5).wait_for_update()
+    session_call_action.side_effect = CartaActionFailed("[unknown_preview] PV preview 5 was stopped")
+    with pytest.raises(CartaActionFailed, match="unknown_preview"):
+        PvPreview(session, 5).wait_for_update()
+
+
+@pytest.mark.parametrize("kwargs", [{"timeout": 0}, {"timeout": "1"}, {"after": -1}, {"after": 1.5}, {"after": True}])
+def test_wait_for_update_invalid(session, session_call_action, kwargs):
+    with pytest.raises(CartaValidationFailed):
+        PvPreview(session, 5).wait_for_update(**kwargs)
+    session_call_action.assert_not_called()

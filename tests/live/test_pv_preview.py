@@ -19,8 +19,17 @@ def test_preview_follows_the_line(session):
         assert height == data.CHANNELS and width == pytest.approx(41, abs=1)
         assert session.active_view.image_id == cube.image_id
         assert len(session.images()) == 1  # the preview is not an image of the session
+        count = preview.update_count
         line.set_endpoints(end=(30, 24))
-        preview.wait_for_update(timeout=30)
+        preview.wait_for_update(timeout=30, after=count)
+        if count is not None:
+            # A frontend which counts the preview images waits until the new image is shown.
+            assert preview.update_count > count and preview.size[0] == pytest.approx(21, abs=1)
+            line.set_endpoints(end=(40, 24))
+            preview.wait_for_update(timeout=30)
+            assert preview.size[0] == pytest.approx(31, abs=1)
+            line.set_endpoints(end=(30, 24))
+            preview.wait_for_update(timeout=30)
         session.screenshot(whole_window=True)  # waits until the preview is drawn
         assert preview.size[0] == pytest.approx(21, abs=1)
     assert not preview.is_running and cube.pv.previews() == []

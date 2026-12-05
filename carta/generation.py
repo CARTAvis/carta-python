@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal, overload
 from .constants import ImageType, Moment, MomentMask, RegionType, SpectralSystem, SpectralType, SpectralUnit
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .region import Region
-from .util import CartaActionFailed, CartaBadResponse, CartaTimeout, CartaValidationFailed
+from .util import CartaActionFailed, CartaBadResponse, CartaTimeout, CartaUnsupportedVersion, CartaValidationFailed
 from .validation import validate, Number, Constant, Boolean, IterableOf, NoneOr, InstanceOf
 from .view import View
 
@@ -790,7 +790,7 @@ class PvImages(DerivedImages):
     ) -> PvPreview | ScriptingJob:
         """Show a PV preview along a line or polyline region, as the Preview button of the PV generator does.
 
-        A preview is a fast PV image which the backend updates when the line moves, for example with :obj:`carta.region.Region.set_control_points`, without making a new image. It is shown in a floating PV Preview Viewer; the PV generator widget is not opened, and the active image does not change. Use it to find a cut, then make the PV image with :obj:`carta.generation.PvImages.generate`. Look at it with :obj:`carta.session.Session.screenshot` with ``whole_window=True``.
+        A preview is a fast PV image which the backend updates when the line moves, for example with :obj:`carta.region.Region.set_control_points`, without making a new image. A preview of a polyline is made once and does not follow later moves of the polyline. It is shown in a floating PV Preview Viewer; the PV generator widget is not opened, and the active image does not change. Use it to find a cut, then make the PV image with :obj:`carta.generation.PvImages.generate`. Look at it with :obj:`carta.session.Session.screenshot` with ``whole_window=True``.
 
         The parameters up to *reverse* are those of :obj:`carta.generation.PvImages.generate`.
 
@@ -837,7 +837,7 @@ class PvImages(DerivedImages):
         CartaJobFailed
             If the preview fails, for example if the image was closed.
         CartaJobTimeout
-            If the preview is not shown after *timeout* seconds.
+            If the preview is not shown after *timeout* seconds. The preview is still starting, and until it starts, the image refuses another preview with ``[image_busy]``. Wait for it with ``e.job.wait()``, or stop it with ``e.job.cancel()``; :obj:`carta.generation.PvImages.previews` also lists it, and :obj:`carta.generation.PvPreview.stop` stops it.
         """
         self._check_region(line_region, LINE_REGION_TYPES, "A PV preview is made along a line or polyline region")
         settings: dict[str, Any] = {"regionId": line_region.region_id, "xyRebin": xy_rebin, "zRebin": z_rebin}
@@ -866,13 +866,23 @@ class PvImages(DerivedImages):
     def previews(self) -> list[PvPreview]:
         """The PV previews of this image which scripts started and have not stopped.
 
+        This includes the previews which are still starting, and the previews whose viewer was closed.
+
         Returns
         -------
         list of :obj:`carta.generation.PvPreview`
             The previews.
+
+        Raises
+        ------
+        CartaBadResponse
+            If the frontend returns a list which cannot be read.
         """
         result = self.session.call_action("scripting.listPvPreviews", response_expected=True)
-        return [PvPreview(self.session, p["previewId"]) for p in result if p["fileId"] == self.image.image_id]
+        try:
+            return [PvPreview(self.session, int(p["previewId"])) for p in result if p["fileId"] == self.image.image_id]
+        except (KeyError, TypeError, ValueError) as e:
+            raise CartaBadResponse(f"The frontend returned PV previews which cannot be read: {result!r}.") from e
 
 
 class PvPreview:
@@ -929,7 +939,7 @@ class PvPreview:
         Returns
         -------
         dict
-            The keys are ``previewId``, ``fileId``, ``regionId``, ``isRunning``, ``isUpdating``, ``width`` and ``height`` (the size of the preview image in pixels) and ``settings``.
+            The keys are ``previewId``, ``fileId``, ``regionId``, ``isRunning``, ``isUpdating``, ``width`` and ``height`` (the size of the preview image in pixels) and ``settings``. Newer frontends also give ``updateCount``, the number of preview images shown so far.
 
         Raises
         ------
@@ -950,27 +960,65 @@ class PvPreview:
 
     @property
     def size(self) -> tuple[int, int] | None:
-        """The size of the preview image, as ``(width, height)`` in pixels, or ``None`` before it is shown."""
+        """The size of the preview image, as ``(width, height)`` in pixels, or ``None`` before it is shown and after it ended (for example after its viewer was closed)."""
         description = self.describe()
         if description["width"] is None:
             return None
         return description["width"], description["height"]
 
-    def wait_for_update(self, timeout: float | None = None) -> None:
+    @property
+    def update_count(self) -> int | None:
+        """The number of preview images shown so far, the first image included, or ``None`` if the frontend does not count them.
+
+        Read it before moving the line, and pass it to :obj:`carta.generation.PvPreview.wait_for_update` as *after*.
+        """
+        count = self.describe().get("updateCount")
+        return None if count is None else int(count)
+
+    @validate(NoneOr(Number.POSITIVE), NoneOr(Number(min=0, step=1)))
+    def wait_for_update(self, timeout: float | None = None, *, after: int | None = None) -> None:
         """Wait until the preview shows the current line, after the line moved.
+
+        A newer frontend reports the preview as updating from the moment the line moves until the new preview image is shown, so this method waits for the move which was made before the call. An older frontend reports it as updating only while it reads the image that the backend sent. Then this method can return before the backend answers the move, while the preview still shows the old line. Such a frontend does not give :obj:`carta.generation.PvPreview.update_count`, which is ``None``.
+
+        To be sure that a new image was shown, read :obj:`carta.generation.PvPreview.update_count` before moving the line, and pass it as *after*. The backend updates a preview only when a line region moves. A preview of a polyline does not follow its polyline: a move of the polyline does not make the preview update, so this method returns at once, and with *after* it waits until *timeout*.
 
         Parameters
         ----------
-        timeout : float, optional
+        timeout : {0}
             The longest time to wait, in seconds. By default there is no limit.
+        after : {1}
+            A value of :obj:`carta.generation.PvPreview.update_count` which was read earlier. If it is given, also wait until more preview images than this were shown.
 
         Raises
         ------
+        CartaActionFailed
+            If the preview is not running, because it was stopped, or because its viewer or image was closed. With ``[unknown_preview]`` if it was stopped with :obj:`carta.generation.PvPreview.stop`.
+        CartaUnsupportedVersion
+            If *after* is given, but the frontend does not count the preview images.
         CartaTimeout
             If the preview is still updating after *timeout* seconds.
         """
+        if isinstance(after, bool):
+            raise CartaValidationFailed(
+                f"Invalid function parameter passed to wait_for_update: after must be a whole number, not {after!r}."
+            )
         start = time.monotonic()
-        while self.describe()["isUpdating"]:
+        while True:
+            description = self.describe()
+            if not description["isRunning"]:
+                raise CartaActionFailed(
+                    f"The PV preview {self.preview_id} is not running: its viewer or its image was closed.",
+                    path="scripting.getPvPreview",
+                    parameters=(self.preview_id,),
+                )
+            if after is not None and description.get("updateCount") is None:
+                raise CartaUnsupportedVersion(
+                    "This CARTA frontend does not count the images of a PV preview, so it cannot wait for a count. "
+                    "Call wait_for_update without after."
+                )
+            if not description["isUpdating"] and (after is None or description["updateCount"] > after):
+                return
             if timeout is not None and time.monotonic() - start > timeout:
                 raise CartaTimeout(f"The PV preview {self.preview_id} was still updating after {timeout} seconds.")
             time.sleep(0.1)
