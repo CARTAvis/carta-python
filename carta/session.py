@@ -127,6 +127,20 @@ def _set_zoom(image, zoom, ratio=1):
         image.call_action("setZoom", zoom * ratio, True)
 
 
+def _warning_stacklevel():
+    """The stack level, for :obj:`warnings.warn` in the caller of this function, of the first frame outside carta-python.
+
+    A warning then points to the line of the script, also when an export is reached through another method, such as :obj:`carta.image.Image.export_channels`.
+    """
+    package = os.path.dirname(os.path.abspath(__file__)) + os.sep
+    frame = sys._getframe(1)
+    level = 1
+    while frame is not None and os.path.abspath(frame.f_code.co_filename).startswith(package):
+        frame = frame.f_back
+        level += 1
+    return level
+
+
 def _render_size(image):
     """The size of the area in which an image is drawn, inside the margins for the labels and the colorbar, in browser pixels."""
     return image.get_value("renderWidth"), image.get_value("renderHeight")
@@ -2040,6 +2054,8 @@ class Session:
         after_id : {0}
             Return the alerts with a larger ID than this. By default the alerts since the previous call are returned.
 
+            The frontend keeps one "previous call" pointer for the session, which every call moves to the latest alert, also a call with *after_id*. So alerts which a large *after_id* skips are not returned by the next call without it. Every client of the session, such as another script, shares the pointer.
+
         Returns
         -------
         list of :obj:`carta.alerts.Alert`
@@ -2057,7 +2073,7 @@ class Session:
     def set_alerts_shown(self, shown: bool) -> None:
         """Set whether the frontend shows alert dialogs.
 
-        While alerts are not shown, they are only recorded for :obj:`carta.session.Session.alerts`, and an alert which asks a question is answered "No" at once, so that nothing waits for a click. Notifications are still shown. A session in a headless browser which carta-python started does not show alerts, because nobody could close them.
+        While alerts are not shown, they are only recorded for :obj:`carta.session.Session.alerts`, and an alert which asks a question is answered at once, so that nothing waits for a click. Most questions, such as whether to delete or replace something, are answered "No". A question whose "No" would undo what a script asked for is answered "Yes": this is the question whether to keep waiting when the channel map takes long to update. Notifications are still shown. A session in a headless browser which carta-python started does not show alerts, because nobody could close them.
 
         Parameters
         ----------
@@ -2105,7 +2121,7 @@ class Session:
     def _wait_for_drawn(self, strict: bool = False) -> None:
         """Wait until everything in the image view is drawn, before an export.
 
-        If not everything is drawn after :obj:`carta.session.Session.DRAW_TIMEOUT` seconds, this warns, or raises :obj:`carta.util.CartaTimeout` if *strict* is set.
+        If not everything is drawn after :obj:`carta.session.Session.DRAW_TIMEOUT` seconds, this warns, or raises :obj:`carta.util.CartaTimeout` if *strict* is set. A reply which cannot be read raises :obj:`carta.util.CartaBadResponse`.
         """
         state = self.call_action(
             "scripting.waitForDrawn",
@@ -2113,15 +2129,14 @@ class Session:
             response_expected=True,
             timeout=self.DRAW_TIMEOUT + self._default_timeout,
         )
-        if not isinstance(state, dict) or state.get("isComplete", True):
+        if not isinstance(state, dict) or not isinstance(state.get("isComplete"), bool):
+            raise CartaBadResponse(f"The frontend returned a drawing state which cannot be read: {state!r}.")
+        if state["isComplete"]:
             return
-        # This method, the method which exports, its validate decorator and the caller.
-        self._report_not_drawn(state.get("pending") or [], strict, stacklevel=4)
+        self._report_not_drawn(state.get("pending") or [], strict)
 
-    def _report_not_drawn(self, pending: list[Any], strict: bool, stacklevel: int) -> None:
-        """Warn, or raise :obj:`carta.util.CartaTimeout` if *strict* is set, that not everything was drawn.
-
-        *stacklevel* counts the frames above this method, up to the caller of the public method."""
+    def _report_not_drawn(self, pending: list[Any], strict: bool) -> None:
+        """Warn, or raise :obj:`carta.util.CartaTimeout` if *strict* is set, that not everything was drawn."""
         pending = ", ".join(str(item) for item in pending) or "unknown"
         message = (
             f"Not everything was drawn after {self.DRAW_TIMEOUT} seconds, so the image may be incomplete. "
@@ -2129,7 +2144,7 @@ class Session:
         )
         if strict:
             raise CartaTimeout(message)
-        warnings.warn(message, stacklevel=stacklevel + 1)
+        warnings.warn(message, stacklevel=_warning_stacklevel())
 
     # SAVE IMAGE
 
@@ -2214,12 +2229,12 @@ class Session:
         # Raise before the file is written, but warn after it, so that a warning which is turned into an error does not lose the image.
         # The stack level counts this method, its validate decorator and the caller.
         if pending and strict:
-            self._report_not_drawn(pending, True, stacklevel=3)
+            self._report_not_drawn(pending, True)
         if path is not None:
             with open(path, "wb") as f:
                 f.write(data)
         if pending and not strict:
-            self._report_not_drawn(pending, False, stacklevel=3)
+            self._report_not_drawn(pending, False)
         return data
 
     @validate(NoneOr(Color()))
@@ -2491,8 +2506,7 @@ class Session:
             )
             if strict:
                 raise CartaValidationFailed(message)
-            # One level for the validate decorator, one for this method.
-            warnings.warn(message, stacklevel=3)
+            warnings.warn(message, stacklevel=_warning_stacklevel())
 
         with open(path, "wb") as f:
             f.write(data)

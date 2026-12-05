@@ -1832,6 +1832,8 @@ class Image(View, BasePathMixin):
 
         Use a region without emission to measure the noise, for example to draw contours at 3, 5 and 10 times the rms. The rms of the whole image includes the emission.
 
+        The statistics are computed from the pixels which are not NaN. :obj:`carta.constants.Statistic.NAN_COUNT` is ``None`` for a region, because the backend does not compute it there.
+
         Parameters
         ----------
         region : {0}
@@ -2169,7 +2171,7 @@ class Image(View, BasePathMixin):
     ) -> PixelValue:
         """Read the value of one pixel, in the channel which the image shows.
 
-        The value is read as the statistics of a rectangle region of one pixel, which is deleted afterwards, so the cursor and the profiles of the GUI are not changed. The region is shown in the GUI while the value is read. To read many pixels, read the image file with astropy instead, or save a generated image first with :obj:`carta.image.Image.save`.
+        The value is read as the statistics of a rectangle region of one pixel, which is deleted afterwards, so the cursor and the profiles of the GUI are not changed. The region is shown in the GUI while the value is read. An image which is spatially matched to another image shares the regions of that image, in the pixel coordinates of that image, so this refuses such an image: read the pixel on the spatial reference, or disable spatial matching with :obj:`carta.image.Image.set_spatial_matching` first. To read many pixels, read the image file with astropy instead, or save a generated image first with :obj:`carta.image.Image.save`.
 
         Parameters
         ----------
@@ -2190,7 +2192,7 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the pixel is outside the image.
+            If the pixel is outside the image, or if the image is spatially matched to another image.
         CartaBadResponse
             If the region does not cover exactly one pixel.
         CartaJobTimeout
@@ -2200,12 +2202,19 @@ class Image(View, BasePathMixin):
             raise CartaValidationFailed(
                 f"The pixel ({x}, {y}) is outside the image of {self.width} x {self.height} pixels."
             )
+        if none_if_null(lambda: self.get_value("spatialReference", return_path="frameInfo.fileId")) is not None:
+            raise CartaValidationFailed(
+                f"Image {self.image_id} is spatially matched to another image, so a region of it uses the pixels of the spatial reference. "
+                "Read the pixel on the spatial reference, or disable spatial matching with set_spatial_matching(False) first."
+            )
         region = self.regions.add_rectangle((x, y), (1, 1))
         try:
             stats = self.statistics(region, polarization=polarization, timeout=timeout)
         finally:
             region.delete()
-        if stats[Statistic.NUM_PIXELS] != 1:
+        # The backend counts only the pixels which are not NaN, so a NaN pixel gives 0.
+        num_pixels = stats[Statistic.NUM_PIXELS]
+        if num_pixels not in (0, 1):
             raise CartaBadResponse(
                 f"The region of the pixel ({x}, {y}) covers {stats[Statistic.NUM_PIXELS]} pixels instead of one."
             )
@@ -2215,7 +2224,7 @@ class Image(View, BasePathMixin):
             y=y,
             channel=stats.channel,
             polarization=stats.polarization,
-            value=stats[Statistic.MEAN],
+            value=stats[Statistic.MEAN] if num_pixels == 1 else None,
             unit=stats.units.get(Statistic.MEAN, ""),
         )
 

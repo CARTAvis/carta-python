@@ -242,10 +242,14 @@ class ChannelMap(BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the step is larger than the number of channels of :obj:`image`, or than the largest step of the animator, which is 50.
+            If the step is larger than the number of channels of :obj:`image`, or than the largest step of the animator, which is 50. With no image open, the largest step is 1.
         """
         max_step = self.get_value("maxChannelStep")
         if step > max_step:
+            if self.image is None:
+                raise CartaValidationFailed(
+                    f"The channel step {step} is too large. No image is open, so the largest step is {max_step}."
+                )
             raise CartaValidationFailed(
                 f"The channel step {step} is too large. The largest step for this image is {max_step}, the smaller of "
                 "its number of channels and the largest step of the animator."
