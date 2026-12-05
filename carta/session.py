@@ -1844,7 +1844,9 @@ class Session:
         Raises
         ------
         CartaValidationFailed
-            If neither or both of *center* and *object_name* are given.
+            If neither or both of *center* and *object_name* are given, if *object_name* is blank, if the declination of *center* is not from -90 to 90 degrees, or if the radius is not a positive finite angle.
+        CartaActionFailed
+            If the frontend cannot start the search: ``[offline]`` if the browser is offline, or ``[invalid_settings]`` if it refuses the settings.
         CartaJobFailed
             If the search fails, with the codes of :obj:`carta.catalog.ImageCatalogs.query`.
         CartaJobTimeout

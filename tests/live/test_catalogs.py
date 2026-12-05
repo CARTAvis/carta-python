@@ -50,12 +50,18 @@ def test_catalog_style(catalog):
     style = catalog.style
     assert style["color"].lower() == "#ff0000" and catalog.shape == "cross"
     assert style["size"] == 12 and style["thickness"] == 3
-    catalog.set_style(size=1, size_unit="arcsec", size_column="Jmag")
+    catalog.set_style(size=5, size_unit="arcsec")
+    style = catalog.style
+    assert style["displayMode"] == "Custom" and style["canvasSizeUnit"] == "arcsec" and style["size"] == 5
+    catalog.set_style(size=500)  # clamped to the largest size in arcseconds
+    assert catalog.style["size"] == 120
+    catalog.set_style(size_column="Jmag", size_column_unit="arcsec")
     style = catalog.style
     assert style["displayMode"] == "Angular size" and style["worldSizeUnit"] == "arcsec"
     assert style["sizeAxis"]["mapColumn"] == "Jmag"
     catalog.set_style(size_column="")
-    assert catalog.style["sizeAxis"]["mapColumn"] == "None"
+    style = catalog.style
+    assert style["sizeAxis"]["mapColumn"] == "None" and style["displayMode"] == "Custom"
     with pytest.raises(CartaActionFailed, match="invalid_settings"):
         catalog.set_style(size_column="Name")
 

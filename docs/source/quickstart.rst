@@ -806,7 +806,8 @@ Catalog overlays
     catalog.plot("RAJ2000", "DEJ2000", filters={"Jmag": "<12"})  # the filter syntax of the catalog widget
     print(catalog.num_drawn)
     catalog.set_style(color="yellow", shape="cross", size=12, thickness=2)
-    catalog.set_style(size_column="Jmag")  # the size of each marker from a column
+    catalog.set_style(size=5, size_unit="arcsec")  # a fixed size on the sky
+    catalog.set_style(size_column="Jmag")  # sizes scaled from a column
     session.export_png("sources.png")
     catalog.remove()
 
