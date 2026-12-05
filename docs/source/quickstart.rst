@@ -789,7 +789,7 @@ CARTA reports many problems, such as a file which cannot be opened, in an alert 
         if alert.level == "error":
             print(alert.time, alert.text)
 
-Each call returns the alerts since the previous call. A headless browser which carta-python starts does not show alert dialogs, because nobody could close them; an alert which asks a question is answered "No". In another session, turn the dialogs off with ``session.set_alerts_shown(False)``.
+Each call returns the alerts since the previous call. The frontend keeps this "previous call" pointer for the session, so it is shared by every script which uses the session, and ``session.alerts(after_id=...)`` moves it too. A headless browser which carta-python starts does not show alert dialogs, because nobody could close them. An alert which asks a question is then answered at once: "No" for most questions, but "Yes" for the question whether to keep waiting for a slow channel map update. In another session, turn the dialogs off with ``session.set_alerts_shown(False)``.
 
 Closing images
 --------------

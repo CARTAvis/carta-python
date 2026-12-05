@@ -1762,6 +1762,8 @@ class Session:
         after_id : {0}
             Return the alerts with a larger ID than this. By default the alerts since the previous call are returned.
 
+            The frontend keeps one "previous call" pointer for the session, which every call moves to the latest alert, also a call with *after_id*. So alerts which a large *after_id* skips are not returned by the next call without it. Every client of the session, such as another script, shares the pointer.
+
         Returns
         -------
         list of :obj:`carta.alerts.Alert`
@@ -1779,7 +1781,7 @@ class Session:
     def set_alerts_shown(self, shown: bool) -> None:
         """Set whether the frontend shows alert dialogs.
 
-        While alerts are not shown, they are only recorded for :obj:`carta.session.Session.alerts`, and an alert which asks a question is answered "No" at once, so that nothing waits for a click. Notifications are still shown. A session in a headless browser which carta-python started does not show alerts, because nobody could close them.
+        While alerts are not shown, they are only recorded for :obj:`carta.session.Session.alerts`, and an alert which asks a question is answered at once, so that nothing waits for a click. Most questions, such as whether to delete or replace something, are answered "No". A question whose "No" would undo what a script asked for is answered "Yes": this is the question whether to keep waiting when the channel map takes long to update. Notifications are still shown. A session in a headless browser which carta-python started does not show alerts, because nobody could close them.
 
         Parameters
         ----------
