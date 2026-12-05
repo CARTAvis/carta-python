@@ -1810,7 +1810,7 @@ class Session:
         Raises
         ------
         CartaActionFailed
-            If the workspace cannot be saved. The message starts with a code: ``read_only`` if the backend stores nothing, ``save_blocked`` if the GUI would not save now (for example while an animation runs or a file is still loading; the message says why), or ``storage_failed`` if the storage refuses the workspace.
+            If the workspace cannot be saved. The message starts with a code: ``read_only`` if the server keeps the user data of CARTA, such as workspaces, but does not accept changes to it, ``save_blocked`` if the GUI would not save now (for example while an animation runs or a file is still loading; the message says why), ``storage_failed`` if the storage refuses the workspace, or ``invalid_workspace`` if the workspace does not pass the schema check of the storage. The ``read_only`` code does not depend on :obj:`carta.session.Session.read_only`, which is about the files of the backend.
         """
         result = self.call_action(
             "scripting.saveWorkspace", name, response_expected=True, timeout=self.DRAW_TIMEOUT + self._default_timeout
@@ -1827,7 +1827,7 @@ class Session:
     ) -> dict[str, Any]:
         """Return the session as a workspace, without storing it.
 
-        This also works if the backend stores nothing. The workspace can be opened with :obj:`carta.session.Session.import_workspace`, also in another session or on another server, and can be kept in a JSON file, for example to reproduce a figure.
+        This also works if the server does not accept changes to stored workspaces. The workspace can be opened with :obj:`carta.session.Session.import_workspace`, also in another session or on another server, and can be kept in a JSON file, for example to reproduce a figure.
 
         If the workspace leaves out some items, such as an image which was made by a script and not saved to a file, a warning lists them.
 
@@ -1881,7 +1881,7 @@ class Session:
         Raises
         ------
         CartaActionFailed
-            If the workspace cannot be deleted. The message starts with a code: ``workspace_not_found`` if there is no workspace with this name, ``read_only`` if the backend stores nothing, or ``storage_failed``.
+            If the workspace cannot be deleted. The message starts with a code: ``workspace_not_found`` if there is no workspace with this name, ``read_only`` if the server keeps the user data of CARTA but does not accept changes to it (see :obj:`carta.session.Session.save_workspace`), or ``storage_failed``.
         """
         self.call_action("scripting.deleteWorkspace", name)
 
@@ -2160,7 +2160,7 @@ class Session:
         format : {3}
             The image format. The default is ``"png"``.
         quality : {4}
-            The JPEG quality, from 0 to 1. The default is the default of the browser.
+            The JPEG quality, from 0 to 1. The default is ``0.92``.
         keep_overlays : {5}
             Whether to keep all dialogs, alerts, popovers and notifications. The default is ``False``, which leaves out the ones that a workspace would not keep open.
         strict : {6}
