@@ -5,6 +5,7 @@ The catalogs of an image are reached through :obj:`carta.image.Image.catalogs`, 
 
 from __future__ import annotations
 
+import math
 import posixpath
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -130,7 +131,10 @@ def _area(center: Any, object_name: str | None, radius: PhysicalValue) -> dict[s
         area["objectName"] = object_name.strip()
     elif hasattr(center, "icrs"):
         icrs = center.icrs
-        area["center"] = {"ra": float(icrs.ra.deg), "dec": float(icrs.dec.deg)}
+        ra, dec = float(icrs.ra.deg), float(icrs.dec.deg)
+        if not (math.isfinite(ra) and math.isfinite(dec)):
+            raise CartaValidationFailed(f"The center must have a finite right ascension and declination, not {center}.")
+        area["center"] = {"ra": ra, "dec": dec}
     else:
         ra, dec = (float(v) for v in center)
         if abs(dec) > 90:

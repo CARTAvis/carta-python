@@ -283,6 +283,15 @@ def test_query_at_a_skycoord(image, session_call_action):
     assert center["ra"] == pytest.approx(266.405, abs=1e-3) and center["dec"] == pytest.approx(-28.936, abs=1e-3)
 
 
+@pytest.mark.parametrize("ra, dec", [(float("nan"), 0), (0, float("nan")), (float("inf"), 0)])
+def test_query_at_a_skycoord_which_is_not_finite(image, session_call_action, ra, dec):
+    from astropy.coordinates import SkyCoord
+
+    with pytest.raises(CartaValidationFailed, match="finite right ascension and declination"):
+        image.catalogs.query("simbad", center=SkyCoord(ra, dec, unit="deg"), radius="1arcmin")
+    session_call_action.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "database, kwargs, message",
     [
