@@ -168,6 +168,26 @@ def _ordered(values):
     return sorted(values) if isinstance(values, (set, frozenset)) else values
 
 
+def _png_from_data_url(uri):
+    """The PNG data in a data URL from the frontend's ``getImageDataUrl``.
+
+    The frontend returns ``null`` if there is no active view, and ``data:,`` if the browser could not create the image.
+    """
+    if not isinstance(uri, str) or "," not in uri:
+        raise CartaValidationFailed("Nothing was exported. Open an image and make it the active view first.")
+    encoded = uri.split(",", 1)[1]
+    if not encoded:
+        raise CartaValidationFailed(
+            "The browser could not create the image, because it would be too large. Use a smaller size or scale."
+        )
+    try:
+        data = base64.b64decode(encoded, validate=True)
+        png_size(data)
+    except ValueError as e:
+        raise CartaBadResponse(f"The frontend returned image data which is not a PNG image: {e}") from e
+    return data
+
+
 # The key which identifies the active view in Session.describe().
 _ACTIVE_VIEW_KEYS = {
     ImageType.FRAME: "image_id",
@@ -2610,10 +2630,14 @@ class Session:
         bytes
             The decoded PNG image data.
 
+        Raises
+        ------
+        CartaValidationFailed
+            If there is no active view, or if the browser could not create the image because it would be too large.
+        CartaBadResponse
+            If the frontend returned image data which is not a PNG image.
         """
-        uri = self.rendered_view_url(background_color)
-        data = uri.split(",")[1]
-        return base64.b64decode(data)
+        return _png_from_data_url(self.rendered_view_url(background_color))
 
     @deprecated("Session.save_rendered_view() is deprecated; use Session.export_png() instead.")
     @validate(String(), NoneOr(Color()))
@@ -2737,9 +2761,17 @@ class Session:
         ------
         CartaValidationFailed
             If the size parameters cannot be combined, if the directory of *path* does not exist, if the view would be smaller than one browser pixel or larger than the browser can draw, if the view has no room for the image inside the margins for the labels and the colorbar, if the browser could not create the image, if *width* or *height* is given in an attached session, or if *strict* is set and the frontend lowered the scale.
+        CartaBadResponse
+            If the frontend returned image data which is not a PNG image.
         """
         path = os.fspath(path)
         _check_output_directory(path)
+        width, height = self._export_size(width, height, width_cm, height_cm, dpi)
+        with self._export_view(scale, width, height) as device_pixel_ratio:
+            return self._export_view_png(path, scale, dpi, background, strict, device_pixel_ratio)
+
+    def _export_size(self, width, height, width_cm, height_cm, dpi):
+        """Check the size parameters of an export, and return the width and height in pixels, or ``None``."""
         if width_cm is not None or height_cm is not None:
             if dpi is None:
                 raise CartaValidationFailed("width_cm and height_cm need dpi, to convert centimetres to pixels.")
@@ -2753,17 +2785,24 @@ class Session:
                 height = pixels_from_cm(height_cm, dpi)
             if (width is not None and width < 1) or (height is not None and height < 1):
                 raise CartaValidationFailed("The physical size is less than one pixel at this dpi.")
-
-        resize = width is not None or height is not None
-        if resize and self._browser is None:
+        if (width is not None or height is not None) and self._browser is None:
             raise CartaValidationFailed(
                 "This session is attached to a browser or desktop app which carta-python did not start, so the view is not resized. "
                 "Leave out width and height, and use scale to change the resolution."
             )
+        return width, height
 
+    @contextmanager
+    def _export_view(self, scale, width=None, height=None):
+        """Prepare the image view for one or more exports, and restore it afterwards, also when an export fails.
+
+        This sets the resolution scale and, if *width* or *height* is given, the view size and the zooms. It yields the device pixel ratio.
+        """
+        resize = width is not None or height is not None
         original_ratio = self.get_value("imageRatio")
         device_pixel_ratio = self.get_value("pixelRatio") / original_ratio
         original_size = self.view_size if resize else None
+        zooms = []
         if resize:
             view_width, view_height = original_size
             if width is not None:
@@ -2796,8 +2835,6 @@ class Session:
                     "The image view has no room for the image inside the margins for the labels and the colorbar, "
                     "so its field cannot be kept. Make the view larger with set_view_size first."
                 )
-        else:
-            zooms = []
 
         try:
             if resize:
@@ -2817,22 +2854,18 @@ class Session:
 
             self.call_action("setIsExportingImage", True)
             self.call_action("setImageRatio", scale)
-            self._wait_for_drawn(strict)
-            used_scale = self.get_value("imageRatio")
-            args = ["getImageDataUrl"]
-            if background:
-                args.append(background)
-            uri = self.call_action(*args, response_expected=True)
+            yield device_pixel_ratio
         finally:
             self._restore_export_state(original_ratio, original_size, zooms)
 
-        if not isinstance(uri, str) or "," not in uri:
-            raise CartaValidationFailed("Nothing was exported. Open an image and make it the active view first.")
-        if not uri.split(",", 1)[1]:
-            raise CartaValidationFailed(
-                "The browser could not create the image, because it would be too large. Use a smaller size or scale."
-            )
-        data = base64.b64decode(uri.split(",")[1])
+    def _export_view_png(self, path, scale, dpi, background, strict, device_pixel_ratio):
+        """Write the active view, in a view prepared by :obj:`_export_view`, to a PNG file."""
+        self._wait_for_drawn(strict)
+        used_scale = self.get_value("imageRatio")
+        args = ["getImageDataUrl"]
+        if background:
+            args.append(background)
+        data = _png_from_data_url(self.call_action(*args, response_expected=True))
         if dpi is not None:
             data = png_with_dpi(data, dpi)
         image_width, image_height = png_size(data)

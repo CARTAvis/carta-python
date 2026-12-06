@@ -905,6 +905,8 @@ To export one image per channel, for example for an animation:
 
     image.export_channels("frames/channel_{channel:03d}.png", channels=range(10, 20))
 
+The view is prepared once for all channels. Afterwards the image shows its channel again, and the view which was active before is active again.
+
 Before an export, carta-python waits until the frontend has drawn everything in the view: the image tiles of the shown channel, contours, vector overlays, catalogs on the shown images, and the canvas itself. While the view keeps redrawing, for example during an animation, the canvas is never finished, so the export waits the whole time. If something is still not drawn after ``Session.DRAW_TIMEOUT`` seconds (60 by default), the export warns that the image may be incomplete; with ``strict=True`` it raises :obj:`carta.util.CartaTimeout` instead.
 
 Screenshots

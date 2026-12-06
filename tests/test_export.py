@@ -105,9 +105,13 @@ class FakeFrontend:
         self.device_pixel_ratio = pixel_ratio
         self.lowered_ratio = lowered_ratio
         self.drawn = {"isComplete": True, "pending": []}
+        # The type and ID of the active view, as the frontend returns them
+        self.active = {"type": 1, "id": 7}
         self.calls = []
 
     def get_value(self, path, return_path=None):
+        if path == "activeImage":
+            return self.active
         if path == "frameNames":
             return list(self.frames)
         if path.startswith("frameMap["):
@@ -294,52 +298,80 @@ def test_save_rendered_view_is_deprecated(session, mocker, tmp_path):
 
 
 @pytest.fixture
-def channel_image(mocker, image):
+def channel_image(mocker, image, frontend):
     mocker.patch("carta.image.Image.depth", new_callable=mocker.PropertyMock, return_value=5)
     mocker.patch.object(image, "get_value", return_value=2)
     make_active = mocker.patch.object(image, "make_active")
     set_channel = mocker.patch.object(image, "set_channel")
-    export_png = mocker.patch.object(image.session, "export_png", side_effect=lambda path, **kwargs: path)
-    return image, make_active, set_channel, export_png
+    fake = frontend(make_png(10, 8), view=(500, 400))
+    return image, make_active, set_channel, fake
 
 
 def test_export_channels(mocker, channel_image, tmp_path):
-    image, make_active, set_channel, export_png = channel_image
+    image, make_active, set_channel, fake = channel_image
 
     pattern = str(tmp_path / "c{channel:02d}.png")
     results = image.export_channels(pattern, [0, 3], scale=2, dpi=300)
 
-    assert results == [pattern.format(channel=0), pattern.format(channel=3)]
+    assert [result.path for result in results] == [pattern.format(channel=0), pattern.format(channel=3)]
+    assert all((result.width, result.scale, result.dpi) == (10, 2, 300) for result in results)
+    assert png_dpi((tmp_path / "c03.png").read_bytes()) == pytest.approx(300, rel=1e-3)
     make_active.assert_called_once_with()
     assert set_channel.call_args_list == [mocker.call(0), mocker.call(3), mocker.call(2)]
-    export_png.assert_called_with(
-        pattern.format(channel=3),
-        scale=2,
-        width=None,
-        height=None,
-        width_cm=None,
-        height_cm=None,
-        dpi=300,
-        background=None,
-        strict=False,
-    )
+    assert fake.calls == [
+        ("setIsExportingImage", True),
+        ("setImageRatio", 2),
+        ("scripting.waitForDrawn", {"timeoutMs": 60000}),
+        ("getImageDataUrl",),
+        ("scripting.waitForDrawn", {"timeoutMs": 60000}),
+        ("getImageDataUrl",),
+        ("setImageRatio", 1),
+        ("setIsExportingImage", False),
+        ("setActiveImageById", 1, 7),
+    ]
 
 
-def test_export_channels_passes_the_physical_size(channel_image):
-    image, _, _, export_png = channel_image
-    image.export_channels("c{channel}.png", [1], width_cm=8.5, dpi=300, strict=True)
-    kwargs = export_png.call_args.kwargs
-    assert (kwargs["width_cm"], kwargs["dpi"], kwargs["strict"]) == (8.5, 300, True)
+def test_export_channels_resizes_the_view_once(channel_image, tmp_path):
+    image, _, _, fake = channel_image
+    results = image.export_channels(str(tmp_path / "c{channel}.png"), [0, 1, 2], width_cm=8.5, dpi=300, strict=True)
+    assert [c for c in fake.calls if c[0] == "setImageViewDimensions"] == [
+        ("setImageViewDimensions", 1004, 803),
+        ("setImageViewDimensions", 500, 400),
+    ]
+    assert [c for c in fake.calls if c[0].endswith(".setZoom")] == [
+        ("frameMap[0].setZoom", 4.015, True),
+        ("frameMap[0].setZoom", 2.0, True),
+    ]
+    assert len(results) == 3
+    assert fake.calls[-1] == ("setActiveImageById", 1, 7)
 
 
 def test_export_channels_keeps_the_export_error_if_the_channel_cannot_be_restored(mocker, channel_image):
-    image, _, set_channel, export_png = channel_image
-    export_png.side_effect = RuntimeError("export failed")
+    image, _, set_channel, fake = channel_image
+    mocker.patch.object(image.session, "_export_view_png", side_effect=RuntimeError("export failed"))
     set_channel.side_effect = lambda channel: (
         (_ for _ in ()).throw(CartaActionFailed("session closed")) if channel == 2 else None
     )
     with pytest.raises(RuntimeError, match="export failed"):
         image.export_channels("c{channel}.png", [1])
+    assert fake.calls[-1] == ("setActiveImageById", 1, 7)
+
+
+def test_export_channels_raises_if_the_view_cannot_be_restored_after_a_successful_export(
+    mocker, channel_image, tmp_path
+):
+    image, _, set_channel, fake = channel_image
+    original = fake.call_action
+
+    def failing(path, *args, **kwargs):
+        if path == "setActiveImageById":
+            raise CartaActionFailed("session closed")
+        return original(path, *args, **kwargs)
+
+    mocker.patch.object(image.session, "call_action", side_effect=failing)
+    with pytest.raises(CartaActionFailed, match="session closed"):
+        image.export_channels(str(tmp_path / "c{channel}.png"), [1])
+    assert set_channel.call_args_list[-1] == mocker.call(2)
 
 
 def test_export_png_refuses_a_view_below_one_browser_pixel(session, frontend, tmp_path):
@@ -349,17 +381,64 @@ def test_export_png_refuses_a_view_below_one_browser_pixel(session, frontend, tm
     assert not any(call[0] == "setImageViewDimensions" for call in fake.calls)
 
 
-def test_export_channels_defaults_to_every_channel(channel_image):
-    image, _, _, export_png = channel_image
-    assert len(image.export_channels("c{channel}.png")) == 5
+def test_export_channels_defaults_to_every_channel(channel_image, tmp_path):
+    image, _, _, _ = channel_image
+    assert len(image.export_channels(str(tmp_path / "c{channel}.png"))) == 5
 
 
-def test_export_channels_restores_the_channel_after_a_failure(mocker, channel_image):
-    image, _, set_channel, export_png = channel_image
-    export_png.side_effect = RuntimeError("export failed")
-    with pytest.raises(RuntimeError):
-        image.export_channels("c{channel}.png", [1])
-    assert set_channel.call_args_list[-1] == mocker.call(2)
+def test_export_channels_restores_the_channel_and_the_view_after_a_failure(mocker, channel_image, tmp_path):
+    image, _, set_channel, fake = channel_image
+    original = fake.call_action
+    mocker.patch.object(
+        image.session,
+        "call_action",
+        side_effect=lambda path, *a, **k: None if path == "getImageDataUrl" else original(path, *a, **k),
+    )
+    with pytest.raises(CartaValidationFailed, match="Open an image"):
+        image.export_channels(str(tmp_path / "c{channel}.png"), [1, 2], width=100)
+    assert set_channel.call_args_list == [mocker.call(1), mocker.call(2)]
+    assert fake.calls[-5:] == [
+        ("setImageRatio", 1),
+        ("setIsExportingImage", False),
+        ("frameMap[0].setZoom", 2.0, True),
+        ("setImageViewDimensions", 500, 400),
+        ("setActiveImageById", 1, 7),
+    ]
+    assert not (tmp_path / "c1.png").exists()
+
+
+def test_export_channels_without_an_active_view_restores_only_the_channel(channel_image, tmp_path):
+    image, _, _, fake = channel_image
+    fake.active = None
+    image.export_channels(str(tmp_path / "c{channel}.png"), [1])
+    assert not any(c[0] == "setActiveImageById" for c in fake.calls)
+
+
+def test_export_channels_checks_the_size_parameters_before_changing_anything(channel_image, tmp_path):
+    image, make_active, set_channel, fake = channel_image
+    with pytest.raises(CartaValidationFailed, match="need dpi"):
+        image.export_channels(str(tmp_path / "c{channel}.png"), [1], width_cm=8.5)
+    make_active.assert_not_called()
+    set_channel.assert_not_called()
+    assert fake.calls == []
+
+
+def test_export_channels_checks_the_view_size_once_before_the_first_channel(channel_image, tmp_path):
+    image, _, set_channel, fake = channel_image
+    with pytest.raises(CartaValidationFailed, match="smaller than one browser pixel"):
+        image.export_channels(str(tmp_path / "c{channel}.png"), [1, 2], width=1, scale=4)
+    set_channel.assert_called_once_with(2)
+    assert fake.calls == [("setActiveImageById", 1, 7)]
+
+
+def test_export_channels_refuses_a_size_in_an_attached_session(channel_image, tmp_path):
+    image, make_active, set_channel, fake = channel_image
+    image.session._browser = None
+    with pytest.raises(CartaValidationFailed, match="use scale"):
+        image.export_channels(str(tmp_path / "c{channel}.png"), [1], width=100)
+    make_active.assert_not_called()
+    set_channel.assert_not_called()
+    assert fake.calls == []
 
 
 @pytest.mark.parametrize(
@@ -373,10 +452,10 @@ def test_export_channels_restores_the_channel_after_a_failure(mocker, channel_im
     ],
 )
 def test_export_channels_invalid(channel_image, pattern, channels, error):
-    image, _, set_channel, export_png = channel_image
+    image, _, set_channel, fake = channel_image
     with pytest.raises(CartaValidationFailed, match=error):
         image.export_channels(pattern, channels)
-    export_png.assert_not_called()
+    assert fake.calls == []
     set_channel.assert_not_called()
 
 
@@ -429,9 +508,9 @@ def test_export_png_accepts_a_path_object(session, frontend, tmp_path):
 
 
 def test_export_channels_accepts_a_path_object(channel_image, tmp_path):
-    image, _, _, export_png = channel_image
-    image.export_channels(tmp_path / "c{channel}.png", [1])
-    assert export_png.call_args.args[0] == str(tmp_path / "c1.png")
+    image, _, _, _ = channel_image
+    results = image.export_channels(tmp_path / "c{channel}.png", [1])
+    assert results[0].path == str(tmp_path / "c1.png")
 
 
 def test_export_png_with_width_keeps_the_field_of_view(session, frontend, tmp_path):
@@ -556,18 +635,18 @@ def test_export_png_refuses_a_path_in_bytes(session, frontend, tmp_path):
 
 
 def test_export_channels_checks_the_directory_of_every_channel(channel_image, tmp_path):
-    image, _, set_channel, export_png = channel_image
+    image, _, set_channel, fake = channel_image
     (tmp_path / "c0").mkdir()
     with pytest.raises(CartaValidationFailed, match="c1.*does not exist"):
         image.export_channels(str(tmp_path / "c{channel}" / "out.png"), [0, 1])
-    export_png.assert_not_called()
+    assert fake.calls == []
     set_channel.assert_not_called()
 
 
 def test_export_channels_formats_whole_channel_numbers(channel_image, tmp_path):
-    image, _, _, export_png = channel_image
-    image.export_channels(str(tmp_path / "c{channel:02d}.png"), [1.0])
-    assert export_png.call_args.args[0] == str(tmp_path / "c01.png")
+    image, _, _, _ = channel_image
+    results = image.export_channels(str(tmp_path / "c{channel:02d}.png"), [1.0])
+    assert results[0].path == str(tmp_path / "c01.png")
 
 
 def test_export_png_refuses_a_path_ending_with_a_separator(session, frontend, tmp_path):
@@ -610,7 +689,7 @@ def test_export_png_refuses_when_the_current_view_has_no_room_inside_the_margins
 
 
 def test_export_channels_checks_the_channels_before_the_directories(channel_image, tmp_path):
-    image, _, _, export_png = channel_image
+    image, _, _, _ = channel_image
     with pytest.raises(CartaValidationFailed, match="has 5 channels"):
         image.export_channels(str(tmp_path / "c{channel}" / "out.png"), [7])
 
@@ -682,3 +761,52 @@ def test_export_warnings_point_to_the_script(mocker, session, image, frontend, t
     for record in [*direct, *through_image]:
         assert record.filename == __file__
     assert len(direct) == len(through_image) == 2
+
+
+def _with_data_url(mocker, session, fake, uri):
+    original = fake.call_action
+    mocker.patch.object(
+        session,
+        "call_action",
+        side_effect=lambda path, *a, **k: uri if path == "getImageDataUrl" else original(path, *a, **k),
+    )
+
+
+@pytest.mark.parametrize(
+    "uri,error",
+    [
+        ("data:image/png;base64,not base64!", "not a PNG image"),
+        ("data:image/png;base64," + base64.b64encode(b"not a png").decode(), "not a PNG image"),
+        (data_url(make_png(2, 2)[:30]), "truncated"),
+    ],
+)
+def test_export_png_reports_image_data_which_is_not_a_png(mocker, session, frontend, tmp_path, uri, error):
+    fake = frontend(make_png(1, 1))
+    _with_data_url(mocker, session, fake, uri)
+    path = tmp_path / "out.png"
+    with pytest.raises(CartaBadResponse, match=error):
+        session.export_png(path, dpi=300)
+    assert not path.exists()
+    assert fake.calls[-2:] == [("setImageRatio", 1), ("setIsExportingImage", False)]
+
+
+def test_rendered_view_data(session, frontend):
+    fake = frontend(make_png(3, 2))
+    assert session.rendered_view_data("white") == fake.png
+    assert fake.calls[-1] == ("getImageDataUrl", "white")
+
+
+@pytest.mark.parametrize(
+    "uri,error,match",
+    [
+        (None, CartaValidationFailed, "Open an image"),
+        ("data:,", CartaValidationFailed, "too large"),
+        ("data:image/png;base64,@@@@", CartaBadResponse, "not a PNG image"),
+        ("data:image/png;base64," + base64.b64encode(b"GIF89a").decode(), CartaBadResponse, "not a PNG image"),
+    ],
+)
+def test_rendered_view_data_reports_missing_or_damaged_image_data(mocker, session, frontend, uri, error, match):
+    fake = frontend(make_png(1, 1))
+    _with_data_url(mocker, session, fake, uri)
+    with pytest.raises(error, match=match):
+        session.rendered_view_data()
