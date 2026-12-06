@@ -83,9 +83,20 @@ class AngularSize:
         boolean
             Whether the input string is an angular size.
         """
-        return any(
-            (re.match(cls.WORD_UNIT_REGEX, value, re.IGNORECASE), re.match(cls.SYMBOL_UNIT_REGEX, value, re.IGNORECASE))
+        return cls._match(value) is not None
+
+    @classmethod
+    def _match(cls, value):
+        """Match a string with a finite number and a unit, or return None.
+
+        Units are matched without regard to case, but only ASCII letters are folded, so that every matched unit is in :obj:`carta.units.AngularSize.FORMATS` when it is lowercased.
+        """
+        m = re.match(cls.WORD_UNIT_REGEX, value, re.IGNORECASE | re.ASCII) or re.match(
+            cls.SYMBOL_UNIT_REGEX, value, re.IGNORECASE | re.ASCII
         )
+        if m is None or not math.isfinite(float(m.group(1))):
+            return None
+        return m
 
     @classmethod
     def from_string(cls, value: str) -> AngularSize:
@@ -110,11 +121,9 @@ class AngularSize:
         ValueError
             If the angular size string is not in a recognized format.
         """
-        m = re.match(cls.WORD_UNIT_REGEX, value, re.IGNORECASE)
+        m = cls._match(value)
         if m is None:
-            m = re.match(cls.SYMBOL_UNIT_REGEX, value, re.IGNORECASE)
-            if m is None:
-                raise ValueError(f"{repr(value)} is not in a recognized {cls.NAME} format.")
+            raise ValueError(f"{repr(value)} is not in a recognized {cls.NAME} format.")
         value, unit = m.groups()
         if cls is AngularSize:
             # The unit is matched without regard to case, but the units are stored in lowercase.
@@ -238,7 +247,7 @@ class MicroarcsecSize(AngularSize):
 
     NAME = "microarcsecond"
     """A descriptive name."""
-    INPUT_UNITS = {"microarcseconds", "microarcsecond", "microarcsec", "µas", "uas"}
+    INPUT_UNITS = {"microarcseconds", "microarcsecond", "microarcsec", "µas", "μas", "uas"}
     """All recognised input unit strings."""
     OUTPUT_UNIT = '"'
     """The canonical output unit string."""
