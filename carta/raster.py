@@ -18,6 +18,18 @@ if TYPE_CHECKING:
 UNSUPPORTED_SCALINGS = (Scaling.EXP, Scaling.CUSTOM)
 
 
+_ALPHA_RANGES = {
+    Scaling.LOG: (0.1, 1000000),
+    Scaling.POWER: (0.000001, 1000000),
+    Scaling.SINH: (0.05, 3),
+    Scaling.ASINH: (0.000001, 3),
+}
+"""The ranges of the alpha values of the scaling types which use one, as in the frontend."""
+
+_GAMMA_RANGE = (0.01, 10)
+"""The range of the gamma value, as in the frontend."""
+
+
 class Raster(BasePathMixin):
     """Utility object for collecting image functions related to the raster component.
 
@@ -187,7 +199,9 @@ class Raster(BasePathMixin):
         self.call_action("setInverted", invert)
 
     @requires_any_argument()
-    @validate(*all_optional(Constant(Scaling, exclude=UNSUPPORTED_SCALINGS), Number(0.1, 1000000), Number(0.1, 2)))
+    @validate(
+        *all_optional(Constant(Scaling, exclude=UNSUPPORTED_SCALINGS), Number(0.000001, 1000000), Number(*_GAMMA_RANGE))
+    )
     def set_scaling(
         self, scaling: Scaling | None = None, alpha: float | None = None, gamma: float | None = None
     ) -> None:
@@ -198,10 +212,29 @@ class Raster(BasePathMixin):
         scaling : {0}
             The scaling type.
         alpha : {1}
-            The alpha value (only applicable to ``LOG`` and ``POWER`` scaling types, but set regardless of the scaling parameter provided).
+            The alpha value of the scaling type which will be in use: *scaling* if it is given, and the current scaling type otherwise. Only ``LOG`` (0.1 to 1000000), ``POWER`` (0.000001 to 1000000), ``SINH`` (0.05 to 3) and ``ASINH`` (0.000001 to 3) use an alpha value; the frontend keeps one for each of them.
         gamma : {2}
-            The gamma value (only applicable to the ``GAMMA`` scaling type, but set regardless of the scaling parameter provided).
+            The gamma value, which is used by the ``GAMMA`` scaling type. It is set whichever scaling type is in use.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If *alpha* is given for a scaling type which does not use an alpha value, or is outside the range of the scaling type.
         """
+        if alpha is not None:
+            in_use = Scaling(scaling) if scaling is not None else self.scaling
+            if in_use not in _ALPHA_RANGES:
+                users = ", ".join(s.name for s in _ALPHA_RANGES)
+                raise CartaValidationFailed(
+                    f"The {in_use.name} scaling type does not use an alpha value; only {users} do. "
+                    "Set the gamma of the GAMMA scaling type with gamma."
+                )
+            low, high = _ALPHA_RANGES[in_use]
+            if not low <= alpha <= high:
+                raise CartaValidationFailed(
+                    f"The alpha value of the {in_use.name} scaling type must be between {low:g} and {high:g}, not {alpha!r}."
+                )
+
         if scaling is not None:
             self.call_action("setScaling", scaling)
 
@@ -313,7 +346,7 @@ class SessionRaster:
         boolean
             The visibility.
         """
-        return self.session._preferences.get("pixelGridVisible")
+        return self.session.get_value("preferenceStore.isPixelGridVisible")
 
     @property
     def pixel_grid_color(self) -> PaletteColor | str:
