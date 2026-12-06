@@ -95,9 +95,10 @@ def _clear_browser(args):
 
 
 def _export(args):
+    line = auth.export_login(args.url)
     if sys.stdout.isatty():
         print("This line gives the same access as your controller login. Treat it like a password.", file=sys.stderr)
-    print(auth.export_login(args.url))
+    print(line)
 
 
 def _import(args):
