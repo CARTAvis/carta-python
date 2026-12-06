@@ -7,6 +7,7 @@ from astropy.coordinates import Angle, SkyCoord
 from carta.constants import CoordinateSystem as CS, NumberFormat as NF, SpatialAxis as SA
 from carta.units import (
     ANGLE,
+    AngularSize,
     WorldValue,
     angular_size_arcsec,
     colon_is_hours,
@@ -200,6 +201,13 @@ def test_angular_size_arcsec():
 )
 def test_quantity_kind_value_in_unit(kind, value, expected):
     assert kind.value_in_unit(value) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("unit", sorted(AngularSize.FORMATS))
+def test_angle_accepts_the_units_of_angular_sizes(unit):
+    degrees = AngularSize.FORMATS[unit](2).arcsec / 3600
+    assert ANGLE.value_in_unit(f"2{unit}") == pytest.approx(degrees)
+    assert ANGLE.value_in_unit(f"2 {unit}") == pytest.approx(degrees)
 
 
 @pytest.mark.parametrize(

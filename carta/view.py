@@ -317,7 +317,7 @@ class View(ABC):
         bounds = image.get_value("requiredFrameView")
         return ViewBounds(bounds["xMin"], bounds["xMax"], bounds["yMin"], bounds["yMax"])
 
-    @validate(Number(), Boolean())
+    @validate(Number.POSITIVE, Boolean())
     def set_zoom_level(self, zoom: float, absolute: bool = True) -> None:
         """Set the zoom level.
 

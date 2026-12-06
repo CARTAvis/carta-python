@@ -9,7 +9,19 @@ from carta.units import WorldValue
 from carta.util import CartaValidationFailed
 
 from carta.constants import Colormap, CoordinateSystem, FileType, Polarization, SpatialAxis
-from carta.validation import Size, Coordinate, Point, validate, Number, Boolean, OneOf, Union, Constant, NoneOr
+from carta.validation import (
+    Size,
+    Coordinate,
+    Point,
+    validate,
+    Number,
+    Boolean,
+    OneOf,
+    Union,
+    Constant,
+    NoneOr,
+    InstanceOf,
+)
 
 
 @pytest.mark.parametrize(
@@ -421,6 +433,98 @@ def test_iterable_of_refuses_iterators():
     IterableOf(Number()).validate([1, 2], None)
 
 
+@pytest.mark.parametrize(
+    "value,kind",
+    [
+        ("ab", "a string"),
+        (b"ab", "a bytes object"),
+        (bytearray(b"ab"), "a bytes object"),
+        ({1, 2}, "a set"),
+        (frozenset({1, 2}), "a set"),
+        ({1: 2}, "a dictionary"),
+    ],
+)
+def test_iterable_of_refuses_strings_sets_and_dictionaries(value, kind):
+    from carta.validation import IterableOf, Any as AnyParameter
+
+    with pytest.raises(ValueError, match=f"is {kind}, but a list or tuple"):
+        IterableOf(AnyParameter()).validate(value, None)
+
+
+@pytest.mark.parametrize("value", [[1, 2], (1, 2), range(1, 3), np.array([1, 2]), np.array([1.5, 2.5])])
+def test_iterable_of_accepts_ordered_collections(value):
+    from carta.validation import IterableOf
+
+    IterableOf(Number()).validate(value, None)
+
+
+@pytest.mark.parametrize("value", [{1, 2}, frozenset({1, 2}), [1, 2], (1, 2)])
+def test_unordered_iterable_of_accepts_sets(value):
+    from carta.validation import IterableOf
+
+    IterableOf(Number(), unordered=True).validate(value, None)
+
+
+@pytest.mark.parametrize("value", ["12", b"12", {1: 2}])
+def test_unordered_iterable_of_refuses_strings_and_dictionaries(value):
+    from carta.validation import IterableOf
+
+    with pytest.raises(ValueError):
+        IterableOf(Number(), unordered=True).validate(value, None)
+
+
+def test_iterable_of_checks_the_size_of_a_set():
+    from carta.validation import IterableOf
+
+    with pytest.raises(ValueError, match="at most 1"):
+        IterableOf(Number(), max_size=1, unordered=True).validate({1, 2}, None)
+
+
+def test_iterable_of_description_says_which_collections_are_accepted():
+    from carta.validation import IterableOf
+
+    assert IterableOf(Number.ID, min_size=1).description.startswith("a list or tuple with at least 1 elements in which")
+    assert IterableOf(Number.ID, unordered=True).description.startswith("a list, tuple or set in which")
+
+
+def test_iterable_advice_about_a_set_is_kept_by_a_union():
+    from carta.validation import IterableOf
+
+    option = Union(InstanceOf(range), IterableOf(Number(), min_size=2, max_size=2))
+    with pytest.raises(ValueError, match="A set has no order"):
+        option.validate({1, 2}, None)
+
+
+def test_map_of_accepts_dictionaries():
+    from carta.validation import MapOf, String
+
+    descriptor = MapOf(String(), Number(), required_keys={"a"})
+    descriptor.validate({"a": 1, "b": 2}, None)
+    assert descriptor.description == ("a dictionary in which each key is a string and each value is a finite number")
+    with pytest.raises(ValueError, match="Required keys"):
+        descriptor.validate({"b": 2}, None)
+    with pytest.raises(ValueError, match="not a dictionary"):
+        descriptor.validate([("a", 1)], None)
+
+
+def test_map_of_without_required_keys():
+    from carta.validation import MapOf, String
+
+    descriptor = MapOf(String(), Number(), min_size=1)
+    assert descriptor.required_keys == set()
+    descriptor.validate({"a": 1}, None)
+    with pytest.raises(ValueError, match="at least 1"):
+        descriptor.validate({}, None)
+
+
+def test_map_of_instances_do_not_share_required_keys():
+    from carta.validation import MapOf, String
+
+    first = MapOf(String(), Number())
+    first.required_keys.add("a")
+    MapOf(String(), Number()).validate({"b": 1}, None)
+
+
 def test_none_or_accepts_none_without_checking_the_descriptor():
     from carta.validation import Evaluate, Attr
 
@@ -523,3 +627,20 @@ def test_one_of_refuses_booleans_for_integer_options():
     for value in (True, False, np.True_):
         with pytest.raises(ValueError, match="is not one of"):
             OneOf(FileType.CRTF, FileType.DS9_REG, 0).validate(value, None)
+
+
+def test_iterable_of_with_several_values_does_not_advise_a_single_value_in_a_list():
+    from carta.validation import IterableOf
+
+    with pytest.raises(ValueError) as e:
+        IterableOf(Number(), min_size=2, max_size=2).validate("1 2", None)
+    assert "is a string" in str(e.value)
+    assert "single value" not in str(e.value)
+
+    @validate(IterableOf(Number(), min_size=2, max_size=2))
+    def f(self, pair):
+        pass
+
+    with pytest.raises(CartaValidationFailed) as e:
+        f(None, "1 2")
+    assert "single value" not in str(e.value)

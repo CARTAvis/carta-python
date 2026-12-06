@@ -47,6 +47,38 @@ def test_configure(contours, call_action, method, args, kwargs, expected_args):
         call_action.assert_called_with("setContourConfiguration", *expected_args)
 
 
+def test_configure_sends_a_set_of_levels_as_a_sorted_list(contours, call_action):
+    contours.configure({3, 1, 2}, SM.GAUSSIAN_BLUR, 4)
+    call_action.assert_called_with("setContourConfiguration", [1, 2, 3], SM.GAUSSIAN_BLUR, 4)
+
+
+@pytest.mark.parametrize("levels", ["1 2 3", {1: 2}])
+def test_configure_refuses_levels_which_are_not_a_collection_of_numbers(contours, call_action, levels):
+    with pytest.raises(CartaValidationFailed):
+        contours.configure(levels, SM.GAUSSIAN_BLUR, 4)
+    call_action.assert_not_called()
+
+
+@pytest.mark.parametrize("factor", [1, 33])
+def test_configure_accepts_the_smoothing_factors_of_the_gui(contours, call_action, factor):
+    contours.configure([1], SM.GAUSSIAN_BLUR, factor)
+    call_action.assert_called_with("setContourConfiguration", [1], SM.GAUSSIAN_BLUR, factor)
+
+
+@pytest.mark.parametrize("factor", [0, 34, 2.5, -1])
+def test_configure_refuses_smoothing_factors_outside_the_range_of_the_gui(contours, call_action, factor):
+    with pytest.raises(CartaValidationFailed):
+        contours.configure([1], SM.GAUSSIAN_BLUR, factor)
+    call_action.assert_not_called()
+
+
+@pytest.mark.parametrize("thickness", [0, 0.4, 10.5, -1])
+def test_set_thickness_refuses_values_outside_the_range_of_the_gui(contours, call_action, thickness):
+    with pytest.raises(CartaValidationFailed):
+        contours.set_thickness(thickness)
+    call_action.assert_not_called()
+
+
 def test_set_dash_mode(mocker, contours, call_action):
     contours.set_dash_mode(CDM.DASHED)
     call_action.assert_called_with("setDashMode", CDM.DASHED)

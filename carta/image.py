@@ -749,8 +749,8 @@ class Image(View, BasePathMixin):
         NoneOr(String()),
         NoneOr(PhysicalQuantity(_scale_bar.DISTANCE)),
         NoneOr(Color()),
-        NoneOr(Number.POSITIVE),
-        NoneOr(Number.POSITIVE),
+        NoneOr(Number(0.5, 10)),
+        NoneOr(Number(0.5, 100)),
     )
     def add_scale_bar(
         self,

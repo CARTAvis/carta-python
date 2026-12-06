@@ -268,6 +268,16 @@ def test_set_font_size(overlay, component_call_action, comp_enum):
 
 
 @pytest.mark.parametrize("comp_enum", [O.TITLE, O.NUMBERS, O.LABELS])
+@pytest.mark.parametrize("font_size", [6, 97, 0, -1])
+def test_set_font_size_refuses_sizes_outside_the_range_of_the_gui(overlay, component_call_action, comp_enum, font_size):
+    comp = overlay.get(comp_enum)
+    comp_call_action = component_call_action(comp_enum)
+    with pytest.raises(CartaValidationFailed):
+        comp.set_font_size(font_size)
+    comp_call_action.assert_not_called()
+
+
+@pytest.mark.parametrize("comp_enum", [O.TITLE, O.NUMBERS, O.LABELS])
 def test_font_size(overlay, component_get_value, comp_enum):
     comp = overlay.get(comp_enum)
     comp_get_value = component_get_value(comp_enum, 20)

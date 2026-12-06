@@ -159,6 +159,23 @@ def test_regionset_get(mocker, image, regionset_get_value):
     mock_existing.assert_called_with(RT.RECTANGLE, image.regions, 1)
 
 
+@pytest.mark.parametrize("region_id", [-1, 1.5])
+def test_regionset_get_refuses_values_which_are_not_ids(image, regionset_get_value, region_id):
+    with pytest.raises(CartaValidationFailed):
+        image.regions.get(region_id)
+    regionset_get_value.assert_not_called()
+
+
+@pytest.mark.parametrize("region_ids", ["2", {2: 3}])
+def test_regionset_export_to_refuses_region_ids_which_are_not_a_collection(
+    image, session_method, session_call_action, region_ids
+):
+    session_method("resolve_file_path", ["/path/to/directory/"])
+    with pytest.raises(CartaValidationFailed):
+        image.regions.export_to("output_region_file", CT.WORLD, FT.CRTF, region_ids)
+    session_call_action.assert_not_called()
+
+
 @pytest.mark.parametrize("error", [CartaBadResponse("no region"), CartaActionFailed("no region")])
 def test_regionset_get_missing_region(image, regionset_get_value, error):
     regionset_get_value.side_effect = error
@@ -186,7 +203,9 @@ def test_regionset_import_from(mocker, image, session_method, session_call_actio
 
 @pytest.mark.parametrize("coordinate_type", [CT.PIXEL, CT.WORLD])
 @pytest.mark.parametrize("file_type", [FT.CRTF, FT.DS9_REG])
-@pytest.mark.parametrize("region_ids,expected_region_ids", [(None, [2, 3, 4]), ([2, 3], [2, 3]), ([4], [4])])
+@pytest.mark.parametrize(
+    "region_ids,expected_region_ids", [(None, [2, 3, 4]), ([2, 3], [2, 3]), ([4], [4]), ({4, 2}, [2, 4])]
+)
 def test_regionset_export_to_projects_region_ids(
     mocker,
     image,
@@ -635,14 +654,15 @@ def test_rectangle_to_polygon(
     property_(reg)("rotation", 90)
     property_(reg)("name", "something")
     property_(reg)("color", "green")
-    property_(reg)("line_width", 1)
-    property_(reg)("dash_length", 2)
+    # A region read from a file can have a style outside the ranges of set_line_style.
+    property_(reg)("line_width", 12)
+    property_(reg)("dash_length", 60)
     mock_delete = method(reg)("delete", None)
 
     polygon = region(region_type=RT.POLYGON)
     mock_add_polygon.return_value = polygon
     mock_set_color = mocker.patch.object(polygon, "set_color")
-    mock_set_line_style = mocker.patch.object(polygon, "set_line_style")
+    mock_call_action = mocker.patch.object(polygon, "call_action")
 
     getattr(reg, func)(*args, **kwargs)
 
@@ -650,7 +670,7 @@ def test_rectangle_to_polygon(
         expected_vertices, annotation=(region_type == RT.ANNRECTANGLE), name="something"
     )
     mock_set_color.assert_called_with("green")
-    mock_set_line_style.assert_called_with(1, 2)
+    mock_call_action.assert_has_calls([mocker.call("setLineWidth", 12), mocker.call("setDashLength", 60)])
 
     if expected_delete:
         mock_delete.assert_called()
@@ -721,20 +741,21 @@ def test_line_to_polyline(
     property_(reg)("wcs_length", "0.5deg")
     property_(reg)("name", "something")
     property_(reg)("color", "green")
-    property_(reg)("line_width", 1)
-    property_(reg)("dash_length", 2)
+    # A region read from a file can have a style outside the ranges of set_line_style.
+    property_(reg)("line_width", 12)
+    property_(reg)("dash_length", 60)
     mock_delete = method(reg)("delete", None)
 
     polyline = region(region_type=RT.POLYLINE)
     mock_add_polyline.return_value = polyline
     mock_set_color = mocker.patch.object(polyline, "set_color")
-    mock_set_line_style = mocker.patch.object(polyline, "set_line_style")
+    mock_call_action = mocker.patch.object(polyline, "call_action")
 
     getattr(reg, func)(*args, **kwargs)
 
     mock_add_polyline.assert_called_with(expected_vertices, annotation=(region_type == RT.ANNLINE), name="something")
     mock_set_color.assert_called_with("green")
-    mock_set_line_style.assert_called_with(1, 2)
+    mock_call_action.assert_has_calls([mocker.call("setLineWidth", 12), mocker.call("setDashLength", 60)])
 
     if expected_delete:
         mock_delete.assert_called()
@@ -782,21 +803,22 @@ def test_ellipse_to_polygon(
     property_(reg)("rotation", 45)
     property_(reg)("name", "something")
     property_(reg)("color", "green")
-    property_(reg)("line_width", 1)
-    property_(reg)("dash_length", 2)
+    # A region read from a file can have a style outside the ranges of set_line_style.
+    property_(reg)("line_width", 12)
+    property_(reg)("dash_length", 60)
     mock_delete = method(reg)("delete", None)
 
     polygon = region(region_type=RT.POLYGON)
     mock_add_polygon.return_value = polygon
     mock_set_color = mocker.patch.object(polygon, "set_color")
-    mock_set_line_style = mocker.patch.object(polygon, "set_line_style")
+    mock_call_action = mocker.patch.object(polygon, "call_action")
 
     getattr(reg, func)(*args, **kwargs)
 
     mock_add_polygon.assert_called_with(mocker.ANY, annotation=(region_type == RT.ANNELLIPSE), name="something")
     assert len(mock_add_polygon.call_args.args[0]) == expected_num_vertices
     mock_set_color.assert_called_with("green")
-    mock_set_line_style.assert_called_with(1, 2)
+    mock_call_action.assert_has_calls([mocker.call("setLineWidth", 12), mocker.call("setDashLength", 60)])
 
     if expected_delete:
         mock_delete.assert_called()
@@ -1029,6 +1051,61 @@ def test_scale(region, method, property_, region_type):
     reg.scale(2)
 
     mock_set_size.assert_called_with((40, 60))
+
+
+@pytest.mark.parametrize("factor", [0, -2])
+def test_scale_refuses_factors_which_are_not_positive(region, method, property_, factor):
+    reg = region(RT.RECTANGLE)
+    property_(reg)("size", (20, 30))
+    mock_set_size = method(reg)("set_size", None)
+    with pytest.raises(CartaValidationFailed):
+        reg.scale(factor)
+    mock_set_size.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "region_type,method_name,kwargs",
+    [
+        (RT.RECTANGLE, "set_line_style", {"line_width": 0.4}),
+        (RT.RECTANGLE, "set_line_style", {"line_width": 10.5}),
+        (RT.RECTANGLE, "set_line_style", {"dash_length": -1}),
+        (RT.RECTANGLE, "set_line_style", {"dash_length": 51}),
+        (RT.ANNTEXT, "set_font", {"font_size": 0.4}),
+        (RT.ANNTEXT, "set_font", {"font_size": 101}),
+        (RT.ANNVECTOR, "set_pointer_style", {"pointer_width": -1}),
+        (RT.ANNVECTOR, "set_pointer_style", {"pointer_length": 51}),
+        (RT.ANNPOINT, "set_point_style", {"point_width": 0.4}),
+        (RT.ANNPOINT, "set_point_style", {"point_width": 51}),
+    ],
+)
+def test_style_values_outside_the_range_of_the_gui_are_refused(region, call_action, region_type, method_name, kwargs):
+    reg = region(region_type)
+    mock_call = call_action(reg)
+    with pytest.raises(CartaValidationFailed):
+        getattr(reg, method_name)(**kwargs)
+    mock_call.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "region_type,method_name,kwargs,expected_call",
+    [
+        (RT.RECTANGLE, "set_line_style", {"line_width": 0.5}, ("setLineWidth", 0.5)),
+        (RT.RECTANGLE, "set_line_style", {"line_width": 10}, ("setLineWidth", 10)),
+        (RT.RECTANGLE, "set_line_style", {"dash_length": 0}, ("setDashLength", 0)),
+        (RT.RECTANGLE, "set_line_style", {"dash_length": 50}, ("setDashLength", 50)),
+        (RT.ANNTEXT, "set_font", {"font_size": 100}, ("setFontSize", 100)),
+        (RT.ANNVECTOR, "set_pointer_style", {"pointer_width": 0}, ("setPointerWidth", 0)),
+        (RT.ANNCOMPASS, "set_pointer_style", {"pointer_length": 50}, ("setPointerLength", 50)),
+        (RT.ANNPOINT, "set_point_style", {"point_width": 0.5}, ("setPointWidth", 0.5)),
+    ],
+)
+def test_style_values_at_the_ends_of_the_range_of_the_gui_are_accepted(
+    region, call_action, region_type, method_name, kwargs, expected_call
+):
+    reg = region(region_type)
+    mock_call = call_action(reg)
+    getattr(reg, method_name)(**kwargs)
+    mock_call.assert_called_with(*expected_call)
 
 
 def test_set_control_point(region, call_action):

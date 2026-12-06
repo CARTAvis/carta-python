@@ -45,7 +45,7 @@ class Contours(BasePathMixin):
         self._base_path = f"{image._base_path}.contourConfig"
 
     @requires_any_argument()
-    @validate(*all_optional(IterableOf(Number()), Constant(SmoothingMode), Number()))
+    @validate(*all_optional(IterableOf(Number(), unordered=True), Constant(SmoothingMode), Number(1, 33, step=1)))
     def configure(
         self,
         levels: Collection[float] | None = None,
@@ -66,6 +66,8 @@ class Contours(BasePathMixin):
         if levels is not None or smoothing_mode is not None or smoothing_factor is not None:
             if levels is None:
                 levels = self.macro("", "levels")
+            elif isinstance(levels, (set, frozenset)):
+                levels = sorted(levels)
             if smoothing_mode is None:
                 smoothing_mode = self.macro("", "smoothingMode")
             if smoothing_factor is None:
@@ -228,7 +230,7 @@ class Contours(BasePathMixin):
         """
         self.call_action("setDashMode", dash_mode)
 
-    @validate(Number())
+    @validate(Number(0.5, 10))
     def set_thickness(self, thickness: float) -> None:
         """Set the contour thickness.
 

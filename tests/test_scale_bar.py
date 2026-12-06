@@ -218,6 +218,9 @@ def test_add_scale_bar_refused(image, frontend, state, error):
         ({"font_size": float("inf")}, "inf is not a finite number"),
         ({"font_size": True}, "but a number was expected"),
         ({"distance": float("inf")}, "inf is not finite"),
+        ({"line_width": 10.5}, "greater than upper bound"),
+        ({"line_width": 0.4}, "smaller than lower bound"),
+        ({"font_size": 101}, "greater than upper bound"),
     ],
 )
 def test_add_scale_bar_refuses_style(image, frontend, kwargs, error):

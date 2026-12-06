@@ -61,7 +61,11 @@ public method:
   parameter which takes an enum is annotated with the enum class, even though
   its values are accepted too.
 * A parameter validated with ``IterableOf`` is a ``Collection``, because
-  iterators are refused, or a ``Sequence`` if the method indexes it.
+  iterators are refused, or a ``Sequence`` if the method indexes it. At run
+  time ``IterableOf`` accepts ordered collections, such as lists, tuples,
+  ranges and numpy arrays, and refuses strings, bytes, sets and
+  dictionaries. Give it ``unordered=True`` where the order of the values does
+  not matter, such as a list of IDs, to accept sets too.
 * A parameter which takes several kinds of values, such as a world
   coordinate, uses a type alias from ``carta/_typing.py``. Describe a new
   alias in the "Type aliases" section of ``docs/source/carta.rst``.

@@ -227,6 +227,31 @@ def test_set_length_range(vector_overlay, call_action):
     call_action.assert_called_with("setLengthRange", 2, 3)
 
 
+def test_set_length_range_accepts_equal_values(vector_overlay, call_action):
+    vector_overlay.set_length_range(0, 0)
+    call_action.assert_called_with("setLengthRange", 0, 0)
+
+
+@pytest.mark.parametrize("args", [(-1, 3), (2, -1), (5, 3)])
+def test_set_length_range_refuses_negative_or_reversed_values(vector_overlay, call_action, args):
+    with pytest.raises(CartaValidationFailed):
+        vector_overlay.set_length_range(*args)
+    call_action.assert_not_called()
+
+
+@pytest.mark.parametrize("thickness", [0.5, 10])
+def test_set_thickness_accepts_the_range_of_the_gui(vector_overlay, call_action, thickness):
+    vector_overlay.set_thickness(thickness)
+    call_action.assert_called_with("setThickness", thickness)
+
+
+@pytest.mark.parametrize("thickness", [0, 0.4, 10.5, -1])
+def test_set_thickness_refuses_values_outside_the_range_of_the_gui(vector_overlay, call_action, thickness):
+    with pytest.raises(CartaValidationFailed):
+        vector_overlay.set_thickness(thickness)
+    call_action.assert_not_called()
+
+
 def test_set_rotation_offset(vector_overlay, call_action):
     vector_overlay.set_rotation_offset(5)
     call_action.assert_called_with("setRotationOffset", 5)

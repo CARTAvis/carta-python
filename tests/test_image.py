@@ -485,7 +485,7 @@ def test_set_zoom_level(image, call_action, args, expected):
     call_action.assert_called_once_with("setZoom", *expected)
 
 
-@pytest.mark.parametrize("zoom,absolute", [("2", True), (2, "yes")])
+@pytest.mark.parametrize("zoom,absolute", [("2", True), (2, "yes"), (0, True), (-1, True), (-2, False)])
 def test_set_zoom_level_invalid(image, call_action, zoom, absolute):
     with pytest.raises(CartaValidationFailed, match="Invalid function parameter"):
         image.set_zoom_level(zoom, absolute)

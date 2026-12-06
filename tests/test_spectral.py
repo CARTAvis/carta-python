@@ -104,6 +104,12 @@ def test_coordinate_value_of_a_squared_wavelength(unit, factor):
     assert math.isclose(_coordinate_value(axis(ST.WAVE, unit), frequency=230e9), wavelength**2 / factor)
 
 
+@pytest.mark.parametrize("spectral_type,unit", [(ST.VRAD, None), (ST.FREQ, "furlong"), (ST.WAVE, "furlong^2")])
+def test_coordinate_value_refuses_unknown_units(spectral_type, unit):
+    with pytest.raises(CartaValidationFailed, match="spectral unit of this image"):
+        _coordinate_value(axis(spectral_type, unit), velocity=5)
+
+
 # NEAREST CHANNEL
 
 
