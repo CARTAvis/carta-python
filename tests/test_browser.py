@@ -500,6 +500,31 @@ def test_browser_close_twice_quits_the_driver_once(browser_module, mocker):
     quit.assert_called_once_with()
 
 
+def test_browser_close_can_be_retried_after_quit_fails(browser_module, mocker):
+    browser = make_browser(browser_module.Browser, close_error=RuntimeError("driver is busy"))
+    quit = mocker.spy(browser.driver, "quit")
+
+    with pytest.raises(RuntimeError):
+        browser.close()
+    browser.driver.close_error = None
+    browser.close()
+    browser.close()
+
+    assert quit.call_count == 2
+    assert browser.driver.closed is True
+
+
+def test_wait_for_session_id_uses_monotonic_clock(browser_module, mocker):
+    browser = make_browser(browser_module.Browser)
+    browser.driver.find_element = mocker.Mock(side_effect=browser_module.NoSuchElementException("missing"))
+    clock = mocker.patch("carta.browser.time")
+    clock.time.side_effect = AssertionError("time.time changes when the system clock is set")
+    clock.monotonic.side_effect = [0, 0, 5]
+
+    with pytest.raises(CartaBadSession):
+        browser._wait_for_session_id(1)
+
+
 def chrome_arguments(chrome_driver):
     return chrome_driver.call_args.kwargs["options"].arguments
 

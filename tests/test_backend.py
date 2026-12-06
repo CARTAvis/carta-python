@@ -7,6 +7,7 @@ import time
 import pytest
 
 from carta.backend import Backend
+from carta.util import CartaValidationFailed
 from carta import backend as backend_module
 
 
@@ -72,7 +73,7 @@ def test_start_resolves_macos_executable(command, launch_home, popen, monkeypatc
         (str(executable), "--enable_scripting", "--verbosity", "5"),
         stdout=subprocess.PIPE,
         cwd=launch_home,
-        preexec_fn=os.setpgrp,
+        process_group=0,
     )
 
 
@@ -114,7 +115,7 @@ def test_start_finds_macos_app(launch_home, popen):
         (str(system_app), "--enable_scripting"),
         stdout=subprocess.PIPE,
         cwd=launch_home,
-        preexec_fn=os.setpgrp,
+        process_group=0,
     )
 
 
@@ -234,7 +235,7 @@ def test_start_preserves_other_launch_commands(
     assert backend.start() is False
 
     resolve.assert_not_called()
-    popen.assert_called_once_with(expected, stdout=subprocess.PIPE, cwd=launch_home, preexec_fn=os.setpgrp)
+    popen.assert_called_once_with(expected, stdout=subprocess.PIPE, cwd=launch_home, process_group=0)
 
 
 @pytest.mark.parametrize("platform,remote_host", [("linux", None), ("darwin", "server")])
@@ -293,6 +294,11 @@ if mode == "crlf":
 if mode == "session":
     time.sleep(0.2)
     out.write(b"Session 7 [1.2.3.4] Connected.\\n")
+    out.flush()
+if mode == "ignore_sigint":
+    import signal
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    out.write(b"[info] CARTA is accessible at http://localhost:3002/?token=abc\\n")
     out.flush()
 try:
     time.sleep(60)
@@ -433,3 +439,109 @@ def test_params_from_a_generator_are_all_used():
     backend = Backend(p for p in ["--debug_no_auth", "--port", 3010])
     assert backend.cmd[-3:] == ("--debug_no_auth", "--port", "3010")
     assert backend.debug_no_auth
+
+
+def test_stop_escalates_when_backend_ignores_sigint(fake_backend):
+    backend = fake_backend("ignore_sigint")
+    assert backend.start() is True
+
+    started = time.monotonic()
+    backend.stop(timeout=0.2)
+
+    assert time.monotonic() - started < 5
+    assert backend.proc.returncode == -signal.SIGTERM
+    assert not backend._reader.is_alive()
+
+
+def running_backend(mocker, wait_results):
+    """Return a backend with a fake running process whose wait() gives the results in turn."""
+    backend = Backend(())
+    backend.proc = mocker.Mock(pid=1234)
+    backend.proc.poll.return_value = None
+    backend.proc.wait.side_effect = wait_results
+    return backend
+
+
+def timeout_expired():
+    return subprocess.TimeoutExpired("carta", 1)
+
+
+@pytest.mark.parametrize(
+    "wait_results,signals",
+    [
+        ([0], [signal.SIGINT]),
+        ([timeout_expired(), -15], [signal.SIGINT, signal.SIGTERM]),
+        ([timeout_expired(), timeout_expired(), -9], [signal.SIGINT, signal.SIGTERM, signal.SIGKILL]),
+    ],
+)
+def test_stop_sends_signals_in_order(mocker, wait_results, signals):
+    killpg = mocker.patch("carta.backend.os.killpg")
+    backend = running_backend(mocker, wait_results)
+    proc = backend.proc
+
+    backend.stop(timeout=3)
+
+    assert killpg.call_args_list == [mocker.call(1234, sig) for sig in signals]
+    expected_waits = [3, backend_module._STOP_SIGNAL_WAIT, backend_module._STOP_SIGNAL_WAIT][: len(signals)]
+    assert proc.wait.call_args_list == [mocker.call(timeout=t) for t in expected_waits]
+    assert backend.proc is proc
+
+
+def test_stop_uses_finite_default_timeout(mocker):
+    mocker.patch("carta.backend.os.killpg")
+    backend = running_backend(mocker, [0])
+
+    backend.stop()
+
+    backend.proc.wait.assert_called_once_with(timeout=10)
+
+
+def test_stop_warns_when_backend_survives_sigkill(mocker, caplog):
+    killpg = mocker.patch("carta.backend.os.killpg")
+    backend = running_backend(mocker, [timeout_expired()] * 3)
+
+    with caplog.at_level("WARNING", logger="carta_scripting"):
+        backend.stop(timeout=0)
+
+    assert killpg.call_count == 3
+    assert "Could not stop CARTA backend process 1234" in caplog.text
+
+
+def test_stop_returns_at_once_when_backend_has_exited(mocker):
+    killpg = mocker.patch("carta.backend.os.killpg")
+    backend = running_backend(mocker, [])
+    backend.proc.poll.return_value = 0
+
+    backend.stop()
+
+    killpg.assert_not_called()
+    backend.proc.wait.assert_not_called()
+
+
+def test_stop_without_process_does_nothing(mocker):
+    killpg = mocker.patch("carta.backend.os.killpg")
+
+    Backend(()).stop()
+
+    killpg.assert_not_called()
+
+
+def test_stop_stops_when_process_group_is_gone(mocker):
+    killpg = mocker.patch("carta.backend.os.killpg", side_effect=ProcessLookupError)
+    backend = running_backend(mocker, [])
+
+    backend.stop()
+
+    killpg.assert_called_once_with(1234, signal.SIGINT)
+    backend.proc.wait.assert_not_called()
+
+
+@pytest.mark.parametrize("timeout", [-1, float("inf"), "10"])
+def test_stop_refuses_invalid_timeout(mocker, timeout):
+    killpg = mocker.patch("carta.backend.os.killpg")
+    backend = running_backend(mocker, [0])
+
+    with pytest.raises(CartaValidationFailed):
+        backend.stop(timeout=timeout)
+
+    killpg.assert_not_called()
