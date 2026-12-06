@@ -5,6 +5,8 @@ import pytest
 from carta.session import Session
 from carta.image import Image
 
+from tests.helpers import Later
+
 
 @pytest.fixture(autouse=True)
 def isolated_logins(tmp_path_factory, monkeypatch):
@@ -15,6 +17,14 @@ def isolated_logins(tmp_path_factory, monkeypatch):
     monkeypatch.setattr("carta.auth._keyring_module", lambda: None)
     monkeypatch.setattr("carta.auth._refresh_urls", {})
     return config_dir
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_pyfunc_call(pyfuncitem):
+    """Make the parameters which need optional packages just before the test runs."""
+    for name, value in list(pyfuncitem.funcargs.items()):
+        if isinstance(value, Later):
+            pyfuncitem.funcargs[name] = value.value()
 
 
 @pytest.fixture

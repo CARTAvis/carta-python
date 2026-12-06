@@ -1,6 +1,5 @@
 import math
 
-import astropy.units as u
 import pytest
 
 from carta.constants import RegionType, SpatialAxis, TextPosition
@@ -8,6 +7,7 @@ from carta.image import Image
 from carta.scale_bar import ScaleBar, ScaleBarLength, _length_arcsec
 from carta.session import Session
 from carta.util import CartaBadID, CartaValidationFailed
+from tests.helpers import with_units
 
 LINE, TEXT = RegionType.ANNLINE, RegionType.ANNTEXT
 
@@ -54,18 +54,18 @@ def frontend(image, mocker):
         ("1arcsec", None, 1, '1"'),
         ("1ARCSEC", None, 1, '1"'),
         ("0.5 arcmin", None, 30, "0.5'"),
-        (2 * u.arcsec, None, 2, '2"'),
+        (with_units(lambda u: 2 * u.arcsec), None, 2, '2"'),
         ("100 au", "100 pc", 1, "100 au"),
         ("100au", "0.1 kpc", 1, "100 au"),
         ("0.01 pc", 2062.6480624709636, 1, "0.01 pc"),
-        (50 * u.au, 100 * u.pc, 0.5, "50 AU"),
+        (with_units(lambda u: 50 * u.au), with_units(lambda u: 100 * u.pc), 0.5, "50 AU"),
         # The label keeps the unit of the length.
         ("50 mas", None, 0.05, "50 mas"),
         ("100uas", None, 1e-4, "100 µas"),
         ("2deg", None, 7200, "2°"),
-        (1 * u.arcmin, None, 60, "1'"),
-        (50 * u.mas, None, 0.05, "50 mas"),
-        (0.5 * u.deg, None, 1800, "0.5°"),
+        (with_units(lambda u: 1 * u.arcmin), None, 60, "1'"),
+        (with_units(lambda u: 50 * u.mas), None, 0.05, "50 mas"),
+        (with_units(lambda u: 0.5 * u.deg), None, 1800, "0.5°"),
     ],
 )
 def test_length(length, distance, arcsec, label):
@@ -83,8 +83,8 @@ def test_length(length, distance, arcsec, label):
         ("0arcsec", None, "must be a positive"),
         ("1e400 au", "100 pc", "'1e400 au' is not finite"),
         ("100 au", "1e400 pc", "'1e400 pc' is not finite"),
-        ([1, 2] * u.arcsec, None, "is not an angle"),
-        ([100, 200] * u.au, "100 pc", "is not an angle"),
+        (with_units(lambda u: [1, 2] * u.arcsec), None, "is not an angle"),
+        (with_units(lambda u: [100, 200] * u.au), "100 pc", "is not an angle"),
     ],
 )
 def test_length_invalid(length, distance, error):
@@ -97,7 +97,7 @@ def test_add_scale_bar_options_are_keyword_only(image, frontend):
         image.add_scale_bar('1"', "top-left")
 
 
-@pytest.mark.parametrize("length", [10, "10", "10 m", None, "1 ARCSECS", [1, 2] * u.arcsec])
+@pytest.mark.parametrize("length", [10, "10", "10 m", None, "1 ARCSECS", with_units(lambda u: [1, 2] * u.arcsec)])
 def test_add_scale_bar_refuses_length_without_unit(image, frontend, length):
     with pytest.raises(CartaValidationFailed):
         image.add_scale_bar(length)
@@ -384,7 +384,15 @@ def test_scale_bar_geometry_request(image, mocker):
     assert set(kwargs["return_path"]) == set(geometry())
 
 
-@pytest.mark.parametrize("length", [math.nan * u.arcsec, math.inf * u.deg, math.nan * u.au, -math.inf * u.pc])
+@pytest.mark.parametrize(
+    "length",
+    [
+        with_units(lambda u: math.nan * u.arcsec),
+        with_units(lambda u: math.inf * u.deg),
+        with_units(lambda u: math.nan * u.au),
+        with_units(lambda u: -math.inf * u.pc),
+    ],
+)
 def test_scale_bar_length_refuses_quantities_which_are_not_finite(length):
     with pytest.raises(ValueError, match="is not finite"):
         ScaleBarLength().validate(length, None)

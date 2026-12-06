@@ -267,6 +267,45 @@ def test_keyring_module_not_installed(monkeypatch):
     assert REAL_KEYRING_MODULE() is None
 
 
+def test_keyring_module_with_the_real_keyring(isolated_logins, monkeypatch):
+    """The other tests replace the keyring package; this one uses it, with a backend which keeps the logins in memory."""
+    keyring = pytest.importorskip("keyring")
+    from keyring.backend import KeyringBackend
+    from keyring.backends import fail
+
+    class MemoryKeyring(KeyringBackend):
+        priority = 1
+
+        def __init__(self):
+            super().__init__()
+            self.passwords = {}
+
+        def get_password(self, service, username):
+            return self.passwords.get((service, username))
+
+        def set_password(self, service, username, password):
+            self.passwords[(service, username)] = password
+
+        def delete_password(self, service, username):
+            del self.passwords[(service, username)]
+
+    previous = keyring.get_keyring()
+    try:
+        keyring.set_keyring(fail.Keyring())
+        assert REAL_KEYRING_MODULE() is None
+
+        memory = MemoryKeyring()
+        keyring.set_keyring(memory)
+        assert REAL_KEYRING_MODULE() is keyring
+        monkeypatch.setattr("carta.auth._keyring_module", REAL_KEYRING_MODULE)
+        assert auth._save_login(URL, "login-cookie") == "keyring"
+        assert memory.passwords == {("carta-python", URL): "login-cookie"}
+        assert "login-cookie" not in (isolated_logins / "logins.json").read_text()
+        assert auth._find_login(URL)[0].string == "login-cookie"
+    finally:
+        keyring.set_keyring(previous)
+
+
 # Environment variable
 
 
@@ -733,6 +772,7 @@ def chrome(mocker):
 
 
 def test_find_chrome_does_not_start_selenium_manager_when_chrome_is_installed(mocker):
+    pytest.importorskip("selenium")
     manager = mocker.patch("selenium.webdriver.common.selenium_manager.SeleniumManager.binary_paths")
     mocker.patch(
         "carta.auth.shutil.which",
@@ -745,6 +785,7 @@ def test_find_chrome_does_not_start_selenium_manager_when_chrome_is_installed(mo
 
 
 def test_find_chrome_falls_back_to_selenium_manager(mocker):
+    pytest.importorskip("selenium")
     mocker.patch(
         "selenium.webdriver.common.selenium_manager.SeleniumManager.binary_paths",
         return_value={"browser_path": "/cache/chrome"},
@@ -756,6 +797,7 @@ def test_find_chrome_falls_back_to_selenium_manager(mocker):
 
 
 def test_find_chrome_looks_in_the_windows_folders(monkeypatch, mocker, tmp_path):
+    pytest.importorskip("selenium")
     mocker.patch(
         "selenium.webdriver.common.selenium_manager.SeleniumManager.binary_paths", side_effect=OSError("blocked")
     )
@@ -1091,9 +1133,19 @@ class FakeConnection:
 
 
 @pytest.fixture
-def port_devtools(mocker, tmp_path):
-    """A DevTools connection over a local port, as on Windows."""
+def port_devtools_without_connection(tmp_path):
+    """A DevTools connection over a local port, as on Windows, which does not connect."""
     fake = types.SimpleNamespace(connection=None, address=None)
+    fake.devtools = auth._DevTools(FakeProcess(), profile_dir=str(tmp_path))
+    fake.port_file = tmp_path / "DevToolsActivePort"
+    return fake
+
+
+@pytest.fixture
+def port_devtools(port_devtools_without_connection, mocker):
+    """A DevTools connection over a local port, as on Windows. It needs websocket-client."""
+    pytest.importorskip("websocket")
+    fake = port_devtools_without_connection
 
     def connect(address, **kwargs):
         fake.address = address
@@ -1101,8 +1153,6 @@ def port_devtools(mocker, tmp_path):
         return fake.connection
 
     mocker.patch("websocket.create_connection", side_effect=connect)
-    fake.devtools = auth._DevTools(FakeProcess(), profile_dir=str(tmp_path))
-    fake.port_file = tmp_path / "DevToolsActivePort"
     return fake
 
 
@@ -1142,7 +1192,8 @@ def test_devtools_over_a_port_connects_again_after_an_error(port_devtools):
     assert port_devtools.devtools.find_cookie("carta.example.org", "/api/auth/refresh") == LOGIN_COOKIE
 
 
-def test_devtools_over_a_port_without_websocket_client(port_devtools, mocker):
+def test_devtools_over_a_port_without_websocket_client(port_devtools_without_connection, mocker):
+    port_devtools = port_devtools_without_connection
     mocker.patch.dict("sys.modules", {"websocket": None})
     port_devtools.port_file.write_text("45678\n/devtools/browser/abc\n")
     with pytest.raises(CartaBadSession, match="websocket-client"):
@@ -1870,7 +1921,7 @@ def test_cli_ctrl_d_at_a_prompt_cancels(mocker, capsys):
 
 
 def test_validate_timeout_accepts_numpy_numbers():
-    import numpy as np
+    np = pytest.importorskip("numpy")
 
     auth._validate_timeout(np.float32(5))
     auth._validate_timeout(np.int64(5))

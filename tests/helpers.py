@@ -3,6 +3,8 @@
 import importlib.util
 import pathlib
 
+import pytest
+
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent.parent / "scripts"
 
@@ -13,3 +15,37 @@ def load_script(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+class Later:
+    """A test parameter which needs optional packages, so it is made only when its test runs.
+
+    ``make`` gets the imported modules as arguments. Without one of them, the test with this parameter is skipped and
+    the other parameters still run. ``conftest.py`` makes the value.
+    """
+
+    def __init__(self, make, *modules):
+        self.make = make
+        self.modules = modules
+
+    def value(self):
+        """Import the modules and make the value, or skip the test if a module is missing."""
+        return self.make(*(pytest.importorskip(module) for module in self.modules))
+
+
+def with_numpy(make):
+    """A parameter made with numpy, for example ``with_numpy(lambda np: np.int64(3))``."""
+    return Later(make, "numpy")
+
+
+def with_units(make):
+    """A parameter made with ``astropy.units``, for example ``with_units(lambda u: 2 * u.arcsec)``."""
+    return Later(make, "astropy.units")
+
+
+def with_astropy(make):
+    """A parameter made with ``astropy.units`` and ``astropy.coordinates``.
+
+    For example ``with_astropy(lambda u, coords: coords.SkyCoord(1 * u.deg, 2 * u.deg))``.
+    """
+    return Later(make, "astropy.units", "astropy.coordinates")
