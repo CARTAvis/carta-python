@@ -3,7 +3,6 @@ import datetime
 import json
 import warnings
 
-import numpy as np
 import pytest
 
 from carta.jobs import ScriptingJob
@@ -115,6 +114,7 @@ def test_export_workspace(session, call_action, tmp_path):
 
 
 def test_export_workspace_sends_a_boolean(session, call_action):
+    np = pytest.importorskip("numpy")
     call_action.return_value = {"workspace": {}, "issues": []}
     session.export_workspace(thumbnail=np.True_)
     assert type(call_action.call_args.args[1]["thumbnail"]) is bool
@@ -250,6 +250,7 @@ def test_screenshot_options(session, call_action):
 
 
 def test_screenshot_sends_booleans(session, call_action):
+    np = pytest.importorskip("numpy")
     call_action.return_value = shot()
     session.screenshot(whole_window=np.True_, keep_overlays=np.True_)
     options = call_action.call_args.args[1]

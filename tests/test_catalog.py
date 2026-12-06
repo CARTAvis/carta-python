@@ -1,10 +1,10 @@
-import numpy as np
 import pytest
 
 from carta.constants import Colormap
 from carta.catalog import Catalog, CatalogColumn, ImageCatalogs, VizierTable
 from carta.jobs import ScriptingJob
 from carta.util import CartaBadResponse, CartaValidationFailed
+from tests.helpers import with_numpy
 
 
 @pytest.fixture
@@ -129,7 +129,7 @@ def test_plot_invalid(catalog, session_call_action, kwargs):
         ({"color": "red", "shape": "box", "thickness": 2}, {"color": "red", "shape": 1, "thickness": 2}),
         ({"size": 5, "size_unit": "image px"}, {"size": 5, "displayMode": "Custom", "canvasSizeUnit": "image px"}),
         ({"size": 1, "size_unit": "arcsec"}, {"size": 1, "displayMode": "Custom", "canvasSizeUnit": "arcsec"}),
-        ({"size": np.float32(2), "thickness": np.int64(3)}, {"size": 2, "thickness": 3}),
+        (with_numpy(lambda np: {"size": np.float32(2), "thickness": np.int64(3)}), {"size": 2, "thickness": 3}),
         (
             {"size_column": "Diam", "size_column_unit": "arcmin"},
             {"displayMode": "Angular size", "worldSizeUnit": "arcmin", "sizeAxis": {"mapColumn": "Diam"}},
@@ -250,6 +250,7 @@ def test_query_vizier_at_a_center(image, session_call_action):
 
 
 def test_query_vizier_with_one_table_and_numpy_numbers(image, session_call_action):
+    np = pytest.importorskip("numpy")
     session_call_action.return_value = {"id": 7, "status": "running"}
     image.catalogs.query(
         "vizier",
@@ -264,7 +265,10 @@ def test_query_vizier_with_one_table_and_numpy_numbers(image, session_call_actio
     assert settings["tables"] == ["II/246/out"] and settings["maxObjects"] == 5 and type(settings["maxObjects"]) is int
 
 
-@pytest.mark.parametrize("radius", [np.float32(2), np.int64(2), np.float64(2)])
+@pytest.mark.parametrize(
+    "radius",
+    [with_numpy(lambda np: np.float32(2)), with_numpy(lambda np: np.int64(2)), with_numpy(lambda np: np.float64(2))],
+)
 def test_query_with_a_numpy_radius(image, session, session_call_action, radius):
     session_call_action.return_value = {"id": 7, "status": "running"}
     image.catalogs.query("simbad", object_name="M17", radius=radius, wait=False)
@@ -276,7 +280,7 @@ def test_query_with_a_numpy_radius(image, session, session_call_action, radius):
 
 
 def test_query_at_a_skycoord(image, session_call_action):
-    from astropy.coordinates import SkyCoord
+    SkyCoord = pytest.importorskip("astropy.coordinates").SkyCoord
 
     session_call_action.return_value = {"id": 7, "status": "running"}
     image.catalogs.query("simbad", center=SkyCoord(0, 0, unit="deg", frame="galactic"), radius="1arcmin", wait=False)
@@ -286,7 +290,7 @@ def test_query_at_a_skycoord(image, session_call_action):
 
 @pytest.mark.parametrize("ra, dec", [(float("nan"), 0), (0, float("nan")), (float("inf"), 0)])
 def test_query_at_a_skycoord_which_is_not_finite(image, session_call_action, ra, dec):
-    from astropy.coordinates import SkyCoord
+    SkyCoord = pytest.importorskip("astropy.coordinates").SkyCoord
 
     with pytest.raises(CartaValidationFailed, match="an astropy SkyCoord with finite coordinates"):
         image.catalogs.query("simbad", center=SkyCoord(ra, dec, unit="deg"), radius="1arcmin")
@@ -310,7 +314,7 @@ def test_query_at_a_skycoord_which_is_not_finite(image, session_call_action, ra,
         ("simbad", {"radius": float("nan"), "object_name": "M17"}, "is not finite"),
         ("simbad", {"radius": float("inf"), "object_name": "M17"}, "is not finite"),
         ("simbad", {"radius": 10**400, "object_name": "M17"}, "finite"),
-        ("simbad", {"radius": np.float32("nan"), "object_name": "M17"}, "is not finite"),
+        ("simbad", with_numpy(lambda np: {"radius": np.float32("nan"), "object_name": "M17"}), "is not finite"),
         ("simbad", {"radius": 1, "center": (10**400, 2)}, "pair of finite numbers"),
         ("simbad", {"radius": 1, "object_name": "  "}, "blank"),
         ("simbad", {"radius": 1, "object_name": ""}, "blank"),
@@ -357,7 +361,7 @@ def test_search_vizier_tables(session, session_call_action, no_sleep):
         {"center": (1, -91), "radius": 1},
         {"center": (1, 2), "radius": float("nan")},
         {"center": (1, 2), "radius": 10**400},
-        {"center": (1, 2), "radius": np.bool_(True)},
+        with_numpy(lambda np: {"center": (1, 2), "radius": np.bool_(True)}),
     ],
 )
 def test_search_vizier_tables_invalid(session, session_call_action, kwargs):

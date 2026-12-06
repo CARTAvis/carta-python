@@ -1,4 +1,3 @@
-import numpy as np
 import pytest
 
 from carta.constants import (
@@ -175,6 +174,7 @@ def test_generate_needs_region_of_same_session(moments, session_call_action, reg
 
 
 def test_generate_sends_keep_as_boolean(moments, session_call_action):
+    np = pytest.importorskip("numpy")
     moments.generate([M.MAX], keep=np.False_, wait=False)
     assert session_call_action.call_args.args[2]["keep"] is False
 
@@ -692,6 +692,7 @@ def test_job_settings_that_cannot_be_read(session, session_call_action, make_job
 
 
 def test_pv_generate_sends_booleans(pv, session_call_action, region):
+    np = pytest.importorskip("numpy")
     pv.generate(region(RT.LINE), reverse=np.True_, keep=np.False_, wait=False)
     settings = session_call_action.call_args.args[2]
     assert settings["reverse"] is True

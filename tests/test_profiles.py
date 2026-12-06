@@ -2,12 +2,12 @@ import json
 import math
 from fractions import Fraction
 
-import numpy as np
 import pytest
 
 from carta.profiles import FittedLine, Line, ProfileFit
 from carta.results import SpectralProfile
 from carta.util import CartaBadResponse, CartaValidationFailed
+from tests.helpers import with_numpy
 
 
 @pytest.fixture
@@ -84,13 +84,21 @@ FIT = {
 )
 def test_smooth_profile(session, session_call_action, method, kwargs, settings):
     session_call_action.return_value = {"x": [1, 2], "y": [0.5, None], "settings": settings}
-    x, y = session.smooth_profile(np.arange(3), [0.1, float("nan"), 0.3], method, **kwargs)
+    x, y = session.smooth_profile([0, 1, 2], [0.1, float("nan"), 0.3], method, **kwargs)
     assert session_call_action.call_args.args == (
         "scripting.smoothProfile",
         {"x": [0, 1, 2], "y": [0.1, None, 0.3]},
         settings,
     )
-    assert list(x) == [1, 2] and y[0] == 0.5 and math.isnan(y[1])
+    assert list(x) == [1, 2] and y[0] == 0.5
+
+
+def test_smooth_profile_with_numpy_arrays(session, session_call_action):
+    np = pytest.importorskip("numpy")
+    session_call_action.return_value = {"x": [1, 2], "y": [0.5, None], "settings": {"method": "boxcar"}}
+    x, y = session.smooth_profile(np.arange(3), np.array([0.1, np.nan, 0.3]), "boxcar")
+    assert session_call_action.call_args.args[1] == {"x": [0, 1, 2], "y": [0.1, None, 0.3]}
+    assert isinstance(y, np.ndarray) and list(x) == [1, 2] and y[0] == 0.5 and math.isnan(y[1])
 
 
 @pytest.mark.parametrize(
@@ -112,7 +120,7 @@ def test_smooth_profile(session, session_call_action, method, kwargs, settings):
         ([1, 2], [1, 2], "gaussian", {"sigma": 10**400}, "finite"),
         ([1, 10**400], [1, 2], "boxcar", {}, "Every x value"),
         ([1, 2], [1, 10**400], "boxcar", {}, "Every y value"),
-        (np.zeros((2, 2)), [1, 2], "boxcar", {}, "one-dimensional"),
+        (with_numpy(lambda np: np.zeros((2, 2))), [1, 2], "boxcar", {}, "one-dimensional"),
     ],
 )
 def test_smooth_profile_invalid(session, session_call_action, x, y, method, kwargs, message):
@@ -122,6 +130,7 @@ def test_smooth_profile_invalid(session, session_call_action, x, y, method, kwar
 
 
 def test_smooth_profile_with_numpy_scalars(session, session_call_action):
+    np = pytest.importorskip("numpy")
     session_call_action.return_value = {"x": [1, 2], "y": [0.5, 0.6]}
     session.smooth_profile([1, 2], [1, 2], "savitzky_golay", width=np.int64(7), order=np.int32(2))
     session.smooth_profile([1, 2], [1, 2], "gaussian", sigma=np.float32(2.5))
@@ -148,7 +157,13 @@ def test_smooth_a_spectral_profile(session, session_call_action):
     binned = profile.smooth("binning", width=2)
     assert binned.channels is None and len(binned) == 2
     assert binned.to_dict()["channels"] is None
-    assert "channel" not in binned.to_astropy().colnames
+
+
+def test_binned_profile_to_astropy_has_no_channel_column(session, session_call_action):
+    pytest.importorskip("astropy")
+    profile = SpectralProfile._from_frontend(dict(PROFILE, x=[1.0, 2.0, 3.0, 4.0]), session)
+    session_call_action.return_value = {"x": [1.5, 3.5], "y": [0.3, None]}
+    assert "channel" not in profile.smooth("binning", width=2).to_astropy().colnames
 
 
 def test_profile_without_a_session():
@@ -175,12 +190,19 @@ def test_fit_profile_with_automatic_detection(session, session_call_action):
     assert (fit.y_intercept, fit.y_intercept_error, fit.slope, fit.slope_error) == (None, None, None, None)
     assert fit.units["integral"] == "Jy/beam * km/s" and fit.units["y_intercept"] == "Jy/beam"
     assert fit.initial_components == [Line(2.1, 0.6, 1, fixed=("amplitude",))]
-    assert list(fit.x) == [1.0, 2.0, 4.0] and math.isnan(fit.model[2])
+    assert list(fit.x) == [1.0, 2.0, 4.0]
     plain = fit.to_dict()
     assert plain["residual"] == [-0.1, -0.2, None]
     assert plain["initial_components"][0]["fixed"] == ["amplitude"]
     assert plain["components"][0]["fwhm_error"] == 0
     assert plain["y_intercept"] is None and plain["slope_error"] is None
+
+
+def test_fit_profile_values_are_numpy_arrays(session, session_call_action):
+    np = pytest.importorskip("numpy")
+    session_call_action.return_value = FIT
+    fit = session.fit_profile([1, 2, 4], [0.1, 0.5, None])
+    assert isinstance(fit.model, np.ndarray) and math.isnan(fit.model[2]) and math.isnan(fit.residual[2])
 
 
 def test_fit_profile_with_lines_and_a_continuum(session, session_call_action):
@@ -229,6 +251,7 @@ def test_fit_profile_detecting_the_continuum(session, session_call_action):
 
 
 def test_fit_profile_with_numpy_scalars(session, session_call_action):
+    np = pytest.importorskip("numpy")
     session_call_action.return_value = FIT
     session.fit_profile(
         [1, 2, 3],
