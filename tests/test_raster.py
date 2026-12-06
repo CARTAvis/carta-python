@@ -176,7 +176,7 @@ def test_hide(raster, method):
 def test_pixel_grid_visible(session_raster, session_get_value):
     session_get_value.side_effect = [True]
     visible = session_raster.pixel_grid_visible
-    session_get_value.assert_called_with("preferenceStore.pixelGridVisible", return_path=None)
+    session_get_value.assert_called_with("preferenceStore.isPixelGridVisible")
     assert visible
 
 

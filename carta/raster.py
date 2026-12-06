@@ -313,7 +313,7 @@ class SessionRaster:
         boolean
             The visibility.
         """
-        return self.session._preferences.get("pixelGridVisible")
+        return self.session.get_value("preferenceStore.isPixelGridVisible")
 
     @property
     def pixel_grid_color(self) -> PaletteColor | str:
