@@ -256,6 +256,27 @@ def test_angular_size_from_string_one_invalid(clazz, size):
     assert "not in a recognized" in str(e.value)
 
 
+@pytest.mark.parametrize(
+    "size,norm", [("10ARCSEC", '10"'), ("2Deg", "2deg"), ("3 ArcMin", "3'"), ("5MAS", '0.005"'), ("7UAS", '0.000007"')]
+)
+def test_angular_size_from_string_in_any_case(size, norm):
+    assert AngularSize.valid(size)
+    assert str(AngularSize.from_string(size)) == norm
+
+
+@pytest.mark.parametrize("size", ["5\u00b5as", "5\u03bcas"])
+def test_angular_size_from_string_with_either_micro_sign(size):
+    assert AngularSize.valid(size)
+    assert str(AngularSize.from_string(size)) == '0.000005"'
+
+
+@pytest.mark.parametrize("size", ["5\u039cAS", "1arc\u017fec", "1arcm\u0130n", "1arcm\u0131n", "9" * 400 + "arcsec"])
+def test_angular_size_refuses_unicode_case_folding_and_infinity(size):
+    assert not AngularSize.valid(size)
+    with pytest.raises(ValueError, match="not in a recognized"):
+        AngularSize.from_string(size)
+
+
 @pytest.mark.parametrize("size", ["123cm", "abc", "123px"])
 def test_angular_size_from_string_all_invalid(size):
     with pytest.raises(ValueError) as e:

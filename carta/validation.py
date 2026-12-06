@@ -1109,6 +1109,9 @@ class SkyCoordParameter(Parameter):
         """
         if not is_skycoord(value):
             raise TypeError(f"{value} is not a SkyCoord.")
+        spherical = value.spherical
+        if not all(_is_finite(float(c.to_value("deg"))) for c in (spherical.lon, spherical.lat)):
+            raise ValueError(f"{value} has a coordinate which is not finite.")
 
     @property
     def description(self):

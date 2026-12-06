@@ -55,6 +55,9 @@ def test_size_valid(val):
         "123pixel",
         "123pixels",
         2 * u.Jy,
+        np.nan * u.arcsec,
+        np.inf * u.arcsec,
+        [1, 2] * u.arcsec,
     ],
 )
 def test_size_invalid(val):
