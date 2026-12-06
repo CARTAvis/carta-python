@@ -24,3 +24,42 @@ jobs:
         run: uv sync --locked --no-group dev --group test --extra browser --extra astropy
       - name: Test with pytest
         run: uv run --no-sync pytest -v tests/
+
+  # Each of these jobs runs on one Python version.
+  platforms:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    # Windows is not supported yet, so its job may fail.
+    continue-on-error: ${{ matrix.allowed-to-fail }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux without extras
+            os: ubuntu-latest
+            extras: ""
+            allowed-to-fail: false
+          - name: Linux with all extras
+            os: ubuntu-latest
+            extras: --all-extras
+            allowed-to-fail: false
+          - name: macOS
+            os: macos-latest
+            extras: --extra browser --extra astropy
+            allowed-to-fail: false
+          - name: Windows
+            os: windows-latest
+            extras: --extra browser --extra astropy
+            allowed-to-fail: true
+
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install uv and set Python version
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - name: Sync test environment
+        run: uv sync --locked --no-group dev --group test ${{ matrix.extras }}
+      - name: Test with pytest
+        run: uv run --no-sync pytest -v tests/

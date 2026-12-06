@@ -1,8 +1,4 @@
-import astropy.units as u
-import numpy as np
 import pytest
-from astropy.coordinates import FK5, Angle, SkyCoord
-from astropy.time import Time
 
 from carta.image import Image, RestoringBeam
 from carta.view import View
@@ -20,6 +16,7 @@ from carta.constants import (
     SpectralType as ST,
     SpectralUnit as SU,
 )
+from tests.helpers import with_astropy, with_units
 
 
 # FIXTURES
@@ -319,6 +316,7 @@ def test_set_center_valid_pixels(image, property_, call_action, x, y):
 
 
 def test_set_center_with_numpy_pixels(image, property_, call_action):
+    np = pytest.importorskip("numpy")
     image.set_center(np.int64(3), np.float32(4.5))
     call_action.assert_called_with("setCenter", np.int64(3), np.float32(4.5))
 
@@ -361,7 +359,15 @@ def world_settings(image, mocker):
             "187.5",
             "-30.5",
         ),
-        (187.5 * u.deg, Angle("-30d30m"), NF.DEGREES, NF.DEGREES, "ICRS", "187.5", "-30.5"),
+        (
+            with_units(lambda u: 187.5 * u.deg),
+            with_astropy(lambda u, coords: coords.Angle("-30d30m")),
+            NF.DEGREES,
+            NF.DEGREES,
+            "ICRS",
+            "187.5",
+            "-30.5",
+        ),
     ],
 )
 def test_set_center_valid_wcs(
@@ -379,6 +385,9 @@ def test_set_center_valid_wcs(
 
 @pytest.mark.parametrize("system,frame", [("ICRS", "icrs"), ("FK5", "fk5"), ("GALACTIC", "galactic")])
 def test_set_center_skycoord(image, property_, world_settings, call_action, system, frame):
+    u = pytest.importorskip("astropy.units")
+    from astropy.coordinates import SkyCoord
+
     property_("valid_wcs", True)
     world_settings(NF.DEGREES, NF.DEGREES, system)
     coord = SkyCoord(187.5 * u.deg, -30.5 * u.deg, frame="icrs")
@@ -403,9 +412,15 @@ def test_set_center_skycoord(image, property_, world_settings, call_action, syst
         (123, "12deg", True, "ICRS", "Cannot mix image and world coordinates"),
         ("123deg", 12, True, "ICRS", "Cannot mix image and world coordinates"),
         ("123deg", None, True, "ICRS", "needs both x and y"),
-        (SkyCoord(1 * u.deg, 2 * u.deg), "12deg", True, "ICRS", "not a SkyCoord and y"),
         (
-            SkyCoord(1 * u.deg, 2 * u.deg),
+            with_astropy(lambda u, coords: coords.SkyCoord(1 * u.deg, 2 * u.deg)),
+            "12deg",
+            True,
+            "ICRS",
+            "not a SkyCoord and y",
+        ),
+        (
+            with_astropy(lambda u, coords: coords.SkyCoord(1 * u.deg, 2 * u.deg)),
             None,
             True,
             "ECLIPTIC",
@@ -435,7 +450,7 @@ def test_set_center_invalid(image, property_, world_settings, call_action, x, y,
         (123, "zoomToSize{0}", 123.0),
         ("123arcsec", "zoomToSize{0}Wcs", '123"'),
         ('123"', "zoomToSize{0}Wcs", '123"'),
-        (123 * u.arcsec, "zoomToSize{0}Wcs", "2.05'"),
+        (with_units(lambda u: 123 * u.arcsec), "zoomToSize{0}Wcs", "2.05'"),
         ("123arcmin", "zoomToSize{0}Wcs", "123'"),
         ("123deg", "zoomToSize{0}Wcs", "123deg"),
         ("123 deg", "zoomToSize{0}Wcs", "123deg"),
@@ -465,11 +480,13 @@ def test_zoom_to_size_invalid(image, property_, axis, val, wcs, error_contains):
 
 
 def test_zoom_to_size_with_a_numpy_pixel_size(image, property_, call_action):
+    np = pytest.importorskip("numpy")
     image.zoom_to_size(np.float32(123), SA.X)
     call_action.assert_called_with("zoomToSizeX", 123.0)
 
 
 def test_set_zoom_level_with_a_numpy_number(image, call_action):
+    np = pytest.importorskip("numpy")
     image.set_zoom_level(np.float32(2))
     call_action.assert_called_once_with("setZoom", np.float32(2), True)
 
@@ -492,6 +509,9 @@ def test_set_zoom_level_invalid(image, call_action, zoom, absolute):
 
 
 def test_from_world_coordinate_points(image, call_action, world_settings):
+    u = pytest.importorskip("astropy.units")
+    from astropy.coordinates import SkyCoord
+
     world_settings(NF.HMS, NF.DMS, "ICRS")
     call_action.return_value = [{"x": 1, "y": 2}, {"x": 3, "y": 4}, {"x": 5, "y": 6}]
     points = image.from_world_coordinate_points(
@@ -548,6 +568,7 @@ def test_to_world_coordinate_points_strings(image, call_action, world_settings):
 
 
 def test_to_world_coordinate_points_skycoord(image, call_action, world_settings):
+    pytest.importorskip("astropy")
     world_settings(NF.DEGREES, NF.DEGREES, "FK5")
     call_action.return_value = [{"x": "187.5", "y": "-30.5"}]
     [coord] = image.to_world_coordinate_points([(1, 2)], output="skycoord")
@@ -604,7 +625,7 @@ def test_world_coordinate_conversions_of_no_points(image, call_action):
     [
         ('100"', SA.X, ("getImageXValueFromArcsec", 100)),
         ('100"', SA.Y, ("getImageYValueFromArcsec", 100)),
-        (100 * u.arcsec, SA.X, ("getImageXValueFromArcsec", 100)),
+        (with_units(lambda u: 100 * u.arcsec), SA.X, ("getImageXValueFromArcsec", 100)),
     ],
 )
 def test_from_angular_size(image, call_action, property_, size, axis, expected_call):
@@ -1007,6 +1028,7 @@ def test_to_world_coordinate_points_checks_the_settings_for_every_output(image, 
 def test_world_coordinates_use_the_header_equinox_for_the_header_system(
     image, call_action, world_settings, system, header, expected_frame
 ):
+    Time = pytest.importorskip("astropy.time").Time
     world_settings(NF.DEGREES, NF.DEGREES, system, header=header)
     call_action.return_value = [{"x": "187.5", "y": "-30.5"}]
     [coord] = image.to_world_coordinate_points([(1, 2)], output="skycoord")
@@ -1025,6 +1047,9 @@ def test_world_coordinates_use_the_header_equinox_for_the_header_system(
 
 
 def test_header_equinox_moves_a_skycoord(image, call_action, world_settings):
+    u = pytest.importorskip("astropy.units")
+    from astropy.coordinates import FK5, SkyCoord
+
     world_settings(NF.DEGREES, NF.DEGREES, "FK5", header=("FK5", "1975.0007435379207", "1975.0007435379207"))
     call_action.side_effect = converted_center
     coord = SkyCoord(187.5 * u.deg, -30.5 * u.deg, frame="fk5", equinox="J2000")
@@ -1337,9 +1362,9 @@ def test_spectral_axis_is_none_for_one_channel(image, session_get_value):
         ({"velocity": "5 km/s"}, 1),
         ({"velocity": 1.0}, 2),
         ({"velocity": "-4000 m/s"}, 3),
-        ({"velocity": 7.6 * u.km / u.s}, 0),
+        (with_units(lambda u: {"velocity": 7.6 * u.km / u.s}), 0),
         ({"frequency": "230.538 GHz"}, 2),
-        ({"frequency": 230.538e9 * (1 - 5e3 / 299792458.0) * u.Hz}, 1),
+        (with_units(lambda u: {"frequency": 230.538e9 * (1 - 5e3 / 299792458.0) * u.Hz}), 1),
     ],
 )
 def test_find_channel(image, mocker, kwargs, expected):
@@ -1365,7 +1390,7 @@ def test_find_channel_needs_one_value(image, kwargs):
         ({"velocity": "5 GHz"}, "velocity"),
         ({"velocity": True}, "velocity"),
         ({"frequency": "5 km/s"}, "frequency"),
-        ({"frequency": 5 * u.km / u.s}, "frequency"),
+        (with_units(lambda u: {"frequency": 5 * u.km / u.s}), "frequency"),
     ],
 )
 def test_find_channel_rejects_wrong_units(image, kwargs, error):
