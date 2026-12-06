@@ -485,3 +485,11 @@ def test_constant_refuses_booleans_for_integer_members():
     for value in (True, False, np.True_):
         with pytest.raises(ValueError, match="is not a member of"):
             Constant(Mask).validate(value, None)
+
+
+def test_one_of_refuses_booleans_for_integer_options():
+    OneOf(FileType.CRTF, FileType.DS9_REG).validate(FileType.CRTF, None)
+    OneOf(True, "auto").validate(True, None)
+    for value in (True, False, np.True_):
+        with pytest.raises(ValueError, match="is not one of"):
+            OneOf(FileType.CRTF, FileType.DS9_REG, 0).validate(value, None)

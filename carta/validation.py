@@ -430,7 +430,8 @@ class OneOf(Parameter):
         if self.normalize is not None:
             value = self.normalize(value)
 
-        if value not in self.options:
+        # True and False are equal to 1 and 0, so they would match an integer option.
+        if value not in self.options or (_is_bool(value) and not any(_is_bool(o) for o in self.options)):
             raise ValueError(f"{value} is not {self.description}")
 
     @property
