@@ -55,6 +55,12 @@ What's new in 2.0
   In 1.x a boolean was accepted as ``1`` or ``0``, and NaN or infinity made
   the request fail with an unclear error. Numbers from numpy, such as
   ``numpy.int64`` and ``numpy.float32``, are accepted.
+* **Breaking:** a parameter which takes a boolean refuses numbers such as
+  ``1`` and ``0`` with :obj:`carta.util.CartaValidationFailed`, and a
+  parameter which takes a constant, such as a moment mask, refuses ``True``
+  and ``False``. In 1.x these values were sent to the frontend unchanged,
+  and it read them differently from the wrapper. ``numpy.bool_`` is
+  accepted as a boolean.
 * Selenium is an optional dependency: install
   ``carta-python[browser]`` to create sessions in a browser controlled by the
   wrapper.
@@ -72,6 +78,14 @@ What's new in 2.0
   :obj:`carta.util.CartaValidationFailed` when they are called without any
   of them, instead of doing nothing. ``Raster.set_clip`` with only ``min``
   or only ``max`` raises as well.
+* **Breaking:** ``Raster.set_scaling`` checks ``alpha`` against the range
+  which the frontend uses for the scaling type which will be in use, and
+  refuses ``alpha`` for a scaling type which does not use one, such as
+  ``LINEAR`` or ``GAMMA``. In 1.x a value outside the range was clamped by
+  the frontend, and ``alpha`` with such a scaling type did nothing, or set
+  the gamma value. ``Raster.alpha`` returns the LOG alpha for these scaling
+  types, so do not pass it back to ``set_scaling`` with them. ``gamma`` may
+  be between 0.01 and 10, instead of 0.1 and 2.
 * ``Session.default_timeout`` sets the timeout of frontend requests which
   do not give one (10 seconds by default).
 * Validation errors for enum parameters list the accepted values and suggest
@@ -97,7 +111,8 @@ What's new in 2.0
   to use them; astropy is not required otherwise.
 * Rotations accept values with units, for example ``"30deg"`` or
   ``"0.5rad"``. ``carta.set_strict_units()`` makes a unit mandatory for
-  them.
+  them, and for the other parameters with one documented unit, such as
+  velocities and frequencies.
 * **Breaking:** in a session attached to the user's browser or the desktop
   app (``Session.interact`` and ``Session.start_and_interact``),
   ``open_image`` and the other methods which open images raise
@@ -648,7 +663,10 @@ a unit, which meant arcseconds in 1.x, is refused.
 
 **Physical quantities.** Parameters with one documented unit accept a plain
 number in that unit, a string with a unit or an astropy quantity. These are
-the region rotations and the vector overlay rotation offset, in degrees. With
+the region rotations and the vector overlay rotation offset, in degrees; the
+``velocity`` and ``frequency`` of ``Image.set_channel``,
+``Image.find_channel`` and ``ChannelMap.set_start_channel``, in km/s and Hz;
+and the ``distance`` of ``Image.add_scale_bar``, in parsecs. With
 ``carta.set_strict_units()``, a plain number other than zero is refused for
 these parameters, so that a value in the wrong unit is not used by mistake.
 Values in the unit of the image, such as contour levels, the clip range and
@@ -733,8 +751,8 @@ Vector overlay
 * All parameters are keyword-only. Positional calls raise ``TypeError``.
 * ``pixel_averaging_enabled`` was removed. To turn off pixel averaging, set
   ``pixel_averaging=1``. ``pixel_averaging`` must be a positive integer.
-* ``fractional_intensity`` must be a boolean (``0`` and ``1`` are also
-  accepted). Other numbers, such as ``0.5``, are rejected.
+* ``fractional_intensity`` must be a boolean. Numbers, such as ``1`` or
+  ``0.5``, are rejected.
 * The new ``threshold_option`` parameter selects whether the threshold applies
   to Stokes I or to linear polarization.
 

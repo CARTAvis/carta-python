@@ -1277,9 +1277,16 @@ class HasSizeMixin:
             The width.
         string
             The height.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the image has no valid WCS information.
         """
+        self.region_set.image._require_wcs_for_angular_sizes()
         size = self.get_value("wcsSize")
-        return (f'{size["x"]}"', f'{size["y"]}"')
+        x, y = (self.region_set.image._converted_angular_size(size[k]) for k in ("x", "y"))
+        return (f'{x}"', f'{y}"')
 
     @property
     def line_width(self) -> float:

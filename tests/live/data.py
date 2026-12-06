@@ -2,8 +2,8 @@
 
 :obj:`write_all` writes every file into a folder. The images have a Gaussian source on a 64 x 48 sky grid. Besides an
 ordinary cube and a 2D image there are images with the cases which scripts most often meet: no rest frequency, no
-spectral axis, a single channel, four polarizations, a spectral axis which is not the third axis, and a second cube
-whose channels are shifted against the first.
+spectral axis, a single channel, four polarizations, a spectral axis which is not the third axis, a second cube
+whose channels are shifted against the first, and an image without world coordinates.
 """
 
 REST_FREQUENCY = 230.538e9
@@ -51,6 +51,7 @@ FILES = (
     "iquv.fits",
     "swapped.fits",
     "matching-cube.fits",
+    "no-wcs.fits",
     "catalog.vot",
 )
 """The files which :obj:`write_all` writes."""
@@ -139,6 +140,15 @@ def write_image(path):
     fits.PrimaryHDU(data, _header(fits)).writeto(path, overwrite=True)
 
 
+def write_image_without_wcs(path):
+    """Write a 2D image with a Gaussian source and no world coordinates."""
+    from astropy.io import fits
+
+    header = fits.Header()
+    header["BUNIT"] = "Jy/beam"
+    fits.PrimaryHDU(_source(WIDTH, HEIGHT, 1)[0, 0], header).writeto(path, overwrite=True)
+
+
 def write_iquv(path, channels=4):
     """Write a cube with a Stokes axis of the polarizations I, Q, U and V as the fourth axis."""
     from astropy.io import fits
@@ -192,4 +202,5 @@ def write_all(folder):
     write_iquv(folder / "iquv.fits")
     write_swapped(folder / "swapped.fits")
     write_cube(folder / "matching-cube.fits", shift=MATCHING_SHIFT)
+    write_image_without_wcs(folder / "no-wcs.fits")
     write_catalog(folder / "catalog.vot")
