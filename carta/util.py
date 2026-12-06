@@ -516,7 +516,7 @@ class BasePathMixin:
 
         Returns
         -------
-        :obj:carta.util.Macro
+        :obj:`carta.util.Macro`
             A placeholder for a variable which will be evaluated dynamically by the frontend.
         """
         target = f"{self._base_path}.{target}" if target else self._base_path

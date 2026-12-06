@@ -1290,6 +1290,28 @@ class Image(View, BasePathMixin):
 
     # COORDINATE AND SIZE CONVERSIONS
 
+    def _require_wcs_for_angular_sizes(self):
+        """Raise :obj:`carta.util.CartaValidationFailed` if the image has no valid WCS information.
+
+        Without it, the frontend's angular size conversions give NaN, which would reach Python as ``None``.
+        """
+        if not self.valid_wcs:
+            raise CartaValidationFailed(
+                "This image has no valid WCS information, so angular sizes cannot be used. Use sizes in pixels instead."
+            )
+
+    @staticmethod
+    def _converted_angular_size(value):
+        """Return a value from a frontend angular size conversion, or raise if the frontend could not convert it.
+
+        The frontend gives NaN, which reaches Python as ``None``, if it does not know the angular size of a pixel, even for an image with valid WCS information.
+        """
+        if value is None:
+            raise CartaValidationFailed(
+                "The angular size of a pixel of this image is not known, so angular sizes cannot be used. Use sizes in pixels instead."
+            )
+        return value
+
     def _world_settings(self):
         """The number formats and the coordinate system which the frontend uses for world coordinates.
 
@@ -1531,12 +1553,18 @@ class Image(View, BasePathMixin):
         -------
         float
             The pixel size.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the image has no valid WCS information, or the angular size of a pixel is not known.
         """
+        self._require_wcs_for_angular_sizes()
         arcsec = angular_size_arcsec(size)
         if axis == SpatialAxis.X:
-            return self.call_action("getImageXValueFromArcsec", arcsec)
+            return self._converted_angular_size(self.call_action("getImageXValueFromArcsec", arcsec))
         if axis == SpatialAxis.Y:
-            return self.call_action("getImageYValueFromArcsec", arcsec)
+            return self._converted_angular_size(self.call_action("getImageYValueFromArcsec", arcsec))
 
     @validate(IterableOf(Point.AngularSizePoint()))
     def from_angular_size_points(self, points: Collection[tuple[AngleValue, AngleValue]]) -> list[tuple[float, float]]:
@@ -1553,6 +1581,11 @@ class Image(View, BasePathMixin):
         -------
         iterable of numeric points
             Points with numeric values which are pixel sizes.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the image has no valid WCS information.
         """
         converted_points = []
         for x, y in points:
@@ -1576,11 +1609,17 @@ class Image(View, BasePathMixin):
         -------
         list of tuples of two floats
             The sizes in arcseconds.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the image has no valid WCS information, or the angular size of a pixel is not known.
         """
+        self._require_wcs_for_angular_sizes()
         converted_points = []
         for p in points:
             converted = self.call_action("getWcsSizeInArcsec", Pt(*p))
-            converted_points.append(Pt(**converted).as_tuple())
+            converted_points.append(tuple(self._converted_angular_size(v) for v in Pt(**converted).as_tuple()))
         return converted_points
 
     # SAVE

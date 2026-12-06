@@ -48,6 +48,28 @@ def test_png_without_dpi():
     assert png_dpi(make_png(1, 1)) is None
 
 
+def _chunk(kind, payload):
+    return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
+
+
+@pytest.mark.parametrize(
+    "read, kind, payload",
+    [
+        (png_size, b"IHDR", b"\x00" * 7),
+        (png_dpi, b"pHYs", b"\x00" * 8),
+    ],
+)
+def test_png_chunk_with_a_wrong_length(read, kind, payload):
+    # The checksum is valid, so only the length shows that the chunk is damaged.
+    png = make_png(1, 1)
+    if kind == b"IHDR":
+        png = png[:8] + _chunk(kind, payload) + png[8 + 25 :]
+    else:
+        png = png[:33] + _chunk(kind, payload) + png[33:]
+    with pytest.raises(ValueError, match=f"the {kind!r} chunk has {len(payload)} bytes instead of"):
+        read(png)
+
+
 def test_not_a_png():
     with pytest.raises(ValueError, match="not a PNG"):
         png_size(b"GIF89a")

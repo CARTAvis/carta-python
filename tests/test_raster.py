@@ -58,40 +58,71 @@ def test_set_colormap(mocker, raster, call_action, colormap, invert):
     )
 
 
+@pytest.fixture
+def current_scaling(mocker):
+    """Mock the current scaling type."""
+
+    def func(scaling):
+        return mocker.patch.object(Raster, "scaling", new_callable=mocker.PropertyMock, return_value=scaling)
+
+    return func
+
+
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
         (
-            (SC.LINEAR, 5, 0.5),
+            (SC.LOG, 5, 0.5),
             {},
             [
-                ("setScaling", SC.LINEAR),
+                ("setScaling", SC.LOG),
                 ("setAlpha", 5),
                 ("setGamma", 0.5),
             ],
         ),
         ([], {"scaling": SC.LINEAR}, [("setScaling", SC.LINEAR)]),
         ([], {"alpha": 5}, [("setAlpha", 5)]),
-        ([], {"gamma": 0.5}, [("setGamma", 0.5)]),
+        ([], {"gamma": 0.05}, [("setGamma", 0.05)]),
+        ([], {"gamma": 10}, [("setGamma", 10)]),
+        ([], {"scaling": SC.POWER, "alpha": 0.01}, [("setScaling", SC.POWER), ("setAlpha", 0.01)]),
+        ([], {"scaling": SC.ASINH, "alpha": 0.000001}, [("setScaling", SC.ASINH), ("setAlpha", 0.000001)]),
+        ([], {"scaling": SC.SINH, "alpha": 3}, [("setScaling", SC.SINH), ("setAlpha", 3)]),
     ],
 )
-def test_set_scaling_valid(mocker, raster, call_action, args, kwargs, expected_calls):
+def test_set_scaling_valid(mocker, raster, call_action, current_scaling, args, kwargs, expected_calls):
+    current_scaling(SC.LOG)
     raster.set_scaling(*args, **kwargs)
-    call_action.assert_has_calls([mocker.call(*call) for call in expected_calls])
+    assert call_action.call_args_list == [mocker.call(*call) for call in expected_calls]
 
 
 @pytest.mark.parametrize(
-    "kwargs",
+    "kwargs,error",
     [
-        {"alpha": 0},
-        {"gamma": 0},
-        {"alpha": 2000000},
-        {"gamma": 5},
+        ({"alpha": 0}, "lower bound 1e-06"),
+        ({"gamma": 0}, "lower bound 0.01"),
+        ({"gamma": 20}, "upper bound 10"),
+        ({"alpha": 2000000}, "upper bound 1000000"),
+        ({"alpha": 0.05}, "LOG scaling type must be between 0.1 and 1e\\+06, not 0.05"),
+        ({"scaling": SC.SINH, "alpha": 5}, "SINH scaling type must be between 0.05 and 3, not 5"),
+        ({"scaling": SC.ASINH, "alpha": 3.5}, "ASINH scaling type must be between"),
+        ({"scaling": SC.LINEAR, "alpha": 5}, "LINEAR scaling type does not use an alpha value"),
+        ({"scaling": SC.GAMMA, "alpha": 1}, "GAMMA scaling type does not use an alpha value"),
     ],
 )
-def test_set_scaling_invalid(raster, kwargs):
-    with pytest.raises(CartaValidationFailed):
+def test_set_scaling_invalid(raster, call_action, current_scaling, kwargs, error):
+    current_scaling(SC.LOG)
+    with pytest.raises(CartaValidationFailed, match=error):
         raster.set_scaling(**kwargs)
+    call_action.assert_not_called()
+
+
+def test_set_alpha_of_the_current_scaling(raster, call_action, current_scaling):
+    current_scaling(SC.SQRT)
+    with pytest.raises(CartaValidationFailed, match="SQRT scaling type does not use an alpha value"):
+        raster.set_scaling(alpha=5)
+    current_scaling(SC.POWER)
+    raster.set_scaling(alpha=0.001)
+    call_action.assert_called_once_with("setAlpha", 0.001)
 
 
 @pytest.mark.parametrize("scaling", [SC.EXP, SC.CUSTOM])
@@ -176,7 +207,7 @@ def test_hide(raster, method):
 def test_pixel_grid_visible(session_raster, session_get_value):
     session_get_value.side_effect = [True]
     visible = session_raster.pixel_grid_visible
-    session_get_value.assert_called_with("preferenceStore.pixelGridVisible", return_path=None)
+    session_get_value.assert_called_with("preferenceStore.isPixelGridVisible")
     assert visible
 
 
