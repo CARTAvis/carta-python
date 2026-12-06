@@ -10,6 +10,7 @@ from .util import _CartaScriptingRefused
 
 _STATUS_SUGGESTIONS = {
     400: "Check the scripting request parameters.",
+    401: "Check the CARTA token and authentication settings.",
     403: "Check the CARTA token and authentication settings.",
     404: "Verify the session ID and confirm that the session is still active.",
     500: "Check the CARTA backend logs for the underlying error.",

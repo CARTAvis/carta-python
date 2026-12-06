@@ -1,9 +1,11 @@
+import math
+
 import astropy.units as u
 import pytest
 
 from carta.constants import RegionType, SpatialAxis, TextPosition
 from carta.image import Image
-from carta.scale_bar import ScaleBar, _length_arcsec
+from carta.scale_bar import ScaleBar, ScaleBarLength, _length_arcsec
 from carta.session import Session
 from carta.util import CartaBadID, CartaValidationFailed
 
@@ -50,6 +52,7 @@ def frontend(image, mocker):
     "length,distance,arcsec,label",
     [
         ("1arcsec", None, 1, '1"'),
+        ("1ARCSEC", None, 1, '1"'),
         ("0.5 arcmin", None, 30, "0.5'"),
         (2 * u.arcsec, None, 2, '2"'),
         ("100 au", "100 pc", 1, "100 au"),
@@ -78,7 +81,8 @@ def test_length(length, distance, arcsec, label):
         ("1arcsec", "100 pc", "only used with a physical length"),
         ("100 au", "0 pc", "must be a positive"),
         ("0arcsec", None, "must be a positive"),
-        ("1ARCSEC", None, "is not an angle"),
+        ("1e400 au", "100 pc", "'1e400 au' is not finite"),
+        ("100 au", "1e400 pc", "'1e400 pc' is not finite"),
         ([1, 2] * u.arcsec, None, "is not an angle"),
         ([100, 200] * u.au, "100 pc", "is not an angle"),
     ],
@@ -93,7 +97,7 @@ def test_add_scale_bar_options_are_keyword_only(image, frontend):
         image.add_scale_bar('1"', "top-left")
 
 
-@pytest.mark.parametrize("length", [10, "10", "10 m", None, "1ARCSEC", [1, 2] * u.arcsec])
+@pytest.mark.parametrize("length", [10, "10", "10 m", None, "1 ARCSECS", [1, 2] * u.arcsec])
 def test_add_scale_bar_refuses_length_without_unit(image, frontend, length):
     with pytest.raises(CartaValidationFailed):
         image.add_scale_bar(length)
@@ -375,3 +379,9 @@ def test_scale_bar_geometry_request(image, mocker):
     (path,), kwargs = get_value.call_args
     assert path == "frameMap[0]"
     assert set(kwargs["return_path"]) == set(geometry())
+
+
+@pytest.mark.parametrize("length", [math.nan * u.arcsec, math.inf * u.deg, math.nan * u.au, -math.inf * u.pc])
+def test_scale_bar_length_refuses_quantities_which_are_not_finite(length):
+    with pytest.raises(ValueError, match="is not finite"):
+        ScaleBarLength().validate(length, None)

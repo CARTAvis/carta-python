@@ -7,4 +7,4 @@ This scripting wrapper allows the user to execute functions in the CARTA fronten
 
 The wrapper provides the user with a high-level API which streamlines certain common tasks and validates function input. The user also has the option of using the low-level interface more directly, to implement functionality which is not yet available in the high-level API. We recommend that users make use of the high-level API whenever possible -- custom low-level commands may break with future changes to the internals of the frontend component.
 
-This package is experimental, and only supports POSIX operating systems.
+This package is experimental. It is developed and tested on Linux and macOS. The CARTA backend does not run on Windows, so a local session cannot be started there, but the wrapper can connect to a CARTA server elsewhere, and the controller login supports Windows.
