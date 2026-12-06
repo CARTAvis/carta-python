@@ -2076,7 +2076,7 @@ def test_alerts_invalid_after_id(session, call_action):
     call_action.assert_not_called()
 
 
-@pytest.mark.parametrize("shown,sent", [(True, True), (False, False), (1, True), (0, False)])
+@pytest.mark.parametrize("shown,sent", [(True, True), (False, False), (np.True_, True), (np.False_, False)])
 def test_set_alerts_shown(session, call_action, shown, sent):
     session.set_alerts_shown(shown)
     call_action.assert_called_once_with("scripting.setAlertsShown", sent)
@@ -2084,9 +2084,10 @@ def test_set_alerts_shown(session, call_action, shown, sent):
     assert session._alerts_shown is sent
 
 
-def test_set_alerts_shown_invalid(session, call_action):
+@pytest.mark.parametrize("shown", ["no", 1, 0])
+def test_set_alerts_shown_invalid(session, call_action, shown):
     with pytest.raises(CartaValidationFailed):
-        session.set_alerts_shown("no")
+        session.set_alerts_shown(shown)
     call_action.assert_not_called()
 
 
