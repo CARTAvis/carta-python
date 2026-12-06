@@ -226,9 +226,9 @@ def _write_store(logins):
     path = _store_path()
     fd, temporary = tempfile.mkstemp(prefix=".logins-", dir=directory)
     try:
-        if hasattr(os, "fchmod"):
-            os.fchmod(fd, 0o600)
         with open(fd, "w") as f:
+            if hasattr(os, "fchmod"):
+                os.fchmod(f.fileno(), 0o600)
             json.dump({"version": 1, "logins": logins}, f, indent=2, sort_keys=True)
         os.replace(temporary, path)
     except BaseException:
@@ -253,6 +253,10 @@ def _controller_url(url):
             "Could not parse the controller URL. Expected a URL with a scheme and a host, such as https://carta.example.org/."
         )
     parsed = urllib.parse.urlsplit(display)
+    if parsed.scheme.lower() not in ("http", "https"):
+        raise CartaBadUrl(
+            f"The controller URL must start with http:// or https://, not {parsed.scheme}://. For example https://carta.example.org/."
+        )
     return urllib.parse.urlunsplit((parsed.scheme.lower(), parsed.netloc.lower(), parsed.path.rstrip("/"), "", ""))
 
 
@@ -271,7 +275,8 @@ def _clean_expires(expires):
         return None
     try:
         expires = int(expires)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # OverflowError: an infinite expiry time.
         return None
     return expires if expires > 0 else None
 
@@ -657,7 +662,9 @@ def _exchange_login(session, base_url, token, scripting=True):
         raise CartaBadResponse(f"{description} received a response which could not be decoded.\nError: {e}") from e
 
     expires_in = data.get("expires_in")
-    if not isinstance(expires_in, int | float) or isinstance(expires_in, bool):
+    # NaN or infinity would stop the renewal before expiry, and 0 or less would renew on every request. Without
+    # an expiry time the token is renewed when the controller refuses it.
+    if not (_is_number(expires_in) and _is_finite(expires_in) and expires_in > 0):
         expires_in = None
     username = data.get("username")
     cookie, cookie_expires = _login_cookie(response)
@@ -846,6 +853,17 @@ class _DevToolsUnavailable(Exception):
     """Chrome cannot be asked through DevTools yet, or any more."""
 
 
+def _devtools_message(data):
+    """Decode a DevTools message, which must be a JSON object."""
+    try:
+        message = json.loads(data)
+    except ValueError as e:
+        raise _DevToolsUnavailable(f"Chrome sent a message which could not be read: {e}") from e
+    if not isinstance(message, dict):
+        raise _DevToolsUnavailable(f"Chrome sent a message which is not a JSON object: {message!r}")
+    return message
+
+
 class _DevTools:
     """A connection to the DevTools protocol of a Chrome started by :obj:`carta.auth._start_chrome`."""
 
@@ -897,7 +915,7 @@ class _DevTools:
         if self._pipe is None:
             try:
                 self._socket.settimeout(remaining)
-                return json.loads(self._socket.recv())
+                return _devtools_message(self._socket.recv())
             except Exception as e:
                 # A reply which comes after a timeout would be read as the reply to the next command.
                 self._drop_socket()
@@ -917,7 +935,7 @@ class _DevTools:
                         raise _DevToolsUnavailable("Chrome closed the connection")
                     self._buffer += chunk
         message, _, self._buffer = self._buffer.partition(b"\0")
-        return json.loads(message)
+        return _devtools_message(message)
 
     def call(self, method, timeout=_DEVTOOLS_TIMEOUT):
         """Send a command without parameters to the browser and return its result."""
@@ -1496,12 +1514,14 @@ def _logout_locked(key):
     entry = logins.pop(key, None)
     if entry is None:
         return False
-    if isinstance(entry, dict) and entry.get("storage") == "keyring":
-        keyring = _keyring_module()
-        if keyring is not None:
-            try:
-                keyring.delete_password(_KEYRING_SERVICE, key)
-            except Exception as e:
+    stored_in_keyring = isinstance(entry, dict) and entry.get("storage") == "keyring"
+    keyring = _keyring_module()
+    if keyring is not None:
+        # A login in the file may have an older copy in the keyring, from before the keyring failed.
+        try:
+            keyring.delete_password(_KEYRING_SERVICE, key)
+        except Exception as e:
+            if stored_in_keyring:
                 logger.warning(f"Could not remove the login for {key} from the keyring: {_keyring_error(e)}")
     _write_store(logins)
     return True

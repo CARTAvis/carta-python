@@ -4,6 +4,7 @@ import warnings
 import numpy as np
 import pytest
 
+from carta.validation import Color
 from carta.util import (
     CartaEncoder,
     CartaScriptingException,
@@ -27,6 +28,8 @@ from carta.util import (
 )
 def test_rgba_hex(color, expected):
     assert rgba_hex(color) == expected
+    # The string can be passed back to the methods which set colors.
+    Color().validate(expected, None)
 
 
 def test_validation_failed_is_scripting_exception_and_value_error():
