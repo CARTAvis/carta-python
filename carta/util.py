@@ -136,7 +136,9 @@ class CartaActionFailed(CartaScriptingException):
     frontend_message : str, optional
         The error message returned by the frontend, if any.
     code : str, optional
-        A machine-readable error code returned by the frontend, if any. Current CARTA versions do not return codes, so this is usually ``None``.
+        A machine-readable error code returned by the frontend, if any. If the response has no code, the request
+        takes it from a code in brackets at the start of the frontend message, such as ``unknown_job`` from
+        ``"[unknown_job] ..."``. It is ``None`` when the message has no such code.
 
     Attributes
     ----------
