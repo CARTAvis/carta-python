@@ -629,6 +629,20 @@ def test_angular_sizes_need_valid_wcs(image, call_action, property_, convert):
 
 
 @pytest.mark.parametrize(
+    "convert,returned",
+    [
+        (lambda image: image.from_angular_size('100"', SA.X), None),
+        (lambda image: image.to_angular_size_points([(1, 2)]), {"x": None, "y": 3.0}),
+    ],
+)
+def test_angular_sizes_need_a_known_pixel_size(image, call_action, property_, convert, returned):
+    property_("valid_wcs", True)
+    call_action.return_value = returned
+    with pytest.raises(CartaValidationFailed, match="angular size of a pixel of this image is not known"):
+        convert(image)
+
+
+@pytest.mark.parametrize(
     "size,error_contains",
     [
         (100, "not an angular size"),
