@@ -853,6 +853,17 @@ class _DevToolsUnavailable(Exception):
     """Chrome cannot be asked through DevTools yet, or any more."""
 
 
+def _devtools_message(data):
+    """Decode a DevTools message, which must be a JSON object."""
+    try:
+        message = json.loads(data)
+    except ValueError as e:
+        raise _DevToolsUnavailable(f"Chrome sent a message which could not be read: {e}") from e
+    if not isinstance(message, dict):
+        raise _DevToolsUnavailable(f"Chrome sent a message which is not a JSON object: {message!r}")
+    return message
+
+
 class _DevTools:
     """A connection to the DevTools protocol of a Chrome started by :obj:`carta.auth._start_chrome`."""
 
@@ -904,7 +915,7 @@ class _DevTools:
         if self._pipe is None:
             try:
                 self._socket.settimeout(remaining)
-                return json.loads(self._socket.recv())
+                return _devtools_message(self._socket.recv())
             except Exception as e:
                 # A reply which comes after a timeout would be read as the reply to the next command.
                 self._drop_socket()
@@ -924,10 +935,7 @@ class _DevTools:
                         raise _DevToolsUnavailable("Chrome closed the connection")
                     self._buffer += chunk
         message, _, self._buffer = self._buffer.partition(b"\0")
-        try:
-            return json.loads(message)
-        except ValueError as e:
-            raise _DevToolsUnavailable(f"Chrome sent a message which could not be read: {e}") from e
+        return _devtools_message(message)
 
     def call(self, method, timeout=_DEVTOOLS_TIMEOUT):
         """Send a command without parameters to the browser and return its result."""

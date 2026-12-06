@@ -1927,12 +1927,16 @@ def test_logout_of_a_login_in_the_file_without_a_keyring_copy(keyring, caplog):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the pipe is used on macOS and Linux")
-def test_devtools_message_which_is_not_json():
+@pytest.mark.parametrize(
+    "message, error",
+    [(b"not json", "could not be read"), (b"null", "not a JSON object"), (b"[1]", "not a JSON object")],
+)
+def test_devtools_message_which_is_not_a_json_object(message, error):
     read_fd, write_fd = os.pipe()
     try:
-        os.write(write_fd, b"not json\0")
+        os.write(write_fd, message + b"\0")
         devtools = auth._DevTools(None, pipe=(read_fd, write_fd))
-        with pytest.raises(auth._DevToolsUnavailable, match="could not be read"):
+        with pytest.raises(auth._DevToolsUnavailable, match=error):
             devtools._receive(time.monotonic() + 5)
     finally:
         os.close(read_fd)

@@ -602,3 +602,28 @@ def test_add_cookie_refuses_another_host(browser_module):
         browser._add_cookie({"name": "login"}, "https://carta.example.org/frontend/")
 
     assert browser.driver.cookies == []
+
+
+@pytest.mark.parametrize(
+    "page, url",
+    [
+        ("https://xn--bcher-kva.example/frontend/", "https://b\u00fccher.example/frontend/"),
+        ("https://carta.example.org/frontend/", "https://carta.example.org./frontend/"),
+        ("https://carta.example.org:8443/", "https://carta.example.org/"),
+    ],
+)
+def test_add_cookie_for_the_same_host_written_differently(browser_module, page, url):
+    browser = make_browser(browser_module.Browser)
+    browser._open(page)
+
+    browser._add_cookie({"name": "login"}, url)
+
+    assert browser.driver.cookies == [{"name": "login"}]
+
+
+def test_add_cookie_refuses_a_page_without_a_host(browser_module):
+    browser = make_browser(browser_module.Browser)
+    browser._open("about:blank")
+
+    with pytest.raises(CartaBadSession, match="sent from carta.example.org to about:blank"):
+        browser._add_cookie({"name": "login"}, "https://carta.example.org/frontend/")

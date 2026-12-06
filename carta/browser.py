@@ -57,6 +57,18 @@ def _require_selenium():
         ) from _SELENIUM_IMPORT_ERROR
 
 
+def _host(url):
+    """The host name of a URL, in the form which browsers report: in lowercase, with international names encoded and without a final dot."""
+    host = urllib.parse.urlsplit(url).hostname
+    if not host:
+        return None
+    host = host.rstrip(".")
+    try:
+        return host.encode("idna").decode("ascii")
+    except UnicodeError:
+        return host
+
+
 class Browser:
     """The top-level browser class.
 
@@ -245,11 +257,12 @@ class Browser:
 
     def _add_cookie(self, cookie, url):
         """Add a cookie for the domain of the page which is open, which must be the host of *url*."""
-        expected = urllib.parse.urlsplit(url).hostname
-        current = urllib.parse.urlsplit(self.driver.current_url).hostname
+        expected = _host(url)
+        current_url = self.driver.current_url
+        current = _host(current_url)
         if current != expected:
             raise CartaBadSession(
-                f"The browser was sent from {expected} to {current}, so the controller login cannot be added. "
+                f"The browser was sent from {expected} to {current or current_url}, so the controller login cannot be added. "
                 "Check the frontend URL, and whether the controller redirects it to another host."
             )
         self.driver.add_cookie(cookie)
