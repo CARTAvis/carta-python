@@ -222,7 +222,7 @@ def test_create_adds_controller_cookie_after_opening_frontend(mocker, browser, p
 
     assert order.mock_calls == [
         call.open("http://localhost:3000"),
-        call.add_cookie({"name": "carta-auth-token"}),
+        call.add_cookie({"name": "carta-auth-token"}, "http://localhost:3000"),
         call.open("http://localhost:3000"),
     ]
 
