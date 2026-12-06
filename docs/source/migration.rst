@@ -108,9 +108,9 @@ What's new in 2.0
   tried to open a file for each character; pass ``["img.fits"]``. They also
   refuse a ``set`` or ``frozenset`` where the order of the values matters,
   such as a point or ``export_channels(channels=)``, because a set has no
-  order. Lists of IDs, ``RegionSet.export_to(region_ids=)`` and contour
-  levels still accept a set. numpy arrays and ``range`` objects are still
-  accepted.
+  order. Lists of IDs, ``RegionSet.export_to(region_ids=)``, contour
+  levels and the moments to make still accept a set. numpy arrays and
+  ``range`` objects are still accepted.
 * **Breaking:** some style values are checked against the ranges of the
   GUI, and values outside them raise :obj:`carta.util.CartaValidationFailed`.
   In 1.x they were sent to the frontend, which does not check them:

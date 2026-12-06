@@ -147,7 +147,9 @@ The statistics are computed for the channel that the image shows.
 ## Common errors
 
 - `CartaValidationFailed`: a parameter was refused before anything was sent. The message says which values are
-  allowed. In an attached session, `open_image` without `append` raises it when images are open.
+  allowed. In an attached session, `open_image` without `append` raises it when images are open. A parameter which
+  takes several values needs a list or a tuple, even for one value: `session.open_images(["a.fits"])`. A string is
+  refused, and so is a set where the order matters.
 - `CartaActionFailed`: the frontend refused the request. Scripting-store errors start with a code in brackets, such
   as `[channel_not_shown]`, `[unsupported_region]` or `[workspace_not_found]`. Check its `code` attribute, which
   holds this code without brackets, instead of the message.

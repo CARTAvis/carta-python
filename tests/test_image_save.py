@@ -207,6 +207,6 @@ def test_save_cursor_region(image, call_action, pwd):
 @pytest.mark.parametrize("kwargs", [{"channels": {3, 7}}, {"polarizations": {Pol.Q, Pol.U}}])
 def test_save_refuses_sets(iquv, call_action, pwd, mock_property, kwargs):
     mock_property("carta.image.Image")("depth", 20)
-    with pytest.raises(CartaValidationFailed, match="not a set"):
+    with pytest.raises(CartaValidationFailed, match="A set has no order"):
         iquv.save("a.fits", **kwargs)
     call_action.assert_not_called()

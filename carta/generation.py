@@ -455,7 +455,7 @@ class MomentImages(DerivedImages):
     ) -> dict[Moment, Image] | GenerationJob: ...
 
     @validate(
-        IterableOf(Constant(Moment), min_size=1),
+        IterableOf(Constant(Moment), min_size=1, unordered=True),
         NoneOr(InstanceOf(Region)),
         NoneOr(IterableOf(Number(), min_size=2, max_size=2)),
         NoneOr(Constant(SpectralType, exclude=UNSUPPORTED_SPECTRAL_TYPES)),
@@ -540,6 +540,8 @@ class MomentImages(DerivedImages):
             If the frontend does not say which moment each new image shows, or returns new images that cannot be read. The new images are open all the same, and :meth:`carta.generation.MomentImages.images` lists them.
         """
         # Ask for each moment once. The images are returned by moment, so a second image of the same moment would be lost.
+        if isinstance(moments, (set, frozenset)):
+            moments = sorted(moments)
         settings = {"moments": list(dict.fromkeys(Moment(m) for m in moments)), "mask": mask, "keep": bool(keep)}
         if region is not None:
             self._check_region(
