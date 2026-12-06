@@ -78,6 +78,14 @@ What's new in 2.0
   :obj:`carta.util.CartaValidationFailed` when they are called without any
   of them, instead of doing nothing. ``Raster.set_clip`` with only ``min``
   or only ``max`` raises as well.
+* **Breaking:** ``Raster.set_scaling`` checks ``alpha`` against the range
+  which the frontend uses for the scaling type which will be in use, and
+  refuses ``alpha`` for a scaling type which does not use one, such as
+  ``LINEAR`` or ``GAMMA``. In 1.x a value outside the range was clamped by
+  the frontend, and ``alpha`` with such a scaling type did nothing, or set
+  the gamma value. ``Raster.alpha`` returns the LOG alpha for these scaling
+  types, so do not pass it back to ``set_scaling`` with them. ``gamma`` may
+  be between 0.01 and 10, instead of 0.1 and 2.
 * ``Session.default_timeout`` sets the timeout of frontend requests which
   do not give one (10 seconds by default).
 * Validation errors for enum parameters list the accepted values and suggest
