@@ -288,7 +288,7 @@ def test_query_at_a_skycoord(image, session_call_action):
 def test_query_at_a_skycoord_which_is_not_finite(image, session_call_action, ra, dec):
     from astropy.coordinates import SkyCoord
 
-    with pytest.raises(CartaValidationFailed, match="finite right ascension and declination"):
+    with pytest.raises(CartaValidationFailed, match="an astropy SkyCoord with finite coordinates"):
         image.catalogs.query("simbad", center=SkyCoord(ra, dec, unit="deg"), radius="1arcmin")
     session_call_action.assert_not_called()
 
