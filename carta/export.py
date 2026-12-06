@@ -80,6 +80,10 @@ def pixels_from_cm(length_cm: float, dpi: float) -> int:
     return round(length_cm / CM_PER_INCH * dpi)
 
 
+_CHUNK_LENGTHS = {b"IHDR": 13, b"pHYs": 9}
+"""The lengths of the chunks whose payloads are read."""
+
+
 def _chunks(data):
     """Split PNG data into (type, payload) chunks, after checking the signature."""
     if not data.startswith(_PNG_SIGNATURE):
@@ -98,6 +102,11 @@ def _chunks(data):
         (crc,) = struct.unpack(">I", data[end : end + 4])
         if crc != zlib.crc32(chunk_type + payload) & 0xFFFFFFFF:
             raise ValueError(f"The PNG image is damaged: the {chunk_type!r} chunk has a wrong checksum.")
+        expected = _CHUNK_LENGTHS.get(chunk_type)
+        if expected is not None and length != expected:
+            raise ValueError(
+                f"The PNG image is damaged: the {chunk_type!r} chunk has {length} bytes instead of {expected}."
+            )
         chunks.append((chunk_type, payload))
         position = end + 4
         if chunk_type == b"IEND":
@@ -183,6 +192,11 @@ def png_dpi(data: bytes) -> float | None:
     -------
     float or None
         The horizontal resolution in dots per inch, or ``None`` if the data has no resolution in metres.
+
+    Raises
+    ------
+    ValueError
+        If the data is not a PNG image.
     """
     for chunk_type, payload in _chunks(data):
         if chunk_type == b"pHYs":

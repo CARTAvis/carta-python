@@ -1419,7 +1419,7 @@ def all_optional(*vargs):
     Returns
     -------
     iterable of :obj:`carta.validation.Parameter` objects
-        The same parameters in the same order, but with all non-optional parameters made optional (that is, wrapped in a obj:`carta.validation.NoneOr` parameter).
+        The same parameters in the same order, but with all non-optional parameters made optional (that is, wrapped in a :obj:`carta.validation.NoneOr` parameter).
     """
     return tuple(NoneOr(param) if not isinstance(param, NoneOr) else param for param in vargs)
 
