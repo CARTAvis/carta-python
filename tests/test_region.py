@@ -851,7 +851,8 @@ def test_size(region, get_value, region_type):
 
 
 @pytest.mark.parametrize("region_type", {t for t in RT} - {RT.POINT, RT.ANNPOINT, RT.ANNULUS})
-def test_wcs_size(region, get_value, property_, mock_to_angular, region_type):
+def test_wcs_size(region, get_value, property_, mock_to_angular, mocker, region_type):
+    mocker.patch("carta.image.Image.valid_wcs", new_callable=mocker.PropertyMock, return_value=True)
     reg = region(region_type)
 
     if region_type in {RT.ELLIPSE, RT.ANNELLIPSE}:
@@ -868,6 +869,17 @@ def test_wcs_size(region, get_value, property_, mock_to_angular, region_type):
     else:
         reg_get_value.assert_called_with("wcsSize")
         assert size == ('20"', '30"')
+
+
+@pytest.mark.parametrize("region_type", [RT.RECTANGLE, RT.ELLIPSE, RT.LINE])
+def test_wcs_size_needs_valid_wcs(region, get_value, mocker, region_type):
+    mocker.patch("carta.image.Image.valid_wcs", new_callable=mocker.PropertyMock, return_value=False)
+    reg = region(region_type)
+    reg_get_value = get_value(reg, {"x": 1, "y": 2})
+    with pytest.raises(CartaValidationFailed, match="angular sizes cannot be used"):
+        reg.wcs_size
+    # An ellipse reads its size in pixels first, but no region converts it to angular units.
+    assert mocker.call("wcsSize") not in reg_get_value.call_args_list
 
 
 def test_control_points(region, get_value):

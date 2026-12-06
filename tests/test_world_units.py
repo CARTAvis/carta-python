@@ -12,6 +12,7 @@ from carta.units import (
     colon_is_hours,
     format_world_degrees,
     frontend_world_degrees,
+    is_angle_quantity,
     is_quantity,
     is_skycoord,
     is_world_value,
@@ -21,6 +22,7 @@ from carta.units import (
     world_string_degrees,
     world_value_degrees,
 )
+from carta.validation import SkyCoordParameter
 
 
 @pytest.mark.parametrize(
@@ -142,6 +144,28 @@ def test_skycoord_degrees():
     assert skycoord_degrees(coord, "GALACTIC") == pytest.approx((galactic.l.deg, galactic.b.deg))
     with pytest.raises(ValueError, match="cannot be converted to the ECLIPTIC coordinate system"):
         skycoord_degrees(coord, CS.ECLIPTIC)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [WorldValue(math.nan, SA.X), WorldValue(math.inf, SA.Y), math.nan * u.deg, -math.inf * u.deg, [1, 2] * u.deg],
+)
+def test_world_values_which_are_not_finite_or_not_single(value):
+    assert not is_world_value(value)
+
+
+def test_angle_quantities_must_be_single_values():
+    assert is_angle_quantity(1 * u.deg)
+    assert not is_angle_quantity([1, 2] * u.deg)
+    assert not is_angle_quantity(math.nan * u.deg)
+    assert not is_angle_quantity(math.inf * u.arcsec)
+    assert not is_angle_quantity(1 * u.m)
+
+
+def test_skycoord_which_is_not_finite_is_refused():
+    with pytest.raises(ValueError, match="has a coordinate which is not finite"):
+        SkyCoordParameter().validate(SkyCoord(math.nan * u.deg, 1 * u.deg), None)
+    SkyCoordParameter().validate(SkyCoord(1 * u.deg, 2 * u.deg), None)
 
 
 def test_astropy_objects_are_recognised():
