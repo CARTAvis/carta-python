@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 
 from carta.constants import (
@@ -150,8 +151,14 @@ def test_generate_needs_region_of_same_session(moments, session_call_action, reg
 
 
 def test_generate_sends_keep_as_boolean(moments, session_call_action):
-    moments.generate([M.MAX], keep=0, wait=False)
+    moments.generate([M.MAX], keep=np.False_, wait=False)
     assert session_call_action.call_args.args[2]["keep"] is False
+
+
+def test_generate_refuses_a_number_for_keep(moments, session_call_action):
+    with pytest.raises(CartaValidationFailed, match="is not a boolean"):
+        moments.generate([M.MAX], keep=0, wait=False)
+    session_call_action.assert_not_called()
 
 
 @pytest.mark.parametrize(
