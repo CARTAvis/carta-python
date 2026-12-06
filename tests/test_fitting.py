@@ -209,7 +209,7 @@ def test_fit_gaussian_with_numpy_numbers(image, session_call_action):
 
 def test_fit_sends_booleans(image, session_call_action):
     session_call_action.return_value = {"id": 7, "status": "running"}
-    image.fit_gaussians(fit_offset=1, model_image=1, residual_image=0, wait=False)
+    image.fit_gaussians(fit_offset=np.True_, model_image=np.True_, residual_image=np.False_, wait=False)
     sent = session_call_action.call_args.args[3]
     assert sent["offsetFixed"] is False
     assert sent["createModelImage"] is True and sent["createResidualImage"] is False
