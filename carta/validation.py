@@ -327,16 +327,23 @@ Number.PERCENTAGE = Number(0, 100)
 Number.ID = Number(min=0, step=1)
 
 
+def _is_bool(value):
+    """Whether a value is ``True`` or ``False``, as a Python or a numpy boolean."""
+    return isinstance(value, bool) or (
+        getattr(getattr(value, "dtype", None), "kind", None) == "b" and getattr(value, "ndim", None) == 0
+    )
+
+
 class Boolean(Parameter):
     """A boolean parameter."""
 
     def validate(self, value, parent):
-        """Check if the value is boolean. It may be expressed as a numeric 1 or 0 value.
+        """Check if the value is ``True`` or ``False``. A numpy boolean is also accepted, but a number such as 1 or 0 is not, because the frontend does not read it as a boolean.
 
         See :obj:`carta.validation.Parameter.validate` for general information about this method.
         """
-        if value not in (0, 1):
-            raise TypeError(f"{value} is not a boolean value.")
+        if not _is_bool(value):
+            raise TypeError(f"{value!r} is not a boolean (True or False).")
 
     @property
     def description(self):
@@ -423,7 +430,8 @@ class OneOf(Parameter):
         if self.normalize is not None:
             value = self.normalize(value)
 
-        if value not in self.options:
+        # True and False are equal to 1 and 0, so they would match an integer option.
+        if value not in self.options or (_is_bool(value) and not any(_is_bool(o) for o in self.options)):
             raise ValueError(f"{value} is not {self.description}")
 
     @property
@@ -514,7 +522,7 @@ class LocalPath(Union):
 
 
 class Constant(OneOf):
-    """A parameter which must be a member of the given enum class. For consistency and compatibility, a parameter will be accepted if it evaluates as equal to a member of the enum. Intended for use with the string and integer constants defined in :obj:`carta.constants`.
+    """A parameter which must be a member of the given enum class. For consistency and compatibility, a parameter will be accepted if it evaluates as equal to a member of the enum, except a boolean, which the frontend reads differently from a number. Intended for use with the string and integer constants defined in :obj:`carta.constants`.
 
     Parameters
     ----------
@@ -547,7 +555,8 @@ class Constant(OneOf):
 
         See :obj:`carta.validation.Parameter.validate` for general information about this method.
         """
-        if value in self.options:
+        # True and False are equal to 1 and 0, so they would match an integer member.
+        if value in self.options and not _is_bool(value):
             return
 
         accepted = [member for member in self.clazz if member in self.options]
@@ -999,13 +1008,12 @@ class TupleColor(Parameter):
 
 
 class Color(Union):
-    """Any valid HTML color specification: a 3- or 6-digit hex triplet, an RBG(A) or HSL(A) tuple, or one of the 147 named colors."""
+    """Any valid HTML color specification: a 3-, 4-, 6- or 8-digit hex color (the 4- and 8-digit forms include the alpha channel), an RGB(A) or HSL(A) tuple, or one of the 147 named colors in any case."""
 
     def __init__(self):
         options = (
-            OneOf(*COLORNAMES, lambda v: v.lower()),  # Named color
-            String(r"^#[0-9a-f]{6}\Z", re.IGNORECASE),  # 6-digit hex
-            String(r"^#[0-9a-f]{3}\Z", re.IGNORECASE),  # 3-digit hex
+            OneOf(*COLORNAMES, normalize=lambda v: v.lower() if isinstance(v, str) else v),  # Named color
+            String(r"^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\Z", re.IGNORECASE),  # Hex, with or without alpha
             TupleColor(),  # RGB, RGBA, HSL, HSLA
         )
         super().__init__(*options, description="an HTML color specification")
@@ -1101,6 +1109,9 @@ class SkyCoordParameter(Parameter):
         """
         if not is_skycoord(value):
             raise TypeError(f"{value} is not a SkyCoord.")
+        spherical = value.spherical
+        if not all(_is_finite(float(c.to_value("deg"))) for c in (spherical.lon, spherical.lat)):
+            raise ValueError(f"{value} has a coordinate which is not finite.")
 
     @property
     def description(self):
@@ -1408,7 +1419,7 @@ def all_optional(*vargs):
     Returns
     -------
     iterable of :obj:`carta.validation.Parameter` objects
-        The same parameters in the same order, but with all non-optional parameters made optional (that is, wrapped in a obj:`carta.validation.NoneOr` parameter).
+        The same parameters in the same order, but with all non-optional parameters made optional (that is, wrapped in a :obj:`carta.validation.NoneOr` parameter).
     """
     return tuple(NoneOr(param) if not isinstance(param, NoneOr) else param for param in vargs)
 

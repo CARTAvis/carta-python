@@ -58,3 +58,23 @@ def test_spectral_matching(session):
     matching.set_spectral_matching(True)
     cube.set_channel(5)
     assert matching.channel == 5 + data.MATCHING_SHIFT
+
+
+def test_image_without_wcs_refuses_angular_sizes(session):
+    image = session.open_image("no-wcs.fits")
+    assert not image.valid_wcs
+    with pytest.raises(CartaValidationFailed, match="angular sizes cannot be used"):
+        image.from_angular_size("1arcsec", "x")
+    with pytest.raises(CartaValidationFailed, match="angular sizes cannot be used"):
+        image.to_angular_size_points([(1, 2)])
+    with pytest.raises(CartaValidationFailed, match="angular sizes cannot be used"):
+        image.regions.add_rectangle((10, 10), ("2arcsec", "3arcsec"))
+    rectangle = image.regions.add_rectangle((10, 10), (4, 6))
+    ellipse = image.regions.add_ellipse((10, 10), (2, 3))
+    try:
+        for region in (rectangle, ellipse):
+            with pytest.raises(CartaValidationFailed, match="angular sizes cannot be used"):
+                region.wcs_size
+    finally:
+        rectangle.delete()
+        ellipse.delete()
