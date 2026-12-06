@@ -112,8 +112,8 @@ def test_save_polarizations(iquv, call_action, pwd, polarizations, expected):
         ([Pol.U, Pol.Q], "order of the file"),
         ([Pol.I, Pol.Q, Pol.V], "same step"),
         ([Pol.PTOTAL], "computed"),
-        ([True], "Polarization values"),
-        ([np.True_], "Polarization values"),
+        ([True], "is not a member of"),
+        ([np.True_], "is not a member of"),
     ],
 )
 def test_save_polarizations_which_cannot_be_saved(iquv, call_action, pwd, polarizations, match):

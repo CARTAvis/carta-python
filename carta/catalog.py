@@ -110,7 +110,7 @@ DATABASES = ("simbad", "vizier")
 CENTER = Union(
     IterableOf(Number(), min_size=2, max_size=2),
     SkyCoordParameter(),
-    description="a pair of numbers (ICRS right ascension and declination in degrees) or an astropy SkyCoord",
+    description="a pair of finite numbers (ICRS right ascension and declination in degrees) or an astropy SkyCoord with finite coordinates",
 )
 """The validator of the center of an online query."""
 
