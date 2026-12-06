@@ -1,4 +1,4 @@
-"""The channel map view, which shows a grid of consecutive channels of one image. It is available as :obj:`carta.session.Session.channel_map`, and should not be created directly."""
+"""The channel map view, which shows a grid of channels of one image. It is available as :obj:`carta.session.Session.channel_map`, and should not be created directly."""
 
 from __future__ import annotations
 
@@ -55,12 +55,13 @@ class ChannelMapLabels(NamedTuple):
 class ChannelMap(BasePathMixin):
     """The channel map view of a session.
 
-    When the channel map is enabled, the image view shows one image as a grid of consecutive channels, starting with :obj:`start_channel` in the top-left corner. The image is the first visible image (:obj:`image`), and the image view has a single panel while the channel map is enabled. The settings are kept when the channel map is disabled.
+    When the channel map is enabled, the image view shows one image as a grid of channels, starting with :obj:`start_channel` in the top-left corner. The channels are consecutive, or every :obj:`channel_step`-th channel. The image is the first visible image (:obj:`image`), and the image view has a single panel while the channel map is enabled. The settings are kept when the channel map is disabled.
 
     The channel map and the channel of its image follow each other:
 
     - Moving the image to a channel which is not shown, for example with :obj:`carta.image.Image.set_channel`, moves the channel map so that it starts with that channel, also while the channel map is disabled.
-    - While the channel map is enabled, moving it so that the image's channel is not shown moves the image, and the images which are spectrally matched to it, to the first channel shown. This happens about 0.2 seconds later, so a second change within that time can be undone by the first one.
+    - While the channel map is enabled, :obj:`set_start_channel` also moves the image, and the images which are spectrally matched to it, to the start channel.
+    - While the channel map is enabled, another change after which the image's channel is not shown, such as a smaller grid, moves the image to the first channel shown. This happens about 0.2 seconds later.
 
     :obj:`carta.session.Session.export_png` exports the whole grid, and waits until all the channels are drawn.
 
@@ -146,7 +147,7 @@ class ChannelMap(BasePathMixin):
     def channels(self) -> tuple[int, ...]:
         """The channels which the channel map shows, from the top-left corner along the rows.
 
-        There are fewer channels than panels if the last channel of the image is shown.
+        They start with :obj:`start_channel`, and are :obj:`channel_step` channels apart. There are fewer channels than panels if the grid reaches the end of the image.
 
         Returns
         -------
@@ -169,7 +170,7 @@ class ChannelMap(BasePathMixin):
     ) -> int:
         """Set the channel in the top-left corner.
 
-        Give the channel index, or a velocity or a frequency, which selects the nearest channel of :obj:`image` as :obj:`carta.image.Image.find_channel` describes.
+        While the channel map is enabled, this also moves :obj:`image` to the channel. Give the channel index, or a velocity or a frequency, which selects the nearest channel of :obj:`image` as :obj:`carta.image.Image.find_channel` describes.
 
         Parameters
         ----------
@@ -213,6 +214,43 @@ class ChannelMap(BasePathMixin):
         channel = int(channel)
         self.call_action("setStartChannel", channel)
         return channel
+
+    @property
+    def channel_step(self) -> int:
+        """The step between the channels which the channel map shows.
+
+        It is 1 if the channels are consecutive. See :obj:`set_channel_step`.
+
+        Returns
+        -------
+        integer
+            The step.
+        """
+        return self.get_value("channelStep")
+
+    @validate(Number(1, interval=Number.INCLUDE_MIN, step=1))
+    def set_channel_step(self, step: int) -> None:
+        """Set the step between the channels which the channel map shows.
+
+        The channel map shows every *step*-th channel from :obj:`start_channel`. This is also the step of the animator, so the animator then moves through the channels or polarizations of an image *step* at a time. The step can be set while the channel map is disabled.
+
+        Parameters
+        ----------
+        step : {0}
+            The step. 1 shows consecutive channels.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the step is larger than the number of channels of :obj:`image`, or than the largest step of the animator, which is 50.
+        """
+        max_step = self.get_value("maxChannelStep")
+        if step > max_step:
+            raise CartaValidationFailed(
+                f"The channel step {step} is too large. The largest step for this image is {max_step}, the smaller of "
+                "its number of channels and the largest step of the animator."
+            )
+        self.call_action("setChannelStep", int(step))
 
     # GRID
 

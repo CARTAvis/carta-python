@@ -672,7 +672,7 @@ Manipulate properties of the color blending object and the underlying layers:
 Making a channel map
 --------------------
 
-The channel map shows consecutive channels of the first visible image in a grid. ``session.channel_map`` sets the first channel, the size of the grid and the labels of the channels, and ``session.export_png`` saves the whole grid:
+The channel map shows channels of the first visible image in a grid. ``session.channel_map`` sets the first channel, the step between the channels, the size of the grid and the labels of the channels, and ``session.export_png`` saves the whole grid:
 
 .. code-block:: python
 
@@ -684,6 +684,7 @@ The channel map shows consecutive channels of the first visible image in a grid.
     cm.set_grid(columns=4, rows=3)
     # start at a channel index, or at the channel nearest to a velocity or frequency
     cm.set_start_channel(velocity="-2 km/s")
+    cm.set_channel_step(2)  # show every second channel
     print(cm.channels)  # the channels which are shown
 
     # label each channel with its velocity, in white
