@@ -149,7 +149,8 @@ The statistics are computed for the channel that the image shows.
 - `CartaValidationFailed`: a parameter was refused before anything was sent. The message says which values are
   allowed. In an attached session, `open_image` without `append` raises it when images are open.
 - `CartaActionFailed`: the frontend refused the request. Scripting-store errors start with a code in brackets, such
-  as `[channel_not_shown]`, `[unsupported_region]` or `[workspace_not_found]`.
+  as `[channel_not_shown]`, `[unsupported_region]` or `[workspace_not_found]`. Check its `code` attribute, which
+  holds this code without brackets, instead of the message.
 - `CartaJobFailed`: a job failed; its `code` attribute says why, such as `channel_changed` or `file_exists`.
 - `CartaJobTimeout`: a job did not finish within `timeout`. The job keeps running; it is the `job` attribute.
 - `CartaUnsupportedVersion`: the CARTA version is older than carta-python needs. Pass
