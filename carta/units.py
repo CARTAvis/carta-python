@@ -604,13 +604,13 @@ def is_angle_quantity(value: object) -> bool:
     Returns
     -------
     boolean
-        Whether the value is a single quantity which can be converted to degrees.
+        Whether the value is a single finite quantity which can be converted to degrees.
     """
     if not is_quantity(value) or not getattr(value, "isscalar", True):
         return False
     try:
-        value.to_value("deg")
-    except Exception:
+        _quantity_value(value, "deg")
+    except ValueError:
         return False
     return True
 

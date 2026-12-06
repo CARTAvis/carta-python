@@ -74,6 +74,8 @@ class ScaleBarLength(Parameter):
 
         See :obj:`carta.validation.Parameter.validate` for general information about this method.
         """
+        if _is_quantity_which_is_not_finite(value):
+            raise ValueError(f"{value!r} is not finite.")
         if _is_angle(value):
             return
         if _is_length(value):
@@ -109,6 +111,15 @@ def _angle_size(value):
 
 def _is_angle(value):
     return _angle_size(value) is not None
+
+
+def _is_quantity_which_is_not_finite(value):
+    if not is_quantity(value) or not getattr(value, "isscalar", True):
+        return False
+    try:
+        return not math.isfinite(float(value.value))
+    except (TypeError, ValueError):
+        return False
 
 
 def _is_length(value):

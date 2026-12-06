@@ -157,6 +157,8 @@ def test_world_values_which_are_not_finite_or_not_single(value):
 def test_angle_quantities_must_be_single_values():
     assert is_angle_quantity(1 * u.deg)
     assert not is_angle_quantity([1, 2] * u.deg)
+    assert not is_angle_quantity(math.nan * u.deg)
+    assert not is_angle_quantity(math.inf * u.arcsec)
     assert not is_angle_quantity(1 * u.m)
 
 

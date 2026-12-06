@@ -1,9 +1,11 @@
+import math
+
 import astropy.units as u
 import pytest
 
 from carta.constants import RegionType, SpatialAxis, TextPosition
 from carta.image import Image
-from carta.scale_bar import ScaleBar, _length_arcsec
+from carta.scale_bar import ScaleBar, ScaleBarLength, _length_arcsec
 from carta.session import Session
 from carta.util import CartaBadID, CartaValidationFailed
 
@@ -377,3 +379,9 @@ def test_scale_bar_geometry_request(image, mocker):
     (path,), kwargs = get_value.call_args
     assert path == "frameMap[0]"
     assert set(kwargs["return_path"]) == set(geometry())
+
+
+@pytest.mark.parametrize("length", [math.nan * u.arcsec, math.inf * u.deg, math.nan * u.au, -math.inf * u.pc])
+def test_scale_bar_length_refuses_quantities_which_are_not_finite(length):
+    with pytest.raises(ValueError, match="is not finite"):
+        ScaleBarLength().validate(length, None)
