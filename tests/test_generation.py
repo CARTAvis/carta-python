@@ -668,7 +668,7 @@ def test_job_settings_that_cannot_be_read(session, session_call_action, make_job
 
 
 def test_pv_generate_sends_booleans(pv, session_call_action, region):
-    pv.generate(region(RT.LINE), reverse=1, keep=0, wait=False)
+    pv.generate(region(RT.LINE), reverse=np.True_, keep=np.False_, wait=False)
     settings = session_call_action.call_args.args[2]
     assert settings["reverse"] is True
     assert settings["keep"] is False
