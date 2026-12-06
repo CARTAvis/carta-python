@@ -1,4 +1,5 @@
 import pytest
+import numpy as np
 
 from carta.vector_overlay import VectorOverlay
 from carta.util import Macro, CartaValidationFailed
@@ -111,7 +112,7 @@ def test_configure(vector_overlay, call_action, method, kwargs, expected):
         call_action.assert_called_with("setVectorOverlayConfiguration", *expected_configuration(**expected))
 
 
-@pytest.mark.parametrize("value", [True, False, 0, 1, None])
+@pytest.mark.parametrize("value", [True, False, np.True_, None])
 def test_fractional_intensity_accepts_boolean_or_preserves_current(
     value, configure_or_plot, call_action, image_call_action, method
 ):
@@ -128,7 +129,7 @@ def test_fractional_intensity_accepts_boolean_or_preserves_current(
 
 
 @pytest.mark.parametrize("parameter, index", [("threshold_enabled", 5), ("debiasing", 7)])
-@pytest.mark.parametrize("value", [0, 1])
+@pytest.mark.parametrize("value", [False, np.True_])
 def test_flags_are_sent_as_booleans(parameter, index, value, configure_or_plot, call_action, image_call_action, method):
     method("macro", lambda _, attribute: f"M({attribute})")
 
@@ -137,7 +138,7 @@ def test_flags_are_sent_as_booleans(parameter, index, value, configure_or_plot, 
     assert call_action.call_args.args[index] is bool(value)
 
 
-@pytest.mark.parametrize("value", [2, -1, 0.5, "true"])
+@pytest.mark.parametrize("value", [0, 1, 1.0, 2, -1, 0.5, "true"])
 def test_fractional_intensity_rejects_non_boolean(value, configure_or_plot, call_action, image_call_action):
     with pytest.raises(CartaValidationFailed, match="boolean"):
         configure_or_plot(fractional_intensity=value)

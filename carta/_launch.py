@@ -147,7 +147,7 @@ class _Startup:
             if self.protocol.controller_auth:
                 # A limitation of Selenium is that to add cookies for a domain you have to be at that domain already.
                 self.browser._open(self.protocol.frontend_url)
-                self.browser._add_cookie(self.protocol.cookie())
+                self.browser._add_cookie(self.protocol.cookie(), self.protocol.frontend_url)
             self.browser._open(self.protocol.frontend_url)
             session_id = self.browser._wait_for_session_id(timeout)
 

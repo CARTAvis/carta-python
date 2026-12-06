@@ -55,6 +55,9 @@ def test_size_valid(val):
         "123pixel",
         "123pixels",
         2 * u.Jy,
+        np.nan * u.arcsec,
+        np.inf * u.arcsec,
+        [1, 2] * u.arcsec,
     ],
 )
 def test_size_invalid(val):
@@ -444,7 +447,21 @@ def test_iterator_advice_is_given_once_by_a_union():
     assert str(e.value).count("Pass a list or a tuple instead") == 1
 
 
-@pytest.mark.parametrize("value", ["#000000", "#ABCDEF", "#abc", "black", "rgb(10, 20, 30)", "hsla(10, 20%, 30%, 0.5)"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "#000000",
+        "#ABCDEF",
+        "#abc",
+        "#abcd",
+        "#0080ff80",
+        "black",
+        "Red",
+        "WHITE",
+        "rgb(10, 20, 30)",
+        "hsla(10, 20%, 30%, 0.5)",
+    ],
+)
 def test_color_accepts_html_colors(value):
     from carta.validation import Color
 
@@ -453,10 +470,56 @@ def test_color_accepts_html_colors(value):
 
 @pytest.mark.parametrize(
     "value",
-    ["#00000", "#0000000", "#12345g", "x#000000", "#000000 ", "#000000\n", "#abc\n", "rgb(1,2,3)junk", "not a color"],
+    [
+        "#00000",
+        "#0000000",
+        "#000000000",
+        "#12345g",
+        "x#000000",
+        "#000000 ",
+        "#000000\n",
+        "#abc\n",
+        "rgb(1,2,3)junk",
+        "not a color",
+        1,
+        None,
+    ],
 )
-def test_color_refuses_partial_hex_triplets(value):
+def test_color_refuses_invalid_values(value):
     from carta.validation import Color
 
     with pytest.raises((TypeError, ValueError)):
         Color().validate(value, None)
+
+
+@pytest.mark.parametrize("value", [True, False, np.True_, np.bool_(False)])
+def test_boolean_accepts_booleans(value):
+    Boolean().validate(value, None)
+
+
+@pytest.mark.parametrize("value", [0, 1, 1.0, np.int64(1), "true", None, np.array([True])])
+def test_boolean_refuses_values_which_are_not_booleans(value):
+    with pytest.raises(TypeError, match=r"is not a boolean \(True or False\)"):
+        Boolean().validate(value, None)
+
+
+def test_constant_refuses_booleans_for_integer_members():
+    import enum
+
+    class Mask(enum.IntEnum):
+        NONE = 0
+        ABOVE = 1
+
+    Constant(Mask).validate(1, None)
+    Constant(Mask).validate(Mask.NONE, None)
+    for value in (True, False, np.True_):
+        with pytest.raises(ValueError, match="is not a member of"):
+            Constant(Mask).validate(value, None)
+
+
+def test_one_of_refuses_booleans_for_integer_options():
+    OneOf(FileType.CRTF, FileType.DS9_REG).validate(FileType.CRTF, None)
+    OneOf(True, "auto").validate(True, None)
+    for value in (True, False, np.True_):
+        with pytest.raises(ValueError, match="is not one of"):
+            OneOf(FileType.CRTF, FileType.DS9_REG, 0).validate(value, None)
