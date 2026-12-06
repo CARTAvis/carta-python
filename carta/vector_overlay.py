@@ -122,7 +122,7 @@ class VectorOverlay(BasePathMixin):
             u_error,
         )
         if any(a is not None for a in args):
-            # Boolean() also accepts 0 and 1, so send real booleans to the frontend.
+            # Boolean() also accepts numpy booleans, so send Python booleans to the frontend.
             fractional_intensity, threshold_enabled, debiasing = (
                 None if value is None else bool(value) for value in (fractional_intensity, threshold_enabled, debiasing)
             )

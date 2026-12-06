@@ -7,6 +7,7 @@ from typing import Any, Literal, Self, TYPE_CHECKING
 
 import os
 import time
+import urllib.parse
 
 try:
     from selenium import webdriver
@@ -54,6 +55,18 @@ def _require_selenium():
             '"carta-python[browser]~=2.0.0" --upgrade-package carta-python\n'
             "  uv run your_script.py"
         ) from _SELENIUM_IMPORT_ERROR
+
+
+def _host(url):
+    """The host name of a URL, in the form which browsers report: in lowercase, with international names encoded and without a final dot."""
+    host = urllib.parse.urlsplit(url).hostname
+    if not host:
+        return None
+    host = host.rstrip(".")
+    try:
+        return host.encode("idna").decode("ascii")
+    except UnicodeError:
+        return host
 
 
 class Browser:
@@ -242,8 +255,16 @@ class Browser:
         """Open a URL in the browser."""
         self.driver.get(url)
 
-    def _add_cookie(self, cookie):
-        """Add a cookie for the domain of the page which is open."""
+    def _add_cookie(self, cookie, url):
+        """Add a cookie for the domain of the page which is open, which must be the host of *url*."""
+        expected = _host(url)
+        current_url = self.driver.current_url
+        current = _host(current_url)
+        if current != expected:
+            raise CartaBadSession(
+                f"The browser was sent from {expected} to {current or current_url}, so the controller login cannot be added. "
+                "Check the frontend URL, and whether the controller redirects it to another host."
+            )
         self.driver.add_cookie(cookie)
 
     def _wait_for_session_id(self, timeout):
