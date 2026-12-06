@@ -999,7 +999,7 @@ class TupleColor(Parameter):
 
 
 class Color(Union):
-    """Any valid HTML color specification: a 3-, 4-, 6- or 8-digit hex color (the 4- and 8-digit forms include the alpha channel), an RBG(A) or HSL(A) tuple, or one of the 147 named colors in any case."""
+    """Any valid HTML color specification: a 3-, 4-, 6- or 8-digit hex color (the 4- and 8-digit forms include the alpha channel), an RGB(A) or HSL(A) tuple, or one of the 147 named colors in any case."""
 
     def __init__(self):
         options = (

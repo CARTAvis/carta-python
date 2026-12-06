@@ -482,7 +482,7 @@ def test_color_accepts_html_colors(value):
         None,
     ],
 )
-def test_color_refuses_partial_hex_triplets(value):
+def test_color_refuses_invalid_values(value):
     from carta.validation import Color
 
     with pytest.raises((TypeError, ValueError)):
