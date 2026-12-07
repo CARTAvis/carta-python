@@ -59,3 +59,25 @@ def test_world_value_to_quantity_needs_astropy(without_optional_packages):
     assert str(value) == "187.5deg"
     with pytest.raises(ImportError):
         value.to_quantity()
+
+
+def test_profile_values_are_lists_and_tables_need_astropy(without_optional_packages):
+    from carta.results import SpatialProfile
+
+    result = {
+        "fileId": 0,
+        "regionId": 3,
+        "channel": 2,
+        "stokes": "I",
+        "x": [-1.0, 0.0, 1.0],
+        "xUnit": "arcsec",
+        "xType": "Offset",
+        "y": [0.1, None, 0.3],
+        "yUnit": "Jy/beam",
+        "width": 3,
+    }
+    profile = SpatialProfile._from_frontend(result)
+    assert profile.y == [0.1, None, 0.3]
+    assert profile.to_dict()["y"] == [0.1, None, 0.3]
+    with pytest.raises(ImportError):
+        profile.to_astropy()
