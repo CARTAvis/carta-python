@@ -187,10 +187,11 @@ def test_save_file_exists(image, call_action, pwd, no_sleep):
         "code": "file_exists",
         "result": None,
     }
-    call_action.side_effect = [{"id": 5, "status": "running"}, failed]
+    call_action.side_effect = [{"id": 5, "status": "running"}, failed, None]
     with pytest.raises(CartaJobFailed) as e:
         image.save("a.fits")
     assert e.value.code == "file_exists"
+    assert call_action.call_args_list[-1].args == ("scripting.deleteJob", 5)
 
 
 def test_save_result_which_cannot_be_read(image, call_action, pwd, no_sleep):
