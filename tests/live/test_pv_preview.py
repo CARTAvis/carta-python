@@ -1,0 +1,103 @@
+"""Live tests of PV previews along a line of ``cube.fits``."""
+
+import pytest
+
+from carta.constants import JobStatus
+from carta.generation import PvPreview
+from carta.util import CartaActionFailed
+from tests.live import data
+
+pytestmark = pytest.mark.live
+
+
+def test_preview_follows_the_line(session):
+    cube = session.open_image("cube.fits")
+    line = cube.regions.add_line((10, 24), (50, 24))
+    with cube.pv.preview(line) as preview:
+        assert isinstance(preview, PvPreview) and cube.pv.previews() == [preview]
+        assert preview.is_running
+        width, height = preview.size
+        assert height == data.CHANNELS and width == pytest.approx(41, abs=1)
+        assert session.active_view.image_id == cube.image_id
+        assert len(session.images()) == 1  # the preview is not an image of the session
+        count = preview.update_count
+        line.set_endpoints(end=(30, 24))
+        preview.wait_for_update(timeout=30, after=count)
+        if count is not None:
+            # A frontend which counts the preview images waits until the new image is shown.
+            assert preview.update_count > count and preview.size[0] == pytest.approx(21, abs=1)
+            line.set_endpoints(end=(40, 24))
+            preview.wait_for_update(timeout=30)
+            assert preview.size[0] == pytest.approx(31, abs=1)
+            line.set_endpoints(end=(30, 24))
+            preview.wait_for_update(timeout=30)
+        session.screenshot(whole_window=True)  # waits until the preview is drawn
+        assert preview.size[0] == pytest.approx(21, abs=1)
+    assert not preview.is_running and cube.pv.previews() == []
+
+
+def test_preview_settings(session):
+    cube = session.open_image("cube.fits")
+    line = cube.regions.add_line((10, 24), (50, 24))
+    box = cube.regions.add_rectangle((32, 24), (60, 40))
+    preview = cube.pv.preview(line, channels=(2, 9), reverse=True, xy_rebin=2, region=box)
+    try:
+        width, height = preview.size
+        assert width == 8 and height == pytest.approx(20, abs=1)
+        settings = preview.describe()["settings"]
+        assert settings["xyRebin"] == 2 and settings["previewRegionId"] == box.region_id and settings["reverse"]
+    finally:
+        preview.stop()
+    with pytest.raises(CartaActionFailed, match="unknown_preview"):
+        preview.describe()
+
+
+def stop_previews(image):
+    for preview in image.pv.previews():
+        preview.stop()
+
+
+def test_two_previews_of_one_image(session):
+    cube = session.open_image("cube.fits")
+    first = cube.regions.add_line((10, 24), (50, 24))
+    second = cube.regions.add_line((32, 5), (32, 40))
+    try:
+        with cube.pv.preview(first) as a, cube.pv.preview(second) as b:
+            assert cube.pv.previews() == [a, b]
+            assert a.size[0] == pytest.approx(41, abs=1) and b.size[0] == pytest.approx(36, abs=1)
+            a.stop()
+            assert b.is_running and cube.pv.previews() == [b]
+        with pytest.raises(CartaActionFailed, match="image_busy"):
+            cube.pv.preview(first, wait=False)
+            cube.pv.preview(second, wait=False)
+    finally:
+        stop_previews(cube)
+
+
+def test_cancel_a_preview(session):
+    cube = session.open_image("cube.fits")
+    line = cube.regions.add_line((10, 24), (50, 24))
+    try:
+        job = cube.pv.preview(line, wait=False)
+        job.cancel()
+        if job.status == JobStatus.DONE:
+            # The small cube can start the preview before the cancel arrives, and then the cancel does nothing.
+            [preview] = cube.pv.previews()
+            preview.stop()
+        else:
+            assert job.status == JobStatus.CANCELLED
+        assert cube.pv.previews() == []
+    finally:
+        stop_previews(cube)
+
+
+def test_preview_ends_when_its_image_closes(session):
+    cube = session.open_image("cube.fits")
+    line = cube.regions.add_line((10, 24), (50, 24))
+    with cube.pv.preview(line) as preview:
+        assert preview.preview_id >= 1000
+        cube.close()
+        assert not preview.is_running
+        assert preview.describe()["previewId"] == preview.preview_id  # still listed until it is stopped
+    with pytest.raises(CartaActionFailed, match="unknown_preview"):
+        preview.describe()

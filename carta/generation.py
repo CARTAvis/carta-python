@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal, overload
 from .constants import ImageType, Moment, MomentMask, RegionType, SpectralSystem, SpectralType, SpectralUnit
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .region import Region
-from .util import CartaActionFailed, CartaBadResponse, CartaTimeout, CartaValidationFailed
+from .util import CartaActionFailed, CartaBadResponse, CartaTimeout, CartaUnsupportedVersion, CartaValidationFailed
 from .validation import validate, Number, Constant, Boolean, IterableOf, NoneOr, InstanceOf
 from .view import View
 
@@ -299,6 +299,11 @@ class GenerationJob(ScriptingJob):
 def _is_unknown_job(error: CartaActionFailed) -> bool:
     """Whether the frontend refused a request because it does not know the job."""
     return error.code == "unknown_job" or (error.frontend_message or "").startswith("[unknown_job]")
+
+
+def _is_unknown_preview(error: CartaActionFailed) -> bool:
+    """Whether the frontend refused a request because it does not know the PV preview."""
+    return error.code == "unknown_preview" or (error.frontend_message or "").startswith("[unknown_preview]")
 
 
 def _is_image_busy(result: Any) -> bool:
@@ -736,3 +741,333 @@ class PvImages(DerivedImages):
             session, job_id, "PV image", lambda result: _pv_image(session, _new_images(result)), PvSettings
         )
         return finish(job, wait, timeout)
+
+    @overload
+    def preview(
+        self,
+        line_region: Region,
+        width: int | None = None,
+        spectral_range: Collection[float] | None = None,
+        spectral_type: SpectralType | None = None,
+        spectral_unit: SpectralUnit | None = None,
+        spectral_system: SpectralSystem | None = None,
+        channels: Collection[int] | None = None,
+        reverse: bool | None = None,
+        *,
+        region: Region | None = None,
+        xy_rebin: int = 1,
+        z_rebin: int = 1,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> PvPreview: ...
+    @overload
+    def preview(
+        self,
+        line_region: Region,
+        width: int | None = None,
+        spectral_range: Collection[float] | None = None,
+        spectral_type: SpectralType | None = None,
+        spectral_unit: SpectralUnit | None = None,
+        spectral_system: SpectralSystem | None = None,
+        channels: Collection[int] | None = None,
+        reverse: bool | None = None,
+        *,
+        region: Region | None = None,
+        xy_rebin: int = 1,
+        z_rebin: int = 1,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def preview(
+        self,
+        line_region: Region,
+        width: int | None = None,
+        spectral_range: Collection[float] | None = None,
+        spectral_type: SpectralType | None = None,
+        spectral_unit: SpectralUnit | None = None,
+        spectral_system: SpectralSystem | None = None,
+        channels: Collection[int] | None = None,
+        reverse: bool | None = None,
+        *,
+        region: Region | None = None,
+        xy_rebin: int = 1,
+        z_rebin: int = 1,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> PvPreview | ScriptingJob: ...
+
+    @validate(
+        InstanceOf(Region),
+        NoneOr(Number(1, 20, step=1)),
+        NoneOr(IterableOf(Number(), min_size=2, max_size=2)),
+        NoneOr(Constant(SpectralType, exclude=UNSUPPORTED_SPECTRAL_TYPES)),
+        NoneOr(Constant(SpectralUnit, exclude=UNSUPPORTED_SPECTRAL_UNITS)),
+        NoneOr(Constant(SpectralSystem)),
+        NoneOr(IterableOf(Number.ID, min_size=2, max_size=2)),
+        NoneOr(Boolean()),
+        NoneOr(InstanceOf(Region)),
+        Number(min=1, step=1),
+        Number(min=1, step=1),
+        Boolean(),
+        NoneOr(Number.POSITIVE),
+    )
+    def preview(
+        self,
+        line_region: Region,
+        width: int | None = None,
+        spectral_range: Collection[float] | None = None,
+        spectral_type: SpectralType | None = None,
+        spectral_unit: SpectralUnit | None = None,
+        spectral_system: SpectralSystem | None = None,
+        channels: Collection[int] | None = None,
+        reverse: bool | None = None,
+        *,
+        region: Region | None = None,
+        xy_rebin: int = 1,
+        z_rebin: int = 1,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> PvPreview | ScriptingJob:
+        """Show a PV preview along a line or polyline region, as the Preview button of the PV generator does.
+
+        A preview is a fast PV image which the backend updates when the line moves, for example with :obj:`carta.region.Region.set_control_points`, without making a new image. A preview of a polyline is made once and does not follow later moves of the polyline. It is shown in a floating PV Preview Viewer; the PV generator widget is not opened, and the active image does not change. Use it to find a cut, then make the PV image with :obj:`carta.generation.PvImages.generate`. Look at it with :obj:`carta.session.Session.screenshot` with ``whole_window=True``.
+
+        The parameters up to *reverse* are those of :obj:`carta.generation.PvImages.generate`.
+
+        Parameters
+        ----------
+        line_region : {0}
+            A line or polyline region of this image, or of the image that it is spatially matched to.
+        width : {1}
+            The number of pixels that the cut is averaged over. The default is the default of the GUI.
+        spectral_range : {2}
+            The first and last spectral value.
+        spectral_type : {3}
+            The spectral type of *spectral_range*. The default is the type that the image shows.
+        spectral_unit : {4}
+            The unit of *spectral_range*.
+        spectral_system : {5}
+            The spectral system of *spectral_range*.
+        channels : {6}
+            The first and last channel, as channel indices.
+        reverse : {7}
+            Whether to draw the position axis vertically and the spectral axis horizontally. The default follows the user's preferences.
+        region : {8}
+            A rectangle region which limits the part of the cube that the preview reads, which makes it faster. The default is the whole image.
+        xy_rebin : {9}
+            How many pixels the preview bins in x and y. The default is 1.
+        z_rebin : {10}
+            How many channels the preview bins. The default is 1.
+        wait : {11}
+            Whether to wait until the preview is shown. The default is ``True``.
+        timeout : {12}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.generation.PvPreview` or :obj:`carta.jobs.ScriptingJob`
+            The preview if *wait* is ``True``, otherwise the job. Cancelling the job while the preview is starting stops it. After the job is done, cancelling does nothing, so stop the preview with :obj:`carta.generation.PvPreview.stop`.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If a region is not of the right type or belongs to another session, or if both *spectral_range* and *channels* are given.
+        CartaActionFailed
+            If the frontend cannot start the preview: ``[image_busy]`` if the image is still starting another PV image or preview, ``[invalid_settings]`` for example if the preview would read more data than the limit in the preferences (bin it or limit it with *region*).
+        CartaJobFailed
+            If the preview fails, for example if the image was closed.
+        CartaJobTimeout
+            If the preview is not shown after *timeout* seconds. The preview is still starting, and until it starts, the image refuses another preview with ``[image_busy]``. Wait for it with ``e.job.wait()``, or stop it with ``e.job.cancel()``; :obj:`carta.generation.PvImages.previews` also lists it, and :obj:`carta.generation.PvPreview.stop` stops it.
+        """
+        self._check_region(line_region, LINE_REGION_TYPES, "A PV preview is made along a line or polyline region")
+        settings: dict[str, Any] = {"regionId": line_region.region_id, "xyRebin": xy_rebin, "zRebin": z_rebin}
+        if region is not None:
+            self._check_region(region, (RegionType.RECTANGLE,), "A PV preview is limited by a rectangle region")
+            settings["previewRegionId"] = region.region_id
+        if width is not None:
+            settings["width"] = width
+        if reverse is not None:
+            settings["reverse"] = bool(reverse)
+        settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
+        session = self.session
+        state = session.call_action("scripting.startPvPreview", self.image.image_id, settings, response_expected=True)
+
+        def convert(result: Any) -> PvPreview:
+            try:
+                return PvPreview(session, int(result["previewId"]))
+            except (KeyError, TypeError, ValueError) as e:
+                raise CartaBadResponse(f"The frontend returned a PV preview which cannot be read: {result!r}.") from e
+
+        job = ScriptingJob(
+            session, _scripting_job_id(state), "PV preview", convert_result=convert, delete_when_done=True
+        )
+        return finish(job, wait, timeout)
+
+    def previews(self) -> list[PvPreview]:
+        """The PV previews of this image which scripts started and have not stopped.
+
+        This includes the previews which are still starting, and the previews whose viewer was closed.
+
+        Returns
+        -------
+        list of :obj:`carta.generation.PvPreview`
+            The previews.
+
+        Raises
+        ------
+        CartaBadResponse
+            If the frontend returns a list which cannot be read.
+        """
+        result = self.session.call_action("scripting.listPvPreviews", response_expected=True)
+        try:
+            return [PvPreview(self.session, int(p["previewId"])) for p in result if p["fileId"] == self.image.image_id]
+        except (KeyError, TypeError, ValueError) as e:
+            raise CartaBadResponse(f"The frontend returned PV previews which cannot be read: {result!r}.") from e
+
+
+class PvPreview:
+    """A PV preview, which :obj:`carta.generation.PvImages.preview` starts.
+
+    It is shown until :obj:`carta.generation.PvPreview.stop` stops it, or until the user closes its viewer or the image. A preview whose viewer or image was closed is no longer running, but it is listed by :obj:`carta.generation.PvImages.previews` until it is stopped. Used as a context manager, it stops when the block ends.
+
+    Parameters
+    ----------
+    session : :obj:`carta.session.Session`
+        The session.
+    preview_id : integer
+        The ID of the preview in the frontend.
+
+    Attributes
+    ----------
+    session : :obj:`carta.session.Session`
+        The session.
+    preview_id : integer
+        The ID of the preview in the frontend.
+    """
+
+    def __init__(self, session: Session, preview_id: int) -> None:
+        self.session = session
+        self.preview_id = preview_id
+
+    def __repr__(self) -> str:
+        """A representation with the preview ID."""
+        return f"{self.__class__.__name__}(preview_id={self.preview_id})"
+
+    def __eq__(self, other: object) -> bool:
+        """Whether *other* is the same preview of the same session."""
+        return isinstance(other, PvPreview) and other.session is self.session and other.preview_id == self.preview_id
+
+    def __hash__(self) -> int:
+        """A hash of the session and the preview ID."""
+        return hash((id(self.session), self.preview_id))
+
+    def __enter__(self) -> PvPreview:
+        """Return the preview."""
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        """Stop the preview, unless it was already stopped."""
+        try:
+            self.stop()
+        except CartaActionFailed as e:
+            if not _is_unknown_preview(e):
+                raise
+
+    def describe(self) -> dict[str, Any]:
+        """The state of the preview, as the frontend describes it.
+
+        Returns
+        -------
+        dict
+            The keys are ``previewId``, ``fileId``, ``regionId``, ``isRunning``, ``isUpdating``, ``width`` and ``height`` (the size of the preview image in pixels) and ``settings``. Newer frontends also give ``updateCount``, the number of preview images shown so far.
+
+        Raises
+        ------
+        CartaActionFailed
+            With ``[unknown_preview]`` if the preview was stopped.
+        """
+        return self.session.call_action("scripting.getPvPreview", self.preview_id, response_expected=True)
+
+    @property
+    def is_running(self) -> bool:
+        """Whether the preview is shown. It is ``False`` after it was stopped, or after the user closed its viewer or the image."""
+        try:
+            return bool(self.describe()["isRunning"])
+        except CartaActionFailed as e:
+            if _is_unknown_preview(e):
+                return False
+            raise
+
+    @property
+    def size(self) -> tuple[int, int] | None:
+        """The size of the preview image, as ``(width, height)`` in pixels, or ``None`` before it is shown and after it ended (for example after its viewer was closed)."""
+        description = self.describe()
+        if description["width"] is None:
+            return None
+        return description["width"], description["height"]
+
+    @property
+    def update_count(self) -> int | None:
+        """The number of preview images shown so far, the first image included, or ``None`` if the frontend does not count them.
+
+        Read it before moving the line, and pass it to :obj:`carta.generation.PvPreview.wait_for_update` as *after*.
+        """
+        count = self.describe().get("updateCount")
+        return None if count is None else int(count)
+
+    @validate(NoneOr(Number.POSITIVE), NoneOr(Number(min=0, step=1)))
+    def wait_for_update(self, timeout: float | None = None, *, after: int | None = None) -> None:
+        """Wait until the preview shows the current line, after the line moved.
+
+        A newer frontend reports the preview as updating from the moment the line moves until the new preview image is shown, so this method waits for the move which was made before the call. An older frontend reports it as updating only while it reads the image that the backend sent. Then this method can return before the backend answers the move, while the preview still shows the old line. Such a frontend does not give :obj:`carta.generation.PvPreview.update_count`, which is ``None``.
+
+        To be sure that a new image was shown, read :obj:`carta.generation.PvPreview.update_count` before moving the line, and pass it as *after*. The backend updates a preview only when a line region moves. A preview of a polyline does not follow its polyline: a move of the polyline does not make the preview update, so this method returns at once. With *after*, this method waits until *timeout* if no new image comes: for example after a move of a polyline, a move to the same points, or a move to a line which is not valid. Without a timeout it then waits forever, so give a timeout with *after*.
+
+        A preview which is still starting is not running yet, but it is updating, so this method waits until its first image is shown. If the preview ends while this method waits, it stops with an error.
+
+        Parameters
+        ----------
+        timeout : {0}
+            The longest time to wait, in seconds. By default (``None``) there is no limit.
+        after : {1}
+            A value of :obj:`carta.generation.PvPreview.update_count` which was read earlier. If it is given, also wait until more preview images than this were shown.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the preview is not running and not starting, because it was stopped, or because its viewer or image was closed. With ``[unknown_preview]`` if it was stopped with :obj:`carta.generation.PvPreview.stop`.
+        CartaUnsupportedVersion
+            If *after* is given, but the frontend does not count the preview images.
+        CartaTimeout
+            If the preview is still updating after *timeout* seconds.
+        """
+        start = time.monotonic()
+        while True:
+            description = self.describe()
+            if not description["isRunning"] and not description["isUpdating"]:
+                raise CartaActionFailed(
+                    f"The PV preview {self.preview_id} is not running: its viewer or its image was closed.",
+                    path="scripting.getPvPreview",
+                    parameters=(self.preview_id,),
+                )
+            if after is not None and description.get("updateCount") is None:
+                raise CartaUnsupportedVersion(
+                    "This CARTA frontend does not count the images of a PV preview, so it cannot wait for a count. "
+                    "Call wait_for_update without after."
+                )
+            if not description["isUpdating"] and (after is None or description["updateCount"] > after):
+                return
+            if timeout is not None and time.monotonic() - start > timeout:
+                raise CartaTimeout(f"The PV preview {self.preview_id} was still updating after {timeout} seconds.")
+            time.sleep(0.1)
+
+    def stop(self) -> None:
+        """Stop the preview and close its viewer. If the job which starts it is still running, the job is cancelled.
+
+        Raises
+        ------
+        CartaActionFailed
+            With ``[unknown_preview]`` if the preview was already stopped.
+        """
+        self.session.call_action("scripting.stopPvPreview", self.preview_id)

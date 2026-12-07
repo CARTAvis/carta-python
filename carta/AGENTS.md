@@ -85,6 +85,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Identify spectral lines | `cube.search_lines(intensity_limit=-5)` (the range of the channels) or `session.search_lines(("230.5 GHz", "230.6 GHz"))`; each line is a dict with `species`, `restFrequency` (MHz), `resolvedQNs` and more |
 | Mark sources from a catalog | `catalog = image.catalogs.load("sources.vot")`, `catalog.plot("RA", "DEC", filters={"Jmag": "<12"})`, `catalog.set_style(color="yellow", shape="cross")` |
 | Sources from SIMBAD or VizieR | `[cat] = image.catalogs.query("simbad", object_name="M17", radius="3arcmin")`, `session.search_vizier_tables(...)`, then `cat.plot(...)` |
+| Try PV cuts quickly | `with image.pv.preview(line) as preview:` `count = preview.update_count`, move the line, `preview.wait_for_update(timeout=30, after=count)` (an older frontend gives `None` and may return before the update), `session.screenshot(whole_window=True)`; then `image.pv.generate(line)` |
 | Channel map | `session.channel_map.enable()`, then `set_grid(columns=4, rows=3)` and `set_start_channel(...)` (enabling first keeps the start channel) |
 | Several images side by side | `session.set_viewer_mode(PanelMode.MULTIPLE)`, `session.set_viewer_grid(1, 2)` |
 | Match images on the sky | `first.make_spatial_reference()`, `other.set_spatial_matching(True)` |
@@ -140,8 +141,8 @@ The statistics are computed for the channel that the image shows.
   `image.save(...)` first. `image.pixel_value(x, y)` reads single pixels.
 - Statistics of another channel: move the image there first with `image.set_channel`.
 - A spectral profile of the whole image or of the cursor: use a region that covers the area.
-- Not yet in carta-python: PV previews. Do not invent methods for them, such as `image.get_spectrum` or
-  `image.pv.preview`; tell the user that the feature is not available from scripts yet.
+- A feature which this guide does not list may not be available from scripts. Do not invent methods, such as
+  `image.get_spectrum`; search `carta.capabilities()`, or tell the user.
 
 ## Common errors
 

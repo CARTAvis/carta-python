@@ -730,6 +730,24 @@ Statistics, spectra and histograms
 
 The statistics are computed for the channel which the image shows; move it to another channel with ``image.set_channel`` first. The rms of the whole image includes the emission, so measure the noise in a region without emission. ``image.pixel_value`` reads one pixel through a temporary region, so it is meant for a few pixels; read the file with astropy for more. The statistics do not include the positions of the minimum and maximum, which the GUI shows, and a spectral profile needs a point, rectangle, ellipse or polygon region.
 
+PV previews
+-----------
+
+``image.pv.preview`` shows a PV preview along a line, as the Preview button of the PV generator does: a fast PV image in a floating viewer, which follows the line when it moves. Use it to choose a cut, then make the PV image with ``image.pv.generate``.
+
+.. code-block:: python
+
+    line = cube.regions.add_line((100, 128), (156, 128))
+    with cube.pv.preview(line, xy_rebin=2) as preview:  # stopped when the block ends
+        print(preview.size)
+        count = preview.update_count  # None on an older frontend
+        line.set_endpoints(end=(156, 140))
+        preview.wait_for_update(timeout=30, after=count)  # until a new preview image is shown
+        session.screenshot("preview.png", whole_window=True)  # the viewer is a floating window
+    pv = cube.pv.generate(line)
+
+On an older frontend, which does not count the preview images, ``wait_for_update`` can return before the backend answers the move of the line, so the preview may still show the old line. The backend updates a preview only when a line region moves: a preview of a polyline does not follow its polyline. With ``after``, ``wait_for_update`` waits until a new image comes, so give it a ``timeout``: a move of a polyline, a move to the same points or a move to a line which is not valid gives no new image.
+
 Smoothing and fitting spectra
 -----------------------------
 
