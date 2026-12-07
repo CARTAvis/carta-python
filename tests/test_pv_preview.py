@@ -15,6 +15,12 @@ from carta.util import (
 )
 
 
+@pytest.fixture(autouse=True)
+def depth(mocker):
+    """The test images have 40 channels, so that channel ranges can be checked."""
+    return mocker.patch("carta.image.Image.depth", new_callable=mocker.PropertyMock, return_value=40)
+
+
 @pytest.fixture
 def session_call_action(session, mock_call_action):
     return mock_call_action(session)

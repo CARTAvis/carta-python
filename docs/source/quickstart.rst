@@ -804,7 +804,7 @@ Searching for spectral lines
     lines = cube.search_lines(intensity_limit=-5)  # the channels of the cube, CDMS/JPL intensity above 10^-5
     for line in lines:
         print(line["species"], line["restFrequency"] or line["measuredFrequency"], line["resolvedQNs"])
-    table = lines.to_astropy()  # an astropy QTable, with the frequencies in MHz
+    table = lines.to_astropy()  # an astropy QTable, with the frequencies in Hz
 
     # a range in rest frequencies, for a source at a radio velocity of 30 km/s
     shift = 1 - 30e3 / 299792458.0

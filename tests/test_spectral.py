@@ -205,3 +205,19 @@ def test_nearest_channel_at_the_edge_of_a_narrow_channel():
 def test_nearest_channel_refuses_a_far_too_large_squared_wavelength():
     with pytest.raises(CartaValidationFailed, match="outside the spectral axis"):
         _nearest_channel(axis(ST.WAVE, SU.MM_SQUARE), frequency=1e-160)
+
+
+@pytest.mark.parametrize("frequency,unit", [(230050, "MHz"), (230.05, "GHz"), (230.0512345, "GHz")])
+def test_nearest_channel_hints_at_mhz_or_ghz_for_a_plain_number(frequency, unit):
+    with pytest.raises(CartaValidationFailed) as e:
+        _nearest_channel(axis(ST.FREQ, SU.GHZ, (230.0, 230.1)), frequency=frequency, plain_number=True)
+    assert f"if {frequency!r} is in {unit}, give a string with a unit, such as '{frequency!r} {unit}'" in str(e.value)
+
+
+def test_nearest_channel_gives_no_hint_for_a_value_with_a_unit_or_far_away():
+    with pytest.raises(CartaValidationFailed) as e:
+        _nearest_channel(axis(ST.FREQ, SU.GHZ, (230.0, 230.1)), frequency=230.05, plain_number=False)
+    assert "A plain number" not in str(e.value)
+    with pytest.raises(CartaValidationFailed) as e:
+        _nearest_channel(axis(ST.FREQ, SU.GHZ, (230.0, 230.1)), frequency=5, plain_number=True)
+    assert "A plain number" not in str(e.value)

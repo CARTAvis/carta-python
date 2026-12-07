@@ -31,9 +31,9 @@ def test_search_the_frequency_range_of_a_cube(session):
     assert high == pytest.approx(data.REST_FREQUENCY + width / 2, abs=1e3)
     # Splatalogue gives some lines, such as CO 2-1, only a measured frequency.
     frequencies = [line["restFrequency"] or line["measuredFrequency"] for line in lines]
-    assert all(low / 1e6 <= f <= high / 1e6 for f in frequencies if f is not None)
+    assert all(low <= f <= high for f in frequencies if f is not None)
     co = [f for line, f in zip(lines, frequencies) if line["species"] == "CO v = 0"]
-    assert co and co[0] == pytest.approx(230538.0, abs=0.01)
+    assert co and co[0] == pytest.approx(230538.0e6, abs=1e4)
 
 
 def test_search_lines_limits_the_rows(session):

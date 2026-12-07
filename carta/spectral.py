@@ -123,10 +123,10 @@ def _frequency_text(frequency):
     return f"{frequency:g} Hz"
 
 
-def _nearest_channel(axis, velocity=None, frequency=None):
+def _nearest_channel(axis, velocity=None, frequency=None, plain_number=False):
     """The channel of *axis* whose value is nearest to a velocity in km/s or a frequency in Hz.
 
-    A value which lies more than half a channel outside the axis is refused.
+    A value which lies more than half a channel outside the axis is refused. If the frequency was given as a plain number (*plain_number*) and would be inside the axis in MHz or GHz, the message says so.
     """
     x = _coordinate_value(axis, velocity, frequency)
     channels = [(i, v) for i, v in enumerate(axis.values) if v is not None and math.isfinite(v)]
@@ -145,12 +145,29 @@ def _nearest_channel(axis, velocity=None, frequency=None):
     # Half of a narrow channel at a large value, such as a few kHz at 230 GHz, can be below the rounding error of the
     # value, so a few units in the last place are allowed too.
     rounding = 4 * math.ulp(max(abs(low), abs(high)))
-    if not low - rounding <= x <= high + rounding:
+
+    def inside(value):
+        return low - rounding <= value <= high + rounding
+
+    if not inside(x):
         requested = f"{velocity:g} km/s" if velocity is not None else _frequency_text(frequency)
         unit = f" {axis.unit}" if axis.unit else ""
+        hint = ""
+        if frequency is not None and plain_number:
+            for factor, name in ((1e6, "MHz"), (1e9, "GHz")):
+                try:
+                    if inside(_coordinate_value(axis, None, frequency * factor)):
+                        # The value is repeated exactly, so that the suggested string is the value which was given.
+                        hint = (
+                            f" A plain number is a frequency in Hz; if {frequency!r} is in {name}, "
+                            f"give a string with a unit, such as '{frequency!r} {name}'."
+                        )
+                        break
+                except CartaValidationFailed:
+                    pass
         raise CartaValidationFailed(
             f"{requested} is outside the spectral axis of this image: it is {x:g}{unit} in the image's "
-            f"{axis.spectral_type.description.lower()} coordinate, and the channels go from {first:g} to {last:g}{unit}."
+            f"{axis.spectral_type.description.lower()} coordinate, and the channels go from {first:g} to {last:g}{unit}.{hint}"
         )
     return min(channels, key=lambda channel: abs(channel[1] - x))[0]
 
