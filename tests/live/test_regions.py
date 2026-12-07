@@ -16,3 +16,26 @@ def test_ellipse_wcs_size_has_the_format_of_the_other_regions(session):
     for value in ellipse.wcs_size:
         assert isinstance(value, str) and value.endswith('"')
         AngularSize.from_string(value)
+
+
+def test_region_ids_are_unique_in_a_session(session):
+    first = session.open_image("image.fits")
+    second = session.open_image("image.fits", append=True)
+    a = first.regions.add_rectangle((5, 5), (2, 2))
+    b = second.regions.add_rectangle((5, 5), (2, 2))
+
+    # The images are not matched, so each has its own regions, but the IDs do not repeat.
+    assert a.region_id != b.region_id
+    assert a != b
+    assert first.regions.get(a.region_id) == a
+    assert {r for r in second.regions.list() if r.region_id != 0} == {b}
+
+
+def test_handles_are_equal_and_repr_sends_no_request(session, mocker):
+    image = session.open_image("image.fits")
+    assert image in session.images()
+    assert session.active_view == image
+
+    call_action = mocker.spy(session, "call_action")
+    assert repr(image).startswith(f"Image(image_id={image.image_id}")
+    call_action.assert_not_called()

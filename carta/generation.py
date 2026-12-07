@@ -958,7 +958,9 @@ class PvPreview:
 
     def __eq__(self, other: object) -> bool:
         """Whether *other* is the same preview of the same session."""
-        return isinstance(other, PvPreview) and other.session is self.session and other.preview_id == self.preview_id
+        if not isinstance(other, PvPreview):
+            return NotImplemented
+        return other.session is self.session and other.preview_id == self.preview_id
 
     def __hash__(self) -> int:
         """A hash of the session and the preview ID."""

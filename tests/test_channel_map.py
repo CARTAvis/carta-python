@@ -42,6 +42,10 @@ def displayed(mocker):
 # ENABLING
 
 
+def test_repr(channel_map):
+    assert repr(channel_map) == "ChannelMap(session_id=0)"
+
+
 def test_enabled(channel_map, get_value):
     get_value.return_value = True
     assert channel_map.enabled is True

@@ -718,8 +718,31 @@ class Region(BasePathMixin):
         self._region = Macro("", self._base_path)
 
     def __repr__(self):
-        """A human-readable representation of this region."""
-        return f"{self.region_id}:{self.region_type.label}"
+        """A representation with the class, the region ID, and the region type if it is already cached. It sends no request to the frontend."""
+        region_type = getattr(self, "_cache", {}).get("region_type")
+        type_part = f", type={region_type.label}" if region_type is not None else ""
+        return f"{type(self).__name__}(region_id={self.region_id}{type_part})"
+
+    def _identity(self):
+        """The values which identify this region in its session.
+
+        Images which are spatially matched share the region set of their spatial reference, so a region is identified by its ID alone. The cursor region (ID 0) is the exception: each image which is not matched has its own, so its image ID is part of its identity.
+        """
+        image_id = self.region_set.image.image_id if self.region_id == 0 else None
+        return (self.region_id, image_id)
+
+    def __eq__(self, other: object) -> bool:
+        """Whether *other* is the same region of the same session.
+
+        Two regions are equal if they belong to the same :obj:`carta.session.Session` object and have the same region ID, whichever image they were reached through, because images which are spatially matched share their regions. Cursor regions (ID 0) are only equal if they also belong to the same image.
+        """
+        if not isinstance(other, Region):
+            return NotImplemented
+        return other.session is self.session and other._identity() == self._identity()
+
+    def __hash__(self) -> int:
+        """A hash of the session and the region ID, and for the cursor region the image ID."""
+        return hash((id(self.session), *self._identity()))
 
     # CREATE OR CONNECT
 
@@ -764,7 +787,11 @@ class Region(BasePathMixin):
         :obj:`carta.region.Region` object
             The region object.
         """
-        return cls.region_class(region_type)(region_set, region_id)
+        region_type = RegionType(region_type)
+        region = cls.region_class(region_type)(region_set, region_id)
+        # The type of a region cannot change, so store it to save a request.
+        region._cache = {"region_type": region_type}
+        return region
 
     @classmethod
     @validate(

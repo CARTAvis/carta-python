@@ -251,22 +251,10 @@ class Image(View, BasePathMixin):
         return cls(session, image_id)
 
     def __repr__(self):
-        """A human-readable representation of this image object."""
-        cls = type(self).__name__
+        """A representation with the image ID, and the file name if it is already cached. It sends no request to the frontend."""
         cached_name = getattr(self, "_cache", {}).get("file_name")
         name_part = f", file_name={cached_name!r}" if cached_name is not None else ""
-
-        try:
-            index = self.view_index
-        except CartaScriptingException:
-            return f"[Closed] {cls}(view_index=None{name_part}, image_id={self.image_id})"
-
-        try:
-            name = self.file_name
-        except CartaScriptingException:
-            return f"[Closed] {cls}(view_index={index}{name_part}, image_id={self.image_id})"
-
-        return f"{cls}(view_index={index}, file_name={name!r}, image_id={self.image_id})"
+        return f"{type(self).__name__}(image_id={self.image_id}{name_part})"
 
     # METADATA
 

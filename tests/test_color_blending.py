@@ -7,6 +7,7 @@ from carta.constants import ImageType
 from carta.constants import NumberFormat as NF
 from carta.constants import SpatialAxis as SA
 from carta.image import Image
+from carta.session import Session
 from carta.view import ViewBounds
 from carta.util import CartaActionFailed, CartaBadID, CartaValidationFailed, Macro
 
@@ -72,63 +73,26 @@ def test_layer_from_list(color_blending):
     assert all(ly.color_blending is color_blending for ly in layers)
 
 
-def test_layer_repr_healthy(session, color_blending, layer_property, mocker):
-    find = mocker.patch.object(session, "_find_view_index", return_value=2)
-    layer_property("image_id", 42)
-    layer_property("file_name", "layer1.fits")
-    layer_property("colormap", CM.VIRIDIS)
-    layer_property("colormap_inverted", False)
-    layer_property("alpha", 0.5)
-    r = repr(Layer(color_blending, 3))
-    assert r == (
-        "Layer(view_index=2, color_blending_id=0, layer_id=3, "
-        "file_name='layer1.fits', colormap='viridis', colormap_inverted=False, "
-        "alpha=0.5)"
-    )
-    find.assert_called_once_with(ImageType.FRAME, 42)
+@pytest.fixture
+def no_requests(session, mocker):
+    """Fail the test if the session sends any request to the frontend."""
+    for name in ("call_action", "get_value", "_find_view_index"):
+        mocker.patch.object(session, name, side_effect=AssertionError(f"{name} should not be called"))
 
 
-def test_layer_repr_shows_custom_colormap(session, color_blending, layer_property, mocker):
-    mocker.patch.object(session, "_find_view_index", return_value=2)
-    layer_property("image_id", 42)
-    layer_property("file_name", "layer1.fits")
-    layer_property("colormap", None)
-    layer_property("colormap_inverted", False)
-    layer_property("alpha", 0.5)
-    assert "colormap='custom', colormap_inverted=False" in repr(Layer(color_blending, 3))
+def test_layer_repr_sends_no_request(color_blending, no_requests):
+    assert repr(Layer(color_blending, 3)) == "Layer(color_blending_id=0, layer_id=3)"
 
 
-def test_layer_repr_closed_when_image_not_in_views(session, color_blending, layer_property, mocker):
-    layer_property("image_id", 42)
-    mocker.patch.object(
-        session,
-        "_find_view_index",
-        side_effect=CartaBadID("not in views"),
-    )
-    r = repr(Layer(color_blending, 3))
-    assert r == ("[Closed] Layer(view_index=None, color_blending_id=0, layer_id=3)")
-
-
-def test_layer_repr_closed_when_image_is_gone(session, color_blending, mocker):
-    mocker.patch(
-        "carta.color_blending.Layer.image_id",
-        new_callable=mocker.PropertyMock,
-        side_effect=CartaActionFailed("frame is gone"),
-    )
-    r = repr(Layer(color_blending, 3))
-    assert r == ("[Closed] Layer(view_index=None, color_blending_id=0, layer_id=3)")
-
-
-def test_layer_repr_closed_when_file_name_read_fails(session, color_blending, layer_property, mocker):
-    mocker.patch.object(session, "_find_view_index", return_value=2)
-    layer_property("image_id", 42)
-    mocker.patch(
-        "carta.color_blending.Layer.file_name",
-        new_callable=mocker.PropertyMock,
-        side_effect=CartaActionFailed("file_name read failed"),
-    )
-    r = repr(Layer(color_blending, 3))
-    assert r == ("[Closed] Layer(view_index=2, color_blending_id=0, layer_id=3)")
+def test_layers_are_equal_by_session_color_blending_and_layer_id(session, no_requests):
+    cb1, cb2 = ColorBlending(session, 1), ColorBlending(session, 2)
+    assert Layer(cb1, 0) == Layer(ColorBlending(session, 1), 0)
+    assert hash(Layer(cb1, 0)) == hash(Layer(ColorBlending(session, 1), 0))
+    assert Layer(cb1, 0) != Layer(cb1, 1)
+    assert Layer(cb1, 0) != Layer(cb2, 0)
+    assert len({Layer(cb1, 0), Layer(cb1, 0), Layer(cb2, 0)}) == 2
+    assert Layer(cb1, 0) != Layer(ColorBlending(Session(0, None), 1), 0)
+    assert Layer(cb1, 0).__eq__(cb1) is NotImplemented
 
 
 def test_layer_file_name_property(layer, layer_get_value):
@@ -248,32 +212,16 @@ def test_color_blending_init(session):
     assert color_blending._frame == Macro("", "imageViewConfigStore.colorBlendingImageMap[3]")
 
 
-def test_color_blending_repr_healthy(session, color_blending, cb_property, mocker):
-    mocker.patch.object(session, "call_action", return_value=2)
-    cb_property("file_name", "Color Blending 1")
-    r = repr(color_blending)
-    assert r == ("ColorBlending(view_index=2, color_blending_id=0, file_name='Color Blending 1')")
+def test_color_blending_repr_sends_no_request(color_blending, no_requests):
+    assert repr(color_blending) == "ColorBlending(color_blending_id=0)"
 
 
-def test_color_blending_repr_closed_when_not_in_views(session, color_blending, mocker):
-    mocker.patch.object(
-        session,
-        "call_action",
-        side_effect=CartaBadID("not in views"),
-    )
-    r = repr(color_blending)
-    assert r == ("[Closed] ColorBlending(view_index=None, color_blending_id=0)")
-
-
-def test_color_blending_repr_closed_when_backing_entry_is_gone(session, color_blending, mocker):
-    mocker.patch.object(session, "call_action", return_value=2)
-    mocker.patch(
-        "carta.color_blending.ColorBlending.file_name",
-        new_callable=mocker.PropertyMock,
-        side_effect=CartaActionFailed("color blending is gone"),
-    )
-    r = repr(color_blending)
-    assert r == ("[Closed] ColorBlending(view_index=2, color_blending_id=0)")
+def test_color_blendings_are_equal_by_session_and_id(session, no_requests):
+    assert ColorBlending(session, 1) == ColorBlending(session, 1)
+    assert hash(ColorBlending(session, 1)) == hash(ColorBlending(session, 1))
+    assert ColorBlending(session, 1) != ColorBlending(session, 2)
+    assert ColorBlending(session, 1) != ColorBlending(Session(0, None), 1)
+    assert ColorBlending(session, 1) != Image(session, 1)
 
 
 def test_color_blending_file_name(color_blending, cb_get_value):

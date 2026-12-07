@@ -64,6 +64,7 @@ def test_preview(image, session_call_action, mocker, no_sleep):
     )
     assert preview == PvPreview(image.session, 5) and repr(preview) == "PvPreview(preview_id=5)"
     assert hash(preview) == hash(PvPreview(image.session, 5))
+    assert preview.__eq__(5) is NotImplemented and preview != 5
 
 
 def test_preview_limited_by_a_rectangle(image, session_call_action, mocker):

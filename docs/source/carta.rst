@@ -8,6 +8,10 @@ imported directly, for example ``from carta import Session, Chrome``. They are
 the same objects as in the submodules, and are documented there:
 
 * :obj:`carta.session.Session`
+* :obj:`carta.image.Image`, :obj:`carta.color_blending.ColorBlending` and
+  :obj:`carta.region.Region`, for type hints and ``isinstance``
+* :obj:`carta.fitting.Gaussian` and :obj:`carta.profiles.Line`, the components
+  of fits
 * :obj:`carta.browser.Chrome`
 * :obj:`carta.token.BackendToken`
 * :obj:`carta.token.ControllerToken`
