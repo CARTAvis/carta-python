@@ -7,6 +7,7 @@ import enum
 import logging
 import json
 import functools
+import inspect
 import re
 import warnings
 from collections.abc import Callable
@@ -22,9 +23,7 @@ _F = TypeVar("_F", bound=Callable[..., Any])
 """A function or method, for decorators which keep its signature."""
 
 logger = logging.getLogger("carta_scripting")
-logger.setLevel(logging.WARNING)
-if not logger.handlers:
-    logger.addHandler(logging.StreamHandler())
+"""The logger of carta-python. As a library, carta-python sets no level and adds no handler; configure them with :obj:`logging.basicConfig` or on this logger."""
 
 
 class CartaScriptingException(Exception):
@@ -41,6 +40,15 @@ class CartaBadSession(CartaScriptingException):
 
 class CartaBadID(CartaScriptingException):
     """An ID (such as a session, image, color blending, or view ID) is invalid or could not be found."""
+
+    pass
+
+
+class CartaBadIndex(CartaBadID, IndexError):
+    """An index (such as a view index) is out of range.
+
+    It is also an :obj:`IndexError`, so code which catches :obj:`IndexError` still works.
+    """
 
     pass
 
@@ -362,16 +370,25 @@ def deprecated(message: str) -> Callable[[_F], _F]:
 def cached(func: _F) -> _F:
     """A decorator which transparently caches the return value of the decorated method on the parent object.
 
-    This should only be used on methods with return values which are not expected to change for the lifetime of the object.
+    This should only be used on methods with return values which are not expected to change for the lifetime of the object. The returned value is shared by every call, so it should be immutable. The cache is keyed by the name of the method only, so the method must have no parameters other than ``self``.
+
+    Raises
+    ------
+    TypeError
+        If the decorated method has parameters other than ``self``.
     """
+    if len(inspect.signature(func).parameters) != 1:
+        raise TypeError(
+            f"@cached can only decorate a method without parameters other than self, not {func.__qualname__}."
+        )
 
     @functools.wraps(func)
-    def newfunc(self, *args):
+    def newfunc(self):
         if not hasattr(self, "_cache"):
             self._cache = {}
 
         if func.__name__ not in self._cache:
-            self._cache[func.__name__] = func(self, *args)
+            self._cache[func.__name__] = func(self)
 
         return self._cache[func.__name__]
 

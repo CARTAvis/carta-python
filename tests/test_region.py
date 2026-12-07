@@ -146,7 +146,7 @@ def method(mock_method):
 )
 def test_regionset_list(mocker, image, regionset_get_value, ignore_cursor, expected_items):
     regionset_get_value.side_effect = [[1, 2, 3]]
-    mock_from_list = mocker.patch.object(Region, "from_list")
+    mock_from_list = mocker.patch.object(Region, "_from_list")
     image.regions.list(ignore_cursor)
     regionset_get_value.assert_called_with("regionList")
     mock_from_list.assert_called_with(image.regions, expected_items)
@@ -154,7 +154,7 @@ def test_regionset_list(mocker, image, regionset_get_value, ignore_cursor, expec
 
 def test_regionset_get(mocker, image, regionset_get_value):
     regionset_get_value.side_effect = [RT.RECTANGLE]
-    mock_existing = mocker.patch.object(Region, "existing")
+    mock_existing = mocker.patch.object(Region, "_existing")
     image.regions.get(1)
     regionset_get_value.assert_called_with("regionMap[1]", return_path="regionType")
     mock_existing.assert_called_with(RT.RECTANGLE, image.regions, 1)
@@ -237,7 +237,7 @@ def test_regionset_export_to_projects_region_ids(
 
 
 def test_regionset_add_region(mocker, image):
-    mock_new = mocker.patch.object(Region, "new")
+    mock_new = mocker.patch.object(Region, "_new")
     image.regions.add_region(RT.RECTANGLE, [(10, 10), (100, 100)], 90, "name")
     mock_new.assert_called_with(image.regions, RT.RECTANGLE, [(10, 10), (100, 100)], 90, "name")
 
@@ -581,7 +581,7 @@ def no_requests(session, mocker):
 
 
 def test_existing_region_caches_its_type_and_repr_sends_no_request(image, no_requests):
-    reg = Region.existing(RT.RECTANGLE, image.regions, 3)
+    reg = Region._existing(RT.RECTANGLE, image.regions, 3)
 
     assert reg.region_type is RT.RECTANGLE
     assert repr(reg) == "RectangularRegion(region_id=3, type=Rectangle)"
@@ -593,12 +593,12 @@ def test_region_repr_without_cached_type_sends_no_request(image, no_requests):
 
 def test_regions_are_equal_by_session_and_id(session, image, no_requests):
     other_image = Image(session, 1)
-    rect = Region.existing(RT.RECTANGLE, image.regions, 3)
+    rect = Region._existing(RT.RECTANGLE, image.regions, 3)
 
     # Matched images share their regions, so the image does not matter.
-    assert rect == Region.existing(RT.RECTANGLE, other_image.regions, 3)
-    assert hash(rect) == hash(Region.existing(RT.RECTANGLE, other_image.regions, 3))
-    assert rect != Region.existing(RT.RECTANGLE, image.regions, 4)
+    assert rect == Region._existing(RT.RECTANGLE, other_image.regions, 3)
+    assert hash(rect) == hash(Region._existing(RT.RECTANGLE, other_image.regions, 3))
+    assert rect != Region._existing(RT.RECTANGLE, image.regions, 4)
     assert len({rect, Region(image.regions, 3), Region(image.regions, 4)}) == 2
     assert rect != Region(Image(Session(0, None), 0).regions, 3)
     assert rect.__eq__(image) is NotImplemented
@@ -1654,10 +1654,10 @@ def test_set_text(region, call_action):
     mock_action_caller.assert_called_with("setText", "my text")
 
 
-def test_set_text_position(region, call_action):
+def test_set_position(region, call_action):
     reg = region(RT.ANNTEXT)
     mock_action_caller = call_action(reg)
-    reg.set_text_position(TP.LOWER_LEFT)
+    reg.set_position(TP.LOWER_LEFT)
     mock_action_caller.assert_called_with("setPosition", TP.LOWER_LEFT)
 
 
@@ -1698,10 +1698,10 @@ def test_compass_properties(region, mocker, method_name, value_names, mocked_val
         ([], {"east_label": "E"}, [("setLabel", "E", False)]),
     ],
 )
-def test_set_label(mocker, region, call_action, args, kwargs, expected_calls):
+def test_set_labels(mocker, region, call_action, args, kwargs, expected_calls):
     reg = region(RT.ANNCOMPASS)
     mock_action_caller = call_action(reg)
-    reg.set_label(*args, **kwargs)
+    reg.set_labels(*args, **kwargs)
     mock_action_caller.assert_has_calls([mocker.call(*c) for c in expected_calls])
 
 
@@ -1747,10 +1747,10 @@ def test_set_point_length(mocker, region, call_action, image_method, args, kwarg
         ([], {"east_offset": (3, 4)}, [("setEastTextOffset", 3, True), ("setEastTextOffset", 4, False)]),
     ],
 )
-def test_set_label_offset(mocker, region, call_action, args, kwargs, expected_calls):
+def test_set_label_offsets(mocker, region, call_action, args, kwargs, expected_calls):
     reg = region(RT.ANNCOMPASS)
     mock_action_caller = call_action(reg)
-    reg.set_label_offset(*args, **kwargs)
+    reg.set_label_offsets(*args, **kwargs)
     mock_action_caller.assert_has_calls([mocker.call(*c) for c in expected_calls])
 
 
@@ -1762,10 +1762,10 @@ def test_set_label_offset(mocker, region, call_action, args, kwargs, expected_ca
         ([], {"east": False}, [("setEastArrowhead", False)]),
     ],
 )
-def test_set_arrowhead_visible(mocker, region, call_action, args, kwargs, expected_calls):
+def test_set_arrowheads_visible(mocker, region, call_action, args, kwargs, expected_calls):
     reg = region(RT.ANNCOMPASS)
     mock_action_caller = call_action(reg)
-    reg.set_arrowhead_visible(*args, **kwargs)
+    reg.set_arrowheads_visible(*args, **kwargs)
     mock_action_caller.assert_has_calls([mocker.call(*c) for c in expected_calls])
 
 
@@ -1847,7 +1847,7 @@ def test_set_rotation_in_strict_mode(region, call_action, strict_mode):
 
 
 def test_add_region_converts_rotation(mocker, image):
-    mock_new = mocker.patch.object(Region, "new")
+    mock_new = mocker.patch.object(Region, "_new")
     image.regions.add_region(RT.RECTANGLE, [(10, 10), (100, 100)], "90deg", "name")
     mock_new.assert_called_with(image.regions, RT.RECTANGLE, [(10, 10), (100, 100)], 90.0, "name")
 

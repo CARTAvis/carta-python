@@ -1502,3 +1502,32 @@ def test_set_rest_frequency_invalid(image, call_action, args):
 def test_reset_rest_frequency(image, call_action):
     image.reset_rest_frequency()
     call_action.assert_called_with("restFreqStore.restoreDefaults")
+
+
+def test_cached_values_cannot_be_changed_through_the_returned_objects(image, mocker):
+    values = {
+        "frameInfo.fileInfoExtended.width": 4,
+        "frameInfo.fileInfoExtended.height": 3,
+        "frameInfo.fileInfoExtended.depth": 2,
+        "frameInfo.fileInfoExtended.stokes": 1,
+        "frameInfo.fileInfoExtended.dimensions": 3,
+        "polarizations": [1],
+        "spectralSystemsSupported": ["LSRK"],
+        "spectralCoordsSupported": {"Frequency (Hz)": {"type": "FREQ", "unit": "Hz"}},
+        "frameInfo.fileInfoExtended.headerEntries": [{"name": "OBJECT", "value": "M1", "entryType": 0}],
+    }
+    get_value = mocker.patch.object(image, "get_value", side_effect=lambda path: values[path])
+
+    assert image.shape == (2, 3, 4)
+    assert isinstance(image.polarizations, tuple)
+    assert isinstance(image.spectral_systems_supported, frozenset)
+    assert isinstance(image.spectral_coordinate_types_supported, frozenset)
+
+    header = image.header
+    header["OBJECT"] = "changed"
+    assert image.header["OBJECT"] == "M1"
+    assert image.header is not image.header
+
+    calls = get_value.call_count
+    image.shape, image.polarizations, image.header
+    assert get_value.call_count == calls

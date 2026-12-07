@@ -298,7 +298,7 @@ def _add_scale_bar(image, length, corner, label, distance, color, line_width, fo
             2 * (len(lines) + _GAP) * font_size * ratio,
         )
         text = regions.add_text(((start[0] + end[0]) / 2, y), box, label, name=name)
-        text.set_text_position(TextPosition.TOP)
+        text.set_position(TextPosition.TOP)
         text.set_font(font_size=font_size)
         if color is not None:
             text.set_color(color)
@@ -372,7 +372,7 @@ class ScaleBar:
         regions = {RegionType.ANNLINE: None, RegionType.ANNTEXT: None}
         for entry in _region_entries(self.image):
             if entry["name"] == self.name and entry["regionType"] in regions:
-                regions[entry["regionType"]] = Region.existing(
+                regions[entry["regionType"]] = Region._existing(
                     entry["regionType"], self.image.regions, entry["regionId"]
                 )
         return regions[RegionType.ANNLINE], regions[RegionType.ANNTEXT]

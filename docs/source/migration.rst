@@ -100,10 +100,14 @@ What's new in 2.0
 * Validation errors for enum parameters list the accepted values and suggest
   a member for a misspelled name, such as ``Scaling.LOG`` for ``"log"``.
 * Each frontend call is logged at ``INFO`` level on the
-  ``carta_scripting`` logger, with tokens removed. The logger is set to
-  ``WARNING`` by default; use
-  ``logging.getLogger("carta_scripting").setLevel(logging.INFO)`` to see the
-  calls.
+  ``carta_scripting`` logger, with tokens removed. Use
+  ``logging.basicConfig(level=logging.INFO)`` to see the calls.
+* **Breaking:** the ``carta_scripting`` logger has no handler and no level of
+  its own, as the Python documentation recommends for a library. Without any
+  logging configuration, warnings and errors are still printed. With
+  ``logging.basicConfig()``, each warning is printed once (in 1.x it was
+  printed twice), and the level given to ``basicConfig`` applies to
+  carta-python as well.
 * ``CartaTimeout`` and ``CartaConnectionError`` are also subclasses of the
   built-in ``TimeoutError`` and ``ConnectionError``, which are subclasses of
   ``OSError``. An ``except OSError:`` around carta-python calls now catches
@@ -507,7 +511,7 @@ A missing ID raises :obj:`carta.util.CartaBadID`:
   if an ID is not open.
 * ``Session.view_by_id`` with an ``image_id`` or ``color_blending_id`` which
   is not open. With a ``view_index`` which is out of range it raises
-  ``IndexError``.
+  :obj:`carta.util.CartaBadIndex` (see below).
 * ``Session.image_by_id`` if the image is not open.
 * ``view_index`` of a view which was closed.
 * ``Image.regions.get(region_id)`` if there is no region with that ID.
@@ -515,6 +519,21 @@ A missing ID raises :obj:`carta.util.CartaBadID`:
   ``session.wcs.title.set_text(text, image_ids)`` and the
   ``session.wcs.beam`` methods) if an image is not open. In 1.x these
   methods did not check the IDs.
+
+An index which is out of range, such as a ``view_index`` of
+``Session.views`` or ``Session.view_by_id``, raises
+:obj:`carta.util.CartaBadIndex`. It is a subclass of both
+:obj:`carta.util.CartaBadID` and ``IndexError``, so code which catches
+``IndexError`` still works.
+
+**Breaking:** :obj:`carta.session.Session.start_and_interact` raises
+:obj:`carta.util.CartaBadSession` when it cannot read the frontend URL or the
+session ID from the backend output, as
+:obj:`carta.session.Session.start_and_create` does. In 1.x it raised
+``CartaBadUrl`` and ``CartaBadID``.
+
+``Session.create_color_blending()`` without ``images`` raises
+:obj:`carta.util.CartaValidationFailed` when no images are open.
 
 Invalid arguments to the session creation methods raise
 :obj:`carta.util.CartaValidationFailed`:
@@ -833,6 +852,12 @@ Other changes
   the number, for example ``"-1"`` for ``VectorOverlaySource.NONE``. It was
   ``"VectorOverlaySource.NONE"``.
 * ``Image.from_list`` was removed. Use ``session.images()``.
+* **Breaking:** ``Browser.exit`` was removed.
+* **Breaking:** ``Image.shape`` and ``Image.polarizations`` return tuples,
+  and ``Image.spectral_systems_supported`` and
+  ``Image.spectral_coordinate_types_supported`` return frozensets (they were
+  lists and sets in 1.x). These values are cached, so they can no longer be
+  changed by mistake. ``Image.header`` returns a new copy each time.
 * The text representation of image and session objects changed. For example,
   an image is shown as ``Image(image_id=0, file_name='image.fits')``. It sends
   no request to the frontend, so it shows only the IDs and values which are

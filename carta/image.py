@@ -5,7 +5,7 @@ Image objects should not be instantiated directly, and should only be created th
 
 from __future__ import annotations
 
-import logging
+import copy
 import math
 import numbers
 import os
@@ -29,6 +29,7 @@ from .view import View, ViewBounds, _check_accepted, _image_point
 from .export import _check_output_directory
 from .util import (
     Macro,
+    logger,
     cached,
     json_value,
     none_if_null,
@@ -105,8 +106,6 @@ if TYPE_CHECKING:
     from .export import ExportResult
     from .scale_bar import ScaleBar
     from .session import Session
-
-logger = logging.getLogger(__name__)
 
 
 # These members exist to match the frontend contract, but setting them through
@@ -282,31 +281,37 @@ class Image(View, BasePathMixin):
         """
         return self.get_value("frameInfo.directory")
 
-    @property
     @cached
+    def _header(self) -> dict[str, Any]:
+        """The parsed header, which is cached and must not be changed."""
+        raw_header = self.get_value("frameInfo.fileInfoExtended.headerEntries")
+        return parse_header(raw_header)
+
+    @property
     def header(self) -> dict[str, Any]:
         """The header of the image, parsed from the raw frontend data (see :obj:`carta.metadata.parse_header`).
+
+        The header is read from the frontend once and then cached. Each call returns a new copy, so changing the returned dictionary does not change the cached header. Keep the result in a variable to read several values, instead of copying the header for each one.
 
         Returns
         -------
         dict of string to string, integer, float, boolean, ``None`` or list of strings
             The header of the image, with field names as keys.
         """
-        raw_header = self.get_value("frameInfo.fileInfoExtended.headerEntries")
-        return parse_header(raw_header)
+        return copy.deepcopy(self._header())
 
     @property
     @cached
-    def shape(self) -> list[int]:
+    def shape(self) -> tuple[int, ...]:
         """The shape of the image.
 
         Returns
         -------
-        list of integers
+        tuple of integers
             The shape of the image; dimensions ordered with width last.
 
         """
-        return list(reversed([self.width, self.height, self.depth, self.num_polarizations][: self.ndim]))
+        return tuple(reversed([self.width, self.height, self.depth, self.num_polarizations][: self.ndim]))
 
     @property
     @cached
@@ -370,17 +375,17 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def polarizations(self) -> list[Polarization]:
+    def polarizations(self) -> tuple[Polarization, ...]:
         """The available polarizations of the image.
 
         This includes Stokes parameters, correlations, and computed components.
 
         Returns
         -------
-        list of members of :obj:`carta.constants.Polarization`
+        tuple of members of :obj:`carta.constants.Polarization`
             The available polarizations.
         """
-        return [Polarization(p) for p in self.get_value("polarizations")]
+        return tuple(Polarization(p) for p in self.get_value("polarizations"))
 
     @property
     def unit(self) -> str | None:
@@ -985,29 +990,29 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def spectral_systems_supported(self) -> set[SpectralSystem]:
+    def spectral_systems_supported(self) -> frozenset[SpectralSystem]:
         """The spectral systems supported by this image.
 
         Returns
         -------
-        set of :obj:`carta.constants.SpectralSystem`
+        frozenset of :obj:`carta.constants.SpectralSystem`
             The supported spectral systems. The set is empty if the image has no spectral axis, or none which CARTA can convert.
         """
-        return {SpectralSystem(s) for s in self.get_value("spectralSystemsSupported") or ()}
+        return frozenset(SpectralSystem(s) for s in self.get_value("spectralSystemsSupported") or ())
 
     @property
     @cached
-    def spectral_coordinate_types_supported(self) -> set[SpectralType]:
+    def spectral_coordinate_types_supported(self) -> frozenset[SpectralType]:
         """The spectral coordinate types supported by this image.
 
         Returns
         -------
-        set of :obj:`carta.constants.SpectralType`
+        frozenset of :obj:`carta.constants.SpectralType`
             The supported spectral coordinate types. The set is empty if the image has no spectral axis, or none which CARTA can convert.
         """
         supported = self.get_value("spectralCoordsSupported") or {}
         types = {v["type"] for v in supported.values()} - {"CHANNEL", "NATIVE", None}
-        return {SpectralType(t) for t in types}
+        return frozenset(SpectralType(t) for t in types)
 
     @property
     def spectral_system(self) -> SpectralSystem | None:

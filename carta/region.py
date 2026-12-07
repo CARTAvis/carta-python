@@ -120,7 +120,7 @@ class RegionSet(BasePathMixin):
         region_list = self.get_value("regionList")
         if ignore_cursor:
             region_list = region_list[1:]
-        return Region.from_list(self, region_list)
+        return Region._from_list(self, region_list)
 
     @validate(Number.ID)
     def get(self, region_id: int) -> Region:
@@ -145,7 +145,7 @@ class RegionSet(BasePathMixin):
             region_type = self.get_value(f"regionMap[{region_id}]", return_path="regionType")
         except (CartaActionFailed, CartaBadResponse) as e:
             raise CartaBadID(f"Could not find region with ID {region_id}.") from e
-        return Region.existing(region_type, self, region_id)
+        return Region._existing(region_type, self, region_id)
 
     @validate(String())
     def import_from(self, path: str) -> None:
@@ -238,7 +238,7 @@ class RegionSet(BasePathMixin):
         name : {3}
             The name of the region. Defaults to the empty string.
         """
-        return Region.new(self, region_type, points, ANGLE.value_in_unit(rotation), name)
+        return Region._new(self, region_type, points, ANGLE.value_in_unit(rotation), name)
 
     def _from_world_coordinates(self, points):
         """Internal utility function for coercing world or image coordinates to image coordinates. This is used in various region functions to simplify accepting both world and image coordinates.
@@ -768,7 +768,7 @@ class Region(BasePathMixin):
 
     @classmethod
     @validate(Constant(RegionType), InstanceOf(RegionSet), Number())
-    def existing(cls, region_type: RegionType, region_set: RegionSet, region_id: int) -> Region:
+    def _existing(cls, region_type: RegionType, region_set: RegionSet, region_id: int) -> Region:
         """Create a region object corresponding to an existing region.
 
         This is an internal helper method which should not be used directly.
@@ -801,7 +801,7 @@ class Region(BasePathMixin):
         Number(),
         String(),
     )
-    def new(
+    def _new(
         cls,
         region_set: RegionSet,
         region_type: RegionType,
@@ -836,11 +836,11 @@ class Region(BasePathMixin):
         region_id = region_set.call_action(
             "addRegionAsync", region_type, points, rotation, name, return_path="regionId"
         )
-        return cls.existing(region_type, region_set, region_id)
+        return cls._existing(region_type, region_set, region_id)
 
     @classmethod
     @validate(InstanceOf(RegionSet), IterableOf(MapOf(String(), Number(), required_keys={"type", "id"})))
-    def from_list(cls, region_set: RegionSet, region_list: Collection[Mapping[str, Any]]) -> list[Region]:
+    def _from_list(cls, region_set: RegionSet, region_list: Collection[Mapping[str, Any]]) -> list[Region]:
         """Create region objects corresponding to a list of existing regions in a single region set.
 
         This is an internal helper method which should not be used directly.
@@ -857,7 +857,7 @@ class Region(BasePathMixin):
         iterable of :obj:`carta.region.Region` objects
             The region objects.
         """
-        return [cls.existing(r["type"], region_set, r["id"]) for r in region_list]
+        return [cls._existing(r["type"], region_set, r["id"]) for r in region_list]
 
     # GET PROPERTIES
 
@@ -2392,15 +2392,15 @@ class TextAnnotation(HasFontMixin, HasRotationMixin, HasSizeMixin, Region):
         self.call_action("setText", text)
 
     @validate(Constant(TextPosition))
-    def set_text_position(self, text_position: TextPosition) -> None:
+    def set_position(self, position: TextPosition) -> None:
         """Set the position of the text in this annotation.
 
         Parameters
         ----------
-        text_position : {0}
+        position : {0}
             The position of the text.
         """
-        self.call_action("setPosition", text_position)
+        self.call_action("setPosition", position)
 
 
 class VectorAnnotation(HasPointerMixin, HasEndpointsMixin, HasRotationMixin, HasSizeMixin, Region):
@@ -2492,7 +2492,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
 
     @requires_any_argument()
     @validate(*all_optional(String(), String()))
-    def set_label(self, north_label: str | None = None, east_label: str | None = None) -> None:
+    def set_labels(self, north_label: str | None = None, east_label: str | None = None) -> None:
         """Set the north and east labels.
 
         All parameters are optional. Omitted properties will be left unmodified.
@@ -2537,7 +2537,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
 
     @requires_any_argument()
     @validate(*all_optional(Point.NumericPoint(), Point.NumericPoint()))
-    def set_label_offset(
+    def set_label_offsets(
         self, north_offset: tuple[float, float] | None = None, east_offset: tuple[float, float] | None = None
     ) -> None:
         """Set the north and east label offsets.
@@ -2562,7 +2562,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
 
     @requires_any_argument()
     @validate(*all_optional(Boolean(), Boolean()))
-    def set_arrowhead_visible(self, north: bool | None = None, east: bool | None = None) -> None:
+    def set_arrowheads_visible(self, north: bool | None = None, east: bool | None = None) -> None:
         """Set the north and east arrowhead visibility.
 
         All parameters are optional. Omitted properties will be left unmodified.

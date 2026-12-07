@@ -62,7 +62,7 @@ class Layer(BasePathMixin):
         self._frame = Macro("", self._base_path)
 
     @classmethod
-    def from_list(cls, color_blending: ColorBlending, layer_ids: Iterable[int]) -> list[Layer]:
+    def _from_list(cls, color_blending: ColorBlending, layer_ids: Iterable[int]) -> list[Layer]:
         """Create a list of Layer objects from a list of layer IDs.
 
         Parameters
@@ -336,7 +336,7 @@ class ColorBlending(View, BasePathMixin):
         """
         if layer_ids is None:
             layer_ids = range(self.depth)
-        return Layer.from_list(self, layer_ids)
+        return Layer._from_list(self, layer_ids)
 
     @validate(InstanceOf(Image))
     def add_layer(self, image: Image) -> None:

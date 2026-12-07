@@ -23,7 +23,7 @@ def test_cube_without_a_rest_frequency(session):
 
 def test_cube_without_a_spectral_axis(session):
     image = session.open_image("no-spectral.fits")
-    assert image.shape == [data.CHANNELS, data.HEIGHT, data.WIDTH]
+    assert image.shape == (data.CHANNELS, data.HEIGHT, data.WIDTH)
     assert "CTYPE3" not in image.header
     image.set_channel(data.CHANNELS - 1)
     assert image.channel == data.CHANNELS - 1
@@ -40,7 +40,7 @@ def test_single_channel(session):
 def test_polarizations(session):
     image = session.open_image("iquv.fits")
     assert image.num_polarizations == len(data.POLARIZATIONS)
-    assert image.polarizations[:4] == [Polarization.I, Polarization.Q, Polarization.U, Polarization.V]
+    assert image.polarizations[:4] == (Polarization.I, Polarization.Q, Polarization.U, Polarization.V)
     image.set_polarization(Polarization.Q)
     assert image.polarization == Polarization.Q
 

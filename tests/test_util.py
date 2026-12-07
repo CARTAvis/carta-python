@@ -153,3 +153,49 @@ def test_none_if_null():
         none_if_null(fail("Response path not found: x"))
     with pytest.raises(CartaActionFailed):
         none_if_null(fail(None))
+
+
+def test_cached_refuses_a_method_with_parameters():
+    from carta.util import cached
+
+    with pytest.raises(TypeError, match="without parameters"):
+
+        @cached
+        def method(self, value):
+            return value
+
+
+def test_cached_calls_the_method_once():
+    from carta.util import cached
+
+    class Thing:
+        calls = 0
+
+        @cached
+        def value(self):
+            Thing.calls += 1
+            return Thing.calls
+
+    thing = Thing()
+    assert (thing.value(), thing.value()) == (1, 1)
+
+
+def test_logger_has_no_handler_and_no_level():
+    import logging
+
+    from carta.util import logger
+
+    assert logger.name == "carta_scripting"
+    assert logger.handlers == []
+    assert logger.level == logging.NOTSET
+
+
+def test_warning_reaches_the_root_logger_once(caplog):
+    import logging
+
+    from carta.util import logger
+
+    with caplog.at_level(logging.WARNING):
+        logger.warning("a warning from carta")
+
+    assert [r.getMessage() for r in caplog.records] == ["a warning from carta"]

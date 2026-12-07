@@ -49,6 +49,7 @@ from .util import (
     CartaBadResponse,
     CartaMissingResponse,
     CartaBadID,
+    CartaBadIndex,
     CartaBadSession,
     CartaScriptingException,
     CartaTimeout,
@@ -405,14 +406,10 @@ class Session:
         ------
         CartaValidationFailed
             If a supplied parameter does not satisfy its type or range constraints.
-        CartaBadID
-            If a valid ID cannot be obtained from the backend process output.
         CartaBadToken
             If a valid token cannot be obtained from the backend process output, or the provided token is invalid.
-        CartaBadUrl
-            If a valid URL cannot be obtained from the backend process output.
         CartaBadSession
-            If the session object could not be created.
+            If the frontend URL or the session ID cannot be read from the backend process output, or the session object could not be created.
         CartaUnsupportedVersion
             If the wrapper cannot verify the connected CARTA version or it
             does not satisfy the minimum requirement, and
@@ -1093,7 +1090,7 @@ class Session:
 
         Raises
         ------
-        IndexError
+        CartaBadIndex
             If any requested view index is out of range.
         NotImplementedError
             If an explicitly requested view type is unsupported.
@@ -1110,7 +1107,7 @@ class Session:
             view_indices = _ordered(view_indices)
             missing_indices = [i for i in view_indices if i not in remote_indices]
             if missing_indices:
-                raise IndexError(f"No views with indices {missing_indices} are open.")
+                raise CartaBadIndex(f"No views with indices {missing_indices} are open.")
             skip_unsupported = False
 
         views = []
@@ -1279,7 +1276,7 @@ class Session:
             If zero or more than one of the keyword arguments is provided.
             The error message lists the three accepted keyword names so
             the API is discoverable from the exception alone.
-        IndexError
+        CartaBadIndex
             If ``view_index`` is out of range.
         CartaBadID
             If no matching entry exists for the given ``image_id`` or
@@ -1299,7 +1296,7 @@ class Session:
             try:
                 entry = self.get_value(f"imageViewConfigStore.imageListSummary[{view_index}]")
             except (CartaActionFailed, CartaBadResponse) as e:
-                raise IndexError(f"view_index {view_index} is out of range for the views.") from e
+                raise CartaBadIndex(f"view_index {view_index} is out of range for the views.") from e
             return View.view_class(entry["type"])(self, entry["id"])
 
         if image_id is not None:
@@ -1427,10 +1424,11 @@ class Session:
         Raises
         ------
         CartaActionFailed
-            If no images are open, an image is no longer open, or the
-            frontend cannot create or update the color blending.
+            If an image is no longer open, or the frontend cannot create or
+            update the color blending.
         CartaValidationFailed
-            If ``images`` is empty, contains duplicates, or contains an image
+            If ``images`` is not given and no images are open, or if
+            ``images`` is empty, contains duplicates, or contains an image
             from another session.
         """
         if images is not None:
@@ -1447,7 +1445,7 @@ class Session:
         else:
             image_count = self.get_value("frames.length")
             if image_count <= 0:
-                raise CartaActionFailed("No images are open.")
+                raise CartaValidationFailed("No images are open, so there is nothing to blend.")
 
         color_blending_id = self.call_action("imageViewConfigStore.createColorBlending", return_path="id")
         cb = ColorBlending(self, color_blending_id)

@@ -35,9 +35,9 @@ REGION_SETTERS = [
     (RT.ANNVECTOR, "set_pointer_style"),
     (RT.RECTANGLE, "set_corners"),
     (RT.ANNPOINT, "set_point_style"),
-    (RT.ANNCOMPASS, "set_label"),
-    (RT.ANNCOMPASS, "set_label_offset"),
-    (RT.ANNCOMPASS, "set_arrowhead_visible"),
+    (RT.ANNCOMPASS, "set_labels"),
+    (RT.ANNCOMPASS, "set_label_offsets"),
+    (RT.ANNCOMPASS, "set_arrowheads_visible"),
     (RT.ANNRULER, "set_auxiliary_lines_style"),
     (RT.ANNRULER, "set_text_offset"),
 ]

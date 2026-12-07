@@ -293,11 +293,6 @@ class Browser:
             raise CartaBadSession(f"Could not parse session ID from frontend. Last error: {last_error}")
         return session_id
 
-    def exit(self, msg: str) -> None:
-        """Exit the browser with an error."""
-        self._close_after_error()
-        raise CartaBadSession(msg)
-
     def close(self) -> None:
         """Shut down the browser driver.
 

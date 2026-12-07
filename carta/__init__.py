@@ -34,6 +34,7 @@ from .units import WorldValue, set_strict_units, strict_units
 from .util import (
     CartaActionFailed,
     CartaBadID,
+    CartaBadIndex,
     CartaBadRequest,
     CartaBadResponse,
     CartaBadSession,
@@ -112,6 +113,7 @@ __all__ = [
     "BackendToken",
     "CartaActionFailed",
     "CartaBadID",
+    "CartaBadIndex",
     "CartaBadRequest",
     "CartaBadResponse",
     "CartaBadSession",

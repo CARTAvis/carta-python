@@ -16,10 +16,10 @@ from carta.session import Session
 from carta.util import (
     CartaActionFailed,
     CartaBadID,
+    CartaBadIndex,
     CartaBadRequest,
     CartaBadResponse,
     CartaBadSession,
-    CartaBadUrl,
     CartaMissingResponse,
     CartaRequestFailed,
     CartaUnsupportedVersion,
@@ -475,8 +475,8 @@ def test_start_and_interact_stops_backend_when_backend_start_raises(make_backend
 @pytest.mark.parametrize(
     "frontend_url, last_session_id, error, match",
     [
-        (None, None, CartaBadUrl, "Could not parse CARTA frontend URL"),
-        ("http://localhost:3000", None, CartaBadID, "Could not parse default CARTA session ID"),
+        (None, None, CartaBadSession, "Could not parse CARTA frontend URL"),
+        ("http://localhost:3000", None, CartaBadSession, "Could not parse default CARTA session ID"),
     ],
 )
 def test_start_and_interact_preserves_parse_error_when_backend_stop_fails(
@@ -714,8 +714,10 @@ def test_views_explicit_indices_list_all_out_of_range(session, get_value):
         {"type": ImageType.FRAME, "id": 10},
     ]
 
-    with pytest.raises(IndexError) as exc_info:
+    with pytest.raises(CartaBadIndex) as exc_info:
         session.views(view_indices=[2, 0, 1])
+
+    assert isinstance(exc_info.value, IndexError) and isinstance(exc_info.value, CartaBadID)
 
     assert str(exc_info.value) == "No views with indices [2, 1] are open."
 
@@ -934,7 +936,7 @@ def test_view_by_id_by_view_index(session, get_value, entry, expected_type, expe
 def test_view_by_id_by_view_index_out_of_range(session, get_value):
     get_value.side_effect = CartaBadResponse("undefined")
 
-    with pytest.raises(IndexError):
+    with pytest.raises(CartaBadIndex):
         session.view_by_id(view_index=99)
 
     get_value.assert_called_once_with("imageViewConfigStore.imageListSummary[99]")
@@ -1240,7 +1242,7 @@ def test_create_color_blending_raises_when_no_images_are_open(session, mocker):
     call_action = mocker.patch.object(session, "call_action")
     mock_set_colormap = mocker.patch.object(ColorBlending, "set_colormap_set")
 
-    with pytest.raises(CartaActionFailed, match="No images are open"):
+    with pytest.raises(CartaValidationFailed, match="No images are open"):
         session.create_color_blending()
 
     get_value.assert_called_once_with("frames.length")
