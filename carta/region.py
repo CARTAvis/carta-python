@@ -672,8 +672,6 @@ class RegionSet(BasePathMixin):
 class Region(BasePathMixin):
     """Utility object which provides access to one region associated with an image.
 
-    # TODO find out what happens to region IDs when you match/unmatch or delete.
-
     Parameters
     ----------
     region_set : :obj:`carta.region.RegionSet` object

@@ -274,11 +274,11 @@ class Browser:
         """Wait until the frontend shows a session ID which is not 0, and return it."""
         session_id = None
 
-        start = time.time()
+        start = time.monotonic()
         last_error = ""
 
         while not session_id:
-            if time.time() - start > timeout:
+            if time.monotonic() - start > timeout:
                 break
 
             try:
@@ -301,12 +301,12 @@ class Browser:
     def close(self) -> None:
         """Shut down the browser driver.
 
-        Calling this method more than once has no further effect.
+        Calling this method more than once has no further effect. If shutting down the driver fails, the browser is not marked as closed, so this method can be called again.
         """
         if getattr(self, "_closed", False):
             return
-        self._closed = True
         self.driver.quit()
+        self._closed = True
 
     def _close_after_error(self):
         try:
