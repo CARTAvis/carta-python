@@ -84,6 +84,7 @@ from .wcs_overlay import ImageWCSOverlay
 from . import scale_bar as _scale_bar
 from .region import Region, RegionSet
 from .jobs import ScriptingJob, _scripting_job_id, finish
+from .fitting import SOLVERS, Gaussian, ImageFit
 from .results import (
     Histogram,
     PixelValue,
@@ -2282,6 +2283,141 @@ class Image(View, BasePathMixin):
             value=stats[Statistic.MEAN] if num_pixels == 1 else None,
             unit=stats.units.get(Statistic.MEAN, ""),
         )
+
+    # FITTING
+
+    @overload
+    def fit_gaussians(
+        self,
+        components: int | Sequence[Gaussian] = 1,
+        region: Region | None = None,
+        *,
+        offset: float = 0,
+        fit_offset: bool = False,
+        solver: str = "Cholesky",
+        model_image: bool = False,
+        residual_image: bool = False,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> ImageFit: ...
+    @overload
+    def fit_gaussians(
+        self,
+        components: int | Sequence[Gaussian] = 1,
+        region: Region | None = None,
+        *,
+        offset: float = 0,
+        fit_offset: bool = False,
+        solver: str = "Cholesky",
+        model_image: bool = False,
+        residual_image: bool = False,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def fit_gaussians(
+        self,
+        components: int | Sequence[Gaussian] = 1,
+        region: Region | None = None,
+        *,
+        offset: float = 0,
+        fit_offset: bool = False,
+        solver: str = "Cholesky",
+        model_image: bool = False,
+        residual_image: bool = False,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> ImageFit | ScriptingJob: ...
+
+    @validate(
+        Union(Number(min=1, step=1), IterableOf(InstanceOf(Gaussian), min_size=1)),
+        NoneOr(InstanceOf(Region)),
+        Number(),
+        Boolean(),
+        OneOf(*SOLVERS),
+        Boolean(),
+        Boolean(),
+        Boolean(),
+        NoneOr(Number.POSITIVE),
+    )
+    def fit_gaussians(
+        self,
+        components: int | Sequence[Gaussian] = 1,
+        region: Region | None = None,
+        *,
+        offset: float = 0,
+        fit_offset: bool = False,
+        solver: str = "Cholesky",
+        model_image: bool = False,
+        residual_image: bool = False,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> ImageFit | ScriptingJob:
+        """Fit 2D Gaussians to the image, or to a region of it, in the channel which the image shows.
+
+        CARTA fits in the backend, as the Image Fitting dialog of the GUI does, but the dialog is not used or changed. To fit another channel, move the image to that channel first with :obj:`carta.image.Image.set_channel`.
+
+        Parameters
+        ----------
+        components : {0}
+            The number of Gaussians, whose initial values the backend chooses, or the initial values of each Gaussian as :obj:`carta.fitting.Gaussian` objects. The default is one Gaussian.
+        region : {1}
+            A rectangle, ellipse or polygon region of this image, or of the image which it is spatially matched to. The default is the whole image.
+        offset : {2}
+            The background offset, in the unit of the image. It is the initial value if *fit_offset* is ``True``. The default is 0.
+        fit_offset : {3}
+            Whether to fit the background offset. The default is ``False``, which keeps it at *offset*, as the Image Fitting dialog does.
+        solver : {4}
+            The solver. The default is ``"Cholesky"``.
+        model_image : {5}
+            Whether to make a model image. The default is ``False``.
+        residual_image : {6}
+            Whether to make a residual image. The default is ``False``.
+        wait : {7}
+            Whether to wait for the fit. The default is ``True``.
+        timeout : {8}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.fitting.ImageFit` or :obj:`carta.jobs.ScriptingJob`
+            The fitted components if *wait* is ``True``, otherwise the job, whose :obj:`carta.jobs.Job.wait` returns them. The model and residual images are opened in the session, like images which are opened with :obj:`carta.session.Session.open_image` with ``append=True``; the active image does not change.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the initial values of a Gaussian are not valid, if the offset is not finite, if every parameter is fixed, or if the region belongs to another session.
+        CartaActionFailed
+            If the frontend cannot start the fit, for example if the region is not a closed region of this image, or if the image is already being fitted.
+        CartaJobFailed
+            If the fit fails, for example if it does not converge. The exception's ``code`` says why, such as ``"request_failed"``.
+        CartaJobTimeout
+            If the fit is not done after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
+        """
+        settings: dict[str, Any] = {
+            "offset": float(offset),
+            "offsetFixed": not fit_offset,
+            "solver": solver,
+            "createModelImage": bool(model_image),
+            "createResidualImage": bool(residual_image),
+        }
+        if not isinstance(components, Collection):
+            settings["count"] = int(components)
+        else:
+            settings["components"] = [gaussian._settings(i) for i, gaussian in enumerate(components)]
+            if not fit_offset and all(all(c["fixed"]) for c in settings["components"]):
+                raise CartaValidationFailed("Every parameter is fixed, so there is nothing to fit.")
+        state = self.session.call_action(
+            "scripting.startImageFitting", self.image_id, self._region_id(region), settings, response_expected=True
+        )
+        job = ScriptingJob(
+            self.session,
+            _scripting_job_id(state),
+            "fit",
+            convert_result=lambda result: ImageFit._from_frontend(result, lambda file_id: Image(self.session, file_id)),
+            delete_when_done=True,
+        )
+        return finish(job, wait, timeout)
 
     # CLOSE
 

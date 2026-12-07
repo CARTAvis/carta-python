@@ -6,7 +6,7 @@ Region and annotation objects should not be instantiated directly, and should on
 from __future__ import annotations
 
 import builtins
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Literal, TYPE_CHECKING, overload
 
 import posixpath
@@ -64,6 +64,7 @@ if TYPE_CHECKING:
     from .constants import Polarization, Statistic
     from .image import Image
     from .jobs import ScriptingJob
+    from .fitting import Gaussian, ImageFit
     from .results import Histogram, RegionStatistics, SpatialProfile, SpectralProfile
     from .units import WorldValue
 
@@ -1166,6 +1167,79 @@ class Region(BasePathMixin):
         """
         return self.region_set.image.histogram(
             self, bins=bins, bounds=bounds, polarization=polarization, wait=wait, timeout=timeout
+        )
+
+    @overload
+    def fit_gaussians(
+        self,
+        components: int | Sequence[Gaussian] = 1,
+        *,
+        offset: float = 0,
+        fit_offset: bool = False,
+        solver: str = "Cholesky",
+        model_image: bool = False,
+        residual_image: bool = False,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> ImageFit: ...
+    @overload
+    def fit_gaussians(
+        self,
+        components: int | Sequence[Gaussian] = 1,
+        *,
+        offset: float = 0,
+        fit_offset: bool = False,
+        solver: str = "Cholesky",
+        model_image: bool = False,
+        residual_image: bool = False,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def fit_gaussians(
+        self,
+        components: int | Sequence[Gaussian] = 1,
+        *,
+        offset: float = 0,
+        fit_offset: bool = False,
+        solver: str = "Cholesky",
+        model_image: bool = False,
+        residual_image: bool = False,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> ImageFit | ScriptingJob: ...
+
+    def fit_gaussians(
+        self,
+        components: int | Sequence[Gaussian] = 1,
+        *,
+        offset: float = 0,
+        fit_offset: bool = False,
+        solver: str = "Cholesky",
+        model_image: bool = False,
+        residual_image: bool = False,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> ImageFit | ScriptingJob:
+        """Fit 2D Gaussians to this region, in the channel which its image shows.
+
+        This is :obj:`carta.image.Image.fit_gaussians` of the image of this region set, with this region. See it for the parameters and the exceptions.
+
+        Returns
+        -------
+        :obj:`carta.fitting.ImageFit` or :obj:`carta.jobs.ScriptingJob`
+            The fitted components if *wait* is ``True``, otherwise the job.
+        """
+        return self.region_set.image.fit_gaussians(
+            components,
+            self,
+            offset=offset,
+            fit_offset=fit_offset,
+            solver=solver,
+            model_image=model_image,
+            residual_image=residual_image,
+            wait=wait,
+            timeout=timeout,
         )
 
 

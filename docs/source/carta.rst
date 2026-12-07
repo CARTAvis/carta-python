@@ -185,6 +185,14 @@ carta.export module
    :undoc-members:
    :show-inheritance:
 
+carta.fitting module
+--------------------
+
+.. automodule:: carta.fitting
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 carta.generation module
 -----------------------
 

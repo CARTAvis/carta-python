@@ -730,6 +730,31 @@ Statistics, spectra and histograms
 
 The statistics are computed for the channel which the image shows; move it to another channel with ``image.set_channel`` first. The rms of the whole image includes the emission, so measure the noise in a region without emission. ``image.pixel_value`` reads one pixel through a temporary region, so it is meant for a few pixels; read the file with astropy for more. The statistics do not include the positions of the minimum and maximum, which the GUI shows, and a spectral profile needs a point, rectangle, ellipse or polygon region.
 
+Fitting Gaussians
+-----------------
+
+:obj:`carta.image.Image.fit_gaussians` fits 2D Gaussians to an image, or to a closed region of it, in the channel which the image shows, as the Image Fitting dialog of the GUI does. The backend chooses the initial values for a number of components; :obj:`carta.fitting.Gaussian` gives them yourself, and can keep parameters fixed:
+
+.. code-block:: python
+
+    from carta.constants import Statistic
+    from carta.fitting import Gaussian
+
+    image = session.open_image("data/fits/continuum.fits")
+    fit = image.fit_gaussians(2, residual_image=True)
+    for source in fit:
+        print(source.center_world, source.fwhm_arcsec, source.integrated_flux, source.errors.integrated_flux)
+    print(fit.residual_image.statistics()[Statistic.RMS])
+
+    # initial values in pixels, with the size of the first component fixed
+    box = image.regions.add_rectangle((128, 128), (60, 60))
+    fit = box.fit_gaussians([
+        Gaussian((120, 130), 0.5, (8, 6), "30deg", fixed={"fwhm"}),
+        Gaussian((140, 125), 0.2, (5, 5)),
+    ], fit_offset=True)
+
+The centers and sizes are in pixels, and also in world coordinates and arcsec if the image has celestial coordinates. The integrated flux is in Jy, for images in Jy/beam or Jy/pixel. The model and residual images are opened in the session, but do not become the active image.
+
 Saving image files
 ------------------
 
