@@ -49,6 +49,7 @@ from .util import (
     CartaBadID,
     CartaBadSession,
     CartaScriptingException,
+    CartaTimeout,
     CartaValidationFailed,
     CartaUnsupportedVersion,
     cached,
@@ -78,6 +79,7 @@ from .version import (
 )
 
 from .wcs_overlay import SessionWCSOverlay
+from .alerts import Alert
 from .export import ExportResult, _check_output_directory, pixels_from_cm, png_size, png_with_dpi
 from .raster import SessionRaster
 from .channel_map import ChannelMap
@@ -119,6 +121,20 @@ def _set_zoom(image, zoom, ratio=1):
         image.call_action("setAxisZoom", zoom[0] * ratio, zoom[1] * ratio)
     else:
         image.call_action("setZoom", zoom * ratio, True)
+
+
+def _warning_stacklevel():
+    """The stack level, for :obj:`warnings.warn` in the caller of this function, of the first frame outside carta-python.
+
+    A warning then points to the line of the script, also when an export is reached through another method, such as :obj:`carta.image.Image.export_channels`.
+    """
+    package = os.path.dirname(os.path.abspath(__file__)) + os.sep
+    frame = sys._getframe(1)
+    level = 1
+    while frame is not None and os.path.abspath(frame.f_code.co_filename).startswith(package):
+        frame = frame.f_back
+        level += 1
+    return level
 
 
 def _render_size(image):
@@ -181,6 +197,9 @@ class Session:
     """
 
     DEFAULT_TIMEOUT = 10
+
+    DRAW_TIMEOUT = 60
+    """The longest time, in seconds, which an export waits until everything in the image view is drawn."""
 
     def __init__(
         self, session_id: int, protocol: Protocol, browser: Browser | None = None, backend: Backend | None = None
@@ -1745,6 +1764,81 @@ class Session:
         """
         self.call_action("activeFrame.setCursorPosition", Pt(x, y))
 
+    # ALERTS
+
+    @validate(NoneOr(Number.ID))
+    def alerts(self, after_id: int | None = None) -> list[Alert]:
+        """Return the alerts and notifications of the frontend.
+
+        CARTA reports many problems, such as a file which cannot be opened, in an alert dialog or a notification. A script can read them here, also when they are not shown (see :obj:`carta.session.Session.set_alerts_shown`). The frontend keeps the latest 200.
+
+        Parameters
+        ----------
+        after_id : {0}
+            Return the alerts with a larger ID than this. By default the alerts since the previous call are returned.
+
+            The frontend keeps one "previous call" pointer for the session, which every call moves to the latest alert, also a call with *after_id*. So alerts which a large *after_id* skips are not returned by the next call without it. Every client of the session, such as another script, shares the pointer.
+
+        Returns
+        -------
+        list of :obj:`carta.alerts.Alert`
+            The alerts, oldest first.
+        """
+        options = {} if after_id is None else {"afterId": after_id}
+        result = self.call_action("scripting.alerts", options, response_expected=True)
+        try:
+            notices = list(result["notices"])
+        except (KeyError, TypeError) as e:
+            raise CartaBadResponse(f"The frontend returned alerts which cannot be read: {result!r}.") from e
+        return [Alert._from_frontend(notice) for notice in notices]
+
+    @validate(Boolean())
+    def set_alerts_shown(self, shown: bool) -> None:
+        """Set whether the frontend shows alert dialogs.
+
+        While alerts are not shown, they are only recorded for :obj:`carta.session.Session.alerts`, and an alert which asks a question is answered at once, so that nothing waits for a click. Most questions, such as whether to delete or replace something, are answered "No". A question whose "No" would undo what a script asked for is answered "Yes": this is the question whether to keep waiting when the channel map takes long to update. Notifications are still shown. A session in a headless browser which carta-python started does not show alerts, because nobody could close them.
+
+        Parameters
+        ----------
+        shown : {0}
+            Whether to show alert dialogs.
+        """
+        # The frontend compares the value with true, so 1 must be sent as a boolean.
+        self.call_action("scripting.setAlertsShown", bool(shown))
+
+    def _hide_alerts_in_headless_browser(self, browser: Browser | None) -> None:
+        """Turn the alert dialogs off if *browser* is headless, since nobody could close them there."""
+        if not getattr(browser, "headless", False):
+            return
+        try:
+            self.set_alerts_shown(False)
+        except CartaActionFailed as e:
+            logger.debug(f"Could not turn the alert dialogs off: {e}")
+
+    def _wait_for_drawn(self, strict: bool = False) -> None:
+        """Wait until everything in the image view is drawn, before an export.
+
+        If not everything is drawn after :obj:`carta.session.Session.DRAW_TIMEOUT` seconds, this warns, or raises :obj:`carta.util.CartaTimeout` if *strict* is set. A reply which cannot be read raises :obj:`carta.util.CartaBadResponse`.
+        """
+        state = self.call_action(
+            "scripting.waitForDrawn",
+            {"timeoutMs": int(self.DRAW_TIMEOUT * 1000)},
+            response_expected=True,
+            timeout=self.DRAW_TIMEOUT + self._default_timeout,
+        )
+        if not isinstance(state, dict) or not isinstance(state.get("isComplete"), bool):
+            raise CartaBadResponse(f"The frontend returned a drawing state which cannot be read: {state!r}.")
+        if state["isComplete"]:
+            return
+        pending = ", ".join(str(item) for item in state.get("pending") or []) or "unknown"
+        message = (
+            f"Not everything was drawn after {self.DRAW_TIMEOUT} seconds, so the image may be incomplete. "
+            f"The frontend was still waiting for: {pending}."
+        )
+        if strict:
+            raise CartaTimeout(message)
+        warnings.warn(message, stacklevel=_warning_stacklevel())
+
     # SAVE IMAGE
 
     @validate(NoneOr(Color()))
@@ -1762,7 +1856,7 @@ class Session:
             A data URL for the rendered image in PNG format, base64-encoded.
 
         """
-        self.call_action("waitForImageData")
+        self._wait_for_drawn()
         args = ["getImageDataUrl"]
         if background_color:
             args.append(background_color)
@@ -1898,7 +1992,7 @@ class Session:
         background : {7}
             The background color. By default the background is transparent.
         strict : {8}
-            Raise an error, instead of giving a warning, if the frontend lowers the scale because the canvas would be too large.
+            Raise an error, instead of giving a warning, if the frontend lowers the scale because the canvas would be too large, or if not everything is drawn after :obj:`carta.session.Session.DRAW_TIMEOUT` seconds.
 
         Returns
         -------
@@ -1989,7 +2083,7 @@ class Session:
 
             self.call_action("setIsExportingImage", True)
             self.call_action("setImageRatio", scale)
-            self.call_action("waitForImageData")
+            self._wait_for_drawn(strict)
             used_scale = self.get_value("imageRatio")
             args = ["getImageDataUrl"]
             if background:
@@ -2016,8 +2110,7 @@ class Session:
             )
             if strict:
                 raise CartaValidationFailed(message)
-            # One level for the validate decorator, one for this method.
-            warnings.warn(message, stacklevel=3)
+            warnings.warn(message, stacklevel=_warning_stacklevel())
 
         with open(path, "wb") as f:
             f.write(data)

@@ -776,9 +776,21 @@ To export one image per channel, for example for an animation:
 
     image.export_channels("frames/channel_{channel:03d}.png", channels=range(10, 20))
 
-.. warning::
-    A current known limitation of interactive sessions is that if an image has not finished rendering in the browser when the data is retrieved, you may see a partially rendered image in the scripting interface. We recommend that you use a headless browser for non-interactive scripts, or that you verify that the image has rendered before saving or loading it from an interactive scripting session.
-    
+Before an export, carta-python waits until the frontend has drawn everything in the view: the image tiles of the shown channel, contours, vector overlays, catalogs on the shown images, and the canvas itself. While the view keeps redrawing, for example during an animation, the canvas is never finished, so the export waits the whole time. If something is still not drawn after ``Session.DRAW_TIMEOUT`` seconds (60 by default), the export warns that the image may be incomplete; with ``strict=True`` it raises :obj:`carta.util.CartaTimeout` instead.
+
+Alerts
+------
+
+CARTA reports many problems, such as a file which cannot be opened, in an alert dialog or a notification. :obj:`carta.session.Session.alerts` returns them, so that a script can check them:
+
+.. code-block:: python
+
+    for alert in session.alerts():
+        if alert.level == "error":
+            print(alert.time, alert.text)
+
+Each call returns the alerts since the previous call. The frontend keeps this "previous call" pointer for the session, so it is shared by every script which uses the session, and ``session.alerts(after_id=...)`` moves it too. A headless browser which carta-python starts does not show alert dialogs, because nobody could close them. An alert which asks a question is then answered at once: "No" for most questions, but "Yes" for the question whether to keep waiting for a slow channel map update. In another session, turn the dialogs off with ``session.set_alerts_shown(False)``.
+
 Closing images
 --------------
 

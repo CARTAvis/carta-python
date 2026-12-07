@@ -6,7 +6,7 @@ import zlib
 import pytest
 
 from carta.export import ExportResult, png_dpi, png_size, png_with_dpi, pixels_from_cm
-from carta.util import CartaActionFailed, CartaValidationFailed
+from carta.util import CartaActionFailed, CartaBadResponse, CartaTimeout, CartaValidationFailed
 
 
 def make_png(width, height):
@@ -104,6 +104,7 @@ class FakeFrontend:
         }
         self.device_pixel_ratio = pixel_ratio
         self.lowered_ratio = lowered_ratio
+        self.drawn = {"isComplete": True, "pending": []}
         self.calls = []
 
     def get_value(self, path, return_path=None):
@@ -142,6 +143,8 @@ class FakeFrontend:
             self.values["fullViewWidth"], self.values["fullViewHeight"] = args
         elif path == "getImageDataUrl":
             return data_url(self.png)
+        elif path == "scripting.waitForDrawn":
+            return self.drawn
         return None
 
 
@@ -169,7 +172,7 @@ def test_export_png_with_scale(session, frontend, tmp_path):
     assert fake.calls == [
         ("setIsExportingImage", True),
         ("setImageRatio", 2),
-        ("waitForImageData",),
+        ("scripting.waitForDrawn", {"timeoutMs": 60000}),
         ("getImageDataUrl", "white"),
         ("setImageRatio", 1),
         ("setIsExportingImage", False),
@@ -252,7 +255,7 @@ def test_export_png_restores_settings_when_export_fails(mocker, session, fronten
     original = fake.call_action
 
     def failing(path, *args, **kwargs):
-        if path == "waitForImageData":
+        if path == "scripting.waitForDrawn":
             original(path, *args, **kwargs)
             raise CartaValidationFailed("boom")
         return original(path, *args, **kwargs)
@@ -457,7 +460,7 @@ def test_export_png_keeps_the_original_error_when_restoring_fails(mocker, sessio
     original = fake.call_action
 
     def failing(path, *args, **kwargs):
-        if path == "waitForImageData":
+        if path == "scripting.waitForDrawn":
             raise CartaValidationFailed("boom")
         if path == "setIsExportingImage" and args == (False,):
             raise CartaActionFailed("restore failed")
@@ -621,3 +624,61 @@ def test_bytes_path_advice_is_kept_inside_none_or():
 
     with pytest.raises(ValueError, match="path in bytes is not accepted"):
         NoneOr(LocalPath()).validate(BytesPath(), None)
+
+
+def test_export_png_warns_when_not_everything_is_drawn(session, frontend, tmp_path):
+    fake = frontend(make_png(10, 10))
+    fake.drawn = {"isComplete": False, "pending": ["tiles", "contours"]}
+    with pytest.warns(UserWarning, match="still waiting for: tiles, contours"):
+        session.export_png(tmp_path / "out.png")
+    assert (tmp_path / "out.png").exists()
+
+
+def test_export_png_strict_raises_when_not_everything_is_drawn(session, frontend, tmp_path):
+    fake = frontend(make_png(10, 10))
+    fake.drawn = {"isComplete": False, "pending": ["tiles"]}
+    with pytest.raises(CartaTimeout, match="may be incomplete"):
+        session.export_png(tmp_path / "out.png", strict=True)
+    assert not (tmp_path / "out.png").exists()
+    # The export settings are restored.
+    assert fake.calls[-1] == ("setIsExportingImage", False)
+
+
+def test_export_png_waits_longer_than_a_request(session, frontend, tmp_path, mocker):
+    fake = frontend(make_png(10, 10))
+    calls = []
+    original = fake.call_action
+
+    def record(path, *args, **kwargs):
+        calls.append((path, kwargs))
+        return original(path, *args, **kwargs)
+
+    mocker.patch.object(session, "call_action", side_effect=record)
+    session.export_png(tmp_path / "out.png")
+    [(_, kwargs)] = [c for c in calls if c[0] == "scripting.waitForDrawn"]
+    assert kwargs["timeout"] == session.DRAW_TIMEOUT + session.default_timeout
+
+
+@pytest.mark.parametrize("drawn", [None, "done", [], {}, {"isComplete": None}, {"pending": []}])
+def test_export_png_refuses_a_drawing_state_which_cannot_be_read(session, frontend, tmp_path, drawn):
+    fake = frontend(make_png(10, 10))
+    fake.drawn = drawn
+    with pytest.raises(CartaBadResponse, match="drawing state"):
+        session.export_png(tmp_path / "out.png")
+    assert not (tmp_path / "out.png").exists()
+
+
+def test_export_warnings_point_to_the_script(mocker, session, image, frontend, tmp_path):
+    fake = frontend(make_png(10, 10), lowered_ratio=1)
+    fake.drawn = {"isComplete": False, "pending": ["tiles"]}
+    mocker.patch("carta.image.Image.depth", new_callable=mocker.PropertyMock, return_value=5)
+    mocker.patch.object(image, "get_value", return_value=2)
+    mocker.patch.object(image, "make_active")
+    mocker.patch.object(image, "set_channel")
+    with pytest.warns(UserWarning) as direct:
+        session.export_png(tmp_path / "out.png", scale=2)
+    with pytest.warns(UserWarning) as through_image:
+        image.export_channels(str(tmp_path / "c{channel}.png"), [1], scale=2)
+    for record in [*direct, *through_image]:
+        assert record.filename == __file__
+    assert len(direct) == len(through_image) == 2

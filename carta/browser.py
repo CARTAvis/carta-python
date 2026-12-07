@@ -97,6 +97,9 @@ class Browser:
         The browser driver.
     """
 
+    headless = False
+    """Whether the browser runs without a window. Alert dialogs are turned off in a headless browser, because nobody could close them."""
+
     def __init__(self, driver_class: Any, **kwargs: Any) -> None:
         self.driver = driver_class(**kwargs)
 
@@ -378,6 +381,7 @@ class Chrome(Browser):
 
         super().__init__(webdriver.Chrome, **kwargs)
 
+        self.headless = headless
         self.color_scheme = color_scheme if headless else None
         if self.color_scheme is not None:
             try:
