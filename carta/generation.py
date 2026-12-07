@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from .constants import ImageType, Moment, MomentMask, RegionType, SpectralSystem, SpectralType, SpectralUnit
-from .jobs import Job, finish
+from .jobs import ScriptingJob, _scripting_job_id, finish
 from .region import Region
 from .util import CartaActionFailed, CartaBadResponse, CartaTimeout, CartaValidationFailed
 from .validation import validate, Number, Constant, Boolean, IterableOf, NoneOr, InstanceOf
@@ -185,10 +185,10 @@ class PvSettings:
         )
 
 
-class GenerationJob(Job):
+class GenerationJob(ScriptingJob):
     """A job which makes images from an image, such as moment images.
 
-    This class should not be instantiated directly. Methods such as :obj:`carta.generation.MomentImages.generate` return a job when they are called with ``wait=False``. It is a :obj:`carta.jobs.Job`: read its status and progress, wait for it, or cancel it. :obj:`carta.generation.GenerationJob.cancel` also waits until the image can start another job.
+    This class should not be instantiated directly. Methods such as :obj:`carta.generation.MomentImages.generate` return a job when they are called with ``wait=False``. It is a :obj:`carta.jobs.ScriptingJob`: read its status and progress, wait for it, or cancel it. :obj:`carta.generation.GenerationJob.cancel` also waits until the image can start another job.
 
     Parameters
     ----------
@@ -217,15 +217,8 @@ class GenerationJob(Job):
         convert_images: Callable[[list[dict[str, Any]]], Any],
         settings_class: type[MomentSettings] | type[PvSettings],
     ) -> None:
-        self.session = session
         self._settings_class = settings_class
-        super().__init__(job_id, self._fetch_state, self._cancel_job, convert_result=convert_images, kind=kind)
-
-    def _fetch_state(self) -> dict[str, Any]:
-        return self.session.call_action("scripting.getJob", self.job_id, response_expected=True)
-
-    def _cancel_job(self) -> None:
-        self.session.call_action("scripting.cancelJob", self.job_id)
+        super().__init__(session, job_id, kind, convert_result=convert_images)
 
     @property
     def settings(self) -> MomentSettings | PvSettings | None:
@@ -319,14 +312,6 @@ def _new_images(result: dict[str, Any] | None) -> list[dict[str, Any]]:
         return list((result or {}).get("images") or [])
     except (AttributeError, TypeError) as e:
         raise CartaBadResponse(f"The frontend returned a job result that cannot be read: {result!r}.") from e
-
-
-def _job_id(state: Any) -> int:
-    """Return the ID of a new job, from the state which the frontend returns when it starts the job."""
-    try:
-        return state["id"]
-    except (KeyError, TypeError) as e:
-        raise CartaBadResponse(f"The frontend did not return the ID of the new job: {state!r}.") from e
 
 
 def _moment_images(session: Session, images: list[dict[str, Any]] | None) -> dict[Moment, Image]:
@@ -565,7 +550,7 @@ class MomentImages(DerivedImages):
             settings["pixelRange"] = {"min": first, "max": last}
         settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
         session = self.session
-        job_id = _job_id(
+        job_id = _scripting_job_id(
             session.call_action("scripting.startMoments", self.image.image_id, settings, response_expected=True)
         )
         job = GenerationJob(
@@ -744,7 +729,7 @@ class PvImages(DerivedImages):
             settings["reverse"] = bool(reverse)
         settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
         session = self.session
-        job_id = _job_id(
+        job_id = _scripting_job_id(
             session.call_action("scripting.startPv", self.image.image_id, settings, response_expected=True)
         )
         job = GenerationJob(

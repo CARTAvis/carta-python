@@ -210,6 +210,8 @@ class CartaJobFailed(CartaScriptingException):
         The job which failed.
     frontend_message : str, optional
         The reason given by the frontend, if any.
+    code : str, optional
+        A machine-readable code for the reason, if the frontend gives one, such as ``"image_closed"``.
 
     Attributes
     ----------
@@ -217,12 +219,17 @@ class CartaJobFailed(CartaScriptingException):
         The job which failed.
     frontend_message : str or None
         The reason given by the frontend.
+    code : str or None
+        A machine-readable code for the reason, such as ``"image_closed"`` or ``"region_deleted"``, or ``None`` if the frontend gives none.
     """
 
-    def __init__(self, *args: object, job: Job | None = None, frontend_message: str | None = None) -> None:
+    def __init__(
+        self, *args: object, job: Job | None = None, frontend_message: str | None = None, code: str | None = None
+    ) -> None:
         super().__init__(*args)
         self.job = job
         self.frontend_message = frontend_message
+        self.code = code
 
 
 class CartaJobCancelled(CartaJobFailed):

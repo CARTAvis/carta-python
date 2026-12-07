@@ -163,6 +163,36 @@ class VersionMismatchAction(CartaPythonEnum, StrEnum):
     ERROR = "error"
 
 
+class Statistic(CartaPythonEnum, StrEnum):
+    """Statistics of a region, by the names which the CARTA backend uses.
+
+    :obj:`carta.image.Image.statistics` returns each of them, but the backend does not compute :obj:`NAN_COUNT` for a region, so its value is ``None`` there. :obj:`carta.image.Image.spectral_profile` can use each of them except :obj:`NAN_COUNT`.
+    """
+
+    NUM_PIXELS = "NumPixels"
+    """The number of pixels which are not NaN. The other statistics are computed from these pixels."""
+    NAN_COUNT = "NanCount"
+    """The number of NaN pixels. The backend gives it only for the whole image, and only when the image file has precomputed statistics, such as an HDF5 image made by ``fits2idia``. Otherwise it is ``None``."""
+    SUM = "Sum"
+    """The sum of the pixel values."""
+    FLUX_DENSITY = "FluxDensity"
+    """The flux density, which needs a beam or a unit per pixel."""
+    MEAN = "Mean"
+    """The mean of the pixel values."""
+    RMS = "RMS"
+    """The root mean square of the pixel values."""
+    SIGMA = "Sigma"
+    """The standard deviation of the pixel values."""
+    SUM_SQ = "SumSq"
+    """The sum of the squares of the pixel values."""
+    MIN = "Min"
+    """The smallest pixel value."""
+    MAX = "Max"
+    """The largest pixel value."""
+    EXTREMA = "Extrema"
+    """The pixel value which is furthest from zero."""
+
+
 class JobStatus(CartaPythonEnum, StrEnum):
     """The status of a job which runs in the frontend, such as making moment images. See :obj:`carta.jobs.Job`."""
 

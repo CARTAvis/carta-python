@@ -4,12 +4,13 @@ Pyright checks this file with ``uv run pyright``; it is never run. ``assert_type
 the one given. Each ``# pyright: ignore[...]`` marks a call which must be reported: the check also fails if it is not.
 """
 
-from typing import Literal, assert_type
+from typing import Any, Literal, assert_type
 
 from carta import auth
 from carta.auth import LoginStatus
 from carta.browser import Chrome
-from carta.jobs import Job
+from carta.jobs import Job, ScriptingJob
+from carta.results import RegionStatistics, SpectralProfile
 from carta.token import BackendToken
 from carta.units import AngularSize
 from carta.color_blending import ColorBlending, Layer
@@ -30,6 +31,7 @@ from carta.constants import (
     Scaling,
     SmoothingMode,
     SpatialAxis,
+    Statistic,
     VectorOverlaySource,
 )
 from carta.export import ExportResult
@@ -146,6 +148,15 @@ assert_type(bar.length, str)
 
 # Regions
 rectangle = image.regions.add_rectangle((10, 10), ("2arcsec", "3arcsec"), rotation="30deg")
+assert_type(image.statistics(), RegionStatistics)
+assert_type(image.statistics(rectangle, wait=False), ScriptingJob)
+assert_type(rectangle.statistics()[Statistic.RMS], float | None)
+assert_type(image.histogram(bins=10).counts, Any)
+assert_type(rectangle.histogram(wait=False), ScriptingJob)
+assert_type(image.spatial_profile(rectangle).x_unit, str)
+assert_type(image.pixel_value(10, 20).value, float | None)
+assert_type(image.spectral_profile(rectangle, Statistic.SUM), SpectralProfile)
+assert_type(rectangle.spectral_profile(wait=False), ScriptingJob)
 assert_type(rectangle, RectangularRegion)
 assert_type(rectangle.wcs_size, tuple[str, str])
 assert_type(rectangle.wcs_center, tuple[WorldValue, WorldValue])

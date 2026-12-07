@@ -6,13 +6,16 @@ A method which starts such work returns a :obj:`carta.jobs.Job`, or waits for it
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import time
 
 from .constants import JobStatus
-from .util import CartaBadResponse, CartaJobCancelled, CartaJobFailed, CartaJobTimeout
+from .util import CartaBadResponse, CartaJobCancelled, CartaJobFailed, CartaJobTimeout, CartaScriptingException, logger
 from .validation import validate, Callable as CallableValue, Number, NoneOr
+
+if TYPE_CHECKING:
+    from .session import Session
 
 
 _NOT_CONVERTED = object()
@@ -225,13 +228,16 @@ class Job:
                 interval = min(interval * 2, self.POLL_MAX)
             state = self.state()
         if state["status"] == JobStatus.CANCELLED:
-            raise CartaJobCancelled(f"The {self._name} was cancelled.", job=self, frontend_message=state["error"])
+            raise CartaJobCancelled(
+                f"The {self._name} was cancelled.", job=self, frontend_message=state["error"], code=state.get("code")
+            )
         if state["status"] == JobStatus.FAILED:
             reason = state["error"]
             raise CartaJobFailed(
                 f"The {self._name} failed: {reason or 'no reason was given'}.",
                 job=self,
                 frontend_message=reason,
+                code=state.get("code"),
             )
         if self._converted is _NOT_CONVERTED:
             # A conversion which raises is not kept, so the next call tries again.
@@ -261,6 +267,73 @@ class Job:
             The result of the job.
         """
         return self.wait(timeout=timeout)
+
+
+class ScriptingJob(Job):
+    """A job in the scripting store of the frontend, such as making moment images or computing statistics.
+
+    This class should not be instantiated directly. The methods which start such work return it when they are called with ``wait=False``. It is a :obj:`carta.jobs.Job`, whose state is read with ``scripting.getJob`` and which is cancelled with ``scripting.cancelJob``.
+
+    Parameters
+    ----------
+    session : :obj:`carta.session.Session`
+        The session of the job.
+    job_id : integer
+        The ID of the job in the frontend.
+    kind : string
+        A short description of the work, used in messages.
+    convert_result : callable, optional
+        A function which converts the raw result into the value returned by :obj:`carta.jobs.Job.wait`.
+    delete_when_done : boolean, optional
+        Whether to remove the job and its result from the frontend once the result is read and converted. The default is ``False``.
+
+    Attributes
+    ----------
+    session : :obj:`carta.session.Session`
+        The session of the job.
+    """
+
+    def __init__(
+        self,
+        session: Session,
+        job_id: int,
+        kind: str,
+        convert_result: Callable[[Any], Any] | None = None,
+        delete_when_done: bool = False,
+    ) -> None:
+        self.session = session
+        self._delete_when_done = delete_when_done
+        super().__init__(
+            job_id, self._fetch_state, self._cancel_job, convert_result=self._converter(convert_result), kind=kind
+        )
+
+    def _fetch_state(self) -> dict[str, Any]:
+        return self.session.call_action("scripting.getJob", self.job_id, response_expected=True)
+
+    def _cancel_job(self) -> None:
+        self.session.call_action("scripting.cancelJob", self.job_id)
+
+    def _converter(self, convert_result: Callable[[Any], Any] | None) -> Callable[[Any], Any]:
+        def convert(result: Any) -> Any:
+            value = result if convert_result is None else convert_result(result)
+            # The job is removed only after a successful conversion, because a conversion which raises is tried again.
+            if self._delete_when_done:
+                try:
+                    self.session.call_action("scripting.deleteJob", self.job_id)
+                except CartaScriptingException as e:
+                    # The result is converted already, so a failed cleanup does not fail the job.
+                    logger.warning(f"Could not remove {self._name} from the frontend: {e}")
+            return value
+
+        return convert
+
+
+def _scripting_job_id(state: Any) -> int:
+    """Return the ID of a new job, from the state which the frontend returns when it starts the job."""
+    try:
+        return state["id"]
+    except (KeyError, TypeError) as e:
+        raise CartaBadResponse(f"The frontend did not return the ID of the new job: {state!r}.") from e
 
 
 def finish(job: Job, wait: bool = True, timeout: float | None = None) -> Any:

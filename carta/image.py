@@ -20,6 +20,7 @@ from .constants import (
     SpectralSystem,
     SpectralType,
     SpectralUnit,
+    Statistic,
 )
 from .view import View, ViewBounds, _check_accepted, _image_point
 from .export import _check_output_directory
@@ -30,6 +31,7 @@ from .util import (
     none_if_null,
     sub_values,
     BasePathMixin,
+    CartaBadResponse,
     CartaScriptingException,
     CartaValidationFailed,
     Point as Pt,
@@ -68,6 +70,7 @@ from .validation import (
     Coordinate,
     SkyCoordParameter,
     Union,
+    InstanceOf,
 )
 from .metadata import parse_header
 from .spectral import SpectralAxis, _nearest_channel
@@ -76,7 +79,16 @@ from .contours import Contours
 from .vector_overlay import VectorOverlay
 from .wcs_overlay import ImageWCSOverlay
 from . import scale_bar as _scale_bar
-from .region import RegionSet
+from .region import Region, RegionSet
+from .jobs import ScriptingJob, _scripting_job_id, finish
+from .results import (
+    Histogram,
+    PixelValue,
+    RegionStatistics,
+    SpatialProfile,
+    SpectralProfile,
+    _polarization_name,
+)
 from .generation import MomentImages, PvImages
 
 if TYPE_CHECKING:
@@ -1604,6 +1616,462 @@ class Image(View, BasePathMixin):
             converted = self.call_action("getWcsSizeInArcsec", Pt(*p))
             converted_points.append(tuple(self._converted_angular_size(v) for v in Pt(**converted).as_tuple()))
         return converted_points
+
+    # ANALYSIS
+
+    def _region_id(self, region: Region | None) -> int:
+        if region is None:
+            return -1
+        # The frontend checks that the image has the region. An image which is spatially matched to another image shares the regions of that image.
+        if region.session is not self.session:
+            raise CartaValidationFailed("The region belongs to another session.")
+        return region.region_id
+
+    @overload
+    def statistics(
+        self,
+        region: Region | None = None,
+        *,
+        polarization: Polarization | None = None,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> RegionStatistics: ...
+    @overload
+    def statistics(
+        self,
+        region: Region | None = None,
+        *,
+        polarization: Polarization | None = None,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def statistics(
+        self,
+        region: Region | None = None,
+        *,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> RegionStatistics | ScriptingJob: ...
+
+    @validate(NoneOr(InstanceOf(Region)), NoneOr(Constant(Polarization)), Boolean(), NoneOr(Number.POSITIVE))
+    def statistics(
+        self,
+        region: Region | None = None,
+        *,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> RegionStatistics | ScriptingJob:
+        """Compute the statistics of a region, or of the whole image, in the channel which the image shows.
+
+        CARTA computes the statistics in the backend, as the statistics widget of the GUI does, but no widget needs to be open. To get the statistics of another channel, move the image to that channel first with :obj:`carta.image.Image.set_channel`.
+
+        Use a region without emission to measure the noise, for example to draw contours at 3, 5 and 10 times the rms. The rms of the whole image includes the emission.
+
+        The statistics are computed from the pixels which are not NaN. :obj:`carta.constants.Statistic.NAN_COUNT` is ``None`` for a region, because the backend does not compute it there.
+
+        Parameters
+        ----------
+        region : {0}
+            A rectangle, ellipse or polygon region of this image, or of the image which it is spatially matched to. The default is the whole image.
+        polarization : {1}
+            The polarization. The default is the polarization which the image shows.
+        wait : {2}
+            Whether to wait for the statistics. The default is ``True``.
+        timeout : {3}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.results.RegionStatistics` or :obj:`carta.jobs.ScriptingJob`
+            The statistics if *wait* is ``True``, otherwise the job, whose :obj:`carta.jobs.Job.wait` returns them.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the region belongs to another session.
+        CartaActionFailed
+            If the frontend cannot start the job, for example if the region is not a closed region of this image, or the image does not have the polarization.
+        CartaJobFailed
+            If the job fails, for example because the image moved to another channel or the region was deleted. The exception's ``code`` says why, such as ``"channel_changed"``.
+        CartaJobTimeout
+            If the statistics are not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
+        """
+        settings = {} if polarization is None else {"stokes": _polarization_name(Polarization(polarization))}
+        state = self.session.call_action(
+            "scripting.startRegionStatistics", self.image_id, self._region_id(region), settings, response_expected=True
+        )
+        job = ScriptingJob(
+            self.session,
+            _scripting_job_id(state),
+            "statistics",
+            convert_result=RegionStatistics._from_frontend,
+            delete_when_done=True,
+        )
+        return finish(job, wait, timeout)
+
+    @overload
+    def spectral_profile(
+        self,
+        region: Region,
+        statistic: Statistic | None = None,
+        *,
+        polarization: Polarization | None = None,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> SpectralProfile: ...
+    @overload
+    def spectral_profile(
+        self,
+        region: Region,
+        statistic: Statistic | None = None,
+        *,
+        polarization: Polarization | None = None,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def spectral_profile(
+        self,
+        region: Region,
+        statistic: Statistic | None = None,
+        *,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> SpectralProfile | ScriptingJob: ...
+
+    @validate(
+        InstanceOf(Region),
+        NoneOr(Constant(Statistic, exclude=(Statistic.NAN_COUNT,))),
+        NoneOr(Constant(Polarization)),
+        Boolean(),
+        NoneOr(Number.POSITIVE),
+    )
+    def spectral_profile(
+        self,
+        region: Region,
+        statistic: Statistic | None = None,
+        *,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> SpectralProfile | ScriptingJob:
+        """Compute the spectral profile of a region: one value of a statistic of the region for each channel.
+
+        CARTA computes the profile in the backend, as the spectral profiler of the GUI does, but no widget needs to be open. A large cube can take a while; the progress is reported while the profile streams in.
+
+        The spectral coordinate of the profile is the one which the image shows. Set it first with :obj:`carta.image.Image.set_spectral_coordinate` and :obj:`carta.image.Image.set_spectral_system`, for example to get velocities.
+
+        Parameters
+        ----------
+        region : {0}
+            A point, rectangle, ellipse or polygon region of this image, or of the image which it is spatially matched to. A spectral profile of the whole image or of the cursor is not supported.
+        statistic : {1}
+            The statistic of the region for each channel. The default is :obj:`carta.constants.Statistic.MEAN` for a closed region. A point region has only :obj:`carta.constants.Statistic.SUM`, its pixel value.
+        polarization : {2}
+            The polarization. The default is the polarization which the image shows.
+        wait : {3}
+            Whether to wait for the profile. The default is ``True``.
+        timeout : {4}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.results.SpectralProfile` or :obj:`carta.jobs.ScriptingJob`
+            The profile if *wait* is ``True``, otherwise the job, whose :obj:`carta.jobs.Job.wait` returns it.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the region belongs to another session.
+        CartaActionFailed
+            If the frontend cannot start the job, for example if the image is not a cube, the region is not a point or closed region of this image, or the statistic is not available for the region.
+        CartaJobFailed
+            If the job fails, for example because the region was deleted. The exception's ``code`` says why.
+        CartaJobTimeout
+            If the profile is not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
+        """
+        settings = {}
+        if statistic is not None:
+            settings["statistic"] = str(Statistic(statistic))
+        if polarization is not None:
+            settings["stokes"] = _polarization_name(Polarization(polarization))
+        state = self.session.call_action(
+            "scripting.startSpectralProfile", self.image_id, self._region_id(region), settings, response_expected=True
+        )
+        job = ScriptingJob(
+            self.session,
+            _scripting_job_id(state),
+            "spectral profile",
+            convert_result=SpectralProfile._from_frontend,
+            delete_when_done=True,
+        )
+        return finish(job, wait, timeout)
+
+    @overload
+    def spatial_profile(
+        self,
+        region: Region,
+        *,
+        polarization: Polarization | None = None,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> SpatialProfile: ...
+    @overload
+    def spatial_profile(
+        self,
+        region: Region,
+        *,
+        polarization: Polarization | None = None,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def spatial_profile(
+        self,
+        region: Region,
+        *,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> SpatialProfile | ScriptingJob: ...
+
+    @validate(InstanceOf(Region), NoneOr(Constant(Polarization)), Boolean(), NoneOr(Number.POSITIVE))
+    def spatial_profile(
+        self,
+        region: Region,
+        *,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> SpatialProfile | ScriptingJob:
+        """Compute the values along a line or polyline region, in the channel which the image shows.
+
+        CARTA computes the profile in the backend, as the spatial profiler of the GUI does, but no widget needs to be open. The values are averaged over the width of the line which is set in the GUI. To get the profile of another channel, move the image to that channel first with :obj:`carta.image.Image.set_channel`.
+
+        Parameters
+        ----------
+        region : {0}
+            A line or polyline region of this image, or of the image which it is spatially matched to.
+        polarization : {1}
+            The polarization. The default is the polarization which the image shows.
+        wait : {2}
+            Whether to wait for the profile. The default is ``True``.
+        timeout : {3}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.results.SpatialProfile` or :obj:`carta.jobs.ScriptingJob`
+            The profile if *wait* is ``True``, otherwise the job, whose :obj:`carta.jobs.Job.wait` returns it.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the region belongs to another session.
+        CartaActionFailed
+            If the frontend cannot start the job, for example if the region is not a line or polyline region of this image.
+        CartaJobFailed
+            If the job fails, for example because the image moved to another channel or the region was deleted. The exception's ``code`` says why, such as ``"channel_changed"``.
+        CartaJobTimeout
+            If the profile is not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
+        """
+        settings = {} if polarization is None else {"stokes": _polarization_name(Polarization(polarization))}
+        state = self.session.call_action(
+            "scripting.startSpatialProfile", self.image_id, self._region_id(region), settings, response_expected=True
+        )
+        job = ScriptingJob(
+            self.session,
+            _scripting_job_id(state),
+            "spatial profile",
+            convert_result=SpatialProfile._from_frontend,
+            delete_when_done=True,
+        )
+        return finish(job, wait, timeout)
+
+    @overload
+    def histogram(
+        self,
+        region: Region | None = None,
+        *,
+        bins: int | None = None,
+        bounds: tuple[float, float] | None = None,
+        polarization: Polarization | None = None,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> Histogram: ...
+    @overload
+    def histogram(
+        self,
+        region: Region | None = None,
+        *,
+        bins: int | None = None,
+        bounds: tuple[float, float] | None = None,
+        polarization: Polarization | None = None,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def histogram(
+        self,
+        region: Region | None = None,
+        *,
+        bins: int | None = None,
+        bounds: tuple[float, float] | None = None,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> Histogram | ScriptingJob: ...
+
+    @validate(
+        NoneOr(InstanceOf(Region)),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(IterableOf(Number(), min_size=2, max_size=2)),
+        NoneOr(Constant(Polarization)),
+        Boolean(),
+        NoneOr(Number.POSITIVE),
+    )
+    def histogram(
+        self,
+        region: Region | None = None,
+        *,
+        bins: int | None = None,
+        bounds: tuple[float, float] | None = None,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> Histogram | ScriptingJob:
+        """Compute the histogram of the pixel values of a region, or of the whole image, in the channel which the image shows.
+
+        CARTA computes the histogram in the backend, as the histogram widget of the GUI does, but no widget needs to be open. To get the histogram of another channel, move the image to that channel first with :obj:`carta.image.Image.set_channel`.
+
+        Parameters
+        ----------
+        region : {0}
+            A rectangle, ellipse or polygon region of this image, or of the image which it is spatially matched to. The default is the whole image.
+        bins : {1}
+            The number of bins. By default the backend chooses it from the number of pixels.
+        bounds : {2}
+            The range of the bins, as ``(min, max)``. The default is the range of the pixel values.
+        polarization : {3}
+            The polarization. The default is the polarization which the image shows.
+        wait : {4}
+            Whether to wait for the histogram. The default is ``True``.
+        timeout : {5}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.results.Histogram` or :obj:`carta.jobs.ScriptingJob`
+            The histogram if *wait* is ``True``, otherwise the job, whose :obj:`carta.jobs.Job.wait` returns it.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the region belongs to another session, or if the minimum of *bounds* is not smaller than the maximum.
+        CartaActionFailed
+            If the frontend cannot start the job, for example if the region is not a closed region of this image.
+        CartaJobFailed
+            If the job fails, for example because the image moved to another channel or the region was deleted. The exception's ``code`` says why, such as ``"channel_changed"``.
+        CartaJobTimeout
+            If the histogram is not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
+        """
+        settings: dict[str, Any] = {}
+        if bins is not None:
+            settings["bins"] = bins
+        if bounds is not None:
+            low, high = bounds
+            if not low < high:
+                raise CartaValidationFailed(
+                    f"The minimum of the bounds must be smaller than the maximum, not {bounds}."
+                )
+            settings["bounds"] = [low, high]
+        if polarization is not None:
+            settings["stokes"] = _polarization_name(Polarization(polarization))
+        state = self.session.call_action(
+            "scripting.startHistogram", self.image_id, self._region_id(region), settings, response_expected=True
+        )
+        job = ScriptingJob(
+            self.session,
+            _scripting_job_id(state),
+            "histogram",
+            convert_result=Histogram._from_frontend,
+            delete_when_done=True,
+        )
+        return finish(job, wait, timeout)
+
+    @validate(Number(min=0, step=1), Number(min=0, step=1), NoneOr(Constant(Polarization)), NoneOr(Number.POSITIVE))
+    def pixel_value(
+        self, x: int, y: int, *, polarization: Polarization | None = None, timeout: float | None = None
+    ) -> PixelValue:
+        """Read the value of one pixel, in the channel which the image shows.
+
+        The value is read as the statistics of a rectangle region of one pixel, which is deleted afterwards, so the cursor and the profiles of the GUI are not changed. The region is shown in the GUI while the value is read. An image which is spatially matched to another image shares the regions of that image, in the pixel coordinates of that image, so this refuses such an image: read the pixel on the spatial reference, or disable spatial matching with :obj:`carta.image.Image.set_spatial_matching` first. To read many pixels, read the image file with astropy instead, or save a generated image first with :obj:`carta.image.Image.save`.
+
+        Parameters
+        ----------
+        x : {0}
+            The x coordinate of the pixel.
+        y : {1}
+            The y coordinate of the pixel.
+        polarization : {2}
+            The polarization. The default is the polarization which the image shows.
+        timeout : {3}
+            The longest time to wait, in seconds. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.results.PixelValue`
+            The value, with its unit.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the pixel is outside the image, or if the image is spatially matched to another image.
+        CartaBadResponse
+            If the region does not cover exactly one pixel.
+        CartaJobTimeout
+            If the value is not ready after *timeout* seconds.
+        """
+        x, y = int(x), int(y)
+        if x >= self.width or y >= self.height:
+            raise CartaValidationFailed(
+                f"The pixel ({x}, {y}) is outside the image of {self.width} x {self.height} pixels."
+            )
+        if none_if_null(lambda: self.get_value("spatialReference", return_path="frameInfo.fileId")) is not None:
+            raise CartaValidationFailed(
+                f"Image {self.image_id} is spatially matched to another image, so a region of it uses the pixels of the spatial reference. "
+                "Read the pixel on the spatial reference, or disable spatial matching with set_spatial_matching(False) first."
+            )
+        region = self.regions.add_rectangle((x, y), (1, 1))
+        try:
+            stats = self.statistics(region, polarization=polarization, timeout=timeout)
+        except BaseException:
+            # An error in deleting the region should not hide the error in reading the value.
+            try:
+                region.delete()
+            except Exception as e:
+                logger.warning(f"Could not delete the region of the pixel ({x}, {y}): {e}")
+            raise
+        region.delete()
+        # The backend counts only the pixels which are not NaN, so a NaN pixel gives 0.
+        num_pixels = stats[Statistic.NUM_PIXELS]
+        if num_pixels not in (0, 1):
+            raise CartaBadResponse(
+                f"The region of the pixel ({x}, {y}) covers {stats[Statistic.NUM_PIXELS]} pixels instead of one."
+            )
+        return PixelValue(
+            image_id=self.image_id,
+            x=x,
+            y=y,
+            channel=stats.channel,
+            polarization=stats.polarization,
+            value=stats[Statistic.MEAN] if num_pixels == 1 else None,
+            unit=stats.units.get(Statistic.MEAN, ""),
+        )
 
     # CLOSE
 

@@ -243,6 +243,14 @@ carta.region module
    :undoc-members:
    :show-inheritance:
 
+carta.results module
+--------------------
+
+.. automodule:: carta.results
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 carta.scale_bar module
 ----------------------
 

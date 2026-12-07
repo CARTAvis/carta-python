@@ -61,7 +61,10 @@ if TYPE_CHECKING:
         SizePointValue,
         WorldPointValue,
     )
+    from .constants import Polarization, Statistic
     from .image import Image
+    from .jobs import ScriptingJob
+    from .results import Histogram, RegionStatistics, SpatialProfile, SpectralProfile
     from .units import WorldValue
 
 
@@ -1006,6 +1009,164 @@ class Region(BasePathMixin):
     def delete(self) -> None:
         """Delete this region."""
         self.region_set.call_action("deleteRegion", self._region)
+
+    # ANALYSIS
+
+    @overload
+    def statistics(
+        self, *, polarization: Polarization | None = None, wait: Literal[True] = True, timeout: float | None = None
+    ) -> RegionStatistics: ...
+    @overload
+    def statistics(
+        self, *, polarization: Polarization | None = None, wait: Literal[False], timeout: float | None = None
+    ) -> ScriptingJob: ...
+    @overload
+    def statistics(
+        self, *, polarization: Polarization | None = None, wait: bool = True, timeout: float | None = None
+    ) -> RegionStatistics | ScriptingJob: ...
+
+    def statistics(
+        self, *, polarization: Polarization | None = None, wait: bool = True, timeout: float | None = None
+    ) -> RegionStatistics | ScriptingJob:
+        """Compute the statistics of this region in the channel which its image shows.
+
+        This is :obj:`carta.image.Image.statistics` of the image of this region set, with this region. See it for the parameters and the exceptions.
+
+        Returns
+        -------
+        :obj:`carta.results.RegionStatistics` or :obj:`carta.jobs.ScriptingJob`
+            The statistics if *wait* is ``True``, otherwise the job.
+        """
+        return self.region_set.image.statistics(self, polarization=polarization, wait=wait, timeout=timeout)
+
+    @overload
+    def spectral_profile(
+        self,
+        statistic: Statistic | None = None,
+        *,
+        polarization: Polarization | None = None,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> SpectralProfile: ...
+    @overload
+    def spectral_profile(
+        self,
+        statistic: Statistic | None = None,
+        *,
+        polarization: Polarization | None = None,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def spectral_profile(
+        self,
+        statistic: Statistic | None = None,
+        *,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> SpectralProfile | ScriptingJob: ...
+
+    def spectral_profile(
+        self,
+        statistic: Statistic | None = None,
+        *,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> SpectralProfile | ScriptingJob:
+        """Compute the spectral profile of this region.
+
+        This is :obj:`carta.image.Image.spectral_profile` of the image of this region set, with this region. See it for the parameters and the exceptions.
+
+        Returns
+        -------
+        :obj:`carta.results.SpectralProfile` or :obj:`carta.jobs.ScriptingJob`
+            The profile if *wait* is ``True``, otherwise the job.
+        """
+        return self.region_set.image.spectral_profile(
+            self, statistic, polarization=polarization, wait=wait, timeout=timeout
+        )
+
+    @overload
+    def spatial_profile(
+        self, *, polarization: Polarization | None = None, wait: Literal[True] = True, timeout: float | None = None
+    ) -> SpatialProfile: ...
+    @overload
+    def spatial_profile(
+        self, *, polarization: Polarization | None = None, wait: Literal[False], timeout: float | None = None
+    ) -> ScriptingJob: ...
+    @overload
+    def spatial_profile(
+        self, *, polarization: Polarization | None = None, wait: bool = True, timeout: float | None = None
+    ) -> SpatialProfile | ScriptingJob: ...
+
+    def spatial_profile(
+        self, *, polarization: Polarization | None = None, wait: bool = True, timeout: float | None = None
+    ) -> SpatialProfile | ScriptingJob:
+        """Compute the values along this line or polyline region, in the channel which its image shows.
+
+        This is :obj:`carta.image.Image.spatial_profile` of the image of this region set, with this region. See it for the parameters and the exceptions.
+
+        Returns
+        -------
+        :obj:`carta.results.SpatialProfile` or :obj:`carta.jobs.ScriptingJob`
+            The profile if *wait* is ``True``, otherwise the job.
+        """
+        return self.region_set.image.spatial_profile(self, polarization=polarization, wait=wait, timeout=timeout)
+
+    @overload
+    def histogram(
+        self,
+        *,
+        bins: int | None = None,
+        bounds: tuple[float, float] | None = None,
+        polarization: Polarization | None = None,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> Histogram: ...
+    @overload
+    def histogram(
+        self,
+        *,
+        bins: int | None = None,
+        bounds: tuple[float, float] | None = None,
+        polarization: Polarization | None = None,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def histogram(
+        self,
+        *,
+        bins: int | None = None,
+        bounds: tuple[float, float] | None = None,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> Histogram | ScriptingJob: ...
+
+    def histogram(
+        self,
+        *,
+        bins: int | None = None,
+        bounds: tuple[float, float] | None = None,
+        polarization: Polarization | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> Histogram | ScriptingJob:
+        """Compute the histogram of the pixel values of this region, in the channel which its image shows.
+
+        This is :obj:`carta.image.Image.histogram` of the image of this region set, with this region. See it for the parameters and the exceptions.
+
+        Returns
+        -------
+        :obj:`carta.results.Histogram` or :obj:`carta.jobs.ScriptingJob`
+            The histogram if *wait* is ``True``, otherwise the job.
+        """
+        return self.region_set.image.histogram(
+            self, bins=bins, bounds=bounds, polarization=polarization, wait=wait, timeout=timeout
+        )
 
 
 class HasSizeMixin:

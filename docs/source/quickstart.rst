@@ -695,6 +695,41 @@ The channel map shows channels of the first visible image in a grid. ``session.c
     session.export_png("channel_map.png")
     cm.disable()
 
+Statistics, spectra and histograms
+----------------------------------
+
+``image.statistics`` returns the statistics of a region, or of the whole image, in the channel which the image shows, and ``image.spectral_profile`` returns the spectral profile of a region. ``image.spatial_profile`` returns the values along a line or polyline region, and ``image.histogram`` the histogram of the pixel values of a region or of the whole image, both in the channel which the image shows. CARTA computes them in the backend; no widget needs to be open. These four methods wait for the result by default; with ``wait=False`` they return a job (see :obj:`carta.jobs.Job`).
+
+.. code-block:: python
+
+    from carta.constants import SpectralType, SpectralUnit, Statistic
+
+    cube = session.open_image("data/fits/cube.fits")
+
+    # the noise in a region without emission, for contours at 3, 5 and 10 sigma
+    noise = cube.regions.add_rectangle((20, 20), (30, 30))
+    rms = noise.statistics()[Statistic.RMS]
+    cube.contours.configure(levels=[3 * rms, 5 * rms, 10 * rms])
+    cube.contours.apply()
+
+    # the integrated spectrum of the source, in velocity
+    cube.set_spectral_coordinate(SpectralType.VRAD, SpectralUnit.KMS)
+    source = cube.regions.add_ellipse((128, 128), (20, 20))
+    spectrum = source.spectral_profile(Statistic.SUM)
+    print(spectrum.x_unit, spectrum.y_unit)
+    table = spectrum.to_astropy()  # an astropy QTable with channel, x and y
+
+    # a cut through the source, and the histogram of the whole image
+    cut = cube.regions.add_line((100, 128), (156, 128)).spatial_profile()
+    print(cut.x_unit, cut.y)  # offsets from the centre of the line, such as arcsec
+    histogram = cube.histogram(bins=100)
+    print(histogram.bin_centers, histogram.counts)
+
+    # one pixel
+    print(cube.pixel_value(128, 128).value)
+
+The statistics are computed for the channel which the image shows; move it to another channel with ``image.set_channel`` first. The rms of the whole image includes the emission, so measure the noise in a region without emission. ``image.pixel_value`` reads one pixel through a temporary region, so it is meant for a few pixels; read the file with astropy for more. The statistics do not include the positions of the minimum and maximum, which the GUI shows, and a spectral profile needs a point, rectangle, ellipse or polygon region.
+
 Saving or displaying an image
 -----------------------------
 
