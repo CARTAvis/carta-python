@@ -2,7 +2,6 @@
 
 import math
 
-import numpy as np
 import pytest
 
 from carta.constants import SpectralType, SpectralUnit
@@ -10,6 +9,7 @@ from carta.profiles import Line
 from carta.util import CartaActionFailed
 
 pytestmark = pytest.mark.live
+np = pytest.importorskip("numpy")
 
 X = np.arange(60, dtype=float)
 SIGMA = 3.0
