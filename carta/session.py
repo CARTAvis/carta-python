@@ -1736,7 +1736,7 @@ class Session:
             "device_pixel_ratio": values["pixel_ratio"] / values["image_ratio"],
         }
 
-    # PROFILES (TODO)
+    # CURSOR
 
     @property
     def cursor(self) -> tuple[float, float] | None:
