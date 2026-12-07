@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .units import ANGLE
-from .util import logger, Macro, BasePathMixin, rgba_hex
+from .util import logger, Macro, BasePathMixin, CartaValidationFailed, rgba_hex
 from .constants import Colormap, VectorOverlaySource, Polarization, Auto
 from .validation import (
     PhysicalQuantity,
@@ -378,7 +378,7 @@ class VectorOverlay(BasePathMixin):
         """
         return self.get_value("isVisible")
 
-    @validate(Number())
+    @validate(Number(0.5, 10))
     def set_thickness(self, thickness: float) -> None:
         """Set the vector overlay line thickness.
 
@@ -416,7 +416,7 @@ class VectorOverlay(BasePathMixin):
 
             self.call_action("setIntensityRange", intensity_min, intensity_max)
 
-    @validate(Number(), Number())
+    @validate(Number(min=0), Number(min=0))
     def set_length_range(self, length_min: float, length_max: float) -> None:
         """Set the vector overlay length range.
 
@@ -425,8 +425,17 @@ class VectorOverlay(BasePathMixin):
         length_min : {0}
             The minimum value of line length in pixels. The initial value is ``0``.
         length_max : {1}
-            The maximum value of line length in pixels. The initial value is ``20``.
+            The maximum value of line length in pixels. It must not be smaller than *length_min*. The initial value is ``20``.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If *length_min* is greater than *length_max*.
         """
+        if length_min > length_max:
+            raise CartaValidationFailed(
+                f"The minimum length {length_min} is greater than the maximum length {length_max}."
+            )
         self.call_action("setLengthRange", length_min, length_max)
 
     @validate(PhysicalQuantity(ANGLE))

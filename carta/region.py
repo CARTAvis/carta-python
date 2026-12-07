@@ -122,7 +122,7 @@ class RegionSet(BasePathMixin):
             region_list = region_list[1:]
         return Region.from_list(self, region_list)
 
-    @validate(Number())
+    @validate(Number.ID)
     def get(self, region_id: int) -> Region:
         """Return the region with the given region ID.
 
@@ -172,7 +172,12 @@ class RegionSet(BasePathMixin):
 
         self.session.call_action("importRegion", directory, file_name, file_type, self.image._frame)
 
-    @validate(String(), Constant(CoordinateType), OneOf(FileType.CRTF, FileType.DS9_REG), NoneOr(IterableOf(Number())))
+    @validate(
+        String(),
+        Constant(CoordinateType),
+        OneOf(FileType.CRTF, FileType.DS9_REG),
+        NoneOr(IterableOf(Number(), unordered=True)),
+    )
     def export_to(
         self,
         path: str,
@@ -198,6 +203,8 @@ class RegionSet(BasePathMixin):
 
         if region_ids is None:
             region_ids = self.get_value("regionList", return_path="id")[1:]
+        elif isinstance(region_ids, (set, frozenset)):
+            region_ids = sorted(region_ids)
 
         self.session.call_action(
             "exportRegions", directory, file_name, coordinate_type, file_type, region_ids, self.image._frame
@@ -1326,11 +1333,9 @@ class HasSizeMixin:
         [(w, h)] = self.region_set._from_angular_sizes([size])
         self.call_action("setSize", Pt(abs(w), abs(h)))
 
-    @validate(Number())
+    @validate(Number.POSITIVE)
     def scale(self, factor: float) -> None:
         """Scale by the factor provided.
-
-        The sign will be ignored; only the magnitude of the value will be used.
 
         Parameters
         ----------
@@ -1340,8 +1345,20 @@ class HasSizeMixin:
         w, h = self.size
         self.set_size((factor * w, factor * h))
 
+    def _copy_line_style_to(self, other):
+        """Give another region the line width and dash length of this region.
+
+        This does not use :obj:`set_line_style`, because a region read from a file can have a style outside the ranges which it accepts.
+        """
+        other._set_line_style_unchecked(self.line_width, self.dash_length)
+
+    def _set_line_style_unchecked(self, line_width, dash_length):
+        """Set the line width and dash length without checking their ranges."""
+        self.call_action("setLineWidth", line_width)
+        self.call_action("setDashLength", dash_length)
+
     @requires_any_argument()
-    @validate(*all_optional(Number(), Number()))
+    @validate(*all_optional(Number(0.5, 10), Number(0, 50)))
     def set_line_style(self, line_width: float | None = None, dash_length: float | None = None) -> None:
         """Set the line style.
 
@@ -1688,7 +1705,7 @@ class HasFontMixin:
     # SET PROPERTIES
 
     @requires_any_argument()
-    @validate(*all_optional(Constant(AnnotationFont), Number(), Constant(AnnotationFontStyle)))
+    @validate(*all_optional(Constant(AnnotationFont), Number(0.5, 100), Constant(AnnotationFontStyle)))
     def set_font(
         self,
         font: AnnotationFont | None = None,
@@ -1746,7 +1763,7 @@ class HasPointerMixin:
     # SET PROPERTIES
 
     @requires_any_argument()
-    @validate(*all_optional(Number(), Number()))
+    @validate(*all_optional(Number(0, 50), Number(0, 50)))
     def set_pointer_style(self, pointer_width: float | None = None, pointer_length: float | None = None) -> None:
         """Set the pointer style.
 
@@ -1819,7 +1836,7 @@ class LineRegion(HasEndpointsMixin, HasRotationMixin, HasSizeMixin, Region):
         )
 
         polyline.set_color(self.color)
-        polyline.set_line_style(self.line_width, self.dash_length)
+        self._copy_line_style_to(polyline)
 
         if delete:
             self.delete()
@@ -2032,7 +2049,7 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
         )
 
         polygon.set_color(self.color)
-        polygon.set_line_style(self.line_width, self.dash_length)
+        self._copy_line_style_to(polygon)
 
         if delete:
             self.delete()
@@ -2218,7 +2235,7 @@ class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
         )
 
         polygon.set_color(self.color)
-        polygon.set_line_style(self.line_width, self.dash_length)
+        self._copy_line_style_to(polygon)
 
         if delete:
             self.delete()
@@ -2284,7 +2301,7 @@ class PointAnnotation(Region):
     # SET PROPERTIES
 
     @requires_any_argument()
-    @validate(*all_optional(Constant(PointShape), Number()))
+    @validate(*all_optional(Constant(PointShape), Number(0.5, 50)))
     def set_point_style(self, point_shape: PointShape | None = None, point_width: float | None = None) -> None:
         """Set the point style.
 

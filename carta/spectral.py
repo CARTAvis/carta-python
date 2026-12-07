@@ -73,6 +73,10 @@ def _coordinate_value(axis, velocity=None, frequency=None):
             f"Cannot find a channel by {kind}, because the spectral coordinate of this image is {coordinate}. "
             "Set a velocity, frequency or vacuum wavelength coordinate with Image.set_spectral_coordinate first."
         )
+    if _SQUARED_UNITS.get(axis.unit, axis.unit) not in _SI_FACTORS:
+        raise CartaValidationFailed(
+            f"Cannot find a channel by {kind}, because the spectral unit of this image is {axis.unit or 'not known'}."
+        )
 
     def rest_frequency():
         rest = axis.rest_frequency

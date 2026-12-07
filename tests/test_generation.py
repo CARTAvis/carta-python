@@ -107,6 +107,23 @@ def test_generate_over_whole_image(moments, session_call_action):
     assert job.job_id == 4
 
 
+def test_generate_accepts_a_set_of_moments(moments, session_call_action):
+    session_call_action.return_value = {"id": 4, "status": "running"}
+    moments.generate({M.MAX, M.INTEGRATED}, wait=False)
+    session_call_action.assert_called_with(
+        "scripting.startMoments",
+        0,
+        {"moments": [M.INTEGRATED, M.MAX], "mask": MM.NONE, "keep": True},
+        response_expected=True,
+    )
+
+
+def test_generate_refuses_a_string(moments, session_call_action):
+    with pytest.raises(CartaValidationFailed, match="is a string"):
+        moments.generate("MAX", wait=False)
+    session_call_action.assert_not_called()
+
+
 def test_generate_with_all_settings(moments, session_call_action, region):
     session_call_action.return_value = {"id": 5, "status": "running"}
     moments.generate(

@@ -10,7 +10,7 @@ import math
 import numbers
 import os
 import posixpath
-from collections.abc import Collection, Sequence, Set
+from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, overload
 
 from .constants import (
@@ -749,8 +749,8 @@ class Image(View, BasePathMixin):
         NoneOr(String()),
         NoneOr(PhysicalQuantity(_scale_bar.DISTANCE)),
         NoneOr(Color()),
-        NoneOr(Number.POSITIVE),
-        NoneOr(Number.POSITIVE),
+        NoneOr(Number(0.5, 10)),
+        NoneOr(Number(0.5, 100)),
     )
     def add_scale_bar(
         self,
@@ -1636,10 +1636,6 @@ class Image(View, BasePathMixin):
                 raise CartaValidationFailed(f"The channels must be a range of consecutive channels, not {channels}.")
             first, last = channels[0], channels[-1]
         else:
-            if isinstance(channels, Set):
-                raise CartaValidationFailed(
-                    f"The channels must be a range or a tuple (first, last), not a set: {channels!r}."
-                )
             if any(isinstance(c, bool) for c in channels):
                 raise CartaValidationFailed(f"The channels must be channel numbers, not {channels!r}.")
             first, last = (int(c) for c in channels)
@@ -1651,10 +1647,6 @@ class Image(View, BasePathMixin):
 
     def _save_polarizations(self, polarizations: Sequence[Polarization]) -> list[int]:
         """Convert polarizations of the file into the range of their indices which the frontend reads."""
-        if isinstance(polarizations, Set):
-            raise CartaValidationFailed(
-                f"The polarizations must be a list in the order of the file, not a set: {polarizations!r}."
-            )
         if any(isinstance(p, bool) or type(p).__name__ in ("bool", "bool_") for p in polarizations):
             raise CartaValidationFailed(f"The polarizations must be Polarization values, not {polarizations!r}.")
         available = self.polarizations[: self.num_polarizations]

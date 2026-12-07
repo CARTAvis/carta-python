@@ -405,7 +405,7 @@ class HasFont:
             font_style = current_style
         self.call_action("setFont", _font_id(font_family, font_style))
 
-    @validate(Number())
+    @validate(Number(7, 96))
     def set_font_size(self, font_size: float) -> None:
         """Set the font size of this component.
 
@@ -557,7 +557,7 @@ class HasCustomPrecision:
 class ImageWCSConnector:
     """This is a helper mixin with functions which let a session WCS component delegate calls to image WCS components."""
 
-    ANY_IDS = NoneOr(IterableOf(Number.ID))
+    ANY_IDS = NoneOr(IterableOf(Number.ID, unordered=True))
 
     def _get_image_wcs_properties(self, image_ids, property_path):
         """Internal helper function for fetching wcs properties from multiple images."""

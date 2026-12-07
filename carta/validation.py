@@ -7,7 +7,7 @@ import functools
 import inspect
 import itertools
 import os
-from collections.abc import Callable as _Callable
+from collections.abc import Callable as _Callable, Mapping
 from enum import Enum
 from typing import cast
 
@@ -648,7 +648,9 @@ class NoneOr(Union):
 
 
 class IterableOf(Parameter):
-    """An iterable of values which must match the given descriptor.
+    """An ordered collection of values which must match the given descriptor, such as a list, a tuple or a numpy array.
+
+    Strings, bytes, sets and dictionaries are refused: a string would be split into its characters, and a set has no order. Iterators, such as generators, are refused too, because checking them would use them up. If the order of the values does not matter, ``unordered=True`` also accepts sets.
 
     Parameters
     ----------
@@ -658,6 +660,8 @@ class IterableOf(Parameter):
         The minimum size.
     max_size : integer, optional
         The maximum size.
+    unordered : boolean, optional
+        Whether sets are accepted too, because the order of the values does not matter. The default is ``False``.
 
     Attributes
     ----------
@@ -667,24 +671,56 @@ class IterableOf(Parameter):
         The minimum size.
     max_size : integer, optional
         The maximum size.
+    unordered : boolean
+        Whether sets are accepted too.
     """
 
-    def __init__(self, param, min_size=None, max_size=None):
+    def __init__(self, param, min_size=None, max_size=None, unordered=False):
         self.param = param
         self.min_size = min_size
         self.max_size = max_size
+        self.unordered = unordered
 
-    def validate(self, value, parent):
-        """Check if each element of the iterable can be validated with the given descriptor.
-
-        See :obj:`carta.validation.Parameter.validate` for general information about this method.
-        """
-
+    def _check_kind(self, value):
+        """Refuse the kinds of iterable values which are not collections of separate values in an order."""
+        if isinstance(value, str):
+            message = f"{value!r} is a string, but {self.description} was expected."
+            if self.min_size is not None and self.min_size > 1:
+                raise ValueError(message)
+            raise _ParameterError(
+                message,
+                f"A string is not split into values; put a single value in a list, for example [{value!r}].",
+            )
+        if isinstance(value, (bytes, bytearray)):
+            raise _ParameterError(
+                f"{value!r} is a bytes object, but {self.description} was expected.",
+                "Bytes are not split into values; pass a list or a tuple instead.",
+            )
+        if isinstance(value, Mapping):
+            # No advice: a union may accept a dictionary with another option, as MapOf does.
+            raise ValueError(f"{value!r} is a dictionary, but {self.description} was expected.")
+        if isinstance(value, (set, frozenset)) and not self.unordered:
+            raise _ParameterError(
+                f"{value!r} is a set, but {self.description} was expected.",
+                "A set has no order; pass a list or a tuple instead.",
+            )
         if iter_is_self(value):
             # Checking a generator or iterator would use it up, and the method would receive nothing.
             raise _ParameterError(
                 f"{value!r} is an iterator.", "An iterator can only be read once. Pass a list or a tuple instead."
             )
+
+    def validate(self, value, parent):
+        """Check if each element of the collection can be validated with the given descriptor.
+
+        See :obj:`carta.validation.Parameter.validate` for general information about this method.
+        """
+
+        self._check_kind(value)
+        self._check_elements(value, parent)
+
+    def _check_elements(self, value, parent):
+        """Check each element and the size of an iterable value."""
         try:
             for v in value:
                 self.param.validate(v, parent)
@@ -702,6 +738,16 @@ class IterableOf(Parameter):
                 raise ValueError(f"{value} has {len(value)} elements, but may have at most {self.max_size}.")
 
     @property
+    def _size_description(self):
+        """The size limits as words, followed by a space, or an empty string if there are none."""
+        size = []
+        if self.min_size is not None:
+            size.append(f"at least {self.min_size} elements")
+        if self.max_size is not None:
+            size.append(f"at most {self.max_size} elements")
+        return f"with {' and '.join(size)} " if size else ""
+
+    @property
     def description(self):
         """A human-readable description of this parameter descriptor.
 
@@ -710,17 +756,8 @@ class IterableOf(Parameter):
         string
             The description.
         """
-        size = []
-        size_desc = ""
-
-        if self.min_size is not None:
-            size.append(f"at least {self.min_size} elements")
-        if self.max_size is not None:
-            size.append(f"at most {self.max_size} elements")
-
-        if size:
-            size_desc = f"with {' and '.join(size)} "
-        return f"an iterable {size_desc}in which each element is {self.param.description}"
+        kind = "a list, tuple or set" if self.unordered else "a list or tuple"
+        return f"{kind} {self._size_description}in which each element is {self.param.description}"
 
 
 class MapOf(IterableOf):
@@ -728,23 +765,37 @@ class MapOf(IterableOf):
 
     Parameters
     ----------
+    key_param : :obj:`carta.validation.Parameter`
+        The key parameter descriptor.
     value_param : :obj:`carta.validation.Parameter`
         The value parameter descriptor.
+    min_size : integer, optional
+        The minimum size.
+    max_size : integer, optional
+        The maximum size.
+    required_keys : set, optional
+        Keys which the dictionary must have. The default is no keys.
+    exact_keys : boolean, optional
+        Whether the dictionary must have exactly the required keys and no others. The default is ``False``.
 
     Attributes
     ----------
     value_param : :obj:`carta.validation.Parameter`
         The value parameter descriptor.
+    required_keys : set
+        Keys which the dictionary must have.
+    exact_keys : boolean
+        Whether the dictionary must have exactly the required keys and no others.
     """
 
-    def __init__(self, key_param, value_param, min_size=None, max_size=None, required_keys=set(), exact_keys=False):
+    def __init__(self, key_param, value_param, min_size=None, max_size=None, required_keys=None, exact_keys=False):
         self.value_param = value_param
-        self.required_keys = required_keys
+        self.required_keys = set() if required_keys is None else set(required_keys)
         self.exact_keys = exact_keys
         super().__init__(key_param, min_size, max_size)
 
     def validate(self, value, parent):
-        """Check if each element of the iterable can be validated with the given descriptor.
+        """Check if each key and value of the dictionary can be validated with the given descriptors.
 
         See :obj:`carta.validation.Parameter.validate` for general information about this method.
         """
@@ -764,7 +815,7 @@ class MapOf(IterableOf):
             if not self.required_keys <= set(value):
                 raise ValueError(f"Required keys {self.required_keys} not found in dictionary {value}.")
 
-        super().validate(value, parent)
+        self._check_elements(value, parent)
 
     @property
     def description(self):
@@ -776,10 +827,9 @@ class MapOf(IterableOf):
             The description.
         """
 
-        return re.sub(
-            "^an iterable (.*?)in which each element is (.*)$",
-            rf"a dictionary \1in which each key is {self.param.description} and each value is {self.value_param.description}",
-            super().description,
+        return (
+            f"a dictionary {self._size_description}in which each key is {self.param.description} "
+            f"and each value is {self.value_param.description}"
         )
 
 

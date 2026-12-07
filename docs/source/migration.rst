@@ -102,6 +102,36 @@ What's new in 2.0
   them too.
 * Parameters which take a list refuse generators and other iterators, because
   checking them would use them up. Pass a list or a tuple.
+* **Breaking:** parameters which take a list refuse a string, bytes and a
+  dictionary with :obj:`carta.util.CartaValidationFailed`. In 1.x a string
+  was split into its characters, so ``Session.open_images("img.fits")``
+  tried to open a file for each character; pass ``["img.fits"]``. They also
+  refuse a ``set`` or ``frozenset`` where the order of the values matters,
+  such as a point or ``export_channels(channels=)``, because a set has no
+  order. Lists of IDs, ``RegionSet.export_to(region_ids=)``, contour
+  levels and the moments to make still accept a set. numpy arrays and
+  ``range`` objects are still accepted.
+* **Breaking:** some style values are checked against the ranges of the
+  GUI, and values outside them raise :obj:`carta.util.CartaValidationFailed`.
+  In 1.x they were sent to the frontend, which does not check them:
+
+  * ``View.set_zoom_level``: the zoom level must be positive.
+  * Contours: the thickness must be from 0.5 to 10, and the smoothing factor
+    an integer from 1 to 33.
+  * ``VectorOverlay.set_thickness``: from 0.5 to 10.
+    ``VectorOverlay.set_length_range``: the lengths must not be negative, and
+    the minimum must not be greater than the maximum.
+  * ``Region.set_line_style``: a line width from 0.5 to 10 and a dash length
+    from 0 to 50. ``set_font``: a font size from 0.5 to 100.
+    ``set_pointer_style``: a width and length from 0 to 50.
+    ``set_point_style``: a point width from 0.5 to 50.
+  * ``Region.scale``: the factor must be positive. In 1.x a negative factor
+    was used without its sign.
+  * The font sizes of the WCS overlay and the colorbar: from 7 to 96.
+  * ``RegionSet.get`` refuses a region ID which is negative or not a whole
+    number.
+  * ``Session.cd`` and ``Session.resolve_file_path`` refuse a path which is
+    not a string.
 * **Breaking:** world coordinates no longer depend on the session's number
   format, strings without a unit are refused, and
   ``Image.to_world_coordinate_points`` returns
@@ -111,7 +141,7 @@ What's new in 2.0
   ``Angle`` and ``Quantity`` objects. Install ``carta-python[astropy]``
   to use them; astropy is not required otherwise.
 * Rotations accept values with units, for example ``"30deg"`` or
-  ``"0.5rad"``. ``carta.set_strict_units()`` makes a unit mandatory for
+  ``"0.5rad"``, and the same angular units as sizes, such as ``"500mas"``. ``carta.set_strict_units()`` makes a unit mandatory for
   them, and for the other parameters with one documented unit, such as
   velocities and frequencies.
 * **Breaking:** in a session attached to the user's browser or the desktop

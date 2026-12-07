@@ -163,6 +163,11 @@ def _render_size(image):
     return image.get_value("renderWidth"), image.get_value("renderHeight")
 
 
+def _ordered(values):
+    """The values in ascending order if they are a set, and otherwise as they are."""
+    return sorted(values) if isinstance(values, (set, frozenset)) else values
+
+
 # The key which identifies the active view in Session.describe().
 _ACTIVE_VIEW_KEYS = {
     ImageType.FRAME: "image_id",
@@ -705,6 +710,7 @@ class Session:
 
     # FILE BROWSING
 
+    @validate(String())
     def resolve_file_path(self, path: str) -> str:
         """Convert a file path to an absolute path.
 
@@ -712,7 +718,7 @@ class Session:
 
         Parameters
         ----------
-        path : string
+        path : {0}
             The file path, which may be absolute or relative to the current directory.
 
         Returns
@@ -761,6 +767,7 @@ class Session:
             items.extend([f"{d['name']}/" for d in file_list["subdirectories"]])
         return sorted(items)
 
+    @validate(String())
     def cd(self, path: str) -> None:
         """Change the current directory.
 
@@ -768,7 +775,7 @@ class Session:
 
         Parameters
         ----------
-        path : string
+        path : {0}
             The path to the new directory, which may be relative to the current directory or absolute (relative to the CARTA backend root).
         """
         path = self.resolve_file_path(path)
@@ -1049,13 +1056,13 @@ class Session:
 
     # VIEWS
 
-    @validate(NoneOr(IterableOf(Number.ID)))
+    @validate(NoneOr(IterableOf(Number.ID, unordered=True)))
     def views(self, view_indices: Collection[int] | None = None) -> list[View]:
         """Return all or selected currently open views.
 
         When no indices are supplied, all open views are returned. When
         indices are supplied, the views at those positions are returned in
-        the requested order.
+        the requested order, or in ascending order if a set is given.
 
         Unsupported view types are skipped when no indices are supplied.
 
@@ -1080,6 +1087,7 @@ class Session:
             view_indices = remote_indices
             skip_unsupported = True
         else:
+            view_indices = _ordered(view_indices)
             missing_indices = [i for i in view_indices if i not in remote_indices]
             if missing_indices:
                 raise IndexError(f"No views with indices {missing_indices} are open.")
@@ -1097,12 +1105,14 @@ class Session:
                 logger.warning(f"Skipping unsupported {view_type.name} view at index {index}.")
         return views
 
-    @validate(NoneOr(IterableOf(Number.ID)))
+    @validate(NoneOr(IterableOf(Number.ID, unordered=True)))
     def images(self, image_ids: Collection[int] | None = None) -> list[Image]:
         """Return images from the session.
 
         When no IDs are supplied, all open images are returned. When IDs are
-        supplied, they are validated against the session's image map.
+        supplied, they are validated against the session's image map, and the
+        images are returned in the given order, or in ascending order if a set
+        is given.
 
         Parameters
         ----------
@@ -1125,7 +1135,7 @@ class Session:
             image_ids = remote_ids
         elif missing_ids := [i for i in image_ids if i not in remote_ids]:
             raise CartaBadID(f"No images with image_ids {missing_ids} are open.")
-        return [Image(self, i) for i in image_ids]
+        return [Image(self, i) for i in _ordered(image_ids)]
 
     @deprecated(
         "Session.image_list() is deprecated; use Session.images() for images, "
@@ -1145,13 +1155,14 @@ class Session:
         """
         return self.images()
 
-    @validate(NoneOr(IterableOf(Number.ID)))
+    @validate(NoneOr(IterableOf(Number.ID, unordered=True)))
     def color_blendings(self, color_blending_ids: Collection[int] | None = None) -> list[ColorBlending]:
         """Return color blending images from the session.
 
         When no IDs are supplied, all open color blending images are
         returned. When IDs are supplied, they are validated against the
-        session's color blending map.
+        session's color blending map, and the images are returned in the given
+        order, or in ascending order if a set is given.
 
         Parameters
         ----------
@@ -1177,7 +1188,7 @@ class Session:
             color_blending_ids = remote_ids
         elif missing_ids := [i for i in color_blending_ids if i not in remote_ids]:
             raise CartaBadID(f"No color blendings with color_blending_ids {missing_ids} are open.")
-        return [ColorBlending(self, i) for i in color_blending_ids]
+        return [ColorBlending(self, i) for i in _ordered(color_blending_ids)]
 
     def _find_view_index(self, view_type, stable_id):
         """Return the view index of an item identified by a stable id.

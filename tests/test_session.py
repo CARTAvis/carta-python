@@ -611,6 +611,14 @@ def test_cd(session, method, call_action):
     call_action.assert_called_with("fileBrowserStore.saveStartingDirectory", "/resolved/file/path")
 
 
+@pytest.mark.parametrize("method_name", ["cd", "resolve_file_path"])
+@pytest.mark.parametrize("path", [5, None, ["a"]])
+def test_paths_which_are_not_strings_are_refused(session, call_action, method_name, path):
+    with pytest.raises(CartaValidationFailed):
+        getattr(session, method_name)(path)
+    call_action.assert_not_called()
+
+
 # VIEWS / IMAGES / COLOR-BLENDING HELPERS
 
 
@@ -747,6 +755,43 @@ def test_images_uses_frame_names_for_explicit_ids(session, get_value):
 
     assert [image.image_id for image in images] == [20, 10, 20]
     get_value.assert_called_once_with("frameNames", return_path="value")
+
+
+def test_images_accepts_a_set_of_ids(session, get_value):
+    get_value.return_value = [10, 20]
+
+    images = session.images(image_ids={20, 10})
+
+    assert [image.image_id for image in images] == [10, 20]
+
+
+def test_views_uses_a_set_of_indices_in_ascending_order(session, get_value):
+    get_value.return_value = [{"type": ImageType.FRAME, "id": 10}, {"type": ImageType.FRAME, "id": 20}]
+
+    views = session.views(view_indices=frozenset({1, 0}))
+
+    assert [view.image_id for view in views] == [10, 20]
+
+
+def test_color_blendings_uses_a_set_of_ids_in_ascending_order(session, call_action):
+    call_action.return_value = [3, 7]
+
+    color_blendings = session.color_blendings({7, 3})
+
+    assert [color_blending.color_blending_id for color_blending in color_blendings] == [3, 7]
+
+
+def test_open_hypercube_with_a_wrong_dictionary_does_not_advise_a_list(session, method):
+    with pytest.raises(CartaValidationFailed) as e:
+        session.open_hypercube({Pol.I: "a.fits"})
+    assert "pass a list" not in str(e.value)
+
+
+def test_open_images_refuses_a_single_path(session, method):
+    mock_open_image = method("open_image", None)
+    with pytest.raises(CartaValidationFailed, match=r"put a single value in a list, for example \['foo.fits'\]"):
+        session.open_images("foo.fits")
+    mock_open_image.assert_not_called()
 
 
 def test_images_list_all_closed_explicit_ids(session, get_value):
