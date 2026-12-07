@@ -168,19 +168,28 @@ def test_frequency_range_refused(axis, message):
         _frequency_range(axis)
 
 
-def test_line_list_columns_and_tables():
+def test_line_list_columns_and_dict():
     lines = LineList._from_frontend(RESULT, (230.5e9, 230.6e9))
     assert [c.key for c in lines.columns] == ["species", "restFrequency", "intensityCdmsJpl", "energyUpperK"]
     assert lines.columns[1].numeric and not lines.columns[0].numeric
     assert lines.column("species") == ["COv=0", "CH3OH"]
     assert list(lines.column("restFrequency")) == [230538.0, 230540.1]
-    assert math.isnan(lines.column("intensityCdmsJpl")[1])
     with pytest.raises(KeyError, match="restFrequency"):
         lines.column("frequency")
     plain = lines.to_dict()
     assert plain["rows"][1]["energyUpperK"] is None and plain["frequency_range"] == [230.5e9, 230.6e9]
     assert plain["columns"][2]["unit"] == "log10(nm^2 MHz)"
-    table = lines.to_astropy()
+
+
+def test_line_list_numeric_columns_are_numpy_arrays():
+    np = pytest.importorskip("numpy")
+    values = LineList._from_frontend(RESULT, (230.5e9, 230.6e9)).column("intensityCdmsJpl")
+    assert isinstance(values, np.ndarray) and math.isnan(values[1])
+
+
+def test_line_list_to_astropy():
+    pytest.importorskip("astropy")
+    table = LineList._from_frontend(RESULT, (230.5e9, 230.6e9)).to_astropy()
     assert str(table["restFrequency"].unit) == "MHz" and str(table["energyUpperK"].unit) == "K"
     assert table["intensityCdmsJpl"].description == "log10(nm^2 MHz)"
     assert list(table["species"]) == ["COv=0", "CH3OH"]
