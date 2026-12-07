@@ -52,8 +52,12 @@ FILES = (
     "swapped.fits",
     "matching-cube.fits",
     "no-wcs.fits",
+    "catalog.vot",
 )
 """The files which :obj:`write_all` writes."""
+
+CATALOG_ROWS = 10
+"""The number of sources of ``catalog.vot``. Source ``i`` has the magnitude ``10 + i``."""
 
 
 def _source(width, height, channels, polarizations=1):
@@ -168,6 +172,26 @@ def write_swapped(path, channels=CHANNELS):
     fits.PrimaryHDU(data, header).writeto(path, overwrite=True)
 
 
+def write_catalog(path):
+    """Write a VOTable catalog of sources inside ``image.fits``, with ICRS positions in degrees, a magnitude and a name."""
+    import numpy as np
+    from astropy.io.votable import from_table
+    from astropy.table import Table
+
+    i = np.arange(CATALOG_ROWS)
+    # Up to 2 arcsec from the center of the images, whose pixels are 0.1 arcsec.
+    ra = 270.0 + (i - 4.5) * 0.4 / 3600 / np.cos(np.radians(22.0))
+    dec = -22.0 + (i % 3 - 1) * 0.8 / 3600
+    table = Table({"RA": ra, "DEC": dec, "Jmag": 10.0 + i, "Name": np.array([f"src{n}" for n in i], dtype="S")})
+    table["RA"].unit = "deg"
+    table["DEC"].unit = "deg"
+    table["Jmag"].unit = "mag"
+    votable = from_table(table)
+    votable.resources[0].tables[0].fields[0].ucd = "pos.eq.ra;meta.main"
+    votable.resources[0].tables[0].fields[1].ucd = "pos.eq.dec;meta.main"
+    votable.to_xml(str(path))
+
+
 def write_all(folder):
     """Write all the files of :obj:`FILES` into *folder*."""
     write_cube(folder / "cube.fits")
@@ -179,3 +203,4 @@ def write_all(folder):
     write_swapped(folder / "swapped.fits")
     write_cube(folder / "matching-cube.fits", shift=MATCHING_SHIFT)
     write_image_without_wcs(folder / "no-wcs.fits")
+    write_catalog(folder / "catalog.vot")

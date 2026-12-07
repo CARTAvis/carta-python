@@ -794,6 +794,35 @@ Searching for spectral lines
 
 The default range of an image is the frequencies of its channels, without a correction for the velocity of the source. Some lines, such as CO 2-1, have only a measured frequency.
 
+Catalog overlays
+----------------
+
+``image.catalogs.load`` loads a VOTable or FITS table catalog onto an image, and :obj:`carta.catalog.Catalog.plot` draws its rows as markers, as the Plot button of the catalog widget does. No catalog widget is opened.
+
+.. code-block:: python
+
+    catalog = image.catalogs.load("catalogs/2mass.vot")
+    print([column.name for column in catalog.columns])
+    catalog.plot("RAJ2000", "DEJ2000", filters={"Jmag": "<12"})  # the filter syntax of the catalog widget
+    print(catalog.num_drawn)
+    catalog.set_style(color="yellow", shape="cross", size=12, thickness=2)
+    catalog.set_style(size=5, size_unit="arcsec")  # a fixed size on the sky
+    catalog.set_style(size_column="Jmag")  # sizes scaled from a column
+    session.export_png("sources.png")
+    catalog.remove()
+
+``image.catalogs.query`` queries SIMBAD or VizieR for the sources in a circle, as the Online Catalog Query dialog does, and loads them as catalogs. The browser which runs CARTA sends the query to the mirror chosen in the Online Catalog Query preferences.
+
+.. code-block:: python
+
+    [simbad] = image.catalogs.query("simbad", object_name="M17", radius="3arcmin")
+    simbad.plot("ra", "dec", filters={"otype": "*"})
+
+    tables = session.search_vizier_tables(object_name="M17", radius="3arcmin", keywords="2MASS")
+    print([(table.name, table.description) for table in tables])
+    for catalog in image.catalogs.query("vizier", center=(275.2, -16.17), radius="3arcmin", tables=["II/246/out"]):
+        catalog.plot("RAJ2000", "DEJ2000")
+
 Saving image files
 ------------------
 

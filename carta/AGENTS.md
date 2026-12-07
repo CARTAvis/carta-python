@@ -56,11 +56,11 @@ When you attach to a window that a person is using, the images, regions and sett
   `session.channel_map`, `session.set_viewer_mode`, `session.set_viewer_grid`.
 - `Image`: one open image. Its parts are `image.raster` (colormap, scaling, clip), `image.contours`,
   `image.vectors`, `image.regions` (regions and annotations), `image.wcs` (its title, colorbar and beam),
-  `image.moments` and `image.pv` (derived images).
+  `image.moments` and `image.pv` (derived images), and `image.catalogs` (catalog overlays).
 - `Region`: a region or annotation of an image, from `image.regions.add_rectangle(...)`, `add_ellipse`,
   `add_polygon`, `add_line`, `add_point` and others.
 - `ColorBlending`: a blended view of several images, from `session.create_color_blending(images)`.
-- Long work (moment and PV images, statistics, profiles, histograms, fits, line searches, saving, opening workspaces) runs as a job. The
+- Long work (moment and PV images, statistics, profiles, histograms, fits, line searches, catalogs, saving, opening workspaces) runs as a job. The
   methods wait by default and return the result; with `wait=False` they return a `carta.jobs.Job` with `wait()`,
   `cancel()`, `status` and `progress`. `timeout=` limits the wait.
 
@@ -83,6 +83,8 @@ When you attach to a window that a person is using, the images, regions and sett
 | One pixel value | `image.pixel_value(x, y)` (slow: use astropy for many pixels) |
 | Fit Gaussians to sources | `fit = image.fit_gaussians(2)` or `region.fit_gaussians([Gaussian(center, amplitude, fwhm, pa)])`; `fit[0].center_world`, `fit[0].fwhm_arcsec`, `fit[0].integrated_flux`, `fit[0].errors` |
 | Identify spectral lines | `cube.search_lines(intensity_limit=-5)` (the range of the channels) or `session.search_lines(("230.5 GHz", "230.6 GHz"))`; each line is a dict with `species`, `restFrequency` (MHz), `resolvedQNs` and more |
+| Mark sources from a catalog | `catalog = image.catalogs.load("sources.vot")`, `catalog.plot("RA", "DEC", filters={"Jmag": "<12"})`, `catalog.set_style(color="yellow", shape="cross")` |
+| Sources from SIMBAD or VizieR | `[cat] = image.catalogs.query("simbad", object_name="M17", radius="3arcmin")`, `session.search_vizier_tables(...)`, then `cat.plot(...)` |
 | Channel map | `session.channel_map.enable()`, then `set_grid(columns=4, rows=3)` and `set_start_channel(...)` (enabling first keeps the start channel) |
 | Several images side by side | `session.set_viewer_mode(PanelMode.MULTIPLE)`, `session.set_viewer_grid(1, 2)` |
 | Match images on the sky | `first.make_spatial_reference()`, `other.set_spatial_matching(True)` |
@@ -138,8 +140,8 @@ The statistics are computed for the channel that the image shows.
   `image.save(...)` first. `image.pixel_value(x, y)` reads single pixels.
 - Statistics of another channel: move the image there first with `image.set_channel`.
 - A spectral profile of the whole image or of the cursor: use a region that covers the area.
-- Not yet in carta-python: catalogs and PV previews. Do not invent methods for them, such as `image.get_spectrum`,
-  `image.catalogs` or `image.pv.preview`; tell the user that the feature is not available from scripts yet.
+- Not yet in carta-python: PV previews. Do not invent methods for them, such as `image.get_spectrum` or
+  `image.pv.preview`; tell the user that the feature is not available from scripts yet.
 
 ## Common errors
 

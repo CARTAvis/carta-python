@@ -27,6 +27,8 @@ OBJECTS = {
     "box": "carta.region.RectangularRegion",
     "blending": "carta.color_blending.ColorBlending",
     "cube": "carta.image.Image",
+    "catalog": "carta.catalog.Catalog",
+    "cat": "carta.catalog.Catalog",
     "spectrum": "carta.results.SpectralProfile",
     "fit": "carta.profiles.ProfileFit",
 }
@@ -35,7 +37,7 @@ OBJECTS = {
 OTHER_NAMES: set[str] = set()
 
 # Names which the guide gives as examples of methods which do not exist.
-MISSING_ON_PURPOSE = {"image.get_spectrum", "image.fit", "image.fit_profile", "image.catalogs", "image.pv.preview"}
+MISSING_ON_PURPOSE = {"image.get_spectrum", "image.fit", "image.fit_profile", "image.pv.preview"}
 
 
 @pytest.fixture(scope="module")

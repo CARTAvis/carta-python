@@ -193,6 +193,14 @@ carta.fitting module
    :undoc-members:
    :show-inheritance:
 
+carta.catalog module
+--------------------
+
+.. automodule:: carta.catalog
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 carta.generation module
 -----------------------
 
