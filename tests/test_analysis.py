@@ -1,6 +1,5 @@
 import math
 
-import numpy as np
 import pytest
 
 from carta.constants import Polarization as Pol, Statistic as S
@@ -18,6 +17,7 @@ from carta.util import (
     CartaTimeout,
     CartaValidationFailed,
 )
+from tests.helpers import with_numpy
 
 # FIXTURES
 
@@ -162,12 +162,16 @@ def test_statistics_unknown_polarization():
         RegionStatistics._from_frontend({**STATS_RESULT, "stokes": "W"})
 
 
-def test_statistics_to_dict_and_astropy():
+def test_statistics_to_dict():
     stats = RegionStatistics._from_frontend(STATS_RESULT)
     plain = stats.to_dict()
     assert plain["polarization"] == "I"
     assert plain["values"]["Mean"] == 0.5
-    quantities = stats.to_astropy()
+
+
+def test_statistics_to_astropy():
+    pytest.importorskip("astropy")
+    quantities = RegionStatistics._from_frontend(STATS_RESULT).to_astropy()
     assert quantities[S.MEAN].unit.to_string() == "Jy / beam"
     assert quantities[S.NUM_PIXELS].unit.to_string() == "pix"
     assert math.isnan(quantities[S.SIGMA].value)
@@ -193,15 +197,18 @@ def test_statistics_to_dict_and_astropy():
     ],
 )
 def test_astropy_unit(text, expected):
+    pytest.importorskip("astropy")
     assert _astropy_unit(text).to_string() == expected
 
 
 @pytest.mark.parametrize("text", ["counts", "(counts)^2", "Jy/beam.counts", "mJY", "K (Tb)", 5])
 def test_astropy_unit_unknown(text):
+    pytest.importorskip("astropy")
     assert _astropy_unit(text) is None
 
 
 def test_statistics_to_astropy_with_an_unknown_unit():
+    pytest.importorskip("astropy")
     stats = RegionStatistics._from_frontend(
         {
             **STATS_RESULT,
@@ -231,10 +238,15 @@ def test_spectral_profile(image, region, session_call_action, no_sleep):
     assert len(profile) == 3
     assert profile.statistic is S.MEAN
     assert profile.polarization is Pol.PTOTAL
-    assert isinstance(profile.y, np.ndarray)
     assert list(profile.channels) == [0, 1, 2]
-    assert np.isnan(profile.y[1]) and np.isnan(profile.x[2])
     assert (profile.x_unit, profile.x_type, profile.x_system, profile.y_unit) == ("GHz", "FREQ", "LSRK", "Jy/beam")
+
+
+def test_spectral_profile_values_are_numpy_arrays():
+    np = pytest.importorskip("numpy")
+    profile = SpectralProfile._from_frontend(PROFILE_RESULT)
+    assert isinstance(profile.y, np.ndarray)
+    assert np.isnan(profile.y[1]) and np.isnan(profile.x[2])
 
 
 def test_spectral_profile_defaults(region, session_call_action):
@@ -272,19 +284,24 @@ def test_spectral_profile_without_numpy(mocker):
     assert profile.channels == [0, 1, 2]
 
 
-def test_spectral_profile_to_dict_and_astropy():
+def test_spectral_profile_to_dict():
     profile = SpectralProfile._from_frontend(PROFILE_RESULT)
     plain = profile.to_dict()
     assert plain["y"] == [1.0, None, 3.0]
     assert plain["x"] == [230.1, 230.2, None]
     assert plain["statistic"] == "Mean" and plain["polarization"] == "PTOTAL"
-    table = profile.to_astropy()
+
+
+def test_spectral_profile_to_astropy():
+    pytest.importorskip("astropy")
+    table = SpectralProfile._from_frontend(PROFILE_RESULT).to_astropy()
     assert table.colnames == ["channel", "x", "y"]
     assert table["x"].unit.to_string() == "GHz"
     assert table["y"].unit.to_string() == "Jy / beam"
 
 
 def test_spectral_profile_to_astropy_with_an_unknown_unit():
+    pytest.importorskip("astropy")
     profile = SpectralProfile._from_frontend({**PROFILE_RESULT, "yUnit": "counts"})
     table = profile.to_astropy()
     assert table["x"].unit.to_string() == "GHz"
@@ -335,10 +352,18 @@ def test_spatial_profile(image, region, session_call_action, no_sleep):
         "Jy/beam",
         3,
     )
-    assert np.isnan(profile.y[1])
     plain = profile.to_dict()
     assert plain["y"] == [0.1, None, 0.3] and plain["polarization"] == "I"
-    table = profile.to_astropy()
+
+
+def test_spatial_profile_values_are_numpy_arrays():
+    np = pytest.importorskip("numpy")
+    assert np.isnan(SpatialProfile._from_frontend(SPATIAL_RESULT).y[1])
+
+
+def test_spatial_profile_to_astropy():
+    pytest.importorskip("astropy")
+    table = SpatialProfile._from_frontend(SPATIAL_RESULT).to_astropy()
     assert table.colnames == ["x", "y"] and table["x"].unit.to_string() == "arcsec"
 
 
@@ -470,7 +495,7 @@ def test_pixel_value_raises_when_the_region_cannot_be_deleted(pixel_image):
         image.pixel_value(1, 1)
 
 
-@pytest.mark.parametrize("x,y", [(3.0, 4.0), (np.int64(3), np.int64(4))])
+@pytest.mark.parametrize("x,y", [(3.0, 4.0), (with_numpy(lambda np: np.int64(3)), with_numpy(lambda np: np.int64(4)))])
 def test_pixel_value_converts_the_coordinates_to_int(pixel_image, x, y):
     image, add, _, _ = pixel_image
     value = image.pixel_value(x, y)
