@@ -22,6 +22,14 @@ the same objects as in the submodules, and are documented there:
 * :obj:`carta.units.WorldValue`, :obj:`carta.units.set_strict_units` and
   :obj:`carta.units.strict_units`
 * :obj:`carta.jobs.Job`
+* :obj:`carta.agent_guide`, the path of the guide for AI agents
+* :obj:`carta.capabilities`, a manifest of the public classes, functions,
+  methods, properties, attributes and fields,
+  which the documentation also publishes as `capabilities.json <capabilities.json>`_
+
+.. autofunction:: carta.agent_guide
+
+.. autofunction:: carta.capabilities
 
 .. py:data:: __version__
    :type: str

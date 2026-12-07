@@ -63,6 +63,7 @@ test = [
     "pytest-mock",
 ]
 docs = [
+    "myst-parser>=3",
     "Sphinx>=7",
     "sphinx-rtd-theme==2.0.0",
     "sphinx-tabs==3.4.5",
@@ -78,7 +79,7 @@ dev = [
 packages = ["carta"]
 
 [tool.setuptools.package-data]
-carta = ["py.typed"]
+carta = ["py.typed", "AGENTS.md"]
 
 [tool.uv]
 default-groups = ["dev"]

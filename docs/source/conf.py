@@ -43,6 +43,7 @@ extensions = [
     'sphinx.ext.autodoc',
     'sphinx.ext.napoleon',
     'sphinx_tabs.tabs',
+    'myst_parser',
 ]
 
 napoleon_google_docstring = False
@@ -72,3 +73,55 @@ html_theme = 'sphinx_rtd_theme'
 # relative to this directory. They are copied after the builtin static files,
 # so a file named "default.css" will overwrite the builtin "default.css".
 html_static_path = []
+
+
+# -- Agent guide ---------------------------------------------------------------
+
+# The cookbook scripts, in the order of the cookbook page.
+COOKBOOK = [
+    "moment0_contours",
+    "channel_map",
+    "pv_diagram",
+    "rgb_blending",
+    "spectrum",
+    "matched_images",
+]
+
+
+def write_llms_txt(app, exception):
+    """Publish the agent guide as llms.txt, and the guide, the quickstart and the cookbook as llms-full.txt."""
+    if exception is not None or app.builder.format != "html":
+        return
+    source = os.path.dirname(os.path.abspath(__file__))
+
+    def read(*path):
+        with open(os.path.join(source, *path), encoding="utf-8") as f:
+            return f.read()
+
+    guide = read("..", "..", "carta", "AGENTS.md")
+    parts = [guide, "\n# Quickstart\n\n" + read("quickstart.rst")]
+    parts += [f"\n# Cookbook: {name}.py\n\n```python\n{read('cookbook', name + '.py')}```\n" for name in COOKBOOK]
+    with open(os.path.join(app.outdir, "llms.txt"), "w", encoding="utf-8") as f:
+        f.write(guide)
+    with open(os.path.join(app.outdir, "llms-full.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(parts))
+
+
+# -- Capability manifest -----------------------------------------------------
+
+
+def write_capabilities(app, exception):
+    """Publish the manifest of carta.capabilities() as capabilities.json next to the HTML pages."""
+    if exception is not None or app.builder.format != "html":
+        return
+    import json
+
+    import carta
+
+    with open(os.path.join(app.outdir, "capabilities.json"), "w", encoding="utf-8") as f:
+        json.dump(carta.capabilities(), f, indent=1)
+
+
+def setup(app):
+    app.connect("build-finished", write_llms_txt)
+    app.connect("build-finished", write_capabilities)

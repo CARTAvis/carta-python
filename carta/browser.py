@@ -338,6 +338,13 @@ class Chrome(Browser):
         The color scheme reported to the page in headless mode: ``"light"`` (the default) or ``"dark"``, or ``None`` to use the system setting. CARTA follows it unless a theme is set in its preferences.
     software_rendering : boolean, optional
         Use the SwiftShader software renderer for WebGL. Use this on a server without a GPU, where WebGL may not work otherwise. The default is ``False``.
+
+    Attributes
+    ----------
+    headless : boolean
+        Whether the browser is headless.
+    color_scheme : string or None
+        The color scheme reported to the page: ``"light"`` or ``"dark"``, or ``None`` if the browser is not headless or uses the system setting.
     """
 
     @validate(
