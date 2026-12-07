@@ -285,7 +285,7 @@ class ScriptingJob(Job):
     convert_result : callable, optional
         A function which converts the raw result into the value returned by :obj:`carta.jobs.Job.wait`.
     delete_when_done : boolean, optional
-        Whether to remove the job and its result from the frontend once the result is read and converted. The default is ``False``.
+        Whether to remove the job from the frontend once it has ended: after its result is read and converted, or when it is seen to have failed or been cancelled. A failed removal is only logged. The state of the job is kept in Python, so :obj:`carta.jobs.Job.status`, :obj:`carta.jobs.Job.error` and :obj:`carta.jobs.Job.wait` still work. The default is ``False``.
 
     Attributes
     ----------
@@ -303,6 +303,7 @@ class ScriptingJob(Job):
     ) -> None:
         self.session = session
         self._delete_when_done = delete_when_done
+        self._removed = False
         super().__init__(
             job_id, self._fetch_state, self._cancel_job, convert_result=self._converter(convert_result), kind=kind
         )
@@ -313,16 +314,44 @@ class ScriptingJob(Job):
     def _cancel_job(self) -> None:
         self.session.call_action("scripting.cancelJob", self.job_id)
 
+    def state(self) -> dict[str, Any]:
+        """The current state of the job, as reported by the frontend.
+
+        This is :obj:`carta.jobs.Job.state`. If the job was started with *delete_when_done* and is seen to have failed or been cancelled, it is also removed from the frontend.
+
+        Returns
+        -------
+        dict
+            A new dictionary with the keys ``"status"``, ``"progress"``, ``"error"`` and ``"result"``. Keys which the frontend did not send are ``None``. The result in it is the raw result, which is shared with later calls, so it should not be changed.
+
+        Raises
+        ------
+        CartaBadResponse
+            If the state does not have a known status.
+        """
+        state = super().state()
+        # A failed or cancelled job is removed when its state is first seen, not in cancel(), because the frontend
+        # refuses to delete a job which is still running, and a cancelled job can run for a moment.
+        if state["status"] in (JobStatus.FAILED, JobStatus.CANCELLED):
+            self._remove()
+        return state
+
+    def _remove(self) -> None:
+        """Remove the job from the frontend once, if it should be removed when it has ended."""
+        if not self._delete_when_done or self._removed:
+            return
+        self._removed = True
+        try:
+            self.session.call_action("scripting.deleteJob", self.job_id)
+        except CartaScriptingException as e:
+            # The state is kept in Python, so a failed cleanup does not change the outcome of the job.
+            logger.warning(f"Could not remove {self._name} from the frontend: {e}")
+
     def _converter(self, convert_result: Callable[[Any], Any] | None) -> Callable[[Any], Any]:
         def convert(result: Any) -> Any:
             value = result if convert_result is None else convert_result(result)
             # The job is removed only after a successful conversion, because a conversion which raises is tried again.
-            if self._delete_when_done:
-                try:
-                    self.session.call_action("scripting.deleteJob", self.job_id)
-                except CartaScriptingException as e:
-                    # The result is converted already, so a failed cleanup does not fail the job.
-                    logger.warning(f"Could not remove {self._name} from the frontend: {e}")
+            self._remove()
             return value
 
         return convert

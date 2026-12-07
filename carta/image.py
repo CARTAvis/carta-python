@@ -36,7 +36,9 @@ from .util import (
     sub_values,
     BasePathMixin,
     CartaBadResponse,
+    CartaJobTimeout,
     CartaScriptingException,
+    CartaTimeout,
     CartaValidationFailed,
     Point as Pt,
 )
@@ -2222,6 +2224,14 @@ class Image(View, BasePathMixin):
         )
         return finish(job, wait, timeout)
 
+    @staticmethod
+    def _delete_pixel_region(region, x, y):
+        """Delete the region of a pixel after an error, without hiding that error."""
+        try:
+            region.delete()
+        except Exception as e:
+            logger.warning(f"Could not delete the region of the pixel ({x}, {y}): {e}")
+
     @validate(Number(min=0, step=1), Number(min=0, step=1), NoneOr(Constant(Polarization)), NoneOr(Number.POSITIVE))
     def pixel_value(
         self, x: int, y: int, *, polarization: Polarization | None = None, timeout: float | None = None
@@ -2252,8 +2262,8 @@ class Image(View, BasePathMixin):
             If the pixel is outside the image, or if the image is spatially matched to another image.
         CartaBadResponse
             If the region does not cover exactly one pixel.
-        CartaJobTimeout
-            If the value is not ready after *timeout* seconds.
+        CartaTimeout
+            If the value is not ready after *timeout* seconds. The job which reads it is cancelled and the region is deleted.
         """
         x, y = int(x), int(y)
         if x >= self.width or y >= self.height:
@@ -2268,12 +2278,18 @@ class Image(View, BasePathMixin):
         region = self.regions.add_rectangle((x, y), (1, 1))
         try:
             stats = self.statistics(region, polarization=polarization, timeout=timeout)
-        except BaseException:
-            # An error in deleting the region should not hide the error in reading the value.
+        except CartaJobTimeout as e:
+            # The job cannot give a useful result once its region is deleted, so it is cancelled, and the error has no job.
             try:
-                region.delete()
-            except Exception as e:
-                logger.warning(f"Could not delete the region of the pixel ({x}, {y}): {e}")
+                e.job.cancel()
+                # Reading the state once removes the job from the frontend if it has stopped already.
+                e.job.status
+            except Exception as cancel_error:
+                logger.warning(f"Could not cancel the job which reads the pixel ({x}, {y}): {cancel_error}")
+            self._delete_pixel_region(region, x, y)
+            raise CartaTimeout(f"The value of the pixel ({x}, {y}) was not ready after {timeout} seconds.") from None
+        except BaseException:
+            self._delete_pixel_region(region, x, y)
             raise
         region.delete()
         # The backend counts only the pixels which are not NaN, so a NaN pixel gives 0.

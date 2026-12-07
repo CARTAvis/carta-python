@@ -340,3 +340,66 @@ def test_completion_is_reported_again_if_on_progress_raised(sleeps):
     later = []
     assert job.wait(on_progress=later.append) == "value"
     assert later == []
+
+
+# SCRIPTING JOBS
+
+
+def scripting_job(mocker, states, delete_when_done=True):
+    from carta.jobs import ScriptingJob
+
+    session = mocker.Mock()
+    responses = iter(states)
+
+    def call_action(name, *args, **kwargs):
+        if name == "scripting.getJob":
+            return next(responses)
+        return None
+
+    session.call_action.side_effect = call_action
+    return ScriptingJob(session, 4, "statistics", delete_when_done=delete_when_done), session
+
+
+def deletes(session):
+    return [c for c in session.call_action.call_args_list if c.args[0] == "scripting.deleteJob"]
+
+
+def test_failed_scripting_job_is_removed_once(mocker):
+    job, session = scripting_job(mocker, [{"status": "failed", "error": "no data"}])
+    with pytest.raises(CartaJobFailed):
+        job.wait()
+    with pytest.raises(CartaJobFailed):
+        job.wait()
+    assert [c.args for c in deletes(session)] == [("scripting.deleteJob", 4)]
+    assert job.status == JobStatus.FAILED and job.error == "no data"
+
+
+def test_cancelled_scripting_job_is_removed_when_its_state_is_read(mocker):
+    job, session = scripting_job(mocker, [running(), {"status": "cancelled"}])
+    job.cancel()
+    assert deletes(session) == []
+    with pytest.raises(CartaJobCancelled):
+        job.wait()
+    assert [c.args for c in deletes(session)] == [("scripting.deleteJob", 4)]
+
+
+def test_failed_removal_is_only_logged(mocker, caplog):
+    job, session = scripting_job(mocker, [{"status": "failed", "error": "no data"}])
+    original = session.call_action.side_effect
+
+    def call_action(name, *args, **kwargs):
+        if name == "scripting.deleteJob":
+            raise CartaBadResponse("job_running")
+        return original(name, *args, **kwargs)
+
+    session.call_action.side_effect = call_action
+    with pytest.raises(CartaJobFailed):
+        job.wait()
+    assert "Could not remove" in caplog.text
+
+
+def test_scripting_job_is_not_removed_without_delete_when_done(mocker):
+    job, session = scripting_job(mocker, [{"status": "failed"}], delete_when_done=False)
+    with pytest.raises(CartaJobFailed):
+        job.wait()
+    assert deletes(session) == []

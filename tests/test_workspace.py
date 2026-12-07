@@ -171,10 +171,11 @@ def test_load_workspace_replaced_by_another_load(session, call_action, no_sleep)
         "code": "workspace_loaded",
         "result": None,
     }
-    call_action.side_effect = [{"id": 9, "status": "running"}, failed]
+    call_action.side_effect = [{"id": 9, "status": "running"}, failed, None]
     with pytest.raises(CartaJobFailed) as e:
         session.load_workspace("figure")
     assert e.value.code == "workspace_loaded"
+    assert call_action.call_args_list[-1].args == ("scripting.deleteJob", 9)
 
 
 @pytest.mark.parametrize("from_file", [False, True])

@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from carta.constants import Polarization as Pol, Statistic as S
+from carta.constants import JobStatus, Polarization as Pol, Statistic as S
 from carta.image import Image
 from carta.jobs import ScriptingJob
 from carta.region import Region
@@ -13,6 +13,7 @@ from carta.util import (
     CartaBadResponse,
     CartaConnectionError,
     CartaJobFailed,
+    CartaJobTimeout,
     CartaRequestFailed,
     CartaTimeout,
     CartaValidationFailed,
@@ -142,11 +143,15 @@ def test_statistics_job_failure_has_the_code(image, session_call_action, no_slee
         "code": "channel_changed",
         "result": None,
     }
-    session_call_action.side_effect = [{"id": 7, "status": "running"}, failed]
+    session_call_action.side_effect = [{"id": 7, "status": "running"}, failed, None]
     with pytest.raises(CartaJobFailed) as e:
         image.statistics()
     assert e.value.code == "channel_changed"
     assert e.value.frontend_message == "the channel of the image changed"
+    # The failed job is removed from the frontend, once.
+    assert session_call_action.call_args_list[-1].args == ("scripting.deleteJob", 7)
+    assert e.value.job.status == JobStatus.FAILED and e.value.job.error == "the channel of the image changed"
+    assert session_call_action.call_count == 3
 
 
 def test_statistics_result_that_cannot_be_read(image, session_call_action, no_sleep):
@@ -477,6 +482,32 @@ def test_pixel_value_deletes_the_region_when_it_fails(pixel_image):
     statistics.side_effect = CartaJobFailed("failed")
     with pytest.raises(CartaJobFailed):
         image.pixel_value(1, 1)
+    region.delete.assert_called_once_with()
+
+
+def test_pixel_value_cancels_the_job_and_deletes_the_region_on_a_timeout(pixel_image, mocker):
+    image, _, region, statistics = pixel_image
+    job = mocker.Mock()
+    status = mocker.PropertyMock(return_value=JobStatus.CANCELLED)
+    type(job).status = status
+    statistics.side_effect = CartaJobTimeout("still running", job=job)
+    with pytest.raises(CartaTimeout) as e:
+        image.pixel_value(1, 2, timeout=3)
+    assert not isinstance(e.value, CartaJobTimeout)
+    assert "(1, 2)" in str(e.value) and "3 seconds" in str(e.value)
+    job.cancel.assert_called_once_with()
+    # The state is read once, so that a job which has stopped is removed from the frontend.
+    status.assert_called_once_with()
+    region.delete.assert_called_once_with()
+
+
+def test_pixel_value_deletes_the_region_when_the_job_cannot_be_cancelled(pixel_image, mocker):
+    image, _, region, statistics = pixel_image
+    job = mocker.Mock()
+    job.cancel.side_effect = CartaActionFailed("not cancelled")
+    statistics.side_effect = CartaJobTimeout("still running", job=job)
+    with pytest.raises(CartaTimeout):
+        image.pixel_value(1, 2, timeout=3)
     region.delete.assert_called_once_with()
 
 
