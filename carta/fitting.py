@@ -5,14 +5,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Iterator, Set
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Set
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .results import _polarization, _read
 from .units import ANGLE, _is_finite, _is_number
 from .util import CartaValidationFailed
-from .validation import PhysicalQuantity
 
 if TYPE_CHECKING:
     from .constants import Polarization
@@ -68,7 +68,7 @@ class Gaussian:
     pa : number, string or quantity
         The position angle, in degrees, counter-clockwise from the y axis of the image. A string with a unit, such as ``"30deg"``, or an astropy quantity is accepted too.
     fixed : collection of strings
-        The parameters which keep their initial values, from :obj:`carta.fitting.PARAMETERS`. ``"center"`` and ``"fwhm"`` fix both coordinates. By default every parameter is fitted.
+        The parameters which keep their initial values, from :obj:`carta.fitting.PARAMETERS`. ``"center"`` and ``"fwhm"`` fix both coordinates. By default every parameter is fitted. They are stored as a sorted tuple, and the center and the FWHM as tuples, so components with the same values are equal whatever collections are given, and can be hashed.
     """
 
     center: tuple[float, float]
@@ -76,6 +76,24 @@ class Gaussian:
     fwhm: tuple[float, float]
     pa: PhysicalValue = 0
     fixed: Collection[str] = field(default=())
+
+    def __post_init__(self):
+        """Store the fixed parameters as a sorted tuple, and the center and the FWHM as tuples, so that equal components compare equal and can be hashed.
+
+        Values which are not valid are kept as they are, so that the fit reports them.
+        """
+        for name in ("center", "fwhm"):
+            value = getattr(self, name)
+            # A set has no order, so it is not a pair, and stays as it is.
+            if not isinstance(value, (str, bytes, Mapping, Set)):
+                try:
+                    if len(value) == 2:
+                        object.__setattr__(self, name, tuple(value))
+                except TypeError:
+                    pass
+        fixed = self.fixed
+        if isinstance(fixed, Collection) and not isinstance(fixed, str) and all(isinstance(n, str) for n in fixed):
+            object.__setattr__(self, "fixed", tuple(sorted(set(fixed))))
 
     def _settings(self, index: int) -> dict[str, Any]:
         """The component as the scripting store of the frontend reads it."""
@@ -93,8 +111,10 @@ class Gaussian:
         else:
             try:
                 pa = ANGLE.value_in_unit(self.pa)
-            except (TypeError, ValueError):
-                problems.append(f"the P.A. must be a finite angle: {PhysicalQuantity(ANGLE).description}")
+            except (TypeError, ValueError) as e:
+                # The message says what is wrong, for example that strict units need a unit.
+                message = re.sub(r"``(.*?)``", r"\1", str(e)).rstrip(".")
+                problems.append(f"the P.A. is not valid: {message}")
         if isinstance(self.fixed, str) or not isinstance(self.fixed, Collection):
             problems.append("the fixed parameters must be a collection of names, such as {'center'}")
             fixed = set()

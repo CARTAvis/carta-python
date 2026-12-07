@@ -118,10 +118,7 @@ def _astropy_unit(text: str | None) -> UnitBase | None:
         return u.pix
     if text == "%":
         return u.percent
-    squared = re.fullmatch(r"\((.*)\)\^2", text)
-    if squared:
-        unit = _astropy_unit(squared.group(1))
-        return None if unit is None else unit**2
+    # Split into factors first, so that each factor of a product such as "(Jy/beam)^2.(km/s)^2" is read on its own.
     factors = _unit_factors(text)
     if len(factors) > 1:
         units = [_astropy_unit(factor) for factor in factors]
@@ -131,6 +128,10 @@ def _astropy_unit(text: str | None) -> UnitBase | None:
         for unit in units:
             result = result * unit
         return result
+    squared = re.fullmatch(r"\((.*)\)\^2", text)
+    if squared:
+        unit = _astropy_unit(squared.group(1))
+        return None if unit is None else unit**2
     upper_case = re.sub(r"[A-Za-z]+", lambda m: _UPPER_CASE_UNITS.get(m.group().lower(), m.group()), text)
     for candidate in (text, upper_case):
         try:
