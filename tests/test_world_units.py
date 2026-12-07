@@ -1,8 +1,6 @@
 import math
 
-import astropy.units as u
 import pytest
-from astropy.coordinates import Angle, SkyCoord
 
 from carta.constants import CoordinateSystem as CS, NumberFormat as NF, SpatialAxis as SA
 from carta.units import (
@@ -23,6 +21,7 @@ from carta.units import (
     world_value_degrees,
 )
 from carta.validation import SkyCoordParameter
+from tests.helpers import with_units
 
 
 @pytest.mark.parametrize(
@@ -122,22 +121,33 @@ def test_world_value():
     assert value == WorldValue(187.5, "x", CS.ICRS)
     assert value != WorldValue(187.5, SA.X, CS.FK5)
     assert len({value, WorldValue(187.5, SA.X, CS.ICRS)}) == 1
-    assert value.to_quantity() == 187.5 * u.deg
     assert is_world_value(str(value))
     assert not isinstance(value, (int, float))
+
+
+def test_world_value_to_quantity():
+    u = pytest.importorskip("astropy.units")
+    assert WorldValue(187.5, SA.X, CS.ICRS).to_quantity() == 187.5 * u.deg
 
 
 def test_world_value_degrees():
     assert world_value_degrees(WorldValue(10, SA.X, CS.ICRS), SA.X, NF.DEGREES, CS.ICRS) == 10
     assert world_value_degrees(WorldValue(10, SA.X), SA.X, NF.DEGREES, CS.GALACTIC) == 10
-    assert world_value_degrees(Angle("1h"), SA.X) == pytest.approx(15)
     with pytest.raises(ValueError, match="is in the FK5 system, but the session uses ICRS"):
         world_value_degrees(WorldValue(10, SA.X, CS.FK5), SA.X, NF.DEGREES, CS.ICRS)
     with pytest.raises(ValueError, match="is not a world coordinate"):
         world_value_degrees(10, SA.X)
 
 
+def test_world_value_degrees_of_an_angle():
+    coords = pytest.importorskip("astropy.coordinates")
+    assert world_value_degrees(coords.Angle("1h"), SA.X) == pytest.approx(15)
+
+
 def test_skycoord_degrees():
+    u = pytest.importorskip("astropy.units")
+    from astropy.coordinates import SkyCoord
+
     coord = SkyCoord(187.5 * u.deg, -30.5 * u.deg, frame="icrs")
     assert skycoord_degrees(coord, CS.ICRS) == pytest.approx((187.5, -30.5))
     galactic = coord.galactic
@@ -148,13 +158,20 @@ def test_skycoord_degrees():
 
 @pytest.mark.parametrize(
     "value",
-    [WorldValue(math.nan, SA.X), WorldValue(math.inf, SA.Y), math.nan * u.deg, -math.inf * u.deg, [1, 2] * u.deg],
+    [
+        WorldValue(math.nan, SA.X),
+        WorldValue(math.inf, SA.Y),
+        with_units(lambda u: math.nan * u.deg),
+        with_units(lambda u: -math.inf * u.deg),
+        with_units(lambda u: [1, 2] * u.deg),
+    ],
 )
 def test_world_values_which_are_not_finite_or_not_single(value):
     assert not is_world_value(value)
 
 
 def test_angle_quantities_must_be_single_values():
+    u = pytest.importorskip("astropy.units")
     assert is_angle_quantity(1 * u.deg)
     assert not is_angle_quantity([1, 2] * u.deg)
     assert not is_angle_quantity(math.nan * u.deg)
@@ -163,12 +180,18 @@ def test_angle_quantities_must_be_single_values():
 
 
 def test_skycoord_which_is_not_finite_is_refused():
+    u = pytest.importorskip("astropy.units")
+    from astropy.coordinates import SkyCoord
+
     with pytest.raises(ValueError, match="has a coordinate which is not finite"):
         SkyCoordParameter().validate(SkyCoord(math.nan * u.deg, 1 * u.deg), None)
     SkyCoordParameter().validate(SkyCoord(1 * u.deg, 2 * u.deg), None)
 
 
 def test_astropy_objects_are_recognised():
+    u = pytest.importorskip("astropy.units")
+    from astropy.coordinates import Angle, SkyCoord
+
     assert is_quantity(1 * u.deg)
     assert is_quantity(Angle("1d"))
     assert not is_quantity("1deg")
@@ -180,9 +203,13 @@ def test_astropy_objects_are_recognised():
 
 def test_angular_size_arcsec():
     assert angular_size_arcsec("2arcmin") == 120
-    assert angular_size_arcsec(2 * u.arcmin) == pytest.approx(120)
     with pytest.raises(ValueError):
         angular_size_arcsec(2)
+
+
+def test_angular_size_arcsec_of_a_quantity():
+    u = pytest.importorskip("astropy.units")
+    assert angular_size_arcsec(2 * u.arcmin) == pytest.approx(120)
 
 
 @pytest.mark.parametrize(
@@ -195,7 +222,7 @@ def test_angular_size_arcsec():
         (ANGLE, '3600"', 1),
         (ANGLE, "60arcmin", 1),
         (ANGLE, f"{math.pi}rad", 180),
-        (ANGLE, math.pi * u.rad, 180),
+        (ANGLE, with_units(lambda u: math.pi * u.rad), 180),
     ],
 )
 def test_quantity_kind_value_in_unit(kind, value, expected):
@@ -207,7 +234,7 @@ def test_quantity_kind_value_in_unit(kind, value, expected):
     [
         (ANGLE, "30"),
         (ANGLE, "30Jy/beam"),
-        (ANGLE, 30 * u.Jy),
+        (ANGLE, with_units(lambda u: 30 * u.Jy)),
         (ANGLE, True),
         (ANGLE, None),
     ],
@@ -257,6 +284,7 @@ def test_longitudes_of_a_full_turn_or_more_are_refused(value):
     ],
 )
 def test_skycoord_is_precessed_to_the_equinox_carta_uses(coord, system, frame):
+    u = pytest.importorskip("astropy.units")
     from astropy.coordinates import FK4, FK5, SkyCoord
 
     from carta.units import skycoord_degrees
