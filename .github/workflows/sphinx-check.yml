@@ -1,6 +1,8 @@
 name: "Sphinx documentation build check"
 
 on:
+  push:
+    branches: [ dev ]
   pull_request:
 
 jobs:
