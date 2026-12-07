@@ -1,4 +1,3 @@
-import numpy as np
 import pytest
 
 from carta.constants import Polarization as Pol
@@ -8,6 +7,7 @@ from carta.jobs import ScriptingJob
 from carta.region import Region
 from carta.session import Session
 from carta.util import CartaBadResponse, CartaJobFailed, CartaValidationFailed
+from tests.helpers import with_numpy
 
 
 @pytest.fixture
@@ -180,7 +180,7 @@ def test_fit_invalid_parameters(image, session_call_action, args, kwargs):
         (Gaussian((1, 1), 1, (1, 1), "north"), "the P.A. must be"),
         (Gaussian((1, 1), 1, (1, 1), float("nan")), "the P.A. must be finite"),
         (Gaussian((1, 1), 1, (1, 1), float("inf")), "the P.A. must be finite"),
-        (Gaussian((1, 1), 1, (1, 1), np.float32("nan")), "the P.A. must be finite"),
+        (with_numpy(lambda np: Gaussian((1, 1), 1, (1, 1), np.float32("nan"))), "the P.A. must be finite"),
         (Gaussian((1, 1), 1, (1, 1), 10**400), "the P.A. must be finite"),
         (Gaussian((1, 1), 10**400, (1, 1)), "the amplitude must be a number"),
         (Gaussian((1, 1), 1, (1, 1), fixed="center"), "the fixed parameters must be a collection"),
@@ -208,6 +208,7 @@ def test_fit_gaussian_with_numpy_numbers(image, session_call_action):
 
 
 def test_fit_sends_booleans(image, session_call_action):
+    np = pytest.importorskip("numpy")
     session_call_action.return_value = {"id": 7, "status": "running"}
     image.fit_gaussians(fit_offset=np.True_, model_image=np.True_, residual_image=np.False_, wait=False)
     sent = session_call_action.call_args.args[3]
