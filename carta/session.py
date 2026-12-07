@@ -9,12 +9,14 @@ Alternatively, the user can create a new session which runs in a headless browse
 from __future__ import annotations
 
 import base64
+import json
 import os
 import posixpath
 import sys
 import warnings
-from collections.abc import Collection, Iterable, Sequence
-from typing import TYPE_CHECKING, Any, Self, overload
+from collections.abc import Collection, Iterable, Iterator, Sequence
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any, Literal, Self, overload
 
 from .image import Image
 from .view import View
@@ -70,6 +72,7 @@ from .validation import (
     InstanceOf,
     MapOf,
     Union,
+    OneOf,
     Parameter,
 )
 from .version import (
@@ -80,6 +83,8 @@ from .version import (
 
 from .wcs_overlay import SessionWCSOverlay
 from .alerts import Alert
+from .jobs import ScriptingJob, _scripting_job_id, finish
+from .workspace import WorkspaceInfo, WorkspaceIssue, WorkspaceLoadResult, _issues
 from .export import ExportResult, _check_output_directory, pixels_from_cm, png_size, png_with_dpi
 from .raster import SessionRaster
 from .channel_map import ChannelMap
@@ -150,6 +155,10 @@ _ACTIVE_VIEW_KEYS = {
 }
 
 
+# A workspace name is not empty and has no "/". The frontend removes the spaces around it.
+_WORKSPACE_NAME = r"^[^/]*[^/\s][^/]*$"
+
+
 class Session:
     """This object corresponds to a CARTA frontend session.
 
@@ -210,6 +219,7 @@ class Session:
         self._browser = browser
         self._backend = backend
         self._preferences = Preferences(self)
+        self._alerts_shown = True
 
         # Sub-objects grouping related functions
         self.wcs = SessionWCSOverlay(self)
@@ -1538,7 +1548,7 @@ class Session:
     def describe(self, details: bool = False) -> dict[str, Any]:
         """The current state of the session, in one dictionary.
 
-        By default this is a summary: the open images and color blendings with their IDs, view indices, file names and whether they are active, and the properties of the viewer, such as ``"viewer_grid"`` and ``"cursor"``. With *details*, each image and color blending is described in full, as by :obj:`carta.image.Image.describe` and :obj:`carta.color_blending.ColorBlending.describe`. The values are converted to plain JSON values in the same way.
+        By default this is a summary: the open images and color blendings with their IDs, view indices, file names and whether they are active, and the properties of the viewer, such as ``"viewer_grid"`` and ``"cursor"``, and whether the backend is ``"read_only"``. With *details*, each image and color blending is described in full, as by :obj:`carta.image.Image.describe` and :obj:`carta.color_blending.ColorBlending.describe`. The values are converted to plain JSON values in the same way.
 
         Unlike the properties, the references and the active view are given by IDs: ``"spatial_reference"``, ``"spectral_reference"`` and ``"raster_scaling_reference"`` are image IDs or ``None``, and ``"active_view"`` is ``None`` or a dictionary with one key, ``"image_id"``, ``"color_blending_id"`` or ``"pv_preview_id"`` (a PV preview, which has no wrapper object).
 
@@ -1599,6 +1609,7 @@ class Session:
             "cursor": app["cursor"],
             "view_size": app["view_size"],
             "device_pixel_ratio": app["device_pixel_ratio"],
+            "read_only": app["read_only"],
         }
         return json_value(state)
 
@@ -1717,6 +1728,7 @@ class Session:
                 "view_height": "fullViewHeight",
                 "pixel_ratio": "pixelRatio",
                 "image_ratio": "imageRatio",
+                "read_only": "isReadOnly",
             },
         )
         active_type = values["active_type"]
@@ -1734,6 +1746,7 @@ class Session:
             "cursor": None if cursor is None else (cursor["x"], cursor["y"]),
             "view_size": (values["view_width"], values["view_height"]),
             "device_pixel_ratio": values["pixel_ratio"] / values["image_ratio"],
+            "read_only": bool(values["read_only"]),
         }
 
     # CURSOR
@@ -1763,6 +1776,271 @@ class Session:
 
         """
         self.call_action("activeFrame.setCursorPosition", Pt(x, y))
+
+    # WORKSPACES
+
+    @property
+    def read_only(self) -> bool:
+        """Whether the backend runs in read-only mode.
+
+        This is for information. In read-only mode the backend does not write files, but where workspaces are stored depends on the setup: a controller keeps them in its own database, which the read-only mode of the backend does not affect. So :obj:`carta.session.Session.save_workspace` does not refuse to save because of it; the storage decides, and an error says why if it refuses.
+
+        Returns
+        -------
+        boolean
+            Whether the backend is read-only.
+        """
+        return bool(self.get_value("isReadOnly"))
+
+    @validate()
+    def list_workspaces(self) -> list[WorkspaceInfo]:
+        """Return the stored workspaces.
+
+        Returns
+        -------
+        list of :obj:`carta.workspace.WorkspaceInfo`
+            The name of each workspace and when it was saved.
+        """
+        items = self.call_action("scripting.listWorkspaces", response_expected=True)
+        if not isinstance(items, list):
+            raise CartaBadResponse(f"The frontend returned a list of workspaces which cannot be read: {items!r}.")
+        return [WorkspaceInfo._from_frontend(item) for item in items]
+
+    @validate(String(_WORKSPACE_NAME))
+    def save_workspace(self, name: str) -> list[WorkspaceIssue]:
+        """Save the session as a workspace, which the GUI and scripts can open later.
+
+        A workspace with the same name is replaced. The workspace has a thumbnail of the whole window. The paths of the images are relative to the top-level folder of the backend, so the same files must be there when the workspace is opened.
+
+        Parameters
+        ----------
+        name : {0}
+            The name of the workspace. Spaces around it are removed.
+
+        Returns
+        -------
+        list of :obj:`carta.workspace.WorkspaceIssue`
+            The items which the workspace leaves out, such as an image which was made by a script and not saved to a file. The list is empty if the workspace has everything.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the workspace cannot be saved. The message starts with a code: ``read_only`` if the server keeps the user data of CARTA, such as workspaces, but does not accept changes to it, ``save_blocked`` if the GUI would not save now (for example while an animation runs or a file is still loading; the message says why), ``storage_failed`` if the storage refuses the workspace, or ``invalid_workspace`` if the workspace does not pass the schema check of the storage. The ``read_only`` code does not depend on :obj:`carta.session.Session.read_only`, which is about the files of the backend.
+        """
+        result = self.call_action(
+            "scripting.saveWorkspace", name, response_expected=True, timeout=self.DRAW_TIMEOUT + self._default_timeout
+        )
+        try:
+            issues = result["issues"]
+        except (KeyError, TypeError) as e:
+            raise CartaBadResponse(f"The frontend returned a saved workspace which cannot be read: {result!r}.") from e
+        return _issues(issues)
+
+    @validate(NoneOr(LocalPath()), Boolean())
+    def export_workspace(
+        self, path: str | os.PathLike[str] | None = None, *, thumbnail: bool = False
+    ) -> dict[str, Any]:
+        """Return the session as a workspace, without storing it.
+
+        This also works if the server does not accept changes to stored workspaces. The workspace can be opened with :obj:`carta.session.Session.import_workspace`, also in another session or on another server, and can be kept in a JSON file, for example to reproduce a figure.
+
+        If the workspace leaves out some items, such as an image which was made by a script and not saved to a file, a warning lists them.
+
+        Parameters
+        ----------
+        path : {0}
+            A JSON file to write the workspace to, on the computer where Python runs. By default nothing is written.
+        thumbnail : {1}
+            Whether to add a thumbnail of the whole window. The default is ``False``, because the thumbnail makes the workspace much larger.
+
+        Returns
+        -------
+        dict
+            The workspace.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the GUI would not save now (``save_blocked``), for example while an animation runs or a file is still loading. The message says why.
+        """
+        if path is not None:
+            path = os.fspath(path)
+            _check_output_directory(path)
+        result = self.call_action(
+            "scripting.exportWorkspace",
+            {"thumbnail": bool(thumbnail)},
+            response_expected=True,
+            timeout=self.DRAW_TIMEOUT + self._default_timeout,
+        )
+        try:
+            workspace, issues = result["workspace"], _issues(result["issues"])
+        except (KeyError, TypeError) as e:
+            raise CartaBadResponse(f"The frontend returned a workspace which cannot be read: {result!r}.") from e
+        if path is not None:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(workspace, f, indent=2)
+        if issues:
+            items = "; ".join(str(issue) for issue in issues)
+            warnings.warn(f"The workspace leaves out some items: {items}", stacklevel=3)
+        return workspace
+
+    @validate(String(_WORKSPACE_NAME))
+    def delete_workspace(self, name: str) -> None:
+        """Delete a stored workspace.
+
+        Parameters
+        ----------
+        name : {0}
+            The name of the workspace.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the workspace cannot be deleted. The message starts with a code: ``workspace_not_found`` if there is no workspace with this name, ``read_only`` if the server keeps the user data of CARTA but does not accept changes to it (see :obj:`carta.session.Session.save_workspace`), or ``storage_failed``.
+        """
+        self.call_action("scripting.deleteWorkspace", name)
+
+    def _workspace_load_job(self, state: Any) -> ScriptingJob:
+        return ScriptingJob(
+            self,
+            _scripting_job_id(state),
+            "workspace load",
+            convert_result=WorkspaceLoadResult._from_frontend,
+            delete_when_done=True,
+        )
+
+    @overload
+    def load_workspace(
+        self, name: str, *, check_window_size: bool = False, wait: Literal[True] = True, timeout: float | None = None
+    ) -> WorkspaceLoadResult: ...
+    @overload
+    def load_workspace(
+        self, name: str, *, check_window_size: bool = False, wait: Literal[False], timeout: float | None = None
+    ) -> ScriptingJob: ...
+    @overload
+    def load_workspace(
+        self, name: str, *, check_window_size: bool = False, wait: bool = True, timeout: float | None = None
+    ) -> WorkspaceLoadResult | ScriptingJob: ...
+
+    @validate(String(_WORKSPACE_NAME), Boolean(), Boolean(), NoneOr(Number.POSITIVE))
+    def load_workspace(
+        self, name: str, *, check_window_size: bool = False, wait: bool = True, timeout: float | None = None
+    ) -> WorkspaceLoadResult | ScriptingJob:
+        """Open a stored workspace. It replaces everything in the session.
+
+        Items which cannot be opened, such as an image whose file is missing, are skipped without asking, and the result lists them.
+
+        Parameters
+        ----------
+        name : {0}
+            The name of the workspace.
+        check_window_size : {1}
+            Whether the result reports that the browser window does not have the size which the workspace was saved in. The default is ``False``. The views of a headless browser can then look different from the saved ones.
+        wait : {2}
+            Whether to wait until the workspace is open. The default is ``True``.
+        timeout : {3}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.workspace.WorkspaceLoadResult` or :obj:`carta.jobs.ScriptingJob`
+            What was not restored, if *wait* is ``True``, otherwise the job, whose :obj:`carta.jobs.Job.wait` returns it. Cancelling the job leaves the session empty, unless the load had not changed it yet.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the load cannot start. The message starts with a code: ``workspace_not_found``, ``invalid_workspace``, ``newer_workspace`` if a newer version of CARTA saved it in a form which this version cannot read, or ``workspace_loading`` if another workspace is loading.
+        CartaJobFailed
+            If the load fails, or another workspace load starts.
+        CartaJobTimeout
+            If the workspace is not open after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
+        """
+        settings = {"checkWindowSize": True} if check_window_size else {}
+        state = self.call_action("scripting.startLoadWorkspace", name, settings, response_expected=True)
+        return finish(self._workspace_load_job(state), wait, timeout)
+
+    @overload
+    def import_workspace(
+        self,
+        workspace: dict[str, Any] | str | os.PathLike[str],
+        *,
+        check_window_size: bool = False,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> WorkspaceLoadResult: ...
+    @overload
+    def import_workspace(
+        self,
+        workspace: dict[str, Any] | str | os.PathLike[str],
+        *,
+        check_window_size: bool = False,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def import_workspace(
+        self,
+        workspace: dict[str, Any] | str | os.PathLike[str],
+        *,
+        check_window_size: bool = False,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> WorkspaceLoadResult | ScriptingJob: ...
+
+    @validate(Union(InstanceOf(dict), LocalPath()), Boolean(), Boolean(), NoneOr(Number.POSITIVE))
+    def import_workspace(
+        self,
+        workspace: dict[str, Any] | str | os.PathLike[str],
+        *,
+        check_window_size: bool = False,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> WorkspaceLoadResult | ScriptingJob:
+        """Open a workspace which is not stored, such as one which :obj:`carta.session.Session.export_workspace` returned. It replaces everything in the session.
+
+        The workspace is checked and upgraded in the same way as a stored workspace. It has no stored name, so the GUI cannot save changes back to it.
+
+        Parameters
+        ----------
+        workspace : {0}
+            The workspace, or a JSON file with the workspace on the computer where Python runs.
+        check_window_size : {1}
+            See :obj:`carta.session.Session.load_workspace`.
+        wait : {2}
+            Whether to wait until the workspace is open. The default is ``True``.
+        timeout : {3}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.workspace.WorkspaceLoadResult` or :obj:`carta.jobs.ScriptingJob`
+            See :obj:`carta.session.Session.load_workspace`.
+
+        Raises
+        ------
+        FileNotFoundError
+            If *workspace* is a file which does not exist. Other errors in reading the file are also raised as :obj:`OSError`.
+        CartaValidationFailed
+            If *workspace* is a file which is not JSON, or whose JSON is not an object.
+        CartaActionFailed
+            If the load cannot start, for example if the workspace is not valid (``invalid_workspace``). See :obj:`carta.session.Session.load_workspace`.
+        CartaJobFailed
+            If the load fails, or another workspace load starts.
+        CartaJobTimeout
+            If the workspace is not open after *timeout* seconds.
+        """
+        if not isinstance(workspace, dict):
+            path = os.fspath(workspace)
+            with open(path, encoding="utf-8") as f:
+                try:
+                    workspace = json.load(f)
+                except ValueError as e:
+                    raise CartaValidationFailed(f"The file {path!r} is not a JSON file: {e}") from e
+            if not isinstance(workspace, dict):
+                raise CartaValidationFailed(f"The file {path!r} does not hold a workspace: it is not a JSON object.")
+        settings = {"checkWindowSize": True} if check_window_size else {}
+        state = self.call_action("scripting.startImportWorkspace", workspace, settings, response_expected=True)
+        return finish(self._workspace_load_job(state), wait, timeout)
 
     # ALERTS
 
@@ -1804,7 +2082,35 @@ class Session:
             Whether to show alert dialogs.
         """
         # The frontend compares the value with true, so 1 must be sent as a boolean.
-        self.call_action("scripting.setAlertsShown", bool(shown))
+        shown = bool(shown)
+        self.call_action("scripting.setAlertsShown", shown)
+        self._alerts_shown = shown
+
+    @contextmanager
+    def alerts_hidden(self) -> Iterator[None]:
+        """Turn the alert dialogs off while a block of code runs, and back to the previous state afterwards.
+
+        Use this in a session which a person also uses, so that the dialogs come back when the script ends, also if it fails. The frontend cannot tell when a script stops, so a dialog which :obj:`carta.session.Session.set_alerts_shown` turned off stays off until it is turned on again.
+
+        The frontend cannot report whether it shows the dialogs, so this object remembers the last state which it set. The dialogs are turned on again only if they were on before the block: not in a headless browser which carta-python started, not after ``set_alerts_shown(False)``, and not at the end of a block inside another one. A session starts with the dialogs on, unless the headless browser turned them off, so a change made by another script in the same browser is not known.
+
+        Read the alerts of the block with :obj:`carta.session.Session.alerts`.
+
+        Examples
+        --------
+        .. code-block:: python
+
+            with session.alerts_hidden():
+                session.open_image("cube.fits", append=True)
+            errors = [alert for alert in session.alerts() if alert.level == "error"]
+        """
+        shown = self._alerts_shown
+        self.set_alerts_shown(False)
+        try:
+            yield
+        finally:
+            if shown:
+                self.set_alerts_shown(True)
 
     def _hide_alerts_in_headless_browser(self, browser: Browser | None) -> None:
         """Turn the alert dialogs off if *browser* is headless, since nobody could close them there."""
@@ -1830,7 +2136,11 @@ class Session:
             raise CartaBadResponse(f"The frontend returned a drawing state which cannot be read: {state!r}.")
         if state["isComplete"]:
             return
-        pending = ", ".join(str(item) for item in state.get("pending") or []) or "unknown"
+        self._report_not_drawn(state.get("pending") or [], strict)
+
+    def _report_not_drawn(self, pending: list[Any], strict: bool) -> None:
+        """Warn, or raise :obj:`carta.util.CartaTimeout` if *strict* is set, that not everything was drawn."""
+        pending = ", ".join(str(item) for item in pending) or "unknown"
         message = (
             f"Not everything was drawn after {self.DRAW_TIMEOUT} seconds, so the image may be incomplete. "
             f"The frontend was still waiting for: {pending}."
@@ -1840,6 +2150,94 @@ class Session:
         warnings.warn(message, stacklevel=_warning_stacklevel())
 
     # SAVE IMAGE
+
+    @validate(
+        NoneOr(LocalPath()),
+        Boolean(),
+        Number(min=0, step=1),
+        OneOf("png", "jpeg"),
+        NoneOr(Number(min=0, max=1)),
+        Boolean(),
+        Boolean(),
+    )
+    def screenshot(
+        self,
+        path: str | os.PathLike[str] | None = None,
+        *,
+        whole_window: bool = False,
+        max_width: int = 1024,
+        format: str = "png",
+        quality: float | None = None,
+        keep_overlays: bool = False,
+        strict: bool = False,
+    ) -> bytes:
+        """Take a screenshot of the image viewer or of the whole window, as a person sees it.
+
+        Unlike :obj:`carta.session.Session.export_png`, which draws the active view again for a figure, this shows the widgets around the images too, such as the colorbar, and with *whole_window* the docked widgets and dialogs. It is meant for checking what the GUI shows, for example by an agent; use :obj:`carta.session.Session.export_png` for figures. It works in every kind of session, also one attached to the user's own browser or the desktop app.
+
+        The frontend first waits until everything in the image view is drawn, as an export does.
+
+        Parameters
+        ----------
+        path : {0}
+            A file to write the image to, on the computer where Python runs. By default nothing is written.
+        whole_window : {1}
+            Whether to take the whole window instead of the image viewer. The default is ``False``.
+        max_width : {2}
+            The width of the image, in pixels. ``0`` keeps the size on the screen. The default is ``1024``.
+        format : {3}
+            The image format. The default is ``"png"``.
+        quality : {4}
+            The JPEG quality, from 0 to 1. The default is ``0.92``.
+        keep_overlays : {5}
+            Whether to keep all dialogs, alerts, popovers and notifications. The default is ``False``, which leaves out the ones that a workspace would not keep open.
+        strict : {6}
+            Raise an error, instead of giving a warning, if not everything is drawn after :obj:`carta.session.Session.DRAW_TIMEOUT` seconds.
+
+        Returns
+        -------
+        bytes
+            The image.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the browser cannot take the screenshot.
+        CartaTimeout
+            If *strict* is set and not everything is drawn after :obj:`carta.session.Session.DRAW_TIMEOUT` seconds.
+        """
+        if path is not None:
+            path = os.fspath(path)
+            _check_output_directory(path)
+        options: dict[str, Any] = {
+            "wholeApp": bool(whole_window),
+            "maxWidth": max_width,
+            "format": format,
+            "keepOverlays": bool(keep_overlays),
+            "timeoutMs": int(self.DRAW_TIMEOUT * 1000),
+        }
+        if quality is not None:
+            options["quality"] = quality
+        result = self.call_action(
+            "scripting.screenshot",
+            options,
+            response_expected=True,
+            timeout=self.DRAW_TIMEOUT + 2 * self._default_timeout,
+        )
+        try:
+            data_url, pending = result["dataUrl"], result.get("pending") or []
+            data = base64.b64decode(data_url.split(",", 1)[1])
+        except (KeyError, TypeError, AttributeError, IndexError, ValueError) as e:
+            raise CartaBadResponse("The frontend returned a screenshot which cannot be read.") from e
+        # Raise before the file is written, but warn after it, so that a warning which is turned into an error does not lose the image.
+        if pending and strict:
+            self._report_not_drawn(pending, True)
+        if path is not None:
+            with open(path, "wb") as f:
+                f.write(data)
+        if pending and not strict:
+            self._report_not_drawn(pending, False)
+        return data
 
     @validate(NoneOr(Color()))
     def rendered_view_url(self, background_color: str | None = None) -> str:

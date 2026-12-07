@@ -198,9 +198,7 @@ class SessionWCSOverlay(BasePathMixin):
         For white overlays on a black background, use ``set_publication_style(PaletteColor.WHITE)`` and
         ``background="black"``.
 
-        Call this after all images are open: when an image is opened or generated, such as a moment image, the frontend
-        sets the global color back to the color in the CARTA preferences (`CARTAvis/carta-frontend#3126
-        <https://github.com/CARTAvis/carta-frontend/issues/3126>`_).
+        The style is kept when more images are opened or generated later, such as moment images.
 
         Other colors are not changed: the beam of each image (:obj:`carta.wcs_overlay.Beam.set_color`), contours,
         vector overlays, regions and annotations, the labels of the channel map, and the color of pixels without a
