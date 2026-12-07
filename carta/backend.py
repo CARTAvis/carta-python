@@ -17,7 +17,7 @@ from collections.abc import Iterable
 
 from .token import BackendToken
 from .util import logger
-from .validation import InstanceOf, Parameter, String, Union
+from .validation import InstanceOf, Number, Parameter, String, Union, validate
 
 
 class _BackendParams(Parameter):
@@ -62,6 +62,48 @@ def _resolve_local_executable(executable_path, cwd):
     if executable is None:
         return executable_path
     return str(pathlib.Path(executable).resolve())
+
+
+# The POSIX-only calls (process groups and signals) are kept in the two
+# functions below, so that another platform can add its own versions.
+
+_STOP_SIGNAL_WAIT = 2
+"""How long Backend.stop waits after SIGTERM, and again after SIGKILL, in seconds."""
+
+
+def _start_process(cmd, cwd):
+    """Start the backend in a new process group, so that it can be stopped together with its child processes."""
+    return subprocess.Popen(cmd, stdout=subprocess.PIPE, cwd=cwd, process_group=0)
+
+
+def _stop_process(proc, timeout):
+    """Stop a running backend process and its process group.
+
+    Send SIGINT and wait up to *timeout* seconds. If the process is still running, send SIGTERM and then SIGKILL, and wait a short time after each.
+    """
+    for sig, wait in (
+        (signal.SIGINT, timeout),
+        (signal.SIGTERM, _STOP_SIGNAL_WAIT),
+        (signal.SIGKILL, _STOP_SIGNAL_WAIT),
+    ):
+        try:
+            # The process group ID is the process ID, because the process started a new group.
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            logger.debug("Could not shut down backend because it was no longer running.")
+            proc.poll()
+            return
+        except PermissionError:
+            # On macOS, killpg fails with EPERM when the process has exited but has not been reaped yet.
+            if proc.poll() is None:
+                raise
+            return
+        try:
+            proc.wait(timeout=wait)
+            return
+        except subprocess.TimeoutExpired:
+            logger.warning(f"CARTA backend did not exit within {wait} seconds after {sig.name}.")
+    logger.warning(f"Could not stop CARTA backend process {proc.pid}.")
 
 
 class Backend:
@@ -228,7 +270,7 @@ class Backend:
         else:
             logger.debug(f"Starting CARTA backend on {self._remote_host} with executable: {executable}")
         try:
-            self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, cwd=cwd, preexec_fn=os.setpgrp)
+            self.proc = _start_process(cmd, cwd)
         except FileNotFoundError as error:
             # cmd[0] is still "carta" only if neither the app nor PATH had it.
             missing_default = cmd[0] == "carta" and error.filename == "carta"
@@ -261,20 +303,27 @@ class Backend:
 
         return True
 
-    def stop(self) -> None:
+    @validate(Number(min=0))
+    def stop(self, timeout: float = 10) -> None:
         """Stop the backend process.
 
-        This method terminates the backend process if it exists and is running.
+        This method sends ``SIGINT`` to the process group of the backend and waits up to *timeout* seconds for the process to exit. If it is still running, the method sends ``SIGTERM`` and waits up to 2 seconds, and then sends ``SIGKILL`` and waits up to 2 more seconds. With the default timeout the method waits at most 14 seconds for the process, and up to 1 more second for the thread which reads the output. If the process still runs after that, a warning is logged.
+
+        The method sends no signals if the process was not started or has already exited. :obj:`carta.backend.Backend.proc` is kept, so the exit code of the process can still be read.
+
+        If the backend runs on a remote host, the signals are sent to the local ``ssh`` process, which closes the connection to the remote backend.
+
+        Parameters
+        ----------
+        timeout : {0}
+            How long to wait for the process to exit after ``SIGINT``, in seconds. Default: 10 seconds.
         """
-        if self.proc is not None:
-            try:
-                pgrp = os.getpgid(self.proc.pid)
-                os.killpg(pgrp, signal.SIGINT)
-                self.proc.wait()
-            except ProcessLookupError:
-                logger.debug("Could not shut down backend because it was no longer running.")
-            if self._reader is not None:
-                self._reader.join(timeout=1)
+        if self.proc is None:
+            return
+        if self.proc.poll() is None:
+            _stop_process(self.proc, timeout)
+        if self._reader is not None:
+            self._reader.join(timeout=1)
 
 
 def _stop_after_error(backend):
