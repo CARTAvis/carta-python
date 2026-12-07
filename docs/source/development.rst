@@ -14,6 +14,16 @@ Run the test suite and documentation build before submitting changes:
    uv run pytest
    uv run sphinx-build -W -b html docs/source docs/build/html
 
+The unit tests also run without the extras, because carta-python must work
+without numpy, astropy, Selenium, websocket-client and keyring. A test which
+needs one of them imports it with ``pytest.importorskip``, so that it is skipped
+when the package is missing. A test parameter which needs numpy or astropy is
+made with ``with_numpy``, ``with_units`` or ``with_astropy`` from
+``tests/helpers.py``, for example ``with_units(lambda u: 2 * u.arcsec)``. The
+CI runs the unit tests on Linux with each supported Python version, and on one
+Python version on Linux without extras, on Linux with all extras, on macOS and
+on Windows. The Windows job may fail until Windows is supported.
+
 Live tests
 ----------
 
