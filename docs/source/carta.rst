@@ -251,6 +251,14 @@ carta.preferences module
    :undoc-members:
    :show-inheritance:
 
+carta.profiles module
+---------------------
+
+.. automodule:: carta.profiles
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 carta.protocol module
 ---------------------
 

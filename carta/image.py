@@ -2018,7 +2018,7 @@ class Image(View, BasePathMixin):
             self.session,
             _scripting_job_id(state),
             "spectral profile",
-            convert_result=SpectralProfile._from_frontend,
+            convert_result=lambda result: SpectralProfile._from_frontend(result, self.session),
             delete_when_done=True,
         )
         return finish(job, wait, timeout)

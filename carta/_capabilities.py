@@ -32,6 +32,7 @@ _MODULES = (
     "spectral",
     "lines",
     "metadata",
+    "profiles",
     "preferences",
     "workspace",
     "jobs",
@@ -47,6 +48,8 @@ _MODULES = (
 
 # Methods which pass their parameters on to another method which validates them, as "module.Class.method": "module.Class.method". Their parameters without a validator take the description and the choices of the parameter of the same name in the other method.
 _FORWARDED: dict[str, str] = {
+    "carta.results.SpectralProfile.smooth": "carta.session.Session.smooth_profile",
+    "carta.results.SpectralProfile.fit": "carta.session.Session.fit_profile",
     "carta.region.Region.statistics": "carta.image.Image.statistics",
     "carta.region.Region.spectral_profile": "carta.image.Image.spectral_profile",
     "carta.region.Region.spatial_profile": "carta.image.Image.spatial_profile",

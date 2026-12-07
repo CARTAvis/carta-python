@@ -730,6 +730,27 @@ Statistics, spectra and histograms
 
 The statistics are computed for the channel which the image shows; move it to another channel with ``image.set_channel`` first. The rms of the whole image includes the emission, so measure the noise in a region without emission. ``image.pixel_value`` reads one pixel through a temporary region, so it is meant for a few pixels; read the file with astropy for more. The statistics do not include the positions of the minimum and maximum, which the GUI shows, and a spectral profile needs a point, rectangle, ellipse or polygon region.
 
+Smoothing and fitting spectra
+-----------------------------
+
+A spectral profile can be smoothed and fitted with the code of the spectral profiler, so the results are the same as in the GUI. :obj:`carta.results.SpectralProfile.fit` fits Gaussian or Lorentzian components and a continuum; without initial values it detects the components, as the Auto detect button does:
+
+.. code-block:: python
+
+    from carta.profiles import Line
+
+    spectrum = source.spectral_profile()  # in the spectral coordinate which the image shows, such as km/s
+    smoothed = spectrum.smooth("hanning", width=5)
+    fit = smoothed.fit(continuum="constant")
+    for line in fit:
+        print(line.center, line.fwhm, line.integral, line.integral_error, fit.units["integral"])
+    print(fit.log)
+
+    # two lines with initial values, the center of the first fixed
+    fit = spectrum.fit([Line(5.2, 0.4, 2, fixed={"center"}), Line(8, 0.1, 3)], x_range=(0, 15))
+
+:obj:`carta.session.Session.smooth_profile` and :obj:`carta.session.Session.fit_profile` work on any x and y values.
+
 Fitting Gaussians
 -----------------
 

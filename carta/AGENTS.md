@@ -77,6 +77,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Noise level | `image.regions.add_rectangle(center, size).statistics()[Statistic.RMS]` on a region without emission |
 | Contours at n sigma | `image.contours.plot(levels=[3 * rms, 5 * rms, 10 * rms], color="white")` |
 | Spectrum of a source | `region.spectral_profile(Statistic.FLUX_DENSITY)` returns a `SpectralProfile` with `x`, `y` and units |
+| Smooth or fit a spectrum | `spectrum.smooth("hanning", width=5)`, `spectrum.fit(continuum="constant")` (detects the lines) or `spectrum.fit([Line(center, amplitude, fwhm)])`; `fit[0].integral`, `fit.residual`, `fit.log` |
 | Cut along a line | `line.spatial_profile()` |
 | Histogram | `image.histogram(bins=100)` |
 | One pixel value | `image.pixel_value(x, y)` (slow: use astropy for many pixels) |
@@ -92,7 +93,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Save the state for a person | `session.save_workspace("figure 1")` |
 
 The enums are in `carta.constants`, for example `from carta.constants import Colormap, Moment, Statistic`.
-`Gaussian` is in `carta.fitting`.
+`Gaussian` is in `carta.fitting`, and `Line` (initial values of a spectral line fit) in `carta.profiles`.
 `carta.capabilities()` lists every public class, function, method, property, attribute (such as `image.raster`) and
 result field, with the parameters and the values which they accept; search it before you guess a name.
 
@@ -137,8 +138,8 @@ The statistics are computed for the channel that the image shows.
   `image.save(...)` first. `image.pixel_value(x, y)` reads single pixels.
 - Statistics of another channel: move the image there first with `image.set_channel`.
 - A spectral profile of the whole image or of the cursor: use a region that covers the area.
-- Not yet in carta-python: profile fitting and smoothing, catalogs and PV previews. Do not invent methods for them,
-  such as `image.get_spectrum` or `image.fit_profile`; tell the user that the feature is not available from scripts yet.
+- Not yet in carta-python: catalogs and PV previews. Do not invent methods for them, such as `image.get_spectrum`,
+  `image.catalogs` or `image.pv.preview`; tell the user that the feature is not available from scripts yet.
 
 ## Common errors
 
