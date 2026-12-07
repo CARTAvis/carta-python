@@ -18,6 +18,7 @@ from carta.util import (
     CartaBadToken,
     CartaBadUrl,
     CartaConnectionError,
+    CartaMissingResponse,
     CartaRequestFailed,
     CartaTimeout,
 )
@@ -355,6 +356,75 @@ def test_action_failure_with_a_message_which_is_not_a_string(requests_session):
         protocol.request_scripting_action(1, "doSomething")
 
     assert e.value.frontend_message == "{'error': 'Busy'}"
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        [],
+        ["success"],
+        "success",
+        None,
+        1,
+        {},
+        {"message": "Busy"},
+        {"success": None},
+        {"success": "false"},
+        {"success": 0},
+    ],
+)
+def test_action_with_a_malformed_response(requests_session, data):
+    requests_session.post.return_value = json_response(data)
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    with pytest.raises(CartaBadResponse, match="not an object with a boolean success field"):
+        protocol.request_scripting_action(1, "doSomething")
+
+
+def test_action_success_without_response(requests_session):
+    requests_session.post.return_value = json_response({"success": True})
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    assert protocol.request_scripting_action(1, "doSomething") is None
+    with pytest.raises(CartaMissingResponse):
+        protocol.request_scripting_action(1, "doSomething", response_expected=True)
+
+
+@pytest.mark.parametrize(
+    "message, code",
+    [
+        ("[unknown_job] There is no job with the ID 2", "unknown_job"),
+        ("[file_exists2]Busy", "file_exists2"),
+        ("Busy [unknown_job]", None),
+        ("[Unknown_Job] Busy", None),
+        ("[unknown-job] Busy", None),
+        ("[] Busy", None),
+        (" [unknown_job] Busy", None),
+        (None, None),
+    ],
+)
+def test_action_failure_takes_code_from_message(requests_session, message, code):
+    requests_session.post.return_value = json_response({"success": False, "message": message})
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    with pytest.raises(CartaActionFailed) as e:
+        protocol.request_scripting_action(1, "doSomething")
+
+    assert e.value.code == code
+    assert e.value.frontend_message == message
+
+
+def test_action_failure_prefers_code_field_to_message(requests_session):
+    requests_session.post.return_value = json_response(
+        {"success": False, "message": "[unknown_job] Busy", "code": "ANIMATION_RUNNING"}
+    )
+    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
+
+    with pytest.raises(CartaActionFailed) as e:
+        protocol.request_scripting_action(1, "doSomething")
+
+    assert e.value.code == "ANIMATION_RUNNING"
+    assert e.value.frontend_message == "[unknown_job] Busy"
 
 
 def test_scripting_disabled_suggests_option_for_backend(requests_session):

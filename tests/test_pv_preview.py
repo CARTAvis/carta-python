@@ -134,13 +134,11 @@ def test_update_count(session, session_call_action):
 
 def unknown_preview():
     message = "[unknown_preview] There is no PV preview with the ID 5"
-    return CartaActionFailed(f"failed: {message}", frontend_message=message)
+    return CartaActionFailed(f"failed: {message}", frontend_message=message, code="unknown_preview")
 
 
 def test_stopped_preview_is_not_running(session, session_call_action):
     session_call_action.side_effect = unknown_preview()
-    assert not PvPreview(session, 5).is_running
-    session_call_action.side_effect = CartaActionFailed("failed", code="unknown_preview")
     assert not PvPreview(session, 5).is_running
     session_call_action.side_effect = CartaActionFailed("[other] failed")
     with pytest.raises(CartaActionFailed):
@@ -157,9 +155,9 @@ def test_preview_as_a_context_manager(session, session_call_action):
     session_call_action.side_effect = CartaActionFailed("[other] failed")
     with pytest.raises(CartaActionFailed), PvPreview(session, 5):
         pass
-    # Only a frontend message which starts with the code counts.
+    # Only the code counts, not the message.
     session_call_action.side_effect = CartaActionFailed(
-        "failed: [other] [unknown_preview]", frontend_message="[other] [unknown_preview]"
+        "failed: [unknown_preview] gone", frontend_message="[unknown_preview] gone", code="other"
     )
     with pytest.raises(CartaActionFailed), PvPreview(session, 5):
         pass
@@ -197,7 +195,9 @@ def test_wait_for_update_of_a_preview_which_is_not_running(session, session_call
     session_call_action.return_value = dict(DESCRIPTION, isRunning=False)
     with pytest.raises(CartaActionFailed, match="not running"):
         PvPreview(session, 5).wait_for_update()
-    session_call_action.side_effect = CartaActionFailed("[unknown_preview] PV preview 5 was stopped")
+    session_call_action.side_effect = CartaActionFailed(
+        "[unknown_preview] PV preview 5 was stopped", code="unknown_preview"
+    )
     with pytest.raises(CartaActionFailed, match="unknown_preview"):
         PvPreview(session, 5).wait_for_update()
 

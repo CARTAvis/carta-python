@@ -235,7 +235,7 @@ def ended(status="cancelled", busy=False):
 
 def unknown_job(job_id=2):
     message = f"[unknown_job] There is no job with the ID {job_id}"
-    return CartaActionFailed(f"failed: {message}", frontend_message=message)
+    return CartaActionFailed(f"failed: {message}", frontend_message=message, code="unknown_job")
 
 
 def test_job_cancel_waits_until_image_is_free(session, session_call_action, mocker):

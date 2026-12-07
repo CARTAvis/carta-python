@@ -298,12 +298,12 @@ class GenerationJob(ScriptingJob):
 
 def _is_unknown_job(error: CartaActionFailed) -> bool:
     """Whether the frontend refused a request because it does not know the job."""
-    return error.code == "unknown_job" or (error.frontend_message or "").startswith("[unknown_job]")
+    return error.code == "unknown_job"
 
 
 def _is_unknown_preview(error: CartaActionFailed) -> bool:
     """Whether the frontend refused a request because it does not know the PV preview."""
-    return error.code == "unknown_preview" or (error.frontend_message or "").startswith("[unknown_preview]")
+    return error.code == "unknown_preview"
 
 
 def _is_image_busy(result: Any) -> bool:

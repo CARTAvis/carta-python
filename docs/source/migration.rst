@@ -68,8 +68,9 @@ What's new in 2.0
   in ``/Applications`` by default, if it is installed.
 * When a frontend action fails, the error message can include suggestions
   for fixing a version mismatch. :obj:`carta.util.CartaActionFailed` has
-  the action ``path``, its ``parameters`` and the ``frontend_message`` as
-  attributes.
+  the action ``path``, its ``parameters``, the ``frontend_message`` and the
+  error ``code`` as attributes. The code is read from the code in brackets
+  at the start of the frontend message, such as ``unknown_job``.
 * **Breaking:** a request which times out raises
   :obj:`carta.util.CartaTimeout`, and a request which cannot reach the
   backend or controller raises :obj:`carta.util.CartaConnectionError`. Both
