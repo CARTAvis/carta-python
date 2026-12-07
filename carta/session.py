@@ -1764,7 +1764,7 @@ class Session:
             "read_only": bool(values["read_only"]),
         }
 
-    # PROFILES (TODO)
+    # CURSOR
 
     @property
     def cursor(self) -> tuple[float, float] | None:
