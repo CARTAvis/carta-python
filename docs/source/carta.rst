@@ -227,6 +227,14 @@ carta.view module
    :undoc-members:
    :show-inheritance:
 
+carta.lines module
+------------------
+
+.. automodule:: carta.lines
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 carta.metadata module
 ---------------------
 

@@ -755,6 +755,24 @@ Fitting Gaussians
 
 The centers and sizes are in pixels, and also in world coordinates and arcsec if the image has celestial coordinates. The integrated flux is in Jy, for images in Jy/beam or Jy/pixel. The model and residual images are opened in the session, but do not become the active image.
 
+Searching for spectral lines
+----------------------------
+
+:obj:`carta.session.Session.search_lines` searches Splatalogue for the lines in a range of rest frequencies, as the Spectral Line Query widget does, and :obj:`carta.image.Image.search_lines` searches the frequency range of a cube. The browser which runs CARTA sends the query, so it must be able to reach Splatalogue.
+
+.. code-block:: python
+
+    lines = cube.search_lines(intensity_limit=-5)  # the channels of the cube, CDMS/JPL intensity above 10^-5
+    for line in lines:
+        print(line["species"], line["restFrequency"] or line["measuredFrequency"], line["resolvedQNs"])
+    table = lines.to_astropy()  # an astropy QTable, with the frequencies in MHz
+
+    # a range in rest frequencies, for a source at a radio velocity of 30 km/s
+    shift = 1 - 30e3 / 299792458.0
+    lines = session.search_lines((230.4e9 / shift, 230.6e9 / shift), max_rows=100)
+
+The default range of an image is the frequencies of its channels, without a correction for the velocity of the source. Some lines, such as CO 2-1, have only a measured frequency.
+
 Saving image files
 ------------------
 
