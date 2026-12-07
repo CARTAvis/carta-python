@@ -29,8 +29,6 @@ jobs:
   platforms:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    # Windows is not supported yet, so its job may fail.
-    continue-on-error: ${{ matrix.allowed-to-fail }}
     strategy:
       fail-fast: false
       matrix:
@@ -38,19 +36,15 @@ jobs:
           - name: Linux without extras
             os: ubuntu-latest
             extras: ""
-            allowed-to-fail: false
           - name: Linux with all extras
             os: ubuntu-latest
             extras: --all-extras
-            allowed-to-fail: false
           - name: macOS
             os: macos-latest
             extras: --extra browser --extra astropy
-            allowed-to-fail: false
           - name: Windows
             os: windows-latest
             extras: --extra browser --extra astropy
-            allowed-to-fail: true
 
     steps:
       - uses: actions/checkout@v6
