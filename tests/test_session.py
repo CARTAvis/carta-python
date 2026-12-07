@@ -8,7 +8,6 @@ import sys
 from unittest.mock import call
 import logging
 
-import numpy as np
 import pytest
 
 from carta.image import Image
@@ -37,6 +36,7 @@ from carta.constants import (
     Polarization as Pol,
     VersionMismatchAction,
 )
+from tests.helpers import with_numpy
 
 # FIXTURES
 
@@ -1924,6 +1924,7 @@ def test_call_action_timeout_overrides_default_timeout(mocker):
 
 
 def test_default_timeout_accepts_numpy_numbers(session):
+    np = pytest.importorskip("numpy")
     session.default_timeout = np.float32(2.5)
     assert session.default_timeout == 2.5
 
@@ -2121,7 +2122,10 @@ def test_alerts_invalid_after_id(session, call_action):
     call_action.assert_not_called()
 
 
-@pytest.mark.parametrize("shown,sent", [(True, True), (False, False), (np.True_, True), (np.False_, False)])
+@pytest.mark.parametrize(
+    "shown,sent",
+    [(True, True), (False, False), (with_numpy(lambda np: np.True_), True), (with_numpy(lambda np: np.False_), False)],
+)
 def test_set_alerts_shown(session, call_action, shown, sent):
     session.set_alerts_shown(shown)
     call_action.assert_called_once_with("scripting.setAlertsShown", sent)

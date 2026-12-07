@@ -1,4 +1,3 @@
-import numpy as np
 import pytest
 
 from carta.constants import FileType, Polarization as Pol
@@ -7,6 +6,7 @@ from carta.jobs import ScriptingJob
 from carta.region import Region
 from carta.session import Session
 from carta.util import CartaBadResponse, CartaJobFailed, CartaValidationFailed
+from tests.helpers import with_numpy
 
 
 @pytest.fixture
@@ -113,7 +113,7 @@ def test_save_polarizations(iquv, call_action, pwd, polarizations, expected):
         ([Pol.I, Pol.Q, Pol.V], "same step"),
         ([Pol.PTOTAL], "computed"),
         ([True], "is not a member of"),
-        ([np.True_], "is not a member of"),
+        (with_numpy(lambda np: [np.True_]), "is not a member of"),
     ],
 )
 def test_save_polarizations_which_cannot_be_saved(iquv, call_action, pwd, polarizations, match):
@@ -164,6 +164,7 @@ def test_save_needs_a_file_name(image, call_action, pwd, path, overwrite):
 
 
 def test_save_numpy_numbers(cube, call_action, pwd):
+    np = pytest.importorskip("numpy")
     call_action.return_value = {"id": 5, "status": "running"}
     cube.save("a.fits", channels=(np.int64(3), np.int32(7)), rest_frequency=np.float32(1.5e9), wait=False)
     settings = started(call_action)[2]

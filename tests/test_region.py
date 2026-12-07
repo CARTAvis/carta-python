@@ -1,5 +1,3 @@
-import astropy.units as u
-import numpy as np
 import pytest
 import math
 
@@ -18,6 +16,7 @@ from carta.constants import (
     CoordinateSystem as CS,
 )
 from carta.util import Point as Pt, Macro, CartaActionFailed, CartaBadID, CartaBadResponse, CartaValidationFailed
+from tests.helpers import with_numpy, with_units
 
 # FIXTURES
 
@@ -1256,7 +1255,7 @@ def test_set_rotation(region, call_action, region_type):
         RT.ANNRULER,
     },
 )
-@pytest.mark.parametrize("rotation", [10, "10deg", 10 * u.deg, "600arcmin"])
+@pytest.mark.parametrize("rotation", [10, "10deg", with_units(lambda u: 10 * u.deg), "600arcmin"])
 def test_rotate(region, call_action, property_, region_type, rotation):
     reg = region(region_type)
     property_(reg)("rotation", 45)
@@ -1373,7 +1372,9 @@ def test_set_endpoints(mocker, region, method, mock_from_world, region_type, arg
 
 
 @pytest.mark.parametrize("region_type", {RT.LINE, RT.ANNLINE, RT.ANNVECTOR, RT.ANNRULER})
-@pytest.mark.parametrize("length", [math.sqrt(800), f'{math.sqrt(800)}"', math.sqrt(800) * u.arcsec])
+@pytest.mark.parametrize(
+    "length", [math.sqrt(800), f'{math.sqrt(800)}"', with_units(lambda u: math.sqrt(800) * u.arcsec)]
+)
 def test_set_length(mocker, region, property_, region_type, length):
     reg = region(region_type)
 
@@ -1391,6 +1392,7 @@ def test_set_length(mocker, region, property_, region_type, length):
 
 
 def test_set_length_with_a_numpy_number(mocker, region, property_):
+    np = pytest.importorskip("numpy")
     reg = region(RT.LINE)
     property_(reg)("length", 100)
     property_(reg)("rotation", 45)
@@ -1402,10 +1404,14 @@ def test_set_length_with_a_numpy_number(mocker, region, property_):
 
 def test_is_number_pair():
     assert _is_number_pair((1, 2.5))
-    assert _is_number_pair((np.int64(1), np.float32(2)))
     assert not _is_number_pair((True, 1))
     assert not _is_number_pair(("1", "2"))
     assert not _is_number_pair(1)
+
+
+def test_is_number_pair_with_numpy_numbers():
+    np = pytest.importorskip("numpy")
+    assert _is_number_pair((np.int64(1), np.float32(2)))
 
 
 @pytest.mark.parametrize("region_type", {RT.ANNTEXT, RT.ANNCOMPASS, RT.ANNRULER})
@@ -1662,10 +1668,10 @@ def test_set_label(mocker, region, call_action, args, kwargs, expected_calls):
     "args,kwargs,expected_calls,error_contains",
     [
         ([100], {}, [("setLength", 100)], None),
-        ([np.int64(100)], {}, [("setLength", 100)], None),
+        (with_numpy(lambda np: [np.int64(100)]), {}, [("setLength", 100)], None),
         (['100"', SA.X], {}, [("setLength", 100)], None),
         (['100"'], {"spatial_axis": SA.X}, [("setLength", 100)], None),
-        ([100 * u.arcsec, SA.X], {}, [("setLength", 100)], None),
+        (with_units(lambda u: [100 * u.arcsec, SA.X]), {}, [("setLength", 100)], None),
         (['100"'], {}, [], "Please specify a spatial axis"),
     ],
 )
@@ -1768,7 +1774,9 @@ def test_set_text_offset(mocker, region, call_action, args, kwargs, expected_cal
     mock_action_caller.assert_has_calls([mocker.call(*c) for c in expected_calls])
 
 
-@pytest.mark.parametrize("angle,expected", [(30, 30), ("30deg", 30), (math.pi / 6 * u.rad, 30), ('1800"', 0.5)])
+@pytest.mark.parametrize(
+    "angle,expected", [(30, 30), ("30deg", 30), (with_units(lambda u: math.pi / 6 * u.rad), 30), ('1800"', 0.5)]
+)
 def test_set_rotation_units(region, call_action, angle, expected):
     reg = region(RT.RECTANGLE)
     mock_call_action = call_action(reg)
@@ -1778,7 +1786,7 @@ def test_set_rotation_units(region, call_action, angle, expected):
     assert value == pytest.approx(expected)
 
 
-@pytest.mark.parametrize("angle", ["30", "30px", 30 * u.Jy])
+@pytest.mark.parametrize("angle", ["30", "30px", with_units(lambda u: 30 * u.Jy)])
 def test_set_rotation_rejects_values_without_an_angle_unit(region, call_action, angle):
     reg = region(RT.RECTANGLE)
     mock_call_action = call_action(reg)
