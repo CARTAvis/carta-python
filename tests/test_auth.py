@@ -1,4 +1,5 @@
 import base64
+import contextlib
 import io
 import json
 import os
@@ -1065,7 +1066,18 @@ def test_start_chrome_on_windows_uses_a_local_port(mocker, monkeypatch, tmp_path
     assert devtools.process is popen.return_value
 
 
-@pytest.mark.parametrize("platform", ["darwin", "win32"])
+@pytest.mark.parametrize(
+    "platform",
+    [
+        pytest.param(
+            "darwin",
+            marks=pytest.mark.skipif(
+                sys.platform == "win32", reason="the pipe needs fcntl, which Windows does not have"
+            ),
+        ),
+        "win32",
+    ],
+)
 def test_start_chrome_failure(mocker, monkeypatch, platform):
     monkeypatch.setattr("carta.auth.sys.platform", platform)
     mocker.patch("carta.auth.shutil.which", return_value="/opt/chrome")
@@ -1633,7 +1645,8 @@ def cookie_database(profile_dir, rows):
 
     path = os.path.join(profile_dir, "Default", "Network")
     os.makedirs(path, exist_ok=True)
-    with sqlite3.connect(os.path.join(path, "Cookies")) as db:
+    # Close the connection, because Windows cannot delete a file which is still open.
+    with contextlib.closing(sqlite3.connect(os.path.join(path, "Cookies"))) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS cookies (name TEXT, host_key TEXT, encrypted_value BLOB)")
         db.executemany("INSERT INTO cookies (name, host_key) VALUES (?, ?)", rows)
     return os.path.join(path, "Cookies")
@@ -1654,7 +1667,7 @@ def test_remove_profile_logins_keeps_other_cookies(tmp_path):
 
     auth._remove_profile_logins(str(tmp_path), "carta.example.org")
 
-    with sqlite3.connect(path) as db:
+    with contextlib.closing(sqlite3.connect(path)) as db:
         rows = sorted(db.execute("SELECT name, host_key FROM cookies").fetchall())
     assert rows == [("Refresh-Token", "other.example.org"), ("SID", ".google.com")]
 
