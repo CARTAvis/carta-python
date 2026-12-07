@@ -195,6 +195,9 @@ def test_statistics_to_astropy():
         ("Jy/beam km/s", "Jy km / (beam s)"),
         ("Jy/beam . km/s", "Jy km / (beam s)"),
         ("(Jy/beam.km/s)^2", "Jy2 km2 / (beam2 s2)"),
+        ("(Jy/beam)^2.(km/s)^2", "Jy2 km2 / (beam2 s2)"),
+        ("(Jy/beam)^2.km/s", "Jy2 km / (s beam2)"),
+        ("(K)^2.(km/s)^2", "K2 km2 / s2"),
         ("Jy.km/s", "Jy km / s"),
         ("K*arcsec^2", "arcsec2 K"),
         ("JY/BEAM", "Jy / beam"),
@@ -206,7 +209,9 @@ def test_astropy_unit(text, expected):
     assert _astropy_unit(text).to_string() == expected
 
 
-@pytest.mark.parametrize("text", ["counts", "(counts)^2", "Jy/beam.counts", "mJY", "K (Tb)", 5])
+@pytest.mark.parametrize(
+    "text", ["counts", "(counts)^2", "Jy/beam.counts", "mJY", "K (Tb)", 5, "(Jy/beam)^2.(counts)^2"]
+)
 def test_astropy_unit_unknown(text):
     pytest.importorskip("astropy")
     assert _astropy_unit(text) is None

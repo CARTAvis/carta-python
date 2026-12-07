@@ -177,7 +177,7 @@ def test_fit_invalid_parameters(image, session_call_action, args, kwargs):
         (Gaussian((1, 1), 1, {1, 2}), "the FWHM must be a pair of positive numbers"),
         (Gaussian((1, 1), 1, iter((1, 2, 3))), "the FWHM must be a pair of positive numbers"),
         (Gaussian((1, 1), True, (1, 1)), "the amplitude must be a number"),
-        (Gaussian((1, 1), 1, (1, 1), "north"), "the P.A. must be"),
+        (Gaussian((1, 1), 1, (1, 1), "north"), "the P.A. is not valid: 'north' is not a number in degrees"),
         (Gaussian((1, 1), 1, (1, 1), float("nan")), "the P.A. must be finite"),
         (Gaussian((1, 1), 1, (1, 1), float("inf")), "the P.A. must be finite"),
         (with_numpy(lambda np: Gaussian((1, 1), 1, (1, 1), np.float32("nan"))), "the P.A. must be finite"),
@@ -313,3 +313,26 @@ def test_fit_result_to_dict(image):
 def test_fit_result_that_cannot_be_read(result):
     with pytest.raises(CartaBadResponse):
         ImageFit._from_frontend(result, lambda file_id: file_id)
+
+
+def test_gaussians_with_the_same_values_are_equal_and_hashable():
+    a = Gaussian((1, 2), 1, (2, 3), fixed={"center", "pa"})
+    b = Gaussian([1, 2], 1, [2, 3], fixed=["pa", "center"])
+    assert a == b and hash(a) == hash(b)
+    assert a.fixed == ("center", "pa") and a.center == (1, 2) and a.fwhm == (2, 3)
+    assert len({a, b, Gaussian((1, 2), 1, (2, 3))}) == 2
+
+
+def test_gaussian_keeps_values_which_are_not_valid():
+    assert Gaussian({1, 2}, 1, (1, 1)).center == {1, 2}
+    assert Gaussian("12", 1, (1, 1)).center == "12"
+    assert Gaussian((1, 1), 1, (1, 1), fixed="center").fixed == "center"
+
+
+def test_gaussian_pa_without_unit_in_strict_mode(image, session_call_action, strict_mode):
+    with pytest.raises(CartaValidationFailed) as e:
+        image.fit_gaussians([Gaussian((1, 1), 1, (1, 1), 30)])
+    message = str(e.value)
+    assert "30 has no unit. Strict units are enabled" in message
+    assert "``" not in message
+    session_call_action.assert_not_called()
