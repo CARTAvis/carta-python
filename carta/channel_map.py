@@ -81,8 +81,8 @@ class ChannelMap(BasePathMixin):
         self._base_path = "channelMapStore"
 
     def __repr__(self):
-        """A human-readable representation of this object."""
-        return f"{self.session.session_id}:ChannelMap"
+        """A representation with the session ID."""
+        return f"ChannelMap(session_id={self.session.session_id})"
 
     # ENABLING
 

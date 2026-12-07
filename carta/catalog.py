@@ -268,7 +268,9 @@ class Catalog:
 
     def __eq__(self, other: object) -> bool:
         """Whether *other* is the same catalog of the same session."""
-        return isinstance(other, Catalog) and other.session is self.session and other.catalog_id == self.catalog_id
+        if not isinstance(other, Catalog):
+            return NotImplemented
+        return other.session is self.session and other.catalog_id == self.catalog_id
 
     def __hash__(self) -> int:
         """A hash of the session and the catalog ID."""

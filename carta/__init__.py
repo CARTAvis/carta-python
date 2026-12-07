@@ -3,6 +3,7 @@
 import importlib.metadata
 
 from .browser import Chrome
+from .color_blending import ColorBlending
 from .jobs import Job
 from .constants import (
     Auto,
@@ -23,6 +24,10 @@ from .constants import (
     SpectralUnit,
     VersionMismatchAction,
 )
+from .fitting import Gaussian
+from .image import Image
+from .profiles import Line
+from .region import Region
 from .session import Session
 from .token import BackendToken, ControllerToken
 from .units import WorldValue, set_strict_units, strict_units
@@ -124,17 +129,22 @@ __all__ = [
     "CartaUnsupportedVersion",
     "CartaValidationFailed",
     "Chrome",
+    "ColorBlending",
     "Colormap",
     "ContourDashMode",
     "ControllerToken",
     "CoordinateSystem",
     "FileType",
+    "Gaussian",
+    "Image",
     "Job",
     "JobStatus",
+    "Line",
     "NumberFormat",
     "PaletteColor",
     "PanelMode",
     "Polarization",
+    "Region",
     "RegionType",
     "Scaling",
     "Session",

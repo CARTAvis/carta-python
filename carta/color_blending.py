@@ -12,7 +12,6 @@ from .util import (
     BasePathMixin,
     CartaActionFailed,
     CartaBadID,
-    CartaScriptingException,
     CartaValidationFailed,
     Macro,
     json_value,
@@ -102,30 +101,24 @@ class Layer(BasePathMixin):
         return self.session._find_view_index(ImageType.FRAME, self.image_id)
 
     def __repr__(self):
-        """A human-readable representation of this layer."""
-        cls = type(self).__name__
-        cb_id = self.color_blending.color_blending_id
+        """A representation with the color blending ID and the layer ID. It sends no request to the frontend."""
+        return f"{type(self).__name__}(color_blending_id={self.color_blending.color_blending_id}, layer_id={self.layer_id})"
 
-        try:
-            index = self.view_index
-        except CartaScriptingException:
-            return f"[Closed] {cls}(view_index=None, color_blending_id={cb_id}, layer_id={self.layer_id})"
+    def __eq__(self, other: object) -> bool:
+        """Whether *other* is the same layer of the same color blending.
 
-        try:
-            name = self.file_name
-            colormap = self.colormap
-            colormap_inverted = self.colormap_inverted
-            alpha = self.alpha
-        except CartaScriptingException:
-            return f"[Closed] {cls}(view_index={index}, color_blending_id={cb_id}, layer_id={self.layer_id})"
-
-        return (
-            f"{cls}(view_index={index}, color_blending_id={cb_id}, "
-            f"layer_id={self.layer_id}, file_name={name!r}, "
-            f"colormap={'custom' if colormap is None else colormap.value!r}, "
-            f"colormap_inverted={colormap_inverted!r}, "
-            f"alpha={alpha!r})"
+        Two layers are equal if they belong to the same :obj:`carta.session.Session` object and have the same color blending ID and layer ID. The layer ID is the position of the layer in the color blending, so after :obj:`carta.color_blending.ColorBlending.delete_layer` an equal object can refer to another image.
+        """
+        if not isinstance(other, Layer):
+            return NotImplemented
+        return other.session is self.session and (other.color_blending.color_blending_id, other.layer_id) == (
+            self.color_blending.color_blending_id,
+            self.layer_id,
         )
+
+    def __hash__(self) -> int:
+        """A hash of the session, the color blending ID and the layer ID."""
+        return hash((id(self.session), self.color_blending.color_blending_id, self.layer_id))
 
     @property
     def file_name(self) -> str:
@@ -257,20 +250,8 @@ class ColorBlending(View, BasePathMixin):
         return self.color_blending_id
 
     def __repr__(self):
-        """A human-readable representation of this color blending object."""
-        cls = type(self).__name__
-
-        try:
-            index = self.view_index
-        except CartaScriptingException:
-            return f"[Closed] {cls}(view_index=None, color_blending_id={self.color_blending_id})"
-
-        try:
-            name = self.file_name
-        except CartaScriptingException:
-            return f"[Closed] {cls}(view_index={index}, color_blending_id={self.color_blending_id})"
-
-        return f"{cls}(view_index={index}, color_blending_id={self.color_blending_id}, file_name={name!r})"
+        """A representation with the color blending ID. It sends no request to the frontend."""
+        return f"{type(self).__name__}(color_blending_id={self.color_blending_id})"
 
     # METADATA
 

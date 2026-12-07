@@ -755,7 +755,7 @@ A spectral profile can be smoothed and fitted with the code of the spectral prof
 
 .. code-block:: python
 
-    from carta.profiles import Line
+    from carta import Line
 
     spectrum = source.spectral_profile()  # in the spectral coordinate which the image shows, such as km/s
     smoothed = spectrum.smooth("hanning", width=5)
@@ -777,7 +777,7 @@ Fitting Gaussians
 .. code-block:: python
 
     from carta.constants import Statistic
-    from carta.fitting import Gaussian
+    from carta import Gaussian
 
     image = session.open_image("data/fits/continuum.fits")
     fit = image.fit_gaussians(2, residual_image=True)

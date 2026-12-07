@@ -18,7 +18,15 @@ What's new in 2.0
   ``from carta import Session, Chrome, BackendToken, ControllerToken,
   VersionMismatchAction, CartaScriptingException``, as well as every
   exception class and the most used enums, such as ``Colormap`` and
-  ``Scaling``. ``carta.__version__`` gives the installed version.
+  ``Scaling``, and the classes ``Image``, ``ColorBlending``, ``Region``,
+  ``Gaussian`` and ``Line``. ``carta.__version__`` gives the installed version.
+* Image, color blending, layer and region objects can be compared and used in
+  sets and as dictionary keys. Two objects are equal if they belong to the same
+  session object and have the same IDs, so ``image in session.images()`` works
+  for an image from ``session.active_view``. Regions are compared by their ID
+  only, because images which are spatially matched share their regions. The
+  cursor region (ID 0) is the exception: cursor regions are equal only if they
+  belong to the same image.
 * Views: a session can contain images and color blending images.
   ``Session.views``, ``Session.images``, ``Session.color_blendings``,
   ``Session.active_view`` and ``Session.view_by_id`` replace the old image
@@ -826,8 +834,10 @@ Other changes
   ``"VectorOverlaySource.NONE"``.
 * ``Image.from_list`` was removed. Use ``session.images()``.
 * The text representation of image and session objects changed. For example,
-  an image is shown as
-  ``Image(view_index=0, file_name='image.fits', image_id=0)``.
+  an image is shown as ``Image(image_id=0, file_name='image.fits')``. It sends
+  no request to the frontend, so it shows only the IDs and values which are
+  already known, and no longer the view index or whether the view is closed;
+  read ``view_index`` to know whether a view is still open.
 * ``Backend.output`` and ``Backend.errors`` are
   ``collections.deque`` objects which keep only the most recent lines.
   The backend output is read in a background thread for as long as the

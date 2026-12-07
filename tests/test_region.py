@@ -1,7 +1,9 @@
 import pytest
 import math
 
+from carta.image import Image
 from carta.region import Region, HasSizeMixin, _is_number_pair
+from carta.session import Session
 from carta.units import WorldValue
 from carta.constants import (
     RegionType as RT,
@@ -569,6 +571,45 @@ def test_regionset_clear(mocker, image, regionset_method, method, region):
 
     for m in mock_deletes:
         m.assert_called_with()
+
+
+@pytest.fixture
+def no_requests(session, mocker):
+    """Fail the test if the session sends any request to the frontend."""
+    for name in ("call_action", "get_value"):
+        mocker.patch.object(session, name, side_effect=AssertionError(f"{name} should not be called"))
+
+
+def test_existing_region_caches_its_type_and_repr_sends_no_request(image, no_requests):
+    reg = Region.existing(RT.RECTANGLE, image.regions, 3)
+
+    assert reg.region_type is RT.RECTANGLE
+    assert repr(reg) == "RectangularRegion(region_id=3, type=Rectangle)"
+
+
+def test_region_repr_without_cached_type_sends_no_request(image, no_requests):
+    assert repr(Region(image.regions, 3)) == "Region(region_id=3)"
+
+
+def test_regions_are_equal_by_session_and_id(session, image, no_requests):
+    other_image = Image(session, 1)
+    rect = Region.existing(RT.RECTANGLE, image.regions, 3)
+
+    # Matched images share their regions, so the image does not matter.
+    assert rect == Region.existing(RT.RECTANGLE, other_image.regions, 3)
+    assert hash(rect) == hash(Region.existing(RT.RECTANGLE, other_image.regions, 3))
+    assert rect != Region.existing(RT.RECTANGLE, image.regions, 4)
+    assert len({rect, Region(image.regions, 3), Region(image.regions, 4)}) == 2
+    assert rect != Region(Image(Session(0, None), 0).regions, 3)
+    assert rect.__eq__(image) is NotImplemented
+
+
+def test_cursor_regions_are_equal_only_for_the_same_image(session, image, no_requests):
+    other_image = Image(session, 1)
+
+    assert Region(image.regions, 0) == Region(Image(session, 0).regions, 0)
+    assert Region(image.regions, 0) != Region(other_image.regions, 0)
+    assert hash(Region(image.regions, 0)) != hash(Region(other_image.regions, 0))
 
 
 def test_region_type(image, get_value):

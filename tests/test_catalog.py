@@ -62,6 +62,7 @@ def test_load_a_catalog(image, session_call_action, mocker, no_sleep):
     )
     assert catalog == Catalog(image.session, 2) and hash(catalog) == hash(Catalog(image.session, 2))
     assert repr(catalog) == "Catalog(catalog_id=2)"
+    assert catalog.__eq__(2) is NotImplemented and catalog != 2
 
 
 @pytest.mark.parametrize("path", ["", "  ", "catalogs/", ".", "catalogs/.."])

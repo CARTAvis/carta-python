@@ -1,6 +1,7 @@
 import pytest
 
 from carta.image import Image, RestoringBeam
+from carta.session import Session
 from carta.view import View
 from carta.units import WorldValue
 from carta.util import CartaActionFailed, CartaBadID, CartaValidationFailed, Point as Pt
@@ -211,57 +212,41 @@ def test_view_index_raises_when_missing(session, mocker):
         img.view_index
 
 
-def test_image_repr_cached_name_resolves_only_view_index(session, image, mocker):
-    mocker.patch.object(session, "_find_view_index", return_value=3)
-    get_value = mocker.patch.object(image, "get_value")
+@pytest.fixture
+def no_requests(session, mocker):
+    """Fail the test if the session sends any request to the frontend."""
+    for name in ("call_action", "get_value", "_find_view_index"):
+        mocker.patch.object(session, name, side_effect=AssertionError(f"{name} should not be called"))
+
+
+def test_image_repr_sends_no_request(image, no_requests):
+    assert repr(image) == "Image(image_id=0)"
+
+
+def test_image_repr_shows_cached_file_name(image, no_requests):
     image._cache = {"file_name": "cube.fits"}
-    r = repr(image)
-    assert r == "Image(view_index=3, file_name='cube.fits', image_id=0)"
-    get_value.assert_not_called()
+    assert repr(image) == "Image(image_id=0, file_name='cube.fits')"
 
 
-def test_image_repr_resolves_view_index_and_file_name(session, image, mocker):
-    mocker.patch.object(session, "_find_view_index", return_value=3)
-    mocker.patch.object(image, "get_value", return_value="cube.fits")
-    r = repr(image)
-    assert r == "Image(view_index=3, file_name='cube.fits', image_id=0)"
+def test_images_are_equal_by_session_and_id(session, no_requests):
+    assert Image(session, 1) == Image(session, 1)
+    assert hash(Image(session, 1)) == hash(Image(session, 1))
+    assert Image(session, 1) != Image(session, 2)
+    assert Image(session, 1) in [Image(session, 2), Image(session, 1)]
+    assert len({Image(session, 1), Image(session, 1), Image(session, 2)}) == 2
+    assert {Image(session, 1): "a"}[Image(session, 1)] == "a"
 
 
-def test_image_repr_closed_when_view_index_missing(session, image, mocker):
-    mocker.patch.object(
-        session,
-        "_find_view_index",
-        side_effect=CartaBadID("not in views"),
-    )
-    r = repr(image)
-    assert r == "[Closed] Image(view_index=None, image_id=0)"
+def test_images_of_different_sessions_are_not_equal():
+    assert Image(Session(0, None), 1) != Image(Session(0, None), 1)
 
 
-def test_image_repr_closed_shows_cached_file_name(session, image, mocker):
-    # When the view-index lookup fails but file_name was previously
-    # cached, the closed repr still surfaces the cached name without
-    # triggering any fresh round-trip.
-    mocker.patch.object(
-        session,
-        "_find_view_index",
-        side_effect=CartaBadID("not in views"),
-    )
-    get_value = mocker.patch.object(image, "get_value")
-    image._cache = {"file_name": "cube.fits"}
-    r = repr(image)
-    assert r == "[Closed] Image(view_index=None, file_name='cube.fits', image_id=0)"
-    get_value.assert_not_called()
+def test_image_is_not_equal_to_other_types(session):
+    from carta.color_blending import ColorBlending
 
-
-def test_image_repr_closed_when_image_is_gone(session, image, mocker):
-    mocker.patch.object(session, "_find_view_index", return_value=3)
-    mocker.patch.object(
-        image,
-        "get_value",
-        side_effect=CartaActionFailed("imageMap entry is missing"),
-    )
-    r = repr(image)
-    assert r == "[Closed] Image(view_index=3, image_id=0)"
+    assert Image(session, 1) != ColorBlending(session, 1)
+    assert Image(session, 1) != 1
+    assert Image(session, 1).__eq__(1) is NotImplemented
 
 
 @pytest.mark.parametrize("channel", [0, 10, 19])

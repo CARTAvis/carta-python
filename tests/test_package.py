@@ -68,8 +68,13 @@ def test_top_level_exports():
     assert set(carta.__all__) == {
         "BackendToken",
         "Chrome",
+        "ColorBlending",
         "ControllerToken",
+        "Gaussian",
+        "Image",
         "Job",
+        "Line",
+        "Region",
         "Session",
         "WorldValue",
         "agent_guide",
@@ -82,6 +87,11 @@ def test_top_level_exports():
     assert carta.WorldValue is carta.units.WorldValue
     assert carta.set_strict_units is carta.units.set_strict_units
     assert carta.strict_units is carta.units.strict_units
+    assert carta.Image is carta.image.Image
+    assert carta.ColorBlending is carta.color_blending.ColorBlending
+    assert carta.Region is carta.region.Region
+    assert carta.Gaussian is carta.fitting.Gaussian
+    assert carta.Line is carta.profiles.Line
 
 
 @pytest.mark.parametrize("name", TOP_LEVEL_EXCEPTIONS)

@@ -107,6 +107,22 @@ class View(ABC):
     def __init__(self, session: Session) -> None:
         self.session = session
 
+    def __eq__(self, other: object) -> bool:
+        """Whether *other* is the same view of the same session.
+
+        Two views are equal if they belong to the same :obj:`carta.session.Session` object and have the same view type and ID, so an image and a color blending with the same number are not equal.
+        """
+        if not isinstance(other, View):
+            return NotImplemented
+        return other.session is self.session and (other.VIEW_TYPE, other._stable_id) == (
+            self.VIEW_TYPE,
+            self._stable_id,
+        )
+
+    def __hash__(self) -> int:
+        """A hash of the session, the view type and the ID."""
+        return hash((id(self.session), self.VIEW_TYPE, self._stable_id))
+
     @property
     @abstractmethod
     def _stable_id(self):
