@@ -1210,7 +1210,7 @@ class Image(View, BasePathMixin):
     ) -> list[ExportResult]:
         """Export one PNG file per channel, for example for an animation or a figure with one panel per channel.
 
-        The image is made the active view, and each channel is exported with :obj:`carta.session.Session.export_png`. The channel which was shown before is shown again at the end, also when an export fails.
+        The image is made the active view, and each channel is exported as with :obj:`carta.session.Session.export_png`. The view size, the zoom and the resolution scale are set once before the first channel and restored once after the last one. The channel which was shown before is shown again at the end, and the view which was active before is made active again, also when an export fails.
 
         Parameters
         ----------
@@ -1243,7 +1243,9 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If *path_pattern* does not contain ``{{channel}}``, if a channel is outside the image, or if the directory of an output file does not exist or an output path is a directory.
+            If *path_pattern* does not contain ``{{channel}}``, if a channel is outside the image, if the directory of an output file does not exist or an output path is a directory, or for the reasons given in :obj:`carta.session.Session.export_png`.
+        CartaBadResponse
+            If the frontend returned image data which is not a PNG image.
         """
         path_pattern = os.fspath(path_pattern)
         try:
@@ -1263,34 +1265,50 @@ class Image(View, BasePathMixin):
             # The pattern can put channels in different directories, so each file is checked.
             _check_output_directory(path_pattern.format(channel=channel))
 
+        session = self.session
+        width, height = session._export_size(width, height, width_cm, height_cm, dpi)
+
+        original_view = none_if_null(
+            lambda: session.get_value("activeImage", return_path={"type": "type", "id": "store.id"})
+        )
         original_channel = self.get_value("requiredChannel")
-        self.make_active()
         results = []
         try:
-            for channel in channels:
-                self.set_channel(channel)
-                results.append(
-                    self.session.export_png(
-                        path_pattern.format(channel=channel),
-                        scale=scale,
-                        width=width,
-                        height=height,
-                        width_cm=width_cm,
-                        height_cm=height_cm,
-                        dpi=dpi,
-                        background=background,
-                        strict=strict,
-                    )
-                )
+            self.make_active()
+            with session._export_view(scale, width, height) as device_pixel_ratio:
+                for channel in channels:
+                    self.set_channel(channel)
+                    path = path_pattern.format(channel=channel)
+                    results.append(session._export_view_png(path, scale, dpi, background, strict, device_pixel_ratio))
         except BaseException:
-            # Restoring the channel must not hide the error which stopped the export.
-            try:
-                self.set_channel(original_channel)
-            except CartaScriptingException as e:
-                logger.warning(f"Could not show channel {original_channel} again after the export failed: {e}")
+            self._restore_after_export(original_channel, original_view, failed=True)
             raise
-        self.set_channel(original_channel)
+        self._restore_after_export(original_channel, original_view, failed=False)
         return results
+
+    def _restore_after_export(self, channel, view, failed):
+        """Show the channel and make the view active again after :obj:`export_channels`.
+
+        Both steps are tried. If the export failed, an error here is only logged, so that it does not hide the error which stopped the export.
+        """
+        errors = []
+        try:
+            self.set_channel(channel)
+        except CartaScriptingException as e:
+            errors.append(e)
+        if view is not None:
+            try:
+                self.session.call_action("setActiveImageById", view["type"], view["id"])
+            except CartaScriptingException as e:
+                errors.append(e)
+        if not errors:
+            return
+        if failed:
+            logger.warning(
+                f"Could not show channel {channel} and the active view again after the export failed: {errors}"
+            )
+        else:
+            raise errors[0]
 
     # COORDINATE AND SIZE CONVERSIONS
 

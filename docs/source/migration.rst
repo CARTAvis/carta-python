@@ -203,6 +203,12 @@ What's new in 2.0
   ``Session.device_pixel_ratio`` set and read the size of the view.
   With ``width`` or ``height`` the zoom is scaled with the view, so the file
   shows the same field as the screen.
+* **Breaking:** ``Session.rendered_view_data`` raises
+  :obj:`carta.util.CartaValidationFailed` if there is no active view or if
+  the browser could not create the image because it would be too large, and
+  :obj:`carta.util.CartaBadResponse` if the frontend returns image data which
+  is not a PNG image. In 1.x it raised ``AttributeError`` without an active
+  view, and returned empty bytes for an image which was too large.
 * ``Chrome`` accepts path objects, such as ``pathlib.Path``, for
   ``browser_path`` and ``driver_path``. ``options`` must be a list or a
   tuple; a generator is refused.
