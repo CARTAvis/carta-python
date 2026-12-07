@@ -78,7 +78,7 @@ Exceptions
 
 Every exception which carta-python raises for a scripting error is a
 subclass of :obj:`carta.util.CartaScriptingException`, so
-``except CartaScriptingException`` catches all of them. Three of them are also
+``except CartaScriptingException`` catches all of them. Four of them are also
 subclasses of a built-in exception, given in brackets. ``TimeoutError`` and
 ``ConnectionError`` are subclasses of ``OSError``, so ``except OSError:`` also
 catches those two:
@@ -114,6 +114,9 @@ catches those two:
     :obj:`carta.util.CartaBadToken`, :obj:`carta.util.CartaBadUrl` and
     :obj:`carta.util.CartaUnsupportedVersion`: a session, ID, token, URL or
     CARTA version cannot be used.
+
+    * :obj:`carta.util.CartaBadIndex` (:obj:`IndexError`): an index, such as
+      a view index, is out of range.
 
 carta.auth module
 -----------------

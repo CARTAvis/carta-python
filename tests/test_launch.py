@@ -8,7 +8,7 @@ from carta.browser import Browser
 from carta.constants import VersionMismatchAction
 from carta.protocol import Protocol
 from carta.token import BackendToken
-from carta.util import CartaBadID, CartaBadSession, CartaBadUrl, CartaTimeout
+from carta.util import CartaBadSession, CartaTimeout
 
 
 @pytest.fixture
@@ -316,8 +316,8 @@ def test_start_and_interact_cleans_up_after_failed_step(
 @pytest.mark.parametrize(
     "attribute, expected, match",
     [
-        ("frontend_url", CartaBadUrl, "Could not parse CARTA frontend URL from backend output."),
-        ("last_session_id", CartaBadID, "Could not parse default CARTA session ID from backend output."),
+        ("frontend_url", CartaBadSession, "Could not parse CARTA frontend URL from backend output."),
+        ("last_session_id", CartaBadSession, "Could not parse default CARTA session ID from backend output."),
     ],
 )
 def test_start_and_interact_stops_backend_when_output_cannot_be_parsed(

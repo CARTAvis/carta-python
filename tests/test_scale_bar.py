@@ -130,7 +130,7 @@ def test_add_scale_bar(image, frontend, corner, start, end):
     assert box == pytest.approx((2 * 20, 2 * 1.3 * 20))
     assert (label, kwargs) == ('2"', {"name": "Scale bar 1"})
     text = frontend.add_text.return_value
-    text.set_text_position.assert_called_once_with(TextPosition.TOP)
+    text.set_position.assert_called_once_with(TextPosition.TOP)
     text.set_font.assert_called_once_with(font_size=20)
     # Locked regions are drawn with less opacity, so the scale bar is not locked.
     text.lock.assert_not_called()

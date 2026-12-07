@@ -35,7 +35,7 @@ def test_open_cube(session):
     assert image.file_name == "cube.fits"
     assert image.depth == data.CHANNELS
     assert (image.width, image.height) == (data.WIDTH, data.HEIGHT)
-    assert image.shape == [data.CHANNELS, data.HEIGHT, data.WIDTH]
+    assert image.shape == (data.CHANNELS, data.HEIGHT, data.WIDTH)
     assert math.isclose(image.rest_frequency, data.REST_FREQUENCY)
     beam = image.restoring_beam
     assert math.isclose(beam.major, 0.5, rel_tol=1e-6) and math.isclose(beam.minor, 0.4, rel_tol=1e-6)

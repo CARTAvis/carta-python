@@ -19,6 +19,7 @@ from carta.util import CartaScriptingException
 TOP_LEVEL_EXCEPTIONS = [
     "CartaActionFailed",
     "CartaBadID",
+    "CartaBadIndex",
     "CartaBadRequest",
     "CartaBadResponse",
     "CartaBadSession",

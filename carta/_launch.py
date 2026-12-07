@@ -10,7 +10,7 @@ import textwrap
 
 from .backend import Backend, _stop_after_error
 from .protocol import Protocol
-from .util import CartaBadID, CartaBadSession, CartaBadUrl, _F
+from .util import CartaBadSession, _F
 
 # These descriptions are inserted before validate formats the docstring, so write any literal { or } as {{ or }}.
 _PARAMETER_DOCS = {
@@ -206,9 +206,9 @@ def start_and_interact(
             session_creation_timeout,
         )
         if backend.frontend_url is None:
-            raise CartaBadUrl("Could not parse CARTA frontend URL from backend output.")
+            raise CartaBadSession("Could not parse CARTA frontend URL from backend output.")
         if backend.last_session_id is None:
-            raise CartaBadID("Could not parse default CARTA session ID from backend output.")
+            raise CartaBadSession("Could not parse default CARTA session ID from backend output.")
         session = startup.connect(
             session_class,
             backend.frontend_url,

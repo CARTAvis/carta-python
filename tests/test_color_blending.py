@@ -68,7 +68,7 @@ def layer_property(mock_property):
 
 
 def test_layer_from_list(color_blending):
-    layers = Layer.from_list(color_blending, [5, 6, 7])
+    layers = Layer._from_list(color_blending, [5, 6, 7])
     assert [ly.layer_id for ly in layers] == [5, 6, 7]
     assert all(ly.color_blending is color_blending for ly in layers)
 
@@ -337,7 +337,7 @@ def test_color_blending_layers_rejects_invalid_ids(color_blending, mocker, layer
         new_callable=mocker.PropertyMock,
         return_value=3,
     )
-    from_list = mocker.patch.object(Layer, "from_list")
+    from_list = mocker.patch.object(Layer, "_from_list")
 
     with pytest.raises(CartaValidationFailed):
         color_blending.layers(layer_ids)
