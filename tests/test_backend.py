@@ -10,6 +10,10 @@ from carta.backend import Backend
 from carta.util import CartaValidationFailed
 from carta import backend as backend_module
 
+if sys.platform == "win32":
+    # The backend runs in its own process group and is stopped with POSIX signals, which Windows does not have.
+    pytest.skip("the local backend runs on macOS and Linux only", allow_module_level=True)
+
 
 @pytest.fixture
 def launch_home(tmp_path, mocker, monkeypatch):

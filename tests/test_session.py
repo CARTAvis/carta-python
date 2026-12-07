@@ -7,7 +7,6 @@ import sys
 from unittest.mock import call
 import logging
 
-import numpy as np
 import pytest
 
 from carta.image import Image
@@ -1878,6 +1877,7 @@ def test_call_action_timeout_overrides_default_timeout(mocker):
 
 
 def test_default_timeout_accepts_numpy_numbers(session):
+    np = pytest.importorskip("numpy")
     session.default_timeout = np.float32(2.5)
     assert session.default_timeout == 2.5
 

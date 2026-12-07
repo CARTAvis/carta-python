@@ -1,4 +1,3 @@
-import numpy as np
 import pytest
 
 from carta.constants import (
@@ -158,6 +157,7 @@ def test_generate_needs_region_of_same_session(moments, session_call_action, reg
 
 
 def test_generate_sends_keep_as_boolean(moments, session_call_action):
+    np = pytest.importorskip("numpy")
     moments.generate([M.MAX], keep=np.False_, wait=False)
     assert session_call_action.call_args.args[2]["keep"] is False
 
