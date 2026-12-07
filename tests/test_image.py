@@ -15,6 +15,7 @@ from carta.constants import (
     SpectralSystem as SS,
     SpectralType as ST,
     SpectralUnit as SU,
+    FrequencyUnit as FU,
 )
 from tests.helpers import with_astropy, with_units
 
@@ -1487,3 +1488,32 @@ def test_set_channel_does_not_set_a_channel_it_cannot_find(image, property_, cal
     with pytest.raises(CartaValidationFailed, match="outside the spectral axis"):
         image.set_channel(velocity="100 km/s")
     call_action.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "args,expected_unit",
+    [
+        ([230.538], "GHz"),
+        ([230538, FU.MHZ], "MHz"),
+    ],
+)
+def test_set_rest_frequency(mocker, image, call_action, args, expected_unit):
+    image.set_rest_frequency(*args)
+    call_action.assert_has_calls(
+        [
+            mocker.call("restFreqStore.setCustomUnit", expected_unit),
+            mocker.call("restFreqStore.setCustomVal", args[0]),
+        ]
+    )
+
+
+@pytest.mark.parametrize("args", [[0], [-1], [1, "km/s"]])
+def test_set_rest_frequency_invalid(image, call_action, args):
+    with pytest.raises(CartaValidationFailed):
+        image.set_rest_frequency(*args)
+    call_action.assert_not_called()
+
+
+def test_reset_rest_frequency(image, call_action):
+    image.reset_rest_frequency()
+    call_action.assert_called_with("restFreqStore.restoreDefaults")

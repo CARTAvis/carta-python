@@ -1,0 +1,427 @@
+"""This module contains functionality for making images from an image in the background, such as moment images.
+
+The classes in this module should not be instantiated directly. When an image object is created, a moment images object is automatically created as a property.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Collection
+from typing import TYPE_CHECKING, Any, Literal, overload
+
+from .constants import ImageType, Moment, MomentMask, RegionType, SpectralSystem, SpectralType, SpectralUnit
+from .jobs import Job, finish
+from .region import Region
+from .util import CartaActionFailed, CartaBadResponse, CartaTimeout, CartaValidationFailed
+from .validation import validate, Number, Constant, Boolean, IterableOf, NoneOr, InstanceOf
+from .view import View
+
+if TYPE_CHECKING:
+    from .image import Image
+    from .session import Session
+
+CLOSED_REGION_TYPES = (RegionType.RECTANGLE, RegionType.ELLIPSE, RegionType.POLYGON)
+"""The region types that moments can be made over."""
+
+# These members exist to match the frontend contract, but using them for a
+# spectral range through the wrapper is not supported yet.
+UNSUPPORTED_SPECTRAL_TYPES = (SpectralType.CHANNEL, SpectralType.NATIVE)
+UNSUPPORTED_SPECTRAL_UNITS = (
+    SpectralUnit.M_SQUARE,
+    SpectralUnit.MM_SQUARE,
+    SpectralUnit.UM_SQUARE,
+    SpectralUnit.NM_SQUARE,
+    SpectralUnit.ANGSTROM_SQUARE,
+)
+
+
+def _image(session: Session, file_id: int) -> Image:
+    """Return an image object for an open image.
+
+    The class is looked up in the registry of view classes, because :obj:`carta.image` imports this module.
+    """
+    return View.view_class(ImageType.FRAME)(session, file_id)
+
+
+def channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels):
+    """Return the channel settings of a job, as the frontend reads them.
+
+    This is an internal helper function which should not be used directly.
+
+    Parameters
+    ----------
+    spectral_range : iterable of two numbers or None
+        The first and last spectral value.
+    spectral_type : :obj:`carta.constants.SpectralType` or None
+        The spectral type of the values.
+    spectral_unit : :obj:`carta.constants.SpectralUnit` or None
+        The unit of the values.
+    spectral_system : :obj:`carta.constants.SpectralSystem` or None
+        The spectral system of the values.
+    channels : iterable of two integers or None
+        The first and last channel, as channel indices.
+
+    Returns
+    -------
+    dict
+        The settings. The dictionary is empty when neither a spectral range nor channels are given.
+
+    Raises
+    ------
+    CartaValidationFailed
+        If both a spectral range and channels are given, if a spectral type, unit or system is given without a spectral range, or if the unit is not a unit of the spectral type.
+    """
+    if spectral_range is not None and channels is not None:
+        raise CartaValidationFailed("Give either a spectral range or channels, not both.")
+    if spectral_range is None and (
+        spectral_type is not None or spectral_unit is not None or spectral_system is not None
+    ):
+        raise CartaValidationFailed("A spectral type, unit or system needs a spectral range.")
+    if channels is not None:
+        first, last = channels
+        return {"channels": {"min": first, "max": last}}
+    if spectral_range is None:
+        return {}
+    first, last = spectral_range
+    spectral = {"min": first, "max": last}
+    if spectral_type is not None:
+        spectral_type = SpectralType(spectral_type)
+        if spectral_unit is not None and SpectralUnit(spectral_unit) not in spectral_type.units:
+            raise CartaValidationFailed(f"{spectral_unit} is not a unit of the spectral type {spectral_type}.")
+        spectral["type"] = spectral_type
+    if spectral_unit is not None:
+        spectral["unit"] = SpectralUnit(spectral_unit)
+    if spectral_system is not None:
+        spectral["system"] = SpectralSystem(spectral_system)
+    return {"spectralRange": spectral}
+
+
+class GenerationJob(Job):
+    """A job which makes images from an image, such as moment images.
+
+    This class should not be instantiated directly. Methods such as :obj:`carta.generation.MomentImages.generate` return a job when they are called with ``wait=False``. It is a :obj:`carta.jobs.Job`: read its status and progress, wait for it, or cancel it. :obj:`carta.generation.GenerationJob.cancel` also waits until the image can start another job.
+
+    Parameters
+    ----------
+    session : :obj:`carta.session.Session`
+        The session of the job.
+    job_id : integer
+        The ID of the job in the frontend.
+    kind : string
+        A short description of the images, such as ``"moment images"``, used in messages.
+    convert_images : callable
+        A function which converts the list of new images in the result of the job into the result of :obj:`carta.jobs.Job.wait`.
+
+    Attributes
+    ----------
+    session : :obj:`carta.session.Session`
+        The session of the job.
+    """
+
+    def __init__(
+        self, session: Session, job_id: int, kind: str, convert_images: Callable[[list[dict[str, Any]]], Any]
+    ) -> None:
+        self.session = session
+        super().__init__(job_id, self._fetch_state, self._cancel_job, convert_result=convert_images, kind=kind)
+
+    def _fetch_state(self) -> dict[str, Any]:
+        return self.session.call_action("scripting.getJob", self.job_id, response_expected=True)
+
+    def _cancel_job(self) -> None:
+        self.session.call_action("scripting.cancelJob", self.job_id)
+
+    @validate(Number.POSITIVE)
+    def cancel(self, timeout: float = 60) -> None:
+        """Cancel the job, and wait until its image is free again.
+
+        The job is cancelled at once. The backend can take some time to stop, and until then the image cannot start another job of the same kind. This method waits for that, so that a new job can be started on the image as soon as it returns.
+
+        Images that the backend still makes for the job are closed without being shown. Nothing is cancelled when the job has already ended. If the image was still busy with the job when it ended, this method waits for the image all the same.
+
+        Parameters
+        ----------
+        timeout : {0}
+            The number of seconds to wait for the image to be free. The default is ``60``.
+
+        Raises
+        ------
+        CartaTimeout
+            If the image is still busy after *timeout* seconds. The job is cancelled all the same.
+        """
+        if self._final_state is None:
+            try:
+                super().cancel()
+            except CartaActionFailed as e:
+                # The frontend forgets old jobs only after they have ended.
+                if _is_unknown_job(e):
+                    return
+                raise
+        elif not _is_image_busy(self._final_state.get("result")):
+            # The image is never busy again once it is free, so the frontend is not asked.
+            return
+        end = time.monotonic() + timeout
+        while self._image_busy():
+            if time.monotonic() > end:
+                raise CartaTimeout(
+                    f"The {self.kind} job {self.job_id} was cancelled, but its image is still busy after {timeout} seconds. "
+                    "Wait before starting another job on it."
+                )
+            time.sleep(0.2)
+
+    def _image_busy(self) -> bool:
+        """Whether the image of the job is still busy with it, read from the frontend.
+
+        The state which the job keeps after it ends does not change, so the frontend is asked each time.
+        """
+        try:
+            state = self._fetch_state()
+        except CartaActionFailed as e:
+            if _is_unknown_job(e):
+                return False
+            raise
+        return isinstance(state, dict) and _is_image_busy(state.get("result"))
+
+
+def _is_unknown_job(error: CartaActionFailed) -> bool:
+    """Whether the frontend refused a request because it does not know the job."""
+    return error.code == "unknown_job" or (error.frontend_message or "").startswith("[unknown_job]")
+
+
+def _is_image_busy(result: Any) -> bool:
+    """Whether the result of a job says that its image is still busy with it. A frontend which does not say so is not waited for."""
+    return isinstance(result, dict) and bool(result.get("isImageBusy", False))
+
+
+def _new_images(result: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Return the new images in the result of an image generation job."""
+    try:
+        return list((result or {}).get("images") or [])
+    except (AttributeError, TypeError) as e:
+        raise CartaBadResponse(f"The frontend returned a job result that cannot be read: {result!r}.") from e
+
+
+def _job_id(state: Any) -> int:
+    """Return the ID of a new job, from the state which the frontend returns when it starts the job."""
+    try:
+        return state["id"]
+    except (KeyError, TypeError) as e:
+        raise CartaBadResponse(f"The frontend did not return the ID of the new job: {state!r}.") from e
+
+
+def _moment_images(session: Session, images: list[dict[str, Any]] | None) -> dict[Moment, Image]:
+    """Return the moment images of a job by the moment which each image shows."""
+    images = images or []
+    try:
+        if any("moment" not in image for image in images):
+            raise CartaBadResponse("The frontend could not tell which moment each new image shows.")
+        return {Moment(image["moment"]): _image(session, image["fileId"]) for image in images}
+    except (KeyError, TypeError, ValueError) as e:
+        raise CartaBadResponse(f"The frontend returned new images that cannot be read: {images!r}.") from e
+
+
+class MomentImages:
+    """Utility object for collecting image functions related to moment images.
+
+    Parameters
+    ----------
+    image : :obj:`carta.image.Image` object
+        The image that the moment images are made from.
+
+    Attributes
+    ----------
+    image : :obj:`carta.image.Image` object
+        The image that the moment images are made from.
+    session : :obj:`carta.session.Session` object
+        The session object associated with this object.
+    """
+
+    def __init__(self, image: Image) -> None:
+        self.image = image
+        self.session = image.session
+
+    @overload
+    def generate(
+        self,
+        moments: Collection[Moment],
+        region: Region | None = None,
+        spectral_range: Collection[float] | None = None,
+        spectral_type: SpectralType | None = None,
+        spectral_unit: SpectralUnit | None = None,
+        spectral_system: SpectralSystem | None = None,
+        channels: Collection[int] | None = None,
+        mask: MomentMask = MomentMask.NONE,
+        pixel_range: Collection[float] | None = None,
+        keep: bool = True,
+        *,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> dict[Moment, Image]: ...
+    @overload
+    def generate(
+        self,
+        moments: Collection[Moment],
+        region: Region | None = None,
+        spectral_range: Collection[float] | None = None,
+        spectral_type: SpectralType | None = None,
+        spectral_unit: SpectralUnit | None = None,
+        spectral_system: SpectralSystem | None = None,
+        channels: Collection[int] | None = None,
+        mask: MomentMask = MomentMask.NONE,
+        pixel_range: Collection[float] | None = None,
+        keep: bool = True,
+        *,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> GenerationJob: ...
+    @overload
+    def generate(
+        self,
+        moments: Collection[Moment],
+        region: Region | None = None,
+        spectral_range: Collection[float] | None = None,
+        spectral_type: SpectralType | None = None,
+        spectral_unit: SpectralUnit | None = None,
+        spectral_system: SpectralSystem | None = None,
+        channels: Collection[int] | None = None,
+        mask: MomentMask = MomentMask.NONE,
+        pixel_range: Collection[float] | None = None,
+        keep: bool = True,
+        *,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> dict[Moment, Image] | GenerationJob: ...
+
+    @validate(
+        IterableOf(Constant(Moment), min_size=1),
+        NoneOr(InstanceOf(Region)),
+        NoneOr(IterableOf(Number(), min_size=2, max_size=2)),
+        NoneOr(Constant(SpectralType, exclude=UNSUPPORTED_SPECTRAL_TYPES)),
+        NoneOr(Constant(SpectralUnit, exclude=UNSUPPORTED_SPECTRAL_UNITS)),
+        NoneOr(Constant(SpectralSystem)),
+        NoneOr(IterableOf(Number.ID, min_size=2, max_size=2)),
+        Constant(MomentMask),
+        NoneOr(IterableOf(Number(), min_size=2, max_size=2)),
+        Boolean(),
+        Boolean(),
+        NoneOr(Number.POSITIVE),
+    )
+    def generate(
+        self,
+        moments: Collection[Moment],
+        region: Region | None = None,
+        spectral_range: Collection[float] | None = None,
+        spectral_type: SpectralType | None = None,
+        spectral_unit: SpectralUnit | None = None,
+        spectral_system: SpectralSystem | None = None,
+        channels: Collection[int] | None = None,
+        mask: MomentMask = MomentMask.NONE,
+        pixel_range: Collection[float] | None = None,
+        keep: bool = True,
+        *,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> dict[Moment, Image] | GenerationJob:
+        """Make moment images of this image.
+
+        By default this waits until the images are made, and returns them. A large cube can take minutes. With ``wait=False`` it returns a :obj:`carta.generation.GenerationJob` at once, which a script can wait for, or cancel, later.
+
+        Give the channels either as spectral values with *spectral_range*, or as channel indices with *channels*. Give neither to use all channels. The spectral type, unit and system of the values default to those that the image shows. Giving them does not change what the image shows.
+
+        The moments are made of the Stokes parameter that the image shows.
+
+        Parameters
+        ----------
+        moments : {0}
+            The moments to make.
+        region : {1}
+            A rectangle, ellipse or polygon region of this image, or of the image that it is spatially matched to. The moments are made over the region. The default is the whole image.
+        spectral_range : {2}
+            The first and last spectral value.
+        spectral_type : {3}
+            The spectral type of *spectral_range*. The default is the type that the image shows.
+        spectral_unit : {4}
+            The unit of *spectral_range*. The default is the unit that the image shows, when *spectral_type* is not given or is the type that the image shows. Otherwise the default is the first unit that the image supports for *spectral_type*.
+        spectral_system : {5}
+            The spectral system of *spectral_range*. The default is the system that the image shows.
+        channels : {6}
+            The first and last channel, as channel indices.
+        mask : {7}
+            How *pixel_range* masks the cube. The default is no mask.
+        pixel_range : {8}
+            The pixel range of the mask, in the brightness unit of the image. It is needed when *mask* is set, and only then.
+        keep : {9}
+            Whether to keep the moment images made from this image before. The default is ``True``. With ``False``, the earlier moment images are closed when the job starts, as in the GUI. They stay closed if the job fails or is cancelled.
+        wait : {10}
+            Whether to wait until the images are made. The default is ``True``.
+        timeout : {11}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        dict of :obj:`carta.constants.Moment` to :obj:`carta.image.Image`, or :obj:`carta.generation.GenerationJob`
+            The new images, by the moment which each image shows, if *wait* is ``True``. The backend leaves out the median coordinate when the mask gives no median. Otherwise the job, whose :obj:`carta.jobs.Job.wait` returns the images in the same form.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the region is not a rectangle, ellipse or polygon region of this session, if both *spectral_range* and *channels* are given, or if only one of a mask and a pixel range is given.
+        CartaActionFailed
+            If the frontend cannot start the job, for example when this image has no such region, or already makes moment images.
+        CartaJobFailed
+            If the job fails.
+        CartaJobCancelled
+            If the job is cancelled, for example by the user in the GUI.
+        CartaJobTimeout
+            If the job is still running after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
+        CartaBadResponse
+            If the frontend does not say which moment each new image shows, or returns new images that cannot be read. The new images are open all the same, and :obj:`carta.generation.MomentImages.images` lists them.
+        """
+        # Ask for each moment once. The images are returned by moment, so a second image of the same moment would be lost.
+        settings = {"moments": list(dict.fromkeys(Moment(m) for m in moments)), "mask": mask, "keep": bool(keep)}
+        if region is not None:
+            if region.region_type not in CLOSED_REGION_TYPES:
+                raise CartaValidationFailed(
+                    f"Moments are made over a rectangle, ellipse or polygon region, not over a region of the type {region.region_type.name}."
+                )
+            # The frontend checks that the image has the region. An image that is spatially matched to another image shares the regions of that image.
+            if region.session is not self.session:
+                raise CartaValidationFailed("The region belongs to another session.")
+            settings["regionId"] = region.region_id
+        if mask != MomentMask.NONE and pixel_range is None:
+            raise CartaValidationFailed("A mask needs a pixel range.")
+        if mask == MomentMask.NONE and pixel_range is not None:
+            raise CartaValidationFailed("A pixel range needs a mask.")
+        if pixel_range is not None:
+            first, last = pixel_range
+            settings["pixelRange"] = {"min": first, "max": last}
+        settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
+        session = self.session
+        job_id = _job_id(
+            session.call_action("scripting.startMoments", self.image.image_id, settings, response_expected=True)
+        )
+        job = GenerationJob(
+            session, job_id, "moment images", lambda result: _moment_images(session, _new_images(result))
+        )
+        return finish(job, wait, timeout)
+
+    def _open_images(self, file_ids: list[int]) -> list[Image]:
+        # The frontend keeps a closed image in the list of the image that it was made from.
+        open_ids = set(self.session.get_value("frames", return_path="frameInfo.fileId"))
+        return [_image(self.session, file_id) for file_id in file_ids if file_id in open_ids]
+
+    @property
+    def images(self) -> list[Image]:
+        """The moment images made from this image that are still open.
+
+        Returns
+        -------
+        list of :obj:`carta.image.Image` objects
+            The images.
+        """
+        file_ids = self.image.get_value("momentImages", return_path="frameInfo.fileId")
+        return self._open_images(file_ids)
+
+    def close_all(self) -> None:
+        """Close the moment images made from this image."""
+        for image in self.images:
+            image.close()

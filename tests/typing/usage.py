@@ -19,6 +19,7 @@ from carta.constants import (
     CoordinateSystem,
     FontFamily,
     FontStyle,
+    Moment,
     NumberFormat,
     Auto,
     Colormap,
@@ -32,6 +33,7 @@ from carta.constants import (
     VectorOverlaySource,
 )
 from carta.export import ExportResult
+from carta.generation import GenerationJob
 from carta.image import Image
 from carta.session import Session
 from carta.spectral import SpectralAxis
@@ -133,6 +135,9 @@ assert_type(session.channel_map.set_start_channel(velocity="5 km/s"), int)
 assert_type(session.channel_map.labels, ChannelMapLabels)
 assert_type(session.channel_map.channels, tuple[int, ...])
 assert_type(session.channel_map.channel_step, int)
+assert_type(image.moments.generate([Moment.INTEGRATED]), dict[Moment, Image])
+assert_type(image.moments.generate([Moment.INTEGRATED], wait=False), GenerationJob)
+assert_type(image.moments.images, list[Image])
 assert_type(session.channel_map.set_channel_step(2), None)
 bar = image.add_scale_bar("10arcsec", corner="top-left")
 assert_type(bar, ScaleBar)
