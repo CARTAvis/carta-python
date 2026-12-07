@@ -1,0 +1,61 @@
+"""Tests of carta-python without the optional packages: numpy, astropy, selenium, websocket-client and keyring.
+
+The other test files skip the tests which need these packages when they are missing. The tests here hide the
+packages, so that they also run where the packages are installed.
+"""
+
+import subprocess
+import sys
+import textwrap
+
+import pytest
+
+from carta.constants import CoordinateSystem as CS, SpatialAxis as SA
+from carta.units import WorldValue
+
+OPTIONAL_PACKAGES = ("numpy", "astropy", "selenium", "websocket", "keyring")
+
+
+@pytest.fixture
+def without_optional_packages(monkeypatch):
+    """Make every import of an optional package fail in this test."""
+    for name in list(sys.modules):
+        if name.split(".")[0] in OPTIONAL_PACKAGES:
+            monkeypatch.setitem(sys.modules, name, None)
+    for name in OPTIONAL_PACKAGES:
+        monkeypatch.setitem(sys.modules, name, None)
+
+
+def test_every_module_imports_without_optional_packages():
+    script = textwrap.dedent(
+        f"""
+        import importlib
+        import importlib.abc
+        import pkgutil
+        import sys
+
+        OPTIONAL = {OPTIONAL_PACKAGES!r}
+
+        class HideOptionalPackages(importlib.abc.MetaPathFinder):
+            def find_spec(self, name, path=None, target=None):
+                if name.split(".")[0] in OPTIONAL:
+                    raise ModuleNotFoundError(f"No module named {{name!r}}", name=name)
+
+        sys.meta_path.insert(0, HideOptionalPackages())
+
+        import carta
+
+        for module in pkgutil.walk_packages(carta.__path__, "carta."):
+            if module.name != "carta.__main__":  # it runs the command
+                importlib.import_module(module.name)
+        assert not [name for name in sys.modules if name.split(".")[0] in OPTIONAL]
+        """
+    )
+    subprocess.run([sys.executable, "-c", script], check=True)
+
+
+def test_world_value_to_quantity_needs_astropy(without_optional_packages):
+    value = WorldValue(187.5, SA.X, CS.ICRS)
+    assert str(value) == "187.5deg"
+    with pytest.raises(ImportError):
+        value.to_quantity()

@@ -607,7 +607,7 @@ def test_chrome_accepts_path_objects(browser_module, chrome_driver, mocker):
 
     service = mocker.patch.object(browser_module, "Service")
     browser_module.Chrome(driver_path=Path("/opt/chromedriver"), browser_path=Path("/opt/chrome"))
-    service.assert_called_once_with(executable_path="/opt/chromedriver")
+    service.assert_called_once_with(executable_path=str(Path("/opt/chromedriver")))
 
 
 def test_add_cookie_for_the_host_of_the_page(browser_module):
