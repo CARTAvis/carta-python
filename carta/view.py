@@ -321,7 +321,9 @@ class View(ABC):
     def set_zoom_level(self, zoom: float, absolute: bool = True) -> None:
         """Set the zoom level.
 
-        TODO: explain this more rigorously.
+        The zoom level is the number of screen pixels for each image pixel; 1 shows the image at its full resolution.
+
+        For an image which is spatially matched to another image, the zoom level is set on the spatial reference. If ``absolute`` is ``True``, the given zoom level is used for the spatial reference as it is. If it is ``False``, it is divided by the scale between the two images, so that this image is shown at the given zoom level.
 
         For a color blending, the zoom level is set on its base image.
 
@@ -330,7 +332,7 @@ class View(ABC):
         zoom : {0}
             The zoom level.
         absolute : {1}
-            Whether the zoom level should be treated as absolute. By default it is adjusted by a scaling factor.
+            Whether the zoom level is used as it is for the spatial reference of a spatially matched image, rather than adjusted by the scale between the two images. This has no effect on an image which is not spatially matched.
 
         Raises
         ------
