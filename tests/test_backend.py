@@ -536,6 +536,26 @@ def test_stop_stops_when_process_group_is_gone(mocker):
     backend.proc.wait.assert_not_called()
 
 
+def test_stop_stops_when_process_exited_before_a_later_signal(mocker):
+    # On macOS, killpg raises PermissionError for a process which has exited but has not been reaped.
+    killpg = mocker.patch("carta.backend.os.killpg", side_effect=[None, PermissionError])
+    backend = running_backend(mocker, [timeout_expired()])
+    backend.proc.poll.side_effect = [None, 0]
+
+    backend.stop()
+
+    assert killpg.call_args_list == [mocker.call(1234, signal.SIGINT), mocker.call(1234, signal.SIGTERM)]
+    backend.proc.wait.assert_called_once()
+
+
+def test_stop_raises_permission_error_for_running_process(mocker):
+    mocker.patch("carta.backend.os.killpg", side_effect=PermissionError)
+    backend = running_backend(mocker, [])
+
+    with pytest.raises(PermissionError):
+        backend.stop()
+
+
 @pytest.mark.parametrize("timeout", [-1, float("inf"), "10"])
 def test_stop_refuses_invalid_timeout(mocker, timeout):
     killpg = mocker.patch("carta.backend.os.killpg")

@@ -93,6 +93,11 @@ def _stop_process(proc, timeout):
             logger.debug("Could not shut down backend because it was no longer running.")
             proc.poll()
             return
+        except PermissionError:
+            # On macOS, killpg fails with EPERM when the process has exited but has not been reaped yet.
+            if proc.poll() is None:
+                raise
+            return
         try:
             proc.wait(timeout=wait)
             return
@@ -302,7 +307,7 @@ class Backend:
 
         This method sends ``SIGINT`` to the process group of the backend and waits up to *timeout* seconds for the process to exit. If it is still running, the method sends ``SIGTERM`` and waits up to 2 seconds, and then sends ``SIGKILL`` and waits up to 2 more seconds. With the default timeout the method waits at most 14 seconds for the process, and up to 1 more second for the thread which reads the output. If the process still runs after that, a warning is logged.
 
-        The method returns at once if the process was not started or has already exited. :obj:`carta.backend.Backend.proc` is kept, so the exit code of the process can still be read.
+        The method sends no signals if the process was not started or has already exited. :obj:`carta.backend.Backend.proc` is kept, so the exit code of the process can still be read.
 
         If the backend runs on a remote host, the signals are sent to the local ``ssh`` process, which closes the connection to the remote backend.
 
