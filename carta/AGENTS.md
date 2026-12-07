@@ -82,7 +82,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Histogram | `image.histogram(bins=100)` |
 | One pixel value | `image.pixel_value(x, y)` (slow: use astropy for many pixels) |
 | Fit Gaussians to sources | `fit = image.fit_gaussians(2)` or `region.fit_gaussians([Gaussian(center, amplitude, fwhm, pa)])`; `fit[0].center_world`, `fit[0].fwhm_arcsec`, `fit[0].integrated_flux`, `fit[0].errors` |
-| Identify spectral lines | `cube.search_lines(intensity_limit=-5)` (the range of the channels) or `session.search_lines(("230.5 GHz", "230.6 GHz"))`; each line is a dict with `species`, `restFrequency` (MHz), `resolvedQNs` and more |
+| Identify spectral lines | `cube.search_lines(intensity_limit=-5)` (the range of the channels) or `session.search_lines(("230.5 GHz", "230.6 GHz"))`; each line is a dict with `species`, `restFrequency` (in Hz, not the MHz of the GUI), `resolvedQNs` and more |
 | Mark sources from a catalog | `catalog = image.catalogs.load("sources.vot")`, `catalog.plot("RA", "DEC", filters={"Jmag": "<12"})`, `catalog.set_style(color="yellow", shape="cross")` |
 | Sources from SIMBAD or VizieR | `[cat] = image.catalogs.query("simbad", object_name="M17", radius="3arcmin")`, `session.search_vizier_tables(...)`, then `cat.plot(...)` |
 | Try PV cuts quickly | `with image.pv.preview(line) as preview:` `count = preview.update_count`, move the line, `preview.wait_for_update(timeout=30, after=count)` (an older frontend gives `None` and may return before the update), `session.screenshot(whole_window=True)`; then `image.pv.generate(line)` |

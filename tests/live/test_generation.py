@@ -52,7 +52,7 @@ def test_moment_job_without_waiting(session):
 def test_rest_frequency(session):
     cube = session.open_image("no-rest.fits")
     assert cube.rest_frequency in (None, 0)
-    cube.set_rest_frequency(data.REST_FREQUENCY / 1e9)
+    cube.set_rest_frequency(data.REST_FREQUENCY)
     assert cube.rest_frequency == pytest.approx(data.REST_FREQUENCY)
     cube.reset_rest_frequency()
     assert cube.rest_frequency in (None, 0)

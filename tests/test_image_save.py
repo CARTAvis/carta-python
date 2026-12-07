@@ -134,6 +134,8 @@ def test_save_polarizations_which_cannot_be_saved(iquv, call_action, pwd, polari
         {"channels": range(5, 0, -1)},
         {"file_type": FileType.HDF5},
         {"rest_frequency": 0},
+        {"rest_frequency": "-1 GHz"},
+        {"rest_frequency": "230 km/s"},
         {"polarizations": []},
         {"polarizations": [True]},
         {"channels": (True, True)},
@@ -155,7 +157,9 @@ def test_save_invalid(cube, call_action, pwd, kwargs):
     call_action.assert_not_called()
 
 
-@pytest.mark.parametrize("path", ["", "out/", "/", ".", "..", "out/.", "out/..", "/data/out/.."])
+@pytest.mark.parametrize(
+    "path", ["", "out/", "/", ".", "..", "out/.", "out/..", "/data/out/..", "   ", "out/  ", " . "]
+)
 @pytest.mark.parametrize("overwrite", [False, True])
 def test_save_needs_a_file_name(image, call_action, pwd, path, overwrite):
     with pytest.raises(CartaValidationFailed, match="no file name"):
@@ -212,3 +216,16 @@ def test_save_refuses_sets(iquv, call_action, pwd, mock_property, kwargs):
     with pytest.raises(CartaValidationFailed, match="A set has no order"):
         iquv.save("a.fits", **kwargs)
     call_action.assert_not_called()
+
+
+@pytest.mark.parametrize("value", ["230.538 GHz", "230538 MHz", 230.538e9])
+def test_save_rest_frequency_with_a_unit(cube, call_action, pwd, value):
+    call_action.return_value = {"id": 5, "status": "running"}
+    cube.save("a.fits", rest_frequency=value, wait=False)
+    assert call_action.call_args.args[2]["restFreq"] == pytest.approx(230.538e9)
+
+
+def test_save_with_a_range_of_channels(cube, call_action, pwd):
+    call_action.return_value = {"id": 5, "status": "running"}
+    cube.save("a.fits", channels=range(2, 5), wait=False)
+    assert call_action.call_args.args[2]["channels"] == [2, 4, 1]

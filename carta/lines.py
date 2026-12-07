@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+from decimal import Decimal
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -27,6 +28,8 @@ MAX_RANGE = 20e9
 class LineColumn:
     """One column of a line list.
 
+    Frequencies are in Hz, like every other frequency in carta-python, not in the MHz of the table in the GUI.
+
     Attributes
     ----------
     key : string
@@ -34,7 +37,7 @@ class LineColumn:
     name : string
         The name which the Spectral Line Query widget shows.
     unit : string
-        The unit of the values, such as ``"MHz"``, or ``""`` if they have none.
+        The unit of the values, such as ``"Hz"``, or ``""`` if they have none.
     numeric : boolean
         Whether the values are numbers. The other columns hold strings.
     """
@@ -51,10 +54,12 @@ class LineList:
 
     It is a sequence of the lines: ``len(lines)``, ``lines[0]`` and ``for line in lines`` work, and each line is a dictionary with a value for each column key. A number which Splatalogue does not give is ``None``.
 
+    The frequencies are in Hz, unlike the MHz of the table in the GUI, so that ``line["restFrequency"]`` can be passed to :obj:`carta.image.Image.set_channel` and the other methods which take a frequency.
+
     Attributes
     ----------
     columns : list of :obj:`carta.lines.LineColumn`
-        The columns: the species, the chemical name, the rest and measured frequencies in MHz with their errors, the quantum numbers, the intensities, the energies of the lower and upper levels, and the line list. Splatalogue gives some lines only a measured frequency, such as CO 2-1, so their rest frequency is ``None``.
+        The columns: the species, the chemical name, the rest and measured frequencies in Hz with their errors, the quantum numbers, the intensities, the energies of the lower and upper levels, and the line list. Splatalogue gives some lines only a measured frequency, such as CO 2-1, so their rest frequency is ``None``.
     rows : list of dict
         One dictionary for each line, by column key.
     truncated : boolean
@@ -71,11 +76,25 @@ class LineList:
     @classmethod
     def _from_frontend(cls, result: Any, frequency_range: tuple[float, float]) -> LineList:
         def read(result):
-            columns = [
-                LineColumn(key=c["key"], name=c["name"], unit=c["unit"], numeric=c["type"] == "number")
-                for c in result["columns"]
-            ]
-            rows = [dict(row) for row in result["rows"]]
+            columns = []
+            converted = []
+            for c in result["columns"]:
+                column = LineColumn(key=c["key"], name=c["name"], unit=c["unit"], numeric=c["type"] == "number")
+                # The frontend sends the frequencies of Splatalogue in MHz. Only columns whose unit is exactly MHz are
+                # converted: the intensity of CDMS/JPL has the unit log10(nm^2 MHz).
+                if column.unit == "MHz" and column.numeric:
+                    column = LineColumn(column.key, column.name.replace("(MHz)", "(Hz)"), "Hz", column.numeric)
+                    converted.append(column.key)
+                columns.append(column)
+            rows = []
+            for row in result["rows"]:
+                row = dict(row)
+                for key in converted:
+                    value = row.get(key)
+                    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+                        # Through the decimal value, so that 132607.00994 MHz is 132607009940.0 Hz, not ...39.99998.
+                        row[key] = float(Decimal(repr(value)).scaleb(6))
+                rows.append(row)
             return cls(columns=columns, rows=rows, truncated=bool(result["truncated"]), frequency_range=frequency_range)
 
         return _read("line list", read, result)

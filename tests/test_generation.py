@@ -39,6 +39,12 @@ def moments(image):
     return MomentImages(image)
 
 
+@pytest.fixture(autouse=True)
+def depth(mocker):
+    """The test images have 40 channels, so that channel ranges can be checked."""
+    return mocker.patch("carta.image.Image.depth", new_callable=mocker.PropertyMock, return_value=40)
+
+
 @pytest.fixture
 def session_call_action(session, mock_call_action):
     return mock_call_action(session)
@@ -728,3 +734,22 @@ def test_generate_with_a_result_that_cannot_be_read(moments, session_call_action
     session_call_action.side_effect = [{"id": 4}, {"status": "done", "progress": 1, "result": ["not", "a", "dict"]}]
     with pytest.raises(CartaBadResponse, match="job result that cannot be read"):
         moments.generate([M.MAX])
+
+
+@pytest.mark.parametrize("channels,expected", [(range(2, 6), (2, 5)), ((3, 7), (3, 7)), ([0, 39], (0, 39))])
+def test_moment_channels(moments, session_call_action, channels, expected):
+    session_call_action.return_value = {"id": 6, "status": "running"}
+    moments.generate([M.MAX], channels=channels, wait=False)
+    first, last = expected
+    assert session_call_action.call_args.args[2]["channels"] == {"min": first, "max": last}
+
+
+@pytest.mark.parametrize("channels", [(7, 3), (0, 40), range(3, 3), range(0, 10, 2), (True, 2)])
+def test_channels_which_are_not_a_range_of_the_image(moments, pv, session_call_action, region, channels):
+    with pytest.raises(CartaValidationFailed):
+        moments.generate([M.MAX], channels=channels, wait=False)
+    with pytest.raises(CartaValidationFailed):
+        pv.generate(region(RT.LINE, 8), channels=channels, wait=False)
+    with pytest.raises(CartaValidationFailed):
+        pv.preview(region(RT.LINE, 8), channels=channels)
+    session_call_action.assert_not_called()

@@ -1364,6 +1364,20 @@ def test_find_channel(image, mocker, kwargs, expected):
     assert image.find_channel(**kwargs) == expected
 
 
+@pytest.mark.parametrize("frequency,hint", [(230.538, True), ("230.538 Hz", False)])
+def test_find_channel_hints_at_ghz_only_for_a_plain_number(image, mocker, frequency, hint):
+    from carta.spectral import SpectralAxis
+
+    mocker.patch.object(
+        image,
+        "_spectral_axis",
+        return_value=(SpectralAxis((10.0, 5.0, 0.0, -5.0), ST.VRAD, SU.KMS, SS.LSRK, 230.538e9), None),
+    )
+    with pytest.raises(CartaValidationFailed) as e:
+        image.find_channel(frequency=frequency)
+    assert ("if 230.538 is in GHz" in str(e.value)) == hint
+
+
 @pytest.mark.parametrize("kwargs", [{}, {"velocity": "5 km/s", "frequency": "230 GHz"}])
 def test_find_channel_needs_one_value(image, kwargs):
     with pytest.raises(CartaValidationFailed, match="exactly one of velocity and frequency"):
@@ -1476,26 +1490,33 @@ def test_set_channel_does_not_set_a_channel_it_cannot_find(image, property_, cal
 
 
 @pytest.mark.parametrize(
-    "args,expected_unit",
+    "value,expected_unit,expected_value",
     [
-        ([230.538], "GHz"),
-        ([230538, FU.MHZ], "MHz"),
+        (230.538e9, FU.GHZ, 230.538),
+        ("230.538 GHz", FU.GHZ, 230.538),
+        ("1420.4 MHz", FU.GHZ, 1.4204),
+        ("500 MHz", FU.MHZ, 500),
+        (2500, FU.KHZ, 2.5),
+        (5, FU.HZ, 5),
     ],
 )
-def test_set_rest_frequency(mocker, image, call_action, args, expected_unit):
-    image.set_rest_frequency(*args)
-    call_action.assert_has_calls(
-        [
-            mocker.call("restFreqStore.setCustomUnit", expected_unit),
-            mocker.call("restFreqStore.setCustomVal", args[0]),
-        ]
-    )
+def test_set_rest_frequency(mocker, image, call_action, value, expected_unit, expected_value):
+    image.set_rest_frequency(value)
+    assert call_action.call_args_list[0] == mocker.call("restFreqStore.setCustomUnit", expected_unit)
+    assert call_action.call_args_list[1].args[0] == "restFreqStore.setCustomVal"
+    assert call_action.call_args_list[1].args[1] == pytest.approx(expected_value)
 
 
-@pytest.mark.parametrize("args", [[0], [-1], [1, "km/s"]])
-def test_set_rest_frequency_invalid(image, call_action, args):
+@pytest.mark.parametrize("value", [0, -1, "-1 GHz", "230 km/s"])
+def test_set_rest_frequency_invalid(image, call_action, value):
     with pytest.raises(CartaValidationFailed):
-        image.set_rest_frequency(*args)
+        image.set_rest_frequency(value)
+    call_action.assert_not_called()
+
+
+def test_set_rest_frequency_has_no_unit_parameter(image, call_action):
+    with pytest.raises(TypeError):
+        image.set_rest_frequency(230.538, FU.GHZ)
     call_action.assert_not_called()
 
 

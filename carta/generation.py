@@ -5,8 +5,9 @@ The classes in this module should not be instantiated directly. When an image ob
 
 from __future__ import annotations
 
+import numbers
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, overload
 
@@ -14,7 +15,7 @@ from .constants import ImageType, Moment, MomentMask, RegionType, SpectralSystem
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .region import Region
 from .util import CartaActionFailed, CartaBadResponse, CartaTimeout, CartaUnsupportedVersion, CartaValidationFailed
-from .validation import validate, Number, Constant, Boolean, IterableOf, NoneOr, InstanceOf
+from .validation import validate, Number, Constant, Boolean, IterableOf, NoneOr, InstanceOf, Union
 from .view import View
 
 if TYPE_CHECKING:
@@ -45,6 +46,35 @@ def _image(session: Session, file_id: int) -> Image:
     The class is looked up in the registry of view classes, because :obj:`carta.image` imports this module.
     """
     return View.view_class(ImageType.FRAME)(session, file_id)
+
+
+CHANNEL_RANGE = Union(
+    InstanceOf(range),
+    IterableOf(Union(InstanceOf(numbers.Integral), description="an integer"), min_size=2, max_size=2),
+    description="a range of consecutive channels, or a pair (first, last) in which last is included",
+)
+"""The validator of a channel range: a ``range`` of consecutive channels, or ``(first, last)`` with *last* included."""
+
+
+def _channel_range(image: Image, channels: range | Sequence[int]) -> tuple[int, int]:
+    """Return the first and last channel of a channel range, checked against the channels of *image*.
+
+    *channels* is a ``range`` of consecutive channels, or ``(first, last)`` in which *last* is included. A reversed pair is refused, not swapped.
+    """
+    if isinstance(channels, range):
+        if len(channels) == 0 or channels.step != 1:
+            # The backend uses every channel from the first to the last.
+            raise CartaValidationFailed(f"The channels must be a range of consecutive channels, not {channels}.")
+        first, last = channels[0], channels[-1]
+    else:
+        if any(isinstance(c, bool) for c in channels):
+            raise CartaValidationFailed(f"The channels must be channel numbers, not {channels!r}.")
+        first, last = (int(c) for c in channels)
+    if not 0 <= first <= last < image.depth:
+        raise CartaValidationFailed(
+            f"The channels from {first} to {last} are not a range of the {image.depth} channels of the image."
+        )
+    return first, last
 
 
 def channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels):
@@ -411,7 +441,7 @@ class MomentImages(DerivedImages):
         spectral_type: SpectralType | None = None,
         spectral_unit: SpectralUnit | None = None,
         spectral_system: SpectralSystem | None = None,
-        channels: Collection[int] | None = None,
+        channels: range | Sequence[int] | None = None,
         mask: MomentMask = MomentMask.NONE,
         pixel_range: Collection[float] | None = None,
         keep: bool = True,
@@ -428,7 +458,7 @@ class MomentImages(DerivedImages):
         spectral_type: SpectralType | None = None,
         spectral_unit: SpectralUnit | None = None,
         spectral_system: SpectralSystem | None = None,
-        channels: Collection[int] | None = None,
+        channels: range | Sequence[int] | None = None,
         mask: MomentMask = MomentMask.NONE,
         pixel_range: Collection[float] | None = None,
         keep: bool = True,
@@ -445,7 +475,7 @@ class MomentImages(DerivedImages):
         spectral_type: SpectralType | None = None,
         spectral_unit: SpectralUnit | None = None,
         spectral_system: SpectralSystem | None = None,
-        channels: Collection[int] | None = None,
+        channels: range | Sequence[int] | None = None,
         mask: MomentMask = MomentMask.NONE,
         pixel_range: Collection[float] | None = None,
         keep: bool = True,
@@ -461,7 +491,7 @@ class MomentImages(DerivedImages):
         NoneOr(Constant(SpectralType, exclude=UNSUPPORTED_SPECTRAL_TYPES)),
         NoneOr(Constant(SpectralUnit, exclude=UNSUPPORTED_SPECTRAL_UNITS)),
         NoneOr(Constant(SpectralSystem)),
-        NoneOr(IterableOf(Number.ID, min_size=2, max_size=2)),
+        NoneOr(CHANNEL_RANGE),
         Constant(MomentMask),
         NoneOr(IterableOf(Number(), min_size=2, max_size=2)),
         Boolean(),
@@ -476,7 +506,7 @@ class MomentImages(DerivedImages):
         spectral_type: SpectralType | None = None,
         spectral_unit: SpectralUnit | None = None,
         spectral_system: SpectralSystem | None = None,
-        channels: Collection[int] | None = None,
+        channels: range | Sequence[int] | None = None,
         mask: MomentMask = MomentMask.NONE,
         pixel_range: Collection[float] | None = None,
         keep: bool = True,
@@ -507,7 +537,7 @@ class MomentImages(DerivedImages):
         spectral_system : {5}
             The spectral system of *spectral_range*. The default is the system that the image shows.
         channels : {6}
-            The first and last channel, as channel indices.
+            The channels, as a ``range`` of consecutive channels, such as ``range(10, 20)``, or as ``(first, last)``, in which *last* is included. They must be channels of the image, and *first* must not be after *last*.
         mask : {7}
             How *pixel_range* masks the cube. The default is no mask.
         pixel_range : {8}
@@ -527,7 +557,7 @@ class MomentImages(DerivedImages):
         Raises
         ------
         CartaValidationFailed
-            If the region is not a rectangle, ellipse or polygon region of this session, if both *spectral_range* and *channels* are given, or if only one of a mask and a pixel range is given.
+            If the region is not a rectangle, ellipse or polygon region of this session, if both *spectral_range* and *channels* are given, if the channels are not a range of channels of the image, or if only one of a mask and a pixel range is given.
         CartaActionFailed
             If the frontend cannot start the job, for example when this image has no such region, or already makes moment images.
         CartaJobFailed
@@ -555,6 +585,8 @@ class MomentImages(DerivedImages):
         if pixel_range is not None:
             first, last = pixel_range
             settings["pixelRange"] = {"min": first, "max": last}
+        if channels is not None and spectral_range is None:
+            channels = _channel_range(self.image, channels)
         settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
         session = self.session
         job_id = _scripting_job_id(
@@ -608,7 +640,7 @@ class PvImages(DerivedImages):
         spectral_type: SpectralType | None = None,
         spectral_unit: SpectralUnit | None = None,
         spectral_system: SpectralSystem | None = None,
-        channels: Collection[int] | None = None,
+        channels: range | Sequence[int] | None = None,
         reverse: bool | None = None,
         keep: bool = True,
         *,
@@ -624,7 +656,7 @@ class PvImages(DerivedImages):
         spectral_type: SpectralType | None = None,
         spectral_unit: SpectralUnit | None = None,
         spectral_system: SpectralSystem | None = None,
-        channels: Collection[int] | None = None,
+        channels: range | Sequence[int] | None = None,
         reverse: bool | None = None,
         keep: bool = True,
         *,
@@ -640,7 +672,7 @@ class PvImages(DerivedImages):
         spectral_type: SpectralType | None = None,
         spectral_unit: SpectralUnit | None = None,
         spectral_system: SpectralSystem | None = None,
-        channels: Collection[int] | None = None,
+        channels: range | Sequence[int] | None = None,
         reverse: bool | None = None,
         keep: bool = True,
         *,
@@ -655,7 +687,7 @@ class PvImages(DerivedImages):
         NoneOr(Constant(SpectralType, exclude=UNSUPPORTED_SPECTRAL_TYPES)),
         NoneOr(Constant(SpectralUnit, exclude=UNSUPPORTED_SPECTRAL_UNITS)),
         NoneOr(Constant(SpectralSystem)),
-        NoneOr(IterableOf(Number.ID, min_size=2, max_size=2)),
+        NoneOr(CHANNEL_RANGE),
         NoneOr(Boolean()),
         Boolean(),
         Boolean(),
@@ -669,7 +701,7 @@ class PvImages(DerivedImages):
         spectral_type: SpectralType | None = None,
         spectral_unit: SpectralUnit | None = None,
         spectral_system: SpectralSystem | None = None,
-        channels: Collection[int] | None = None,
+        channels: range | Sequence[int] | None = None,
         reverse: bool | None = None,
         keep: bool = True,
         *,
@@ -697,7 +729,7 @@ class PvImages(DerivedImages):
         spectral_system : {5}
             The spectral system of *spectral_range*. The default is the system that the image shows.
         channels : {6}
-            The first and last channel, as channel indices.
+            The channels, as a ``range`` of consecutive channels, such as ``range(10, 20)``, or as ``(first, last)``, in which *last* is included. They must be channels of the image, and *first* must not be after *last*.
         reverse : {7}
             Whether to draw the position axis vertically and the spectral axis horizontally. The default follows the PV axes order in the user's preferences, as in the GUI. Give it to get the same result for every user.
         keep : {8}
@@ -715,7 +747,7 @@ class PvImages(DerivedImages):
         Raises
         ------
         CartaValidationFailed
-            If the region is not a line or polyline region of this session, or if both *spectral_range* and *channels* are given.
+            If the region is not a line or polyline region of this session, if both *spectral_range* and *channels* are given, or if the channels are not a range of channels of the image.
         CartaActionFailed
             If the frontend cannot start the job, for example when this image has no such region, or already makes a PV image.
         CartaJobFailed
@@ -734,6 +766,8 @@ class PvImages(DerivedImages):
             settings["width"] = width
         if reverse is not None:
             settings["reverse"] = bool(reverse)
+        if channels is not None and spectral_range is None:
+            channels = _channel_range(self.image, channels)
         settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
         session = self.session
         job_id = _scripting_job_id(
@@ -753,7 +787,7 @@ class PvImages(DerivedImages):
         spectral_type: SpectralType | None = None,
         spectral_unit: SpectralUnit | None = None,
         spectral_system: SpectralSystem | None = None,
-        channels: Collection[int] | None = None,
+        channels: range | Sequence[int] | None = None,
         reverse: bool | None = None,
         *,
         region: Region | None = None,
@@ -771,7 +805,7 @@ class PvImages(DerivedImages):
         spectral_type: SpectralType | None = None,
         spectral_unit: SpectralUnit | None = None,
         spectral_system: SpectralSystem | None = None,
-        channels: Collection[int] | None = None,
+        channels: range | Sequence[int] | None = None,
         reverse: bool | None = None,
         *,
         region: Region | None = None,
@@ -789,7 +823,7 @@ class PvImages(DerivedImages):
         spectral_type: SpectralType | None = None,
         spectral_unit: SpectralUnit | None = None,
         spectral_system: SpectralSystem | None = None,
-        channels: Collection[int] | None = None,
+        channels: range | Sequence[int] | None = None,
         reverse: bool | None = None,
         *,
         region: Region | None = None,
@@ -806,7 +840,7 @@ class PvImages(DerivedImages):
         NoneOr(Constant(SpectralType, exclude=UNSUPPORTED_SPECTRAL_TYPES)),
         NoneOr(Constant(SpectralUnit, exclude=UNSUPPORTED_SPECTRAL_UNITS)),
         NoneOr(Constant(SpectralSystem)),
-        NoneOr(IterableOf(Number.ID, min_size=2, max_size=2)),
+        NoneOr(CHANNEL_RANGE),
         NoneOr(Boolean()),
         NoneOr(InstanceOf(Region)),
         Number(min=1, step=1),
@@ -822,7 +856,7 @@ class PvImages(DerivedImages):
         spectral_type: SpectralType | None = None,
         spectral_unit: SpectralUnit | None = None,
         spectral_system: SpectralSystem | None = None,
-        channels: Collection[int] | None = None,
+        channels: range | Sequence[int] | None = None,
         reverse: bool | None = None,
         *,
         region: Region | None = None,
@@ -852,7 +886,7 @@ class PvImages(DerivedImages):
         spectral_system : {5}
             The spectral system of *spectral_range*.
         channels : {6}
-            The first and last channel, as channel indices.
+            The channels, as a ``range`` of consecutive channels, such as ``range(10, 20)``, or as ``(first, last)``, in which *last* is included. They must be channels of the image, and *first* must not be after *last*.
         reverse : {7}
             Whether to draw the position axis vertically and the spectral axis horizontally. The default follows the user's preferences.
         region : {8}
@@ -874,7 +908,7 @@ class PvImages(DerivedImages):
         Raises
         ------
         CartaValidationFailed
-            If a region is not of the right type or belongs to another session, or if both *spectral_range* and *channels* are given.
+            If a region is not of the right type or belongs to another session, if both *spectral_range* and *channels* are given, or if the channels are not a range of channels of the image.
         CartaActionFailed
             If the frontend cannot start the preview: ``[image_busy]`` if the image is still starting another PV image or preview, ``[invalid_settings]`` for example if the preview would read more data than the limit in the preferences (bin it or limit it with *region*).
         CartaJobFailed
@@ -891,6 +925,8 @@ class PvImages(DerivedImages):
             settings["width"] = width
         if reverse is not None:
             settings["reverse"] = bool(reverse)
+        if channels is not None and spectral_range is None:
+            channels = _channel_range(self.image, channels)
         settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
         session = self.session
         state = session.call_action("scripting.startPvPreview", self.image.image_id, settings, response_expected=True)

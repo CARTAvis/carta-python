@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import copy
 import math
-import numbers
 import os
 import posixpath
 from collections.abc import Collection, Sequence
@@ -47,6 +46,7 @@ from .units import (
     VELOCITY,
     WorldValue,
     _ASTROPY_FRAMES,
+    _is_number,
     _astropy_frame,
     _system_name,
     angular_size_arcsec,
@@ -98,7 +98,7 @@ from .results import (
     SpectralProfile,
     _polarization_name,
 )
-from .generation import MomentImages, PvImages
+from .generation import CHANNEL_RANGE, MomentImages, PvImages, _channel_range
 
 if TYPE_CHECKING:
     from astropy.coordinates import SkyCoord
@@ -108,6 +108,18 @@ if TYPE_CHECKING:
     from .export import ExportResult
     from .scale_bar import ScaleBar
     from .session import Session
+
+
+_FREQUENCY_UNITS = ((FrequencyUnit.GHZ, 1e9), (FrequencyUnit.MHZ, 1e6), (FrequencyUnit.KHZ, 1e3))
+"""The frequency units of the rest frequency field, with their factors to Hz, largest first."""
+
+
+def _positive_frequency(value: PhysicalValue, name: str) -> float:
+    """Convert a frequency to Hz, and refuse a value which is not positive."""
+    hz = FREQUENCY.value_in_unit(value)
+    if not hz > 0:
+        raise CartaValidationFailed(f"The {name} must be a positive frequency, not {value!r}.")
+    return hz
 
 
 # These members exist to match the frontend contract, but setting them through
@@ -947,9 +959,10 @@ class Image(View, BasePathMixin):
             raise CartaValidationFailed(
                 "Cannot find a channel, because this image has no spectral axis which CARTA can convert to velocities or frequencies."
             )
+        plain_number = frequency is not None and _is_number(frequency)
         velocity = None if velocity is None else VELOCITY.value_in_unit(velocity)
         frequency = None if frequency is None else FREQUENCY.value_in_unit(frequency)
-        return _nearest_channel(axis, velocity, frequency)
+        return _nearest_channel(axis, velocity, frequency, plain_number)
 
     @validate(Evaluate(OneOf, Attrs("polarizations")), Boolean())
     def set_polarization(self, polarization: Polarization, recursive: bool = True) -> None:
@@ -1155,8 +1168,8 @@ class Image(View, BasePathMixin):
         spectral_coordinate_string = description if spectral_unit is None else f"{description} ({spectral_unit})"
         self.call_action("setSpectralCoordinate", spectral_coordinate_string)
 
-    @validate(Number.POSITIVE, Constant(FrequencyUnit))
-    def set_rest_frequency(self, value: float, unit: FrequencyUnit = FrequencyUnit.GHZ) -> None:
+    @validate(PhysicalQuantity(FREQUENCY))
+    def set_rest_frequency(self, value: PhysicalValue) -> None:
         """Set the rest frequency of this image.
 
         This works like the rest frequency field in the GUI. The rest frequency is used to convert between frequencies and velocities, for example for a velocity range of moments or for velocity moments. A workspace saves the rest frequency with the image.
@@ -1164,12 +1177,18 @@ class Image(View, BasePathMixin):
         Parameters
         ----------
         value : {0}
-            The rest frequency.
-        unit : {1}
-            The unit of the rest frequency. The default is GHz.
+            The rest frequency: a number in Hz, like every other frequency in carta-python, a string with a unit, such as ``"230.538 GHz"``, or an astropy quantity. It must be positive.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the value is not a positive frequency.
         """
+        hz = _positive_frequency(value, "rest frequency")
+        # The GUI shows the value in the largest unit in which it is at least 1, as a user would type it.
+        unit, factor = next(((u, f) for u, f in _FREQUENCY_UNITS if hz >= f), (FrequencyUnit.HZ, 1))
         self.call_action("restFreqStore.setCustomUnit", unit)
-        self.call_action("restFreqStore.setCustomVal", value)
+        self.call_action("restFreqStore.setCustomVal", hz / factor)
 
     def reset_rest_frequency(self) -> None:
         """Reset the rest frequency of this image to the value in the image header."""
@@ -1643,19 +1662,7 @@ class Image(View, BasePathMixin):
 
     def _save_channels(self, channels: range | Sequence[int]) -> list[int]:
         """Convert a range of channels, or a tuple ``(first, last)`` with *last* included, into the ``[first, last, 1]`` which the frontend reads."""
-        if isinstance(channels, range):
-            if len(channels) == 0 or channels.step != 1:
-                # The backend saves every channel from the first to the last.
-                raise CartaValidationFailed(f"The channels must be a range of consecutive channels, not {channels}.")
-            first, last = channels[0], channels[-1]
-        else:
-            if any(isinstance(c, bool) for c in channels):
-                raise CartaValidationFailed(f"The channels must be channel numbers, not {channels!r}.")
-            first, last = (int(c) for c in channels)
-        if not 0 <= first <= last < self.depth:
-            raise CartaValidationFailed(
-                f"The channels from {first} to {last} are not a range of the {self.depth} channels of the image."
-            )
+        first, last = _channel_range(self, channels)
         return [first, last, 1]
 
     def _save_polarizations(self, polarizations: Sequence[Polarization]) -> list[int]:
@@ -1686,7 +1693,7 @@ class Image(View, BasePathMixin):
         region: Region | None = None,
         channels: range | Sequence[int] | None = None,
         polarizations: Sequence[Polarization] | None = None,
-        rest_frequency: float | None = None,
+        rest_frequency: PhysicalValue | None = None,
         drop_degenerate_axes: bool = False,
         overwrite: bool = False,
         wait: Literal[True] = True,
@@ -1701,7 +1708,7 @@ class Image(View, BasePathMixin):
         region: Region | None = None,
         channels: range | Sequence[int] | None = None,
         polarizations: Sequence[Polarization] | None = None,
-        rest_frequency: float | None = None,
+        rest_frequency: PhysicalValue | None = None,
         drop_degenerate_axes: bool = False,
         overwrite: bool = False,
         wait: Literal[False],
@@ -1716,7 +1723,7 @@ class Image(View, BasePathMixin):
         region: Region | None = None,
         channels: range | Sequence[int] | None = None,
         polarizations: Sequence[Polarization] | None = None,
-        rest_frequency: float | None = None,
+        rest_frequency: PhysicalValue | None = None,
         drop_degenerate_axes: bool = False,
         overwrite: bool = False,
         wait: bool = True,
@@ -1731,14 +1738,9 @@ class Image(View, BasePathMixin):
             )
         ),
         NoneOr(InstanceOf(Region)),
-        NoneOr(
-            Union(
-                InstanceOf(range),
-                IterableOf(Union(InstanceOf(numbers.Integral), description="an integer"), min_size=2, max_size=2),
-            )
-        ),
+        NoneOr(CHANNEL_RANGE),
         NoneOr(IterableOf(Constant(Polarization), min_size=1)),
-        NoneOr(Number.POSITIVE),
+        NoneOr(PhysicalQuantity(FREQUENCY)),
         Boolean(),
         Boolean(),
         Boolean(),
@@ -1752,7 +1754,7 @@ class Image(View, BasePathMixin):
         region: Region | None = None,
         channels: range | Sequence[int] | None = None,
         polarizations: Sequence[Polarization] | None = None,
-        rest_frequency: float | None = None,
+        rest_frequency: PhysicalValue | None = None,
         drop_degenerate_axes: bool = False,
         overwrite: bool = False,
         wait: bool = True,
@@ -1775,7 +1777,7 @@ class Image(View, BasePathMixin):
         polarizations : {4}
             The polarizations to save, in the order of the file and with the same step between them, such as ``[Polarization.I, Polarization.U]``. The default is all polarizations.
         rest_frequency : {5}
-            A new rest frequency for the file, in Hz. The default keeps the rest frequency of the image.
+            A new rest frequency for the file: a number in Hz, a string with a unit, such as ``"230.538 GHz"``, or an astropy quantity. It must be positive. The default keeps the rest frequency of the image.
         drop_degenerate_axes : {6}
             Whether to leave out the axes with one pixel, such as a single channel. The default is ``False``.
         overwrite : {7}
@@ -1793,7 +1795,7 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the path has no file name, the region is the cursor or belongs to another session, or the channels or polarizations are not a range which the backend can save.
+            If the path has no file name, the region is the cursor or belongs to another session, the channels or polarizations are not a range which the backend can save, or the rest frequency is not positive.
         CartaActionFailed
             If the save cannot start. The message starts with a code: ``read_only`` if the backend does not write files, ``unsupported_image`` for an image with a non-linear spectral axis, ``unsupported_region`` or ``invalid_settings``.
         CartaJobFailed
@@ -1802,7 +1804,7 @@ class Image(View, BasePathMixin):
             If the file is not written after *timeout* seconds; the backend still writes it.
         """
         # Check the path as given: after normalising, "sub/.." would name the current directory.
-        if path.rsplit("/", 1)[-1] in ("", ".", ".."):
+        if path.rsplit("/", 1)[-1].strip() in ("", ".", ".."):
             raise CartaValidationFailed(f"The path {path!r} has no file name.")
         directory, filename = posixpath.split(self.session.resolve_file_path(path))
         settings: dict[str, Any] = {"directory": directory, "filename": filename}
@@ -1820,7 +1822,7 @@ class Image(View, BasePathMixin):
         if polarizations is not None:
             settings["stokes"] = self._save_polarizations(polarizations)
         if rest_frequency is not None:
-            settings["restFreq"] = float(rest_frequency)
+            settings["restFreq"] = _positive_frequency(rest_frequency, "rest frequency")
         if drop_degenerate_axes:
             settings["dropDegenerateAxes"] = True
         if overwrite:

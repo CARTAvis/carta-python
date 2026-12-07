@@ -22,9 +22,9 @@ def no_sleep(mocker):
 RESULT = {
     "columns": [
         {"key": "species", "name": "Species", "unit": "", "type": "string"},
-        {"key": "restFrequency", "name": "Rest Frequency (MHz)", "unit": "MHz", "type": "number"},
+        {"key": "restFrequency", "name": "Rest Frequency", "unit": "MHz", "type": "number"},
         {"key": "intensityCdmsJpl", "name": "CDMS/JPL Intensity", "unit": "log10(nm^2 MHz)", "type": "number"},
-        {"key": "energyUpperK", "name": "Upper Energy (K)", "unit": "K", "type": "number"},
+        {"key": "energyUpperK", "name": "Upper Energy", "unit": "K", "type": "number"},
     ],
     "rows": [
         {"species": "COv=0", "restFrequency": 230538.0, "intensityCdmsJpl": -4.1, "energyUpperK": 16.6},
@@ -173,12 +173,18 @@ def test_line_list_columns_and_dict():
     assert [c.key for c in lines.columns] == ["species", "restFrequency", "intensityCdmsJpl", "energyUpperK"]
     assert lines.columns[1].numeric and not lines.columns[0].numeric
     assert lines.column("species") == ["COv=0", "CH3OH"]
-    assert list(lines.column("restFrequency")) == [230538.0, 230540.1]
+    assert list(lines.column("restFrequency")) == pytest.approx([230538.0e6, 230540.1e6])
     with pytest.raises(KeyError, match="restFrequency"):
         lines.column("frequency")
     plain = lines.to_dict()
     assert plain["rows"][1]["energyUpperK"] is None and plain["frequency_range"] == [230.5e9, 230.6e9]
     assert plain["columns"][2]["unit"] == "log10(nm^2 MHz)"
+    # The frequencies are converted to Hz; the logarithmic intensity is not.
+    assert plain["columns"][1] == {"key": "restFrequency", "name": "Rest Frequency", "unit": "Hz", "numeric": True}
+    assert plain["rows"][0]["restFrequency"] == pytest.approx(230538.0e6)
+    assert plain["rows"][0]["intensityCdmsJpl"] == -4.1 and plain["rows"][1]["restFrequency"] == pytest.approx(
+        230540.1e6
+    )
 
 
 def test_line_list_numeric_columns_are_numpy_arrays():
@@ -190,7 +196,7 @@ def test_line_list_numeric_columns_are_numpy_arrays():
 def test_line_list_to_astropy():
     pytest.importorskip("astropy")
     table = LineList._from_frontend(RESULT, (230.5e9, 230.6e9)).to_astropy()
-    assert str(table["restFrequency"].unit) == "MHz" and str(table["energyUpperK"].unit) == "K"
+    assert str(table["restFrequency"].unit) == "Hz" and str(table["energyUpperK"].unit) == "K"
     assert table["intensityCdmsJpl"].description == "log10(nm^2 MHz)"
     assert list(table["species"]) == ["COv=0", "CH3OH"]
 
@@ -199,3 +205,17 @@ def test_line_list_to_astropy():
 def test_line_list_that_cannot_be_read(result):
     with pytest.raises(CartaBadResponse):
         LineList._from_frontend(result, (1.0, 2.0))
+
+
+def test_line_list_converts_mhz_to_the_nearest_hz():
+    result = dict(
+        RESULT, rows=[{"species": "X", "restFrequency": 132607.00994, "intensityCdmsJpl": None, "energyUpperK": None}]
+    )
+    lines = LineList._from_frontend(result, (1e9, 2e9))
+    assert lines[0]["restFrequency"] == 132607009940.0
+
+
+def test_line_list_renames_a_column_with_mhz_in_its_name():
+    columns = [{"key": "restFrequency", "name": "Rest Frequency (MHz)", "unit": "MHz", "type": "number"}]
+    lines = LineList._from_frontend(dict(RESULT, columns=columns, rows=[]), (1e9, 2e9))
+    assert (lines.columns[0].name, lines.columns[0].unit) == ("Rest Frequency (Hz)", "Hz")
