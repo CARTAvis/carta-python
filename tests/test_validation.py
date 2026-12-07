@@ -1,15 +1,14 @@
+import math
 import warnings
 
-import astropy.units as u
-import numpy as np
 import pytest
-from astropy.coordinates import Angle, SkyCoord
 
 from carta.units import WorldValue
 from carta.util import CartaValidationFailed
 
 from carta.constants import Colormap, CoordinateSystem, FileType, Polarization, SpatialAxis
 from carta.validation import Size, Coordinate, Point, validate, Number, Boolean, OneOf, Union, Constant, NoneOr
+from tests.helpers import with_astropy, with_numpy, with_units
 
 
 @pytest.mark.parametrize(
@@ -28,8 +27,8 @@ from carta.validation import Size, Coordinate, Point, validate, Number, Boolean,
         "123 degrees",
         '123"',
         "123'",
-        2 * u.arcsec,
-        Angle("1d"),
+        with_units(lambda u: 2 * u.arcsec),
+        with_astropy(lambda u, coords: coords.Angle("1d")),
     ],
 )
 def test_size_valid(val):
@@ -54,10 +53,10 @@ def test_size_valid(val):
         "123pix",
         "123pixel",
         "123pixels",
-        2 * u.Jy,
-        np.nan * u.arcsec,
-        np.inf * u.arcsec,
-        [1, 2] * u.arcsec,
+        with_units(lambda u: 2 * u.Jy),
+        with_units(lambda u: math.nan * u.arcsec),
+        with_units(lambda u: math.inf * u.arcsec),
+        with_units(lambda u: [1, 2] * u.arcsec),
     ],
 )
 def test_size_invalid(val):
@@ -102,8 +101,8 @@ def test_size_invalid(val):
         "123 degree",
         "123 degrees",
         WorldValue(123, SpatialAxis.X),
-        10 * u.deg,
-        Angle("12h30m"),
+        with_units(lambda u: 10 * u.deg),
+        with_astropy(lambda u, coords: coords.Angle("12h30m")),
     ],
 )
 def test_coordinate_valid(val):
@@ -135,7 +134,7 @@ def test_coordinate_valid(val):
         "h12m34s",
         "100h",
         "12:34:56,7",
-        2 * u.Jy,
+        with_units(lambda u: 2 * u.Jy),
     ],
 )
 def test_coordinate_invalid(val):
@@ -151,12 +150,12 @@ def test_coordinate_invalid(val):
         (Point.NumericPoint, (123, 123)),
         (Point.WorldCoordinatePoint, ("123deg", "12deg")),
         (Point.WorldCoordinatePoint, (WorldValue(1, SpatialAxis.X), WorldValue(2, SpatialAxis.Y))),
-        (Point.WorldCoordinatePoint, SkyCoord(10 * u.deg, 20 * u.deg)),
+        (Point.WorldCoordinatePoint, with_astropy(lambda u, coords: coords.SkyCoord(10 * u.deg, 20 * u.deg))),
         (Point.AngularSizePoint, ("123'", "123'")),
-        (Point.AngularSizePoint, (1 * u.arcsec, 2 * u.arcmin)),
+        (Point.AngularSizePoint, with_units(lambda u: (1 * u.arcsec, 2 * u.arcmin))),
         (Point.CoordinatePoint, (123, 123)),
         (Point.CoordinatePoint, ("123deg", "12deg")),
-        (Point.CoordinatePoint, SkyCoord(10 * u.deg, 20 * u.deg)),
+        (Point.CoordinatePoint, with_astropy(lambda u, coords: coords.SkyCoord(10 * u.deg, 20 * u.deg))),
         (Point.SizePoint, (123, 123)),
         (Point.SizePoint, ("123'", "123'")),
         (Point, (123, 123)),
@@ -186,7 +185,7 @@ def test_point_valid(clazz, val):
         (Point.WorldCoordinatePoint, (123, 123), "not a pair of world coordinates, or a SkyCoord"),
         (
             Point.WorldCoordinatePoint,
-            SkyCoord([1, 2] * u.deg, [3, 4] * u.deg),
+            with_astropy(lambda u, coords: coords.SkyCoord([1, 2] * u.deg, [3, 4] * u.deg)),
             "not a pair of world coordinates, or a SkyCoord",
         ),
         (Point.AngularSizePoint, ("12:34", "12:34"), "not a pair of angular sizes with units"),
@@ -199,7 +198,15 @@ def test_point_invalid(clazz, val, error_contains):
     assert error_contains in str(e.value)
 
 
-@pytest.mark.parametrize("value", [np.int64(4), np.int32(4), np.float32(4.0), np.float64(4.0)])
+@pytest.mark.parametrize(
+    "value",
+    [
+        with_numpy(lambda np: np.int64(4)),
+        with_numpy(lambda np: np.int32(4)),
+        with_numpy(lambda np: np.float32(4.0)),
+        with_numpy(lambda np: np.float64(4.0)),
+    ],
+)
 def test_number_accepts_numpy_scalars(value):
     Number(0, 10, step=2).validate(value, None)
     with pytest.raises(ValueError, match="greater than upper bound"):
@@ -208,13 +215,17 @@ def test_number_accepts_numpy_scalars(value):
         Number(step=3).validate(value, None)
 
 
-@pytest.mark.parametrize("value", ["4", np.array([4]), None, True, False, np.True_])
+@pytest.mark.parametrize(
+    "value", ["4", with_numpy(lambda np: np.array([4])), None, True, False, with_numpy(lambda np: np.True_)]
+)
 def test_number_refuses_values_which_are_not_numbers(value):
     with pytest.raises(TypeError, match="but a number was expected"):
         Number().validate(value, None)
 
 
-@pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf"), np.float32("nan"), 10**400])
+@pytest.mark.parametrize(
+    "value", [float("nan"), float("inf"), -float("inf"), with_numpy(lambda np: np.float32("nan")), 10**400]
+)
 def test_number_refuses_values_which_are_not_finite(value):
     with pytest.raises(ValueError, match="is not a finite number"):
         Number().validate(value, None)
@@ -233,11 +244,13 @@ def test_number_accepts_infinity_on_request():
 
 
 def test_number_refuses_numpy_time_intervals():
+    np = pytest.importorskip("numpy")
     with pytest.raises(TypeError, match="a number was expected"):
         Number().validate(np.timedelta64(5, "s"), None)
 
 
 def test_number_compares_small_numpy_floats_without_overflow():
+    np = pytest.importorskip("numpy")
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         Number(0.1, 1000000).validate(np.float16(5), None)
@@ -248,6 +261,10 @@ def test_number_compares_small_numpy_floats_without_overflow():
 def test_union_reports_a_number_which_is_not_finite():
     with pytest.raises(ValueError, match="nan is not a finite number"):
         Coordinate().validate(float("nan"), None)
+
+
+def test_union_accepts_a_numpy_number():
+    np = pytest.importorskip("numpy")
     Coordinate().validate(np.float32(1.5), None)
 
 
@@ -492,12 +509,16 @@ def test_color_refuses_invalid_values(value):
         Color().validate(value, None)
 
 
-@pytest.mark.parametrize("value", [True, False, np.True_, np.bool_(False)])
+@pytest.mark.parametrize(
+    "value", [True, False, with_numpy(lambda np: np.True_), with_numpy(lambda np: np.bool_(False))]
+)
 def test_boolean_accepts_booleans(value):
     Boolean().validate(value, None)
 
 
-@pytest.mark.parametrize("value", [0, 1, 1.0, np.int64(1), "true", None, np.array([True])])
+@pytest.mark.parametrize(
+    "value", [0, 1, 1.0, with_numpy(lambda np: np.int64(1)), "true", None, with_numpy(lambda np: np.array([True]))]
+)
 def test_boolean_refuses_values_which_are_not_booleans(value):
     with pytest.raises(TypeError, match=r"is not a boolean \(True or False\)"):
         Boolean().validate(value, None)
@@ -512,7 +533,7 @@ def test_constant_refuses_booleans_for_integer_members():
 
     Constant(Mask).validate(1, None)
     Constant(Mask).validate(Mask.NONE, None)
-    for value in (True, False, np.True_):
+    for value in (True, False):
         with pytest.raises(ValueError, match="is not a member of"):
             Constant(Mask).validate(value, None)
 
@@ -520,6 +541,21 @@ def test_constant_refuses_booleans_for_integer_members():
 def test_one_of_refuses_booleans_for_integer_options():
     OneOf(FileType.CRTF, FileType.DS9_REG).validate(FileType.CRTF, None)
     OneOf(True, "auto").validate(True, None)
-    for value in (True, False, np.True_):
+    for value in (True, False):
         with pytest.raises(ValueError, match="is not one of"):
             OneOf(FileType.CRTF, FileType.DS9_REG, 0).validate(value, None)
+
+
+def test_constant_and_one_of_refuse_numpy_booleans_for_integer_members():
+    import enum
+
+    np = pytest.importorskip("numpy")
+
+    class Mask(enum.IntEnum):
+        NONE = 0
+        ABOVE = 1
+
+    with pytest.raises(ValueError, match="is not a member of"):
+        Constant(Mask).validate(np.True_, None)
+    with pytest.raises(ValueError, match="is not one of"):
+        OneOf(FileType.CRTF, FileType.DS9_REG, 0).validate(np.True_, None)

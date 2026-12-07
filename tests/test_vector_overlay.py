@@ -1,9 +1,9 @@
 import pytest
-import numpy as np
 
 from carta.vector_overlay import VectorOverlay
 from carta.util import Macro, CartaValidationFailed
 from carta.constants import VectorOverlaySource as VOS, Polarization as Pol, Auto, Colormap as CM
+from tests.helpers import with_numpy
 
 # FIXTURES
 
@@ -112,7 +112,7 @@ def test_configure(vector_overlay, call_action, method, kwargs, expected):
         call_action.assert_called_with("setVectorOverlayConfiguration", *expected_configuration(**expected))
 
 
-@pytest.mark.parametrize("value", [True, False, np.True_, None])
+@pytest.mark.parametrize("value", [True, False, with_numpy(lambda np: np.True_), None])
 def test_fractional_intensity_accepts_boolean_or_preserves_current(
     value, configure_or_plot, call_action, image_call_action, method
 ):
@@ -129,7 +129,7 @@ def test_fractional_intensity_accepts_boolean_or_preserves_current(
 
 
 @pytest.mark.parametrize("parameter, index", [("threshold_enabled", 5), ("debiasing", 7)])
-@pytest.mark.parametrize("value", [False, np.True_])
+@pytest.mark.parametrize("value", [False, with_numpy(lambda np: np.True_)])
 def test_flags_are_sent_as_booleans(parameter, index, value, configure_or_plot, call_action, image_call_action, method):
     method("macro", lambda _, attribute: f"M({attribute})")
 
