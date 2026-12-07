@@ -795,6 +795,10 @@ Other changes
   ``collections.deque`` objects which keep only the most recent lines.
   The backend output is read in a background thread for as long as the
   process runs.
+* ``Backend.stop`` no longer waits forever. It sends ``SIGINT`` and waits up
+  to ``timeout`` seconds (default 10), and then sends ``SIGTERM`` and
+  ``SIGKILL`` if the process is still running. ``Session.close`` uses it, so
+  closing a session waits at most about 15 seconds for the backend.
 * On macOS, when the backend is started on the local host (without
   ``remote_host``), the default ``executable_path="carta"`` uses
   ``/Applications/CARTA.app`` if it is installed, and otherwise ``carta`` on
