@@ -462,6 +462,15 @@ def test_stored_login_for_another_controller_is_not_used(requests_session):
     requests_session.post.assert_not_called()
 
 
+def test_login_in_the_environment_is_not_used(requests_session, monkeypatch):
+    monkeypatch.setenv("CARTA_REFRESH_TOKEN", "environment-login")
+
+    with pytest.raises(CartaBadToken, match="carta.auth.login"):
+        Protocol(FRONTEND_URL)
+
+    requests_session.post.assert_not_called()
+
+
 def test_token_in_url_takes_precedence_over_stored_login(requests_session):
     auth._save_login(FRONTEND_URL, "stored-login")
 
@@ -471,21 +480,6 @@ def test_token_in_url_takes_precedence_over_stored_login(requests_session):
     assert protocol.backend_token.string == "backend"
 
 
-def test_environment_variable_takes_precedence_over_stored_login(requests_session, monkeypatch):
-    auth._save_login(FRONTEND_URL, "stored-login")
-    monkeypatch.setenv("CARTA_REFRESH_TOKEN", "environment-login")
-    requests_session.post.return_value = access_response(cookie="updated-login")
-
-    protocol = Protocol(FRONTEND_URL)
-
-    assert requests_session.post.call_args.kwargs["headers"]["Cookie"] == "Refresh-Token=environment-login"
-    assert protocol.refresh_token.string == "updated-login"
-    # A login from the environment is not written to the store.
-    assert auth._find_login(FRONTEND_URL)[0].string == "environment-login"
-    monkeypatch.delenv("CARTA_REFRESH_TOKEN")
-    assert auth._find_login(FRONTEND_URL)[0].string == "stored-login"
-
-
 def test_updated_cookie_replaces_the_stored_login(requests_session):
     auth._save_login(FRONTEND_URL, "stored-login")
     requests_session.post.return_value = access_response(cookie="updated-login", cookie_expires=4102444800)
@@ -493,7 +487,7 @@ def test_updated_cookie_replaces_the_stored_login(requests_session):
     protocol = Protocol(FRONTEND_URL)
 
     assert protocol.refresh_token.string == "updated-login"
-    assert auth._find_login(FRONTEND_URL)[0].string == "updated-login"
+    assert auth._find_login(FRONTEND_URL).string == "updated-login"
     assert auth._read_store()[FRONTEND_URL]["expires"] == 4102444800
 
 

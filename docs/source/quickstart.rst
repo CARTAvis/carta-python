@@ -203,42 +203,18 @@ To see or remove stored logins:
 
 The same is available as :obj:`carta.auth.status` and :obj:`carta.auth.logout`. Logging out removes the stored login only; to also forget your Google or single sign-on sign-in on this computer, run ``carta-python auth clear-browser``. If the ``carta-python`` command is not on your ``PATH``, use ``python -m carta`` instead, for example ``python -m carta auth status``.
 
-Notebooks on a server
-^^^^^^^^^^^^^^^^^^^^^
+Computers without a display
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-In a Jupyter notebook on your own computer, ``carta.auth.login`` opens Chrome as above. Where the notebook runs on a server without a display, such as JupyterHub or a cluster, Chrome cannot be shown to you, and ``carta.auth.login`` raises :obj:`carta.util.CartaLoginFailed` with these alternatives:
+``carta.auth.login`` needs a display to show Chrome, so log in on the computer where you use CARTA, which is usually your own computer. Where Python runs without a display, such as on JupyterHub, a cluster or in an SSH session, ``carta.auth.login`` raises :obj:`carta.util.CartaLoginFailed`. If the controller uses local (PAM or LDAP) authentication, you can log in there with a username and password instead; a login with Google or another single sign-on provider needs a display. You are asked for the password:
 
-* Log in on your own computer, export the login, and import it on the server:
+.. code-block:: python
 
-  .. code-block:: shell
+    import carta.auth
 
-      # On your own computer
-      carta-python auth login https://carta.example.org/
-      carta-python auth export https://carta.example.org/
+    carta.auth.login_with_password("https://carta.example.org/", "USERNAME")
 
-  Copy the line that ``export`` prints. In a notebook cell on the server, run
-
-  .. code-block:: python
-
-      import carta.auth
-
-      carta.auth.import_login()
-
-  and paste the line when you are asked for it; it is not shown while you type. ``carta-python auth import`` in a terminal on the server does the same. Do not paste the line into a notebook cell or save it in a file which other people can read.
-
-  The imported login and the one on your own computer can be used at the same time. With single sign-on (OIDC), each copy has its own expiry time, which is extended only when that copy is used, so a copy which is not used for a while can end even if the other one is still in use; then export it again.
-
-* Set the ``CARTA_REFRESH_TOKEN`` environment variable to the exported line, for example in a batch job. It is used only for the controller from which it was exported, and takes precedence over a stored login there. With single sign-on (OIDC), the controller replaces the login when it renews it, and carta-python cannot update an environment variable, so such a login works only until it would have to be renewed; import it instead. The variable can also hold the bare login cookie, which is then sent to every controller URL used without a token, so prefer the exported line.
-
-* If the controller uses local (PAM or LDAP) authentication, log in with a username and password. You are asked for the password:
-
-  .. code-block:: python
-
-      import carta.auth
-
-      carta.auth.login_with_password("https://carta.example.org/", "USERNAME")
-
-  On the command line this is ``carta-python auth login https://carta.example.org/ --password``.
+On the command line this is ``carta-python auth login https://carta.example.org/ --password``.
 
 Connecting to an existing interactive session
 ---------------------------------------------

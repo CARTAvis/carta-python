@@ -77,7 +77,7 @@ class Protocol:
     frontend_url : string
         The URL of the frontend.
     token : :obj:`carta.token.Token`, optional
-        The security token used by the CARTA instance. If it is a backend token, backend authentication is enabled. If it is a controller token, it is used as the user's controller login, and controller authentication is enabled. If it is omitted, a token in the URL is used as a backend token; if the URL contains no token, the controller login in the ``CARTA_REFRESH_TOKEN`` environment variable or the login stored for this URL by :obj:`carta.auth.login` is used.
+        The security token used by the CARTA instance. If it is a backend token, backend authentication is enabled. If it is a controller token, it is used as the user's controller login, and controller authentication is enabled. If it is omitted, a token in the URL is used as a backend token; if the URL contains no token, the login stored for this URL by :obj:`carta.auth.login` is used.
     debug_no_auth : boolean
         Disable authentication. This should be set if the backend has been started with the ``--debug_no_auth`` option. This is provided for debugging purposes only and should not be used under normal circumstances.
 
@@ -137,7 +137,7 @@ class Protocol:
                                 "carta.auth.login(URL) or `carta-python auth login URL`. To use a CARTA backend, "
                                 "include the token in the URL or pass a BackendToken."
                             )
-                        self._use_controller_login(*found)
+                        self._use_controller_login(found, stored=True)
                 else:
                     raise CartaBadToken("Unrecognised token.")
         except BaseException:
