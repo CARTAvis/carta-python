@@ -974,7 +974,16 @@ def test_from_world_coordinate_points_refuses_points_without_position(image, wor
         image.from_world_coordinate_points([("269deg", "-22deg"), ("89deg", "22deg")])
 
 
-@pytest.mark.parametrize("bad", [{"x": None, "y": None}, {"x": "<bad>", "y": "<bad>"}, {"x": "12:00:00", "y": None}])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"x": None, "y": None},
+        {"x": "<bad>", "y": "<bad>"},
+        {"x": "12:00:00", "y": None},
+        {"x": "INF", "y": "-30:00:00"},
+        {"x": "12:00:00", "y": "-INF"},
+    ],
+)
 @pytest.mark.parametrize("output", ["values", "strings"])
 def test_to_world_coordinate_points_refuses_points_without_world_position(
     image, call_action, world_settings, bad, output

@@ -1406,7 +1406,7 @@ class Image(View, BasePathMixin):
             )
         pixels = [Pt(**p).as_tuple() for p in converted_points]
         # Since CARTAvis/carta-frontend#3107, the frontend returns NaN for such a point, which arrives as None.
-        # Older frontends return AST's marker, -DBL_MAX, or leave the point out, which the length check catches.
+        # Older frontends return AST's marker, -DBL_MAX.
         if any(v is None or not math.isfinite(v) or abs(v) >= _AST_BAD_LIMIT for p in pixels for v in p):
             raise CartaValidationFailed(
                 "A world coordinate point has no position in this image, because it is outside the range of its projection."
@@ -1460,8 +1460,8 @@ class Image(View, BasePathMixin):
             )
         string_points = [Pt(**p).as_tuple() for p in converted_points]
         # Since CARTAvis/carta-frontend#3107, the frontend returns null for a pixel without a world position.
-        # Older frontends return "<bad>", or leave the point out, which the length check catches.
-        if any(not isinstance(v, str) or "bad" in v for p in string_points for v in p):
+        # Older frontends return "<bad>", or "INF" for a world coordinate that overflows.
+        if any(not isinstance(v, str) or "bad" in v or "inf" in v.lower() for p in string_points for v in p):
             raise CartaValidationFailed(
                 "An image coordinate point has no world position, because it is outside the range of the image's projection."
             )
