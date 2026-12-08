@@ -647,7 +647,7 @@ def chrome(mocker):
 
     mocker.patch("carta.auth._find_chrome", return_value="chrome")
     fake.start = mocker.patch("carta.auth._start_chrome", side_effect=start)
-    fake.read = mocker.patch("carta.auth._read_profile_cookie", side_effect=lambda *args: fake.cookie)
+    fake.read = mocker.patch("carta.auth._read_profile_cookie", side_effect=lambda *args, **kwargs: fake.cookie)
     fake.remove = mocker.spy(auth, "_remove_profile")
     fake.remove_logins = mocker.patch("carta.auth._remove_profile_logins")
     fake.refresh_url = mocker.patch("carta.auth._refresh_url", return_value=URL + "/api/auth/refresh")
@@ -767,7 +767,9 @@ def test_login_reads_the_cookie_after_chrome_is_quit(display, chrome, check):
     assert auth.login(URL).valid
 
     profile_dir = chrome.start.call_args.args[1]
-    chrome.read.assert_called_once_with(profile_dir, "carta.example.org", "/api/auth/refresh", "chrome")
+    chrome.read.assert_called_once_with(
+        profile_dir, "carta.example.org", "/api/auth/refresh", "chrome", cookie_flags=auth._chrome_cookie_flags()
+    )
     assert auth._find_login(URL).string == "login-cookie"
 
 
@@ -1159,6 +1161,84 @@ def test_clear_browser_profile_which_cannot_be_deleted(mocker):
 def test_login_timeout_must_be_positive(timeout):
     with pytest.raises(CartaValidationFailed):
         auth.login(URL, timeout=timeout)
+
+
+@pytest.mark.parametrize(
+    "platform, flags",
+    [("darwin", []), ("win32", []), ("linux", ["--password-store=basic"])],
+)
+def test_chrome_cookie_flags(monkeypatch, platform, flags):
+    # On macOS, Chrome encrypts the profile's cookies with its key in the Keychain, not with the fixed mock key.
+    monkeypatch.setattr("sys.platform", platform)
+    monkeypatch.setattr("carta.auth._home_is_the_users", lambda: True)
+
+    assert auth._chrome_cookie_flags() == flags
+
+
+def test_chrome_cookie_flags_with_another_home_on_macos(monkeypatch):
+    # With another HOME, Chrome cannot find the Keychain, and macOS would ask the user about it.
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setattr("carta.auth._home_is_the_users", lambda: False)
+
+    assert auth._chrome_cookie_flags() == ["--use-mock-keychain"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX user database")
+def test_home_is_the_users(monkeypatch, tmp_path):
+    import pwd
+
+    users = pwd.getpwuid(os.getuid()).pw_dir
+    monkeypatch.setenv("HOME", users + "/")
+    assert auth._home_is_the_users()
+    link = tmp_path / "home-link"
+    link.symlink_to(users)
+    monkeypatch.setenv("HOME", str(link))
+    assert auth._home_is_the_users()
+    monkeypatch.delenv("HOME")
+    assert auth._home_is_the_users()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX user database")
+@pytest.mark.parametrize("home", ["", ".", "relative/home", "TMP", "MISSING"])
+def test_home_is_not_the_users(monkeypatch, tmp_path, home):
+    # Where HOME cannot be matched to the user's home directory, Chrome uses the fixed key.
+    home = {"TMP": str(tmp_path), "MISSING": str(tmp_path / "missing")}.get(home, home)
+    monkeypatch.setenv("HOME", home)
+
+    assert not auth._home_is_the_users()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX user database")
+def test_home_is_not_the_users_when_the_user_is_unknown(monkeypatch, mocker):
+    import pwd
+
+    monkeypatch.setenv("HOME", pwd.getpwuid(os.getuid()).pw_dir)
+    mocker.patch("pwd.getpwuid", side_effect=KeyError("no such user"))
+
+    assert not auth._home_is_the_users()
+
+
+def test_login_gives_both_chrome_processes_the_same_cookie_flags(display, chrome, check, mocker):
+    flags = mocker.patch("carta.auth._chrome_cookie_flags", side_effect=[["--first"], ["--second"]])
+    chrome.process = FakeProcess(runs_for=2)
+    chrome.found = [None, None]
+
+    auth.login(URL)
+
+    flags.assert_called_once()
+    assert chrome.start.call_args.kwargs["cookie_flags"] == ["--first"]
+    assert chrome.read.call_args.kwargs["cookie_flags"] == ["--first"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the pipe is used on macOS and Linux")
+def test_start_chrome_passes_the_cookie_flags(fake_chrome, tmp_path, mocker):
+    mocker.patch("carta.auth._chrome_cookie_flags", return_value=["--cookie-flag"])
+    auth._stop_chrome(auth._start_chrome(str(fake_chrome), str(tmp_path), URL + "/"))
+    assert "--cookie-flag" in json.loads((tmp_path / "args.json").read_text())
+
+    auth._read_profile_cookie(str(tmp_path), "carta.example.org", "/api/auth/refresh", str(fake_chrome), ["--given"])
+    args = json.loads((tmp_path / "args.json").read_text())
+    assert "--given" in args and "--cookie-flag" not in args
 
 
 @pytest.mark.parametrize(

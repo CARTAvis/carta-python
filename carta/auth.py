@@ -734,15 +734,37 @@ def _cookie_matches(cookie, host, path):
     return path.startswith(cookie_path.rstrip("/") + "/") or path == cookie_path
 
 
-def _chrome_cookie_flags():
-    """Chrome options which make Chrome encrypt cookies with a key of its own instead of the system's.
+def _home_is_the_users():
+    """Whether ``HOME`` is not set, or is the home directory of the user who runs Python.
 
-    Both Chrome processes get them. Otherwise the headless Chrome which reads the login may not be able to decrypt the cookies written by the Chrome in which the user signed in.
+    If this cannot be told, for example because ``HOME`` is empty or relative or the user cannot be looked up, the answer is ``False``.
     """
-    if sys.platform == "darwin":
-        return ["--use-mock-keychain"]
+    home = os.environ.get("HOME")
+    if home is None:
+        return True
+    if not os.path.isabs(home):
+        return False
+    try:
+        import pwd
+
+        users = pwd.getpwuid(os.getuid()).pw_dir
+        # samefile also matches paths which differ only in case, on a file system which ignores case.
+        return bool(users) and os.path.samefile(home, users)
+    except (ImportError, KeyError, OSError):
+        return False
+
+
+def _chrome_cookie_flags():
+    """Chrome options for the key with which Chrome encrypts the cookies in the profile.
+
+    Both Chrome processes get the same options, so that the headless Chrome which reads the login can decrypt the cookies written by the Chrome in which the user signed in. On macOS and Windows, Chrome uses the system's key (the Keychain, or the Windows data protection API). On Linux, it uses its basic store, whose key is fixed, so the profile is protected only by the permissions of its directory.
+
+    On macOS, if ``HOME`` is set to another directory, Chrome cannot find the Keychain and macOS asks the user what to do, so Chrome uses a fixed key instead.
+    """
     if sys.platform.startswith("linux"):
         return ["--password-store=basic"]
+    if sys.platform == "darwin" and not _home_is_the_users():
+        return ["--use-mock-keychain"]
     return []
 
 
@@ -921,13 +943,18 @@ class _DevTools:
             self._pipe = None
 
 
-def _start_chrome(chrome, profile_dir, url, headless=False):
-    """Start Chrome with DevTools enabled, and return a :obj:`carta.auth._DevTools` connection to it."""
+def _start_chrome(chrome, profile_dir, url, headless=False, cookie_flags=None):
+    """Start Chrome with DevTools enabled, and return a :obj:`carta.auth._DevTools` connection to it.
+
+    *cookie_flags* are the options from :obj:`carta.auth._chrome_cookie_flags`. A login passes the same ones to both of its Chrome processes; by default they are computed here.
+    """
+    if cookie_flags is None:
+        cookie_flags = _chrome_cookie_flags()
     args = [
         f"--user-data-dir={profile_dir}",
         "--no-first-run",
         "--no-default-browser-check",
-        *_chrome_cookie_flags(),
+        *cookie_flags,
     ]
     args += ["--headless=new"] if headless else ["--hide-crash-restore-bubble", "--new-window"]
     if sys.platform == "win32":
@@ -1028,9 +1055,9 @@ def _wait_for_login(devtools, host, path, timeout, finished=None):
     return "closed", None
 
 
-def _read_profile_cookie(profile_dir, host, path, chrome):
+def _read_profile_cookie(profile_dir, host, path, chrome, cookie_flags=None):
     """Read the login cookie from the profile with a headless Chrome, or return ``None``."""
-    devtools = _start_chrome(chrome, profile_dir, "about:blank", headless=True)
+    devtools = _start_chrome(chrome, profile_dir, "about:blank", headless=True, cookie_flags=cookie_flags)
     try:
         deadline = time.monotonic() + _DEVTOOLS_TIMEOUT
         while True:
@@ -1188,7 +1215,7 @@ def login(
 
     Chrome opens the controller in a separate profile, which carta-python keeps in its configuration directory. Sign in with the controller's usual login method. Chrome is started as an ordinary program, not under automation, so that sign-in with Google and other identity providers works. carta-python asks Chrome for its cookies through Chrome's DevTools protocol, and the function returns as soon as Chrome has the controller's login cookie, usually when you see CARTA, or when you quit Chrome (on macOS, with Chrome ▸ Quit). Chrome is then closed, the login is stored, and the controller's cookie is removed from the profile. No key press is needed, so this also works in a Jupyter notebook.
 
-    The profile keeps your sign-in with Google or another identity provider, so the next login needs only a click on your account. It is protected by the permissions of the configuration directory, not by the system keyring. Delete it with :obj:`carta.auth.clear_browser_profile` (``carta-python auth clear-browser``), or use ``temporary_profile=True`` on a shared computer.
+    The profile keeps your sign-in with Google or another identity provider, so the next login needs only a click on your account. On macOS and Windows, Chrome encrypts the cookies in it with a key kept by the system; on Linux, and on macOS when ``HOME`` is set to another directory, Chrome uses a fixed key, so the profile is protected only by the permissions of the configuration directory. Delete it with :obj:`carta.auth.clear_browser_profile` (``carta-python auth clear-browser``), or use ``temporary_profile=True`` on a shared computer.
 
     This needs Chrome and a display. On Windows it also needs the browser extra (``carta-python[browser]``), which installs websocket-client; elsewhere the browser extra is needed only if Chrome is not in its usual place, so that Selenium Manager can find Chrome or download Chrome for Testing. Where Python runs without a display, it raises an error which suggests :obj:`carta.auth.login_with_password` for controllers with local (PAM or LDAP) authentication.
 
@@ -1253,14 +1280,16 @@ def _browser_login(url, timeout, browser_path, finished=None, temporary_profile=
             _remove_profile_logins(profile_dir, host)
         if on_start is not None:
             on_start()
-        devtools = _start_chrome(chrome, profile_dir, key + "/")
+        # Both Chrome processes must encrypt and decrypt the profile's cookies with the same key.
+        cookie_flags = _chrome_cookie_flags()
+        devtools = _start_chrome(chrome, profile_dir, key + "/", cookie_flags=cookie_flags)
         try:
             ended_by, cookie = _wait_for_login(devtools, host, path, timeout, finished)
         finally:
             _stop_chrome(devtools)
         if cookie is None and ended_by in ("closed", "finished"):
             # Chrome has closed and written its cookies to the profile, which has the login if DevTools missed it.
-            cookie = _read_profile_cookie(profile_dir, host, path, chrome)
+            cookie = _read_profile_cookie(profile_dir, host, path, chrome, cookie_flags=cookie_flags)
     finally:
         if temporary_profile:
             _remove_profile(profile_dir)
