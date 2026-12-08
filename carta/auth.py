@@ -5,20 +5,18 @@
 The stored login is kept in the system keyring if the optional ``keyring`` package is installed and a keyring is available (install ``carta-python[keyring]``), and otherwise in a file which only your user account can read. :obj:`carta.session.Session.interact` and :obj:`carta.session.Session.create` use it when no token is given. carta-python exchanges it for short-lived access tokens, renews them when they expire, and stores the updated cookie when the controller sends a new one.
 
 .. note::
-   The stored login gives a script the same access as your controller login. Treat it like a password: do not share it, and do not add an exported login to files which other people can read.
+   The stored login gives a script the same access as your controller login. Treat it like a password and do not share it.
 
 The same functions are available on the command line through the ``carta-python`` command::
 
     carta-python auth login https://carta.example.org/
     carta-python auth status
-    carta-python auth export https://carta.example.org/
-    carta-python auth import
     carta-python auth logout https://carta.example.org/
     carta-python auth clear-browser
 
-Where Python runs without a display, such as on JupyterHub or a cluster, Chrome cannot be shown to you. Log in on your own computer, export the login with :obj:`carta.auth.export_login` (``carta-python auth export URL``), and import it with :obj:`carta.auth.import_login` (``carta-python auth import``). You can also set the ``CARTA_REFRESH_TOKEN`` environment variable to an exported login, which is used only for its own controller, or use :obj:`carta.auth.login_with_password` on a controller which uses local (PAM or LDAP) authentication. A bare login cookie in the environment variable is sent to every controller URL which is used without a token.
+carta.auth.login needs a display to show Chrome, so log in on the computer where you use CARTA. On a computer without a display, such as JupyterHub, a cluster or an SSH session, use :obj:`carta.auth.login_with_password` if the controller uses local (PAM or LDAP) authentication.
 
-How long a login lasts depends on the controller. With single sign-on (OIDC), a login can end after a period without use, often less than an hour, and the controller replaces the cookie when it renews the login; a stored login is updated, but a login in the environment variable is not.
+How long a login lasts depends on the controller. With single sign-on (OIDC), a login can end after a period without use, often less than an hour, and the controller replaces the cookie when it renews the login; the stored login is updated.
 
 By default the stored logins are kept in ``carta-python`` in the user's configuration directory (``$XDG_CONFIG_HOME`` or ``~/.config`` on Linux and macOS, ``%APPDATA%`` on Windows). Set ``CARTA_PYTHON_CONFIG_DIR`` to use another directory.
 """
@@ -26,7 +24,6 @@ By default the stored logins are kept in ``carta-python`` in the user's configur
 from __future__ import annotations
 
 
-import base64
 import contextlib
 import dataclasses
 import datetime
@@ -77,15 +74,11 @@ CONFIG_PATH = "/config"
 PASSWORD_LOGIN_PATH = "/api/auth/login"
 """The path at which a controller with local authentication accepts a username and password."""
 
-ENVIRONMENT_VARIABLE = "CARTA_REFRESH_TOKEN"
-"""The environment variable which can hold a login, for computers where no login is stored."""
-
 CONFIG_DIR_VARIABLE = "CARTA_PYTHON_CONFIG_DIR"
 """The environment variable which can set the directory where logins are stored."""
 
 _KEYRING_SERVICE = "carta-python"
 _STORE_FILE = "logins.json"
-_EXPORT_PREFIX = "carta-login-v1:"
 _POLL_INTERVAL = 0.5
 _REQUEST_TIMEOUT = 30
 
@@ -99,7 +92,7 @@ class LoginStatus:
     url : string
         The URL of the controller.
     storage : string
-        Where the login is kept: ``"keyring"``, ``"file"`` or ``"environment"`` (the ``CARTA_REFRESH_TOKEN`` environment variable).
+        Where the login is kept: ``"keyring"`` or ``"file"``.
     expires : :obj:`datetime.datetime` or None
         When the login cookie expires, in local time, if the controller gave a date. The controller may end a login earlier.
     username : string or None
@@ -343,31 +336,6 @@ def _update_login(url, cookie, expires=None):
         logger.warning(f"Could not store the updated controller login: {e}")
 
 
-def _parse_exported(line):
-    """Return the URL, cookie and expiry time in an exported login line."""
-    if not isinstance(line, str):
-        raise CartaValidationFailed(
-            f"The exported login must be a string, but a value of type {type(line).__name__} was provided."
-        )
-    line = line.strip()
-    if not line.startswith(_EXPORT_PREFIX):
-        raise CartaBadToken(
-            f"This is not an exported carta-python login. An exported login starts with {_EXPORT_PREFIX!r}."
-        )
-    encoded = line[len(_EXPORT_PREFIX) :]
-    try:
-        data = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode("utf-8"))
-        url = data["url"]
-        cookie = data["cookie"]
-        if not (isinstance(url, str) and isinstance(cookie, str) and cookie):
-            raise ValueError("the URL or the login is missing")
-    except Exception as e:
-        raise CartaBadToken(
-            f"The exported login could not be read. Copy the whole line again. Error: {type(e).__name__}"
-        ) from None
-    return url, cookie, _clean_expires(data.get("expires"))
-
-
 def _validate_cookie(value):
     """Check that a login cookie can be sent in a request header, without showing it in an error message."""
     if (
@@ -384,26 +352,13 @@ def _validate_cookie(value):
 
 
 def _find_login(url):
-    """Find the login to use for a controller URL.
-
-    The ``CARTA_REFRESH_TOKEN`` environment variable takes precedence over a stored login.
+    """Find the login stored for a controller URL.
 
     Returns
     -------
-    tuple of :obj:`carta.token.ControllerToken` and boolean, or None
-        The login, and whether it is stored on this computer (so that an updated cookie should be stored), or ``None`` if there is no login.
+    :obj:`carta.token.ControllerToken` or None
+        The login, or ``None`` if no login is stored.
     """
-    value = os.environ.get(ENVIRONMENT_VARIABLE, "").strip()
-    if value:
-        if not value.startswith(_EXPORT_PREFIX):
-            return ControllerToken(value), False
-        exported_url, cookie, _ = _parse_exported(value)
-        # An exported login is sent only to the controller for which it was exported.
-        if _controller_url(exported_url) == _controller_url(url):
-            return ControllerToken(cookie), False
-        logger.info(
-            f"The login in {ENVIRONMENT_VARIABLE} is for {_controller_url(exported_url)}, not for {_controller_url(url)}, so it is not used."
-        )
     try:
         key = _controller_url(url)
         entry = _read_store().get(key)
@@ -415,7 +370,7 @@ def _find_login(url):
     cookie = _load_login(key, entry)
     if cookie is None:
         return None
-    return ControllerToken(cookie), True
+    return ControllerToken(cookie)
 
 
 # Controller requests
@@ -758,12 +713,9 @@ def _has_display():
 def _no_display_message(url):
     return (
         "carta.auth.login needs a display to show Chrome, and this Python process has none "
-        "(for example on JupyterHub, on a cluster or in an SSH session). Instead:\n"
-        f"  - Log in on your own computer with `carta-python auth login {url}`, run `carta-python auth export {url}`, "
-        "and import the line that it prints here with carta.auth.import_login() or `carta-python auth import`.\n"
-        f"  - Or set the {ENVIRONMENT_VARIABLE} environment variable to an exported login.\n"
-        "  - Or, if the controller uses local (PAM or LDAP) authentication, use "
-        f"carta.auth.login_with_password({url!r}, USERNAME)."
+        "(for example on JupyterHub, on a cluster or in an SSH session). "
+        "Run your script on the computer where you use CARTA, or, if the controller uses local (PAM or LDAP) "
+        f"authentication, use carta.auth.login_with_password({url!r}, USERNAME)."
     )
 
 
@@ -1237,7 +1189,7 @@ def login(
 
     The profile keeps your sign-in with Google or another identity provider, so the next login needs only a click on your account. It is protected by the permissions of the configuration directory, not by the system keyring. Delete it with :obj:`carta.auth.clear_browser_profile` (``carta-python auth clear-browser``), or use ``temporary_profile=True`` on a shared computer.
 
-    This needs Chrome and a display. On Windows it also needs the browser extra (``carta-python[browser]``), which installs websocket-client; elsewhere the browser extra is needed only if Chrome is not in its usual place, so that Selenium Manager can find Chrome or download Chrome for Testing. Where Python runs without a display, an error explains the alternatives: :obj:`carta.auth.import_login`, the ``CARTA_REFRESH_TOKEN`` environment variable, or :obj:`carta.auth.login_with_password`.
+    This needs Chrome and a display. On Windows it also needs the browser extra (``carta-python[browser]``), which installs websocket-client; elsewhere the browser extra is needed only if Chrome is not in its usual place, so that Selenium Manager can find Chrome or download Chrome for Testing. Where Python runs without a display, it raises an error which suggests :obj:`carta.auth.login_with_password` for controllers with local (PAM or LDAP) authentication.
 
     The stored login gives scripts the same access as your controller login; treat it like a password.
 
@@ -1412,8 +1364,6 @@ def login_with_password(url: str, username: str) -> LoginStatus:
 def status(url: str | None = None, check: bool = True) -> list[LoginStatus]:
     """Show the logins stored on this computer.
 
-    A login in the ``CARTA_REFRESH_TOKEN`` environment variable is included too. An exported login is shown with its controller URL, and a bare login cookie, which is used for every controller, is shown as ``"(every controller)"`` and is checked only when ``url`` is given.
-
     Parameters
     ----------
     url : string, optional
@@ -1428,28 +1378,6 @@ def status(url: str | None = None, check: bool = True) -> list[LoginStatus]:
     """
     key = _controller_url(url) if url is not None else None
     results = []
-    value = os.environ.get(ENVIRONMENT_VARIABLE, "").strip()
-    if value:
-        exported = None
-        if value.startswith(_EXPORT_PREFIX):
-            try:
-                exported_url, cookie, expires = _parse_exported(value)
-                exported = _controller_url(exported_url), cookie, expires
-            except (CartaBadToken, CartaBadUrl) as e:
-                # The stored logins are still listed; a session which would use this login reports the error.
-                logger.warning(f"The login in {ENVIRONMENT_VARIABLE} cannot be read, so it is not shown: {e}")
-        if exported is not None:
-            exported_key, cookie, expires = exported
-            if key is None or key == exported_key:
-                results.append(_status_for(exported_key, "environment", _expires_datetime(expires), cookie, check))
-                if key is not None:
-                    return results
-        elif not value.startswith(_EXPORT_PREFIX):
-            if key is not None:
-                results.append(_status_for(key, "environment", None, value, check))
-                return results
-            # A login cookie without a URL is used for every controller, so it cannot be checked here.
-            results.append(LoginStatus("(every controller)", "environment"))
     for stored_key, entry in sorted(_read_store().items()):
         if key is not None and stored_key != key:
             continue
@@ -1482,7 +1410,7 @@ def _status_for(key, storage, expires, cookie, check):
         # One controller which cannot be checked must not hide the other logins.
         logger.warning(f"Could not check the login for {key}: {e}")
         return LoginStatus(key, storage, expires)
-    if updated and storage != "environment":
+    if updated:
         # The controller replaced the cookie when it renewed the login, so keep the new one.
         _update_login(key, updated, updated_expires)
         expires = _expires_datetime(_clean_expires(updated_expires))
@@ -1492,7 +1420,7 @@ def _status_for(key, storage, expires, cookie, check):
 def logout(url: str) -> bool:
     """Remove the login for a controller from this computer.
 
-    This removes only the copy stored by carta-python. It does not change the ``CARTA_REFRESH_TOKEN`` environment variable or logins in your own browser.
+    This removes only the copy stored by carta-python. It does not change logins in your own browser.
 
     Parameters
     ----------
@@ -1525,61 +1453,3 @@ def _logout_locked(key):
                 logger.warning(f"Could not remove the login for {key} from the keyring: {_keyring_error(e)}")
     _write_store(logins)
     return True
-
-
-def export_login(url: str) -> str:
-    """Export the stored login for a controller as one line of text, to import it on another computer.
-
-    The line contains the login itself, so treat it like a password: paste it only where you would type your password, and do not save it in a notebook or in a file which other people can read.
-
-    Parameters
-    ----------
-    url : string
-        The URL of the controller.
-
-    Returns
-    -------
-    string
-        The exported login.
-
-    Raises
-    ------
-    CartaLoginFailed
-        If no login is stored for the controller.
-    """
-    key = _controller_url(url)
-    entry = _read_store().get(key)
-    cookie = _load_login(key, entry) if isinstance(entry, dict) else None
-    if cookie is None:
-        raise CartaLoginFailed(f"No login is stored for {key}. Log in first with carta.auth.login({key!r}).")
-    data = {"url": key, "cookie": cookie, "expires": _clean_expires(entry.get("expires"))}
-    encoded = base64.urlsafe_b64encode(json.dumps(data, separators=(",", ":")).encode("utf-8")).decode("ascii")
-    return _EXPORT_PREFIX + encoded.rstrip("=")
-
-
-def import_login(line: str | None = None, check: bool = True) -> LoginStatus:
-    """Store a login which was exported with :obj:`carta.auth.export_login`.
-
-    Parameters
-    ----------
-    line : string, optional
-        The exported login. If it is omitted, you are asked to paste it, and it is not shown while you type.
-    check : boolean, optional
-        Ask the controller whether it accepts the login before it is stored. The default is ``True``.
-
-    Returns
-    -------
-    :obj:`carta.auth.LoginStatus`
-        The stored login.
-
-    Raises
-    ------
-    CartaBadToken
-        If the line is not an exported login, or the controller does not accept it. If the controller cannot be asked, the login is stored with a warning, and ``valid`` is ``None``.
-    """
-    if line is None:
-        line = getpass.getpass("Paste the exported carta-python login: ")
-    url, cookie, expires = _parse_exported(line)
-    _validate_cookie(cookie)
-    key = _controller_url(url)
-    return _check_and_store(key, cookie, expires, check)

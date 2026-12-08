@@ -426,8 +426,8 @@ and then:
 
     session = Session.interact("https://carta.example.org/", 123456)
 
-See :ref:`controller-login` in the quick start for notebooks on a server
-without a display, and for logging in with a username and password. The
+See :ref:`controller-login` in the quick start for computers without a
+display, and for logging in with a username and password. The
 stored login gives a script the same access as your controller login; treat
 it like a password.
 
@@ -437,10 +437,9 @@ it like a password.
   not a readable JWT, and it does not check the expiry date itself: the
   controller decides whether the login is still valid, and a login which it
   does not accept raises :obj:`carta.util.CartaBadToken`.
-* If no token is given and the URL contains none, the login in the
-  ``CARTA_REFRESH_TOKEN`` environment variable is used (an exported login
-  only for its own controller), and otherwise the login stored for that URL. In 1.x this raised ``CartaBadToken``; it still
-  does if no login is found.
+* If no token is given and the URL contains none, the login stored for that
+  URL is used. In 1.x this raised ``CartaBadToken``; it still does if no login
+  is stored.
 * Access tokens are renewed automatically when they are about to expire, and
   once more if the controller refuses one. If the controller sends an
   updated login, a stored login is updated as well.

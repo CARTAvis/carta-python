@@ -31,7 +31,7 @@ frontend_url_timeout : number, optional
     How long to keep checking the backend output for the frontend URL. Default: 10 seconds.""",
     "token": """\
 token : :obj:`carta.token.Token`, optional
-    The security token used by the CARTA instance. You may omit this if the URL contains a token. For a CARTA controller, you may also omit it if you have logged in with :obj:`carta.auth.login` or ``carta-python auth login URL``: the stored login for this URL is used, or the login in the ``CARTA_REFRESH_TOKEN`` environment variable if it is set.""",
+    The security token used by the CARTA instance. You may omit this if the URL contains a token. For a CARTA controller, you may also omit it if you have logged in with :obj:`carta.auth.login` or ``carta-python auth login URL``: the stored login for this URL is used.""",
     "timeout": """\
 timeout : number, optional
     The number of seconds to spend parsing the frontend for connection information. 10 seconds by default.""",
