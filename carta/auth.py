@@ -782,12 +782,10 @@ def _cookie_matches(cookie, host, path):
 
 
 def _chrome_cookie_flags():
-    """Chrome options which make Chrome encrypt cookies with a key of its own instead of the system's.
+    """Chrome options for the key with which Chrome encrypts the cookies in the profile.
 
-    Both Chrome processes get them. Otherwise the headless Chrome which reads the login may not be able to decrypt the cookies written by the Chrome in which the user signed in.
+    Both Chrome processes get the same options, so that the headless Chrome which reads the login can decrypt the cookies written by the Chrome in which the user signed in. On macOS and Windows, Chrome uses the system's key (the Keychain, or the Windows data protection API). On Linux, it uses its basic store, whose key is fixed, so the profile is protected only by the permissions of its directory.
     """
-    if sys.platform == "darwin":
-        return ["--use-mock-keychain"]
     if sys.platform.startswith("linux"):
         return ["--password-store=basic"]
     return []
@@ -1235,7 +1233,7 @@ def login(
 
     Chrome opens the controller in a separate profile, which carta-python keeps in its configuration directory. Sign in with the controller's usual login method. Chrome is started as an ordinary program, not under automation, so that sign-in with Google and other identity providers works. carta-python asks Chrome for its cookies through Chrome's DevTools protocol, and the function returns as soon as Chrome has the controller's login cookie, usually when you see CARTA, or when you quit Chrome (on macOS, with Chrome ▸ Quit). Chrome is then closed, the login is stored, and the controller's cookie is removed from the profile. No key press is needed, so this also works in a Jupyter notebook.
 
-    The profile keeps your sign-in with Google or another identity provider, so the next login needs only a click on your account. It is protected by the permissions of the configuration directory, not by the system keyring. Delete it with :obj:`carta.auth.clear_browser_profile` (``carta-python auth clear-browser``), or use ``temporary_profile=True`` on a shared computer.
+    The profile keeps your sign-in with Google or another identity provider, so the next login needs only a click on your account. On macOS and Windows, Chrome encrypts the cookies in it with a key kept by the system; on Linux, it is protected only by the permissions of the configuration directory. Delete it with :obj:`carta.auth.clear_browser_profile` (``carta-python auth clear-browser``), or use ``temporary_profile=True`` on a shared computer.
 
     This needs Chrome and a display. On Windows it also needs the browser extra (``carta-python[browser]``), which installs websocket-client; elsewhere the browser extra is needed only if Chrome is not in its usual place, so that Selenium Manager can find Chrome or download Chrome for Testing. Where Python runs without a display, an error explains the alternatives: :obj:`carta.auth.import_login`, the ``CARTA_REFRESH_TOKEN`` environment variable, or :obj:`carta.auth.login_with_password`.
 

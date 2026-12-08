@@ -1281,6 +1281,17 @@ def test_login_timeout_must_be_positive(timeout):
 
 
 @pytest.mark.parametrize(
+    "platform, flags",
+    [("darwin", []), ("win32", []), ("linux", ["--password-store=basic"])],
+)
+def test_chrome_cookie_flags(monkeypatch, platform, flags):
+    # On macOS, Chrome encrypts the profile's cookies with its key in the Keychain, not with the fixed mock key.
+    monkeypatch.setattr("sys.platform", platform)
+
+    assert auth._chrome_cookie_flags() == flags
+
+
+@pytest.mark.parametrize(
     "platform, environment, expected",
     [
         ("linux", {}, False),
