@@ -871,6 +871,8 @@ def test_login_without_display(monkeypatch, mocker):
 
     message = str(e.value)
     assert "login_with_password('https://carta.example.org', USERNAME)" in message
+    assert "on the computer where you use CARTA" in message
+    assert "export" not in message and "import_login" not in message and "CARTA_REFRESH_TOKEN" not in message
     started.assert_not_called()
 
 
@@ -1257,12 +1259,13 @@ def test_cli_logout(capsys):
     assert auth._find_login(URL) is None
 
 
-@pytest.mark.parametrize("action", ["export", "import"])
-def test_cli_has_no_export_or_import(action, capsys):
+@pytest.mark.parametrize("argv", [["auth", "export", URL], ["auth", "import"]])
+def test_cli_has_no_export_or_import(argv, capsys):
     with pytest.raises(SystemExit) as e:
-        _cli.main(["auth", action, URL])
+        _cli.main(argv)
 
     assert e.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
 
 
 def fake_browser_login(mocker, result=None):

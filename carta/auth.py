@@ -14,7 +14,7 @@ The same functions are available on the command line through the ``carta-python`
     carta-python auth logout https://carta.example.org/
     carta-python auth clear-browser
 
-carta.auth.login needs a display to show Chrome, so log in on the computer where you use CARTA. On a computer without a display, such as JupyterHub, a cluster or an SSH session, use :obj:`carta.auth.login_with_password` if the controller uses local (PAM or LDAP) authentication.
+:obj:`carta.auth.login` needs a display to show Chrome, so log in on the computer where you use CARTA. On a computer without a display, such as JupyterHub, a cluster or an SSH session, use :obj:`carta.auth.login_with_password` if the controller uses local (PAM or LDAP) authentication. A controller which uses Google or another single sign-on provider cannot be logged in to from such a computer.
 
 How long a login lasts depends on the controller. With single sign-on (OIDC), a login can end after a period without use, often less than an hour, and the controller replaces the cookie when it renews the login; the stored login is updated.
 
@@ -715,7 +715,8 @@ def _no_display_message(url):
         "carta.auth.login needs a display to show Chrome, and this Python process has none "
         "(for example on JupyterHub, on a cluster or in an SSH session). "
         "Run your script on the computer where you use CARTA, or, if the controller uses local (PAM or LDAP) "
-        f"authentication, use carta.auth.login_with_password({url!r}, USERNAME)."
+        f"authentication, use carta.auth.login_with_password({url!r}, USERNAME). "
+        "A login with Google or another single sign-on provider needs a display."
     )
 
 
@@ -1293,23 +1294,22 @@ def _browser_login(url, timeout, browser_path, finished=None, temporary_profile=
     return _check_and_store(key, value, cookie.get("expires"))
 
 
-def _check_and_store(key, cookie, expires, check=True):
+def _check_and_store(key, cookie, expires):
     """Ask the controller whether it accepts a new login, and store it.
 
     If the controller replaces the cookie when it is asked, the new cookie is stored. A refused login raises :obj:`carta.util.CartaBadToken` and is not stored. If the controller cannot be asked, a warning is logged and the login is stored, so that a login which the user has just completed is not lost.
     """
     username = valid = None
-    if check:
-        try:
-            username, updated, updated_expires = _check(key, cookie)
-        except (CartaBadToken, CartaBadUrl, CartaLoginFailed):
-            raise
-        except (CartaConnectionError, CartaTimeout, CartaRequestFailed, CartaBadResponse, CartaBadRequest) as e:
-            logger.warning(f"The login is stored, but the controller could not be asked whether it accepts it: {e}")
-        else:
-            valid = True
-            if updated:
-                cookie, expires = updated, updated_expires
+    try:
+        username, updated, updated_expires = _check(key, cookie)
+    except (CartaBadToken, CartaBadUrl, CartaLoginFailed):
+        raise
+    except (CartaConnectionError, CartaTimeout, CartaRequestFailed, CartaBadResponse, CartaBadRequest) as e:
+        logger.warning(f"The login is stored, but the controller could not be asked whether it accepts it: {e}")
+    else:
+        valid = True
+        if updated:
+            cookie, expires = updated, updated_expires
     storage = _save_login(key, cookie, expires)
     return LoginStatus(key, storage, _expires_datetime(_clean_expires(expires)), username, valid)
 

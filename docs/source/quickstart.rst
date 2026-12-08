@@ -206,7 +206,7 @@ The same is available as :obj:`carta.auth.status` and :obj:`carta.auth.logout`. 
 Computers without a display
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-``carta.auth.login`` needs a display to show Chrome, so log in on the computer where you use CARTA, which is usually your own computer. Where Python runs without a display, such as on JupyterHub, a cluster or in an SSH session, ``carta.auth.login`` raises :obj:`carta.util.CartaLoginFailed`. If the controller uses local (PAM or LDAP) authentication, you can log in there with a username and password instead. You are asked for the password:
+``carta.auth.login`` needs a display to show Chrome, so log in on the computer where you use CARTA, which is usually your own computer. Where Python runs without a display, such as on JupyterHub, a cluster or in an SSH session, ``carta.auth.login`` raises :obj:`carta.util.CartaLoginFailed`. If the controller uses local (PAM or LDAP) authentication, you can log in there with a username and password instead; a login with Google or another single sign-on provider needs a display. You are asked for the password:
 
 .. code-block:: python
 
