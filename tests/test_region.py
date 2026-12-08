@@ -974,7 +974,8 @@ def test_translate(region, mock_from_world, mock_from_angular, method, property_
 
 @pytest.mark.parametrize(
     "region_type",
-    set(RT) - {*UNSUPPORTED_REGION_TYPES, RT.POINT, RT.ANNPOINT, RT.POLYGON, RT.POLYLINE, RT.ANNPOLYGON, RT.ANNPOLYLINE},
+    set(RT)
+    - {*UNSUPPORTED_REGION_TYPES, RT.POINT, RT.ANNPOINT, RT.POLYGON, RT.POLYLINE, RT.ANNPOLYGON, RT.ANNPOLYLINE},
 )
 @pytest.mark.parametrize(
     "value,expected_value",
