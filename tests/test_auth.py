@@ -1287,8 +1287,30 @@ def test_login_timeout_must_be_positive(timeout):
 def test_chrome_cookie_flags(monkeypatch, platform, flags):
     # On macOS, Chrome encrypts the profile's cookies with its key in the Keychain, not with the fixed mock key.
     monkeypatch.setattr("sys.platform", platform)
+    monkeypatch.setattr("carta.auth._home_is_the_users", lambda: True)
 
     assert auth._chrome_cookie_flags() == flags
+
+
+def test_chrome_cookie_flags_with_another_home_on_macos(monkeypatch):
+    # With another HOME, Chrome cannot find the Keychain, and macOS would ask the user about it.
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setattr("carta.auth._home_is_the_users", lambda: False)
+
+    assert auth._chrome_cookie_flags() == ["--use-mock-keychain"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX user database")
+def test_home_is_the_users(monkeypatch, tmp_path):
+    import pwd
+
+    users = pwd.getpwuid(os.getuid()).pw_dir
+    monkeypatch.setenv("HOME", users + "/")
+    assert auth._home_is_the_users()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert not auth._home_is_the_users()
+    monkeypatch.delenv("HOME")
+    assert auth._home_is_the_users()
 
 
 @pytest.mark.parametrize(

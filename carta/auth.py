@@ -781,13 +781,29 @@ def _cookie_matches(cookie, host, path):
     return path.startswith(cookie_path.rstrip("/") + "/") or path == cookie_path
 
 
+def _home_is_the_users():
+    """Whether ``HOME`` is the home directory of the user who runs Python, or is not set."""
+    home = os.environ.get("HOME")
+    try:
+        import pwd
+
+        users = pwd.getpwuid(os.getuid()).pw_dir
+    except (ImportError, KeyError):
+        return True
+    return not home or os.path.realpath(home) == os.path.realpath(users)
+
+
 def _chrome_cookie_flags():
     """Chrome options for the key with which Chrome encrypts the cookies in the profile.
 
     Both Chrome processes get the same options, so that the headless Chrome which reads the login can decrypt the cookies written by the Chrome in which the user signed in. On macOS and Windows, Chrome uses the system's key (the Keychain, or the Windows data protection API). On Linux, it uses its basic store, whose key is fixed, so the profile is protected only by the permissions of its directory.
+
+    On macOS, if ``HOME`` is set to another directory, Chrome cannot find the Keychain and macOS asks the user what to do, so Chrome uses a fixed key instead.
     """
     if sys.platform.startswith("linux"):
         return ["--password-store=basic"]
+    if sys.platform == "darwin" and not _home_is_the_users():
+        return ["--use-mock-keychain"]
     return []
 
 
