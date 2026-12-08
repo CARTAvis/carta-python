@@ -50,9 +50,8 @@ The environment variables are:
   ``--frontend_folder``. By default the backend uses its own frontend.
 * ``CARTA_LIVE_CHROMEDRIVER``: the chromedriver to use. By default Selenium
   Manager finds or downloads one.
-* ``CARTA_LIVE_PORT``: the port of the shared backend. By default it uses the
-  first free port from 3002. The backends of the export tests always use the
-  first free port.
+* ``CARTA_LIVE_PORT``: the port of the backend. By default it uses the first
+  free port from 3002.
 
 The backend only listens on ``127.0.0.1``, only reads the folder of the test
 images, and ignores the user's and the system's CARTA configuration files. It
@@ -65,12 +64,11 @@ they fail instead of being skipped.
 
 The live tests share one backend and one browser, and each test starts with no
 open images. A test which changes other state, such as color blendings, the
-viewer grid or the preferences, must restore it. The export tests start their
-own backend and browser, because the frontend can wait for an image tile which
-never arrives after earlier tests, and then every export times out
-(CARTAvis/carta-frontend#3125). The channel
-map tests are skipped until the backend no longer hangs after a channel map
-(CARTAvis/carta-backend#1613 and CARTAvis/carta-frontend#2863).
+viewer grid, the channel map or the preferences, must restore it. The channel
+map and export tests need a frontend and a backend with the channel map
+changes of CARTAvis/carta-frontend#2863 and CARTAvis/carta-backend#1613: with
+older versions the backend can hang after a channel map, and an export can wait
+for an image tile which never arrives (CARTAvis/carta-frontend#3125).
 
 Development topics
 ------------------
