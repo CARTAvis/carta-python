@@ -1,7 +1,7 @@
 import pytest
 import math
 
-from carta.region import Region, HasSizeMixin, _is_number_pair
+from carta.region import Region, HasSizeMixin, UNSUPPORTED_REGION_TYPES, _is_number_pair
 from carta.units import WorldValue
 from carta.constants import (
     RegionType as RT,
@@ -221,9 +221,10 @@ def test_regionset_add_region(mocker, image):
     mock_new.assert_called_with(image.regions, RT.RECTANGLE, [(10, 10), (100, 100)], 90, "name")
 
 
-def test_regionset_add_annulus_is_rejected(image):
-    with pytest.raises(CartaValidationFailed, match="ANNULUS"):
-        image.regions.add_region(RT.ANNULUS, [(10, 10), (100, 100)])
+@pytest.mark.parametrize("region_type", [RT.ANNULUS, RT.ANNANNULUS])
+def test_regionset_add_annulus_is_rejected(image, region_type):
+    with pytest.raises(CartaValidationFailed, match=region_type.name):
+        image.regions.add_region(region_type, [(10, 10), (100, 100)])
 
 
 @pytest.mark.parametrize(
@@ -835,7 +836,7 @@ def test_wcs_center(region, property_, mock_to_world, region_type):
     assert wcs_center == ("20deg", "30deg")
 
 
-@pytest.mark.parametrize("region_type", {t for t in RT} - {RT.POINT, RT.ANNPOINT, RT.ANNULUS})
+@pytest.mark.parametrize("region_type", set(RT) - {*UNSUPPORTED_REGION_TYPES, RT.POINT, RT.ANNPOINT})
 def test_size(region, get_value, region_type):
     reg = region(region_type)
     reg_get_value = get_value(reg, {"x": 20, "y": 30})
@@ -849,7 +850,7 @@ def test_size(region, get_value, region_type):
         assert size == (20, 30)
 
 
-@pytest.mark.parametrize("region_type", {t for t in RT} - {RT.POINT, RT.ANNPOINT, RT.ANNULUS})
+@pytest.mark.parametrize("region_type", set(RT) - {*UNSUPPORTED_REGION_TYPES, RT.POINT, RT.ANNPOINT})
 def test_wcs_size(region, get_value, property_, mock_to_angular, mocker, region_type):
     mocker.patch("carta.image.Image.valid_wcs", new_callable=mocker.PropertyMock, return_value=True)
     reg = region(region_type)
@@ -903,7 +904,7 @@ def test_common_properties(region, get_value, method_name, value_name):
     assert value == "dummy"
 
 
-@pytest.mark.parametrize("region_type", {t for t in RT} - {RT.POINT, RT.ANNPOINT, RT.ANNULUS})
+@pytest.mark.parametrize("region_type", set(RT) - {*UNSUPPORTED_REGION_TYPES, RT.POINT, RT.ANNPOINT})
 @pytest.mark.parametrize(
     "method_name,value_name",
     [
@@ -973,7 +974,7 @@ def test_translate(region, mock_from_world, mock_from_angular, method, property_
 
 @pytest.mark.parametrize(
     "region_type",
-    {t for t in RT} - {RT.POINT, RT.ANNPOINT, RT.ANNULUS, RT.POLYGON, RT.POLYLINE, RT.ANNPOLYGON, RT.ANNPOLYLINE},
+    set(RT) - {*UNSUPPORTED_REGION_TYPES, RT.POINT, RT.ANNPOINT, RT.POLYGON, RT.POLYLINE, RT.ANNPOLYGON, RT.ANNPOLYLINE},
 )
 @pytest.mark.parametrize(
     "value,expected_value",
@@ -1019,7 +1020,7 @@ def test_set_size_poly(region, mock_from_angular, method, property_, region_type
     mock_set_vertices.assert_called_with(expected_value)
 
 
-@pytest.mark.parametrize("region_type", {t for t in RT} - {RT.POINT, RT.ANNPOINT, RT.ANNULUS})
+@pytest.mark.parametrize("region_type", set(RT) - {*UNSUPPORTED_REGION_TYPES, RT.POINT, RT.ANNPOINT})
 def test_scale(region, method, property_, region_type):
     reg = region(region_type)
     property_(reg)("size", (20, 30))
@@ -1058,7 +1059,7 @@ def test_set_color(region, call_action):
     mock_call.assert_called_with("setColor", "blue")
 
 
-@pytest.mark.parametrize("region_type", {t for t in RT} - {RT.POINT, RT.ANNPOINT, RT.ANNULUS})
+@pytest.mark.parametrize("region_type", set(RT) - {*UNSUPPORTED_REGION_TYPES, RT.POINT, RT.ANNPOINT})
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [

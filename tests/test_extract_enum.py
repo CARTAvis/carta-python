@@ -97,6 +97,7 @@ def test_manifest_groups_enum_sources_and_keeps_protobuf_names_unqualified():
         "ANNRULER",
         "ANNTEXT",
         "ANNCOMPASS",
+        "ANNANNULUS",
     }
 
 
