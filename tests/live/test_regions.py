@@ -67,3 +67,24 @@ def test_annulus_annotation_from_angular_sizes(session):
     assert annotation.region_type.label == "Annulus - Ann"
     assert annotation.semi_axes == pytest.approx((10, 6))
     assert annotation.inner_semi_axes == pytest.approx((5, 3))
+
+
+@pytest.mark.parametrize("rotation", [0, 30, 90])
+def test_annulus_angular_sizes_on_rectangular_pixels(session, rotation):
+    image = session.open_image("rectangular-pixels.fits")
+    annulus = image.regions.add_annulus((32, 24), ('2"', '1.2"'), ('1"', '0.6"'), rotation=rotation)
+
+    # The frontend gives the angular sizes along the axes of the annulus, so they match the values given.
+    assert _arcsec(annulus.wcs_semi_axes) == pytest.approx([2.0, 1.2])
+    assert _arcsec(annulus.wcs_inner_semi_axes) == pytest.approx([1.0, 0.6])
+    assert _arcsec(annulus.wcs_size) == pytest.approx([2.4, 4.0])
+
+    annulus.set_semi_axes(('4"', '2.4"'))
+    assert _arcsec(annulus.wcs_semi_axes) == pytest.approx([4.0, 2.4])
+    assert _arcsec(annulus.wcs_inner_semi_axes) == pytest.approx([2.0, 1.2])
+
+    annulus.set_inner_semi_axes(('1"', '0.6"'))
+    assert _arcsec(annulus.wcs_inner_semi_axes) == pytest.approx([1.0, 0.6])
+
+    annulus.set_size(('1.2"', '2"'))
+    assert _arcsec(annulus.wcs_size) == pytest.approx([1.2, 2.0])

@@ -365,14 +365,14 @@ def test_region_class_annulus(region_type):
         ),
         (
             "add_annulus",
-            [("10deg", "10deg"), ("20deg", "30deg"), ("10deg", "15deg")],
+            [("10deg", "10deg"), (-20, -30), (10, -15)],
             {},
             [RT.ANNULUS, [(10, 10), (20, 30), (10, 15)], 0, ""],
             {},
         ),
         (
             "add_annulus",
-            [(10, 10), (20, 30), ("10deg", "15deg")],
+            [(10, 10), (20, 30), (10, 15)],
             {"annotation": True, "rotation": 45, "name": "my region"},
             [RT.ANNANNULUS, [(10, 10), (20, 30), (10, 15)], 45, "my region"],
             {},
@@ -1043,7 +1043,8 @@ def test_translate(region, mock_from_world, mock_from_angular, method, property_
 
 @pytest.mark.parametrize(
     "region_type",
-    set(RT) - {RT.POINT, RT.ANNPOINT, RT.POLYGON, RT.POLYLINE, RT.ANNPOLYGON, RT.ANNPOLYLINE},
+    set(RT)
+    - {RT.POINT, RT.ANNPOINT, RT.POLYGON, RT.POLYLINE, RT.ANNPOLYGON, RT.ANNPOLYLINE, RT.ANNULUS, RT.ANNANNULUS},
 )
 @pytest.mark.parametrize(
     "value,expected_value",
@@ -1061,7 +1062,7 @@ def test_set_size(region, mock_from_angular, call_action, region_type, value, ex
 
     if region_type == RT.ANNCOMPASS:
         mock_call.assert_called_with("setLength", min(expected_value.x, expected_value.y))
-    elif region_type in {RT.ELLIPSE, RT.ANNELLIPSE, RT.ANNULUS, RT.ANNANNULUS}:
+    elif region_type in {RT.ELLIPSE, RT.ANNELLIPSE}:
         mock_call.assert_called_with("setSize", Pt(expected_value.y / 2, expected_value.x / 2))
     else:
         mock_call.assert_called_with("setSize", expected_value)
@@ -1601,22 +1602,95 @@ def test_annulus_wcs_axes_need_angular_sizes(
         getattr(reg, method_name)
 
 
+@pytest.fixture
+def annulus_scale(mocker, image):
+    """The frontend gives 0.2 arcseconds per pixel along the north-south axis and 0.1 along the east-west axis."""
+    mocker.patch("carta.image.Image.valid_wcs", new_callable=mocker.PropertyMock, return_value=True)
+    return mocker.patch.object(image, "call_action", return_value={"x": 0.2, "y": 0.1})
+
+
+def test_add_annulus_converts_angular_sizes_as_the_frontend_does(image, regionset_method, annulus_scale):
+    mock_add_region = regionset_method("add_region", None)
+
+    image.regions.add_annulus((10, 10), ('4"', '-3"'), ("2arcsec", "1.5arcsec"), rotation=30)
+
+    annulus_scale.assert_called_with("getAnnulusWcsAxisScale", 30)
+    mock_add_region.assert_called_with(RT.ANNULUS, [(10, 10), (20, 30), (10, 15)], 30, "")
+
+
+@pytest.mark.parametrize("valid_wcs,message", [(False, "no valid WCS"), (True, "not known")])
+def test_add_annulus_angular_sizes_need_a_pixel_size(mocker, image, regionset_method, valid_wcs, message):
+    mocker.patch("carta.image.Image.valid_wcs", new_callable=mocker.PropertyMock, return_value=valid_wcs)
+    mocker.patch.object(image, "call_action", return_value={"x": None, "y": None})
+    mock_add_region = regionset_method("add_region", None)
+
+    with pytest.raises(CartaValidationFailed, match=message):
+        image.regions.add_annulus((10, 10), ('4"', '3"'), ('2"', '1.5"'))
+
+    mock_add_region.assert_not_called()
+
+
 @pytest.mark.parametrize("region_type", [RT.ANNULUS, RT.ANNANNULUS])
-@pytest.mark.parametrize("semi_axes", [(20, 30), ("20deg", "30deg")])
-def test_annulus_set_semi_axes(region, mock_from_angular, call_action, region_type, semi_axes):
+@pytest.mark.parametrize("semi_axes", [(20, 30), (-20, -30), ('4"', '3"')])
+def test_annulus_set_semi_axes(region, property_, call_action, annulus_scale, region_type, semi_axes):
     reg = region(region_type)
+    property_(reg)("rotation", 45)
     mock_call = call_action(reg)
 
     reg.set_semi_axes(semi_axes)
 
     mock_call.assert_called_with("setSize", Pt(20, 30))
+    if isinstance(semi_axes[0], str):
+        annulus_scale.assert_called_with("getAnnulusWcsAxisScale", 45)
 
 
 @pytest.mark.parametrize("region_type", [RT.ANNULUS, RT.ANNANNULUS])
-@pytest.mark.parametrize("inner_semi_axes", [(10, 15), ("10deg", "15deg")])
-def test_annulus_set_inner_semi_axes(region, property_, mock_from_angular, call_action, region_type, inner_semi_axes):
+@pytest.mark.parametrize("size", [(60, 40), (-60, -40), ('6"', '8"')])
+def test_annulus_set_size(region, property_, call_action, annulus_scale, region_type, size):
+    reg = region(region_type)
+    property_(reg)("rotation", 45)
+    mock_call = call_action(reg)
+
+    reg.set_size(size)
+
+    # The width is twice the east-west semi-axis, and the height is twice the north-south semi-axis.
+    mock_call.assert_called_with("setSize", Pt(20, 30))
+
+
+@pytest.mark.parametrize("region_type", [RT.ANNULUS, RT.ANNANNULUS])
+@pytest.mark.parametrize(
+    "method_name,value", [("set_semi_axes", (0, 30)), ("set_size", (0, 0)), ("set_size", ('0"', '4"'))]
+)
+def test_annulus_set_outer_size_rejects_zero(
+    region, property_, call_action, annulus_scale, region_type, method_name, value
+):
+    reg = region(region_type)
+    property_(reg)("rotation", 0)
+    mock_call = call_action(reg)
+
+    with pytest.raises(CartaValidationFailed, match="greater than zero"):
+        getattr(reg, method_name)(value)
+
+    mock_call.assert_not_called()
+
+
+@pytest.mark.parametrize("region_type", [RT.ANNULUS, RT.ANNANNULUS])
+def test_annulus_scale(region, property_, call_action, region_type):
     reg = region(region_type)
     property_(reg)("semi_axes", (20, 30))
+    mock_call = call_action(reg)
+
+    reg.scale(2)
+
+    mock_call.assert_called_with("setSize", Pt(40, 60))
+
+
+@pytest.mark.parametrize("region_type", [RT.ANNULUS, RT.ANNANNULUS])
+@pytest.mark.parametrize("inner_semi_axes", [(10, 15), (-10, -15), ('2"', '1.5"')])
+def test_annulus_set_inner_semi_axes(region, property_, call_action, annulus_scale, region_type, inner_semi_axes):
+    reg = region(region_type)
+    property_(reg)("semi_axes", (20, 30))
+    property_(reg)("rotation", 45)
     mock_call = call_action(reg)
 
     reg.set_inner_semi_axes(inner_semi_axes)
@@ -1639,12 +1713,27 @@ def test_annulus_set_inner_semi_axes_rejects_bad_axes(
 ):
     reg = region(region_type)
     property_(reg)("semi_axes", (20, 30))
+    property_(reg)("rotation", 0)
     mock_call = call_action(reg)
 
     with pytest.raises(CartaValidationFailed, match=message):
         reg.set_inner_semi_axes(inner_semi_axes)
 
     mock_call.assert_not_called()
+
+
+@pytest.mark.parametrize("semi_axes", [(4507.0, 111.62033), (20, 30), (0.3, 0.7), (1e6, 3.3)])
+def test_annulus_accepts_the_largest_inner_ellipse_of_the_frontend(region, property_, call_action, semi_axes):
+    # The frontend multiplies the outer semi-axes by 0.999, which can give a ratio just above 0.999 when divided back.
+    inner = tuple(value * 0.999 for value in semi_axes)
+    reg = region(RT.ANNULUS)
+    property_(reg)("semi_axes", semi_axes)
+    property_(reg)("rotation", 0)
+    mock_call = call_action(reg)
+
+    reg.set_inner_semi_axes(inner)
+
+    mock_call.assert_called_with("setInnerSize", Pt(*inner))
 
 
 @pytest.mark.parametrize(
