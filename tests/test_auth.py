@@ -1,4 +1,3 @@
-import base64
 import contextlib
 import io
 import json
@@ -119,8 +118,7 @@ def test_file_storage_is_owner_only(isolated_logins):
     assert file_mode(path) == 0o600
     data = json.loads(path.read_text())
     assert data == {"version": 1, "logins": {URL: {"storage": "file", "cookie": "login-cookie", "expires": 4102444800}}}
-    token, stored = auth._find_login(URL)
-    assert (token.string, stored) == ("login-cookie", True)
+    assert auth._find_login(URL).string == "login-cookie"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
@@ -150,7 +148,7 @@ def test_keyring_storage_keeps_the_login_out_of_the_file(isolated_logins, keyrin
 
     assert keyring.passwords == {("carta-python", URL): "login-cookie"}
     assert "login-cookie" not in (isolated_logins / "logins.json").read_text()
-    assert auth._find_login(URL)[0].string == "login-cookie"
+    assert auth._find_login(URL).string == "login-cookie"
 
 
 def test_keyring_failure_falls_back_to_file(monkeypatch, caplog):
@@ -302,42 +300,23 @@ def test_keyring_module_with_the_real_keyring(isolated_logins, monkeypatch):
         assert auth._save_login(URL, "login-cookie") == "keyring"
         assert memory.passwords == {("carta-python", URL): "login-cookie"}
         assert "login-cookie" not in (isolated_logins / "logins.json").read_text()
-        assert auth._find_login(URL)[0].string == "login-cookie"
+        assert auth._find_login(URL).string == "login-cookie"
     finally:
         keyring.set_keyring(previous)
 
 
-# Environment variable
+# A login in the environment
 
 
-def test_environment_variable_with_a_cookie(monkeypatch):
-    monkeypatch.setenv("CARTA_REFRESH_TOKEN", " env-cookie \n")
+def test_environment_variable_is_not_used(monkeypatch):
+    # carta-python does not read a login from the environment, so that a login is not sent to every controller.
+    monkeypatch.setenv("CARTA_REFRESH_TOKEN", "env-cookie")
 
-    token, stored = auth._find_login("https://any.example.org")
-    assert (token.string, stored) == ("env-cookie", False)
-
-
-def test_environment_variable_with_an_exported_login(monkeypatch, check):
-    auth._save_login(URL, "exported-cookie")
-    line = auth.export_login(URL)
-    auth.logout(URL)
-    monkeypatch.setenv("CARTA_REFRESH_TOKEN", line)
-
-    assert auth._find_login(URL)[0].string == "exported-cookie"
+    assert auth._find_login(URL) is None
+    assert auth.status(URL) == []
 
 
-def test_environment_variable_with_an_exported_login_for_another_controller(monkeypatch, check):
-    auth._save_login(URL, "exported-cookie")
-    line = auth.export_login(URL)
-    auth.logout(URL)
-    monkeypatch.setenv("CARTA_REFRESH_TOKEN", line)
-
-    # An exported login is sent only to its own controller.
-    assert auth._find_login("https://other.example.org") is None
-    assert auth._find_login("http://carta.example.org") is None
-
-
-# Status, logout, export and import
+# Status and logout
 
 
 def test_status_without_logins():
@@ -386,40 +365,6 @@ def test_status_when_the_controller_cannot_be_reached(mocker, caplog):
     assert "Could not check the login" in caplog.text
 
 
-def test_status_with_environment_variable(monkeypatch, check):
-    monkeypatch.setenv("CARTA_REFRESH_TOKEN", "env-cookie")
-
-    [login] = auth.status(URL)
-
-    assert login.storage == "environment"
-    check.assert_called_once_with(URL, "env-cookie")
-
-
-def test_status_without_url_shows_the_environment_variable(monkeypatch, check):
-    auth._save_login("https://b.example.org", "cookie-b")
-    monkeypatch.setenv("CARTA_REFRESH_TOKEN", "env-cookie")
-
-    logins = auth.status(check=False)
-
-    assert [(s.url, s.storage) for s in logins] == [
-        ("(every controller)", "environment"),
-        ("https://b.example.org", "file"),
-    ]
-
-
-def test_status_with_an_exported_login_in_the_environment_variable(monkeypatch, check):
-    auth._save_login(URL, "exported-cookie", 4102444800)
-    line = auth.export_login(URL)
-    auth.logout(URL)
-    monkeypatch.setenv("CARTA_REFRESH_TOKEN", line)
-
-    [login] = auth.status()
-
-    assert (login.url, login.storage, login.valid) == (URL, "environment", True)
-    assert login.expires.year == 2100
-    assert auth.status("https://other.example.org") == []
-
-
 def test_logout(keyring):
     auth._save_login(URL, "cookie")
 
@@ -429,72 +374,9 @@ def test_logout(keyring):
     assert auth._read_store() == {}
 
 
-def test_export_and_import(check):
-    auth._save_login(URL, "login-cookie", 4102444800)
-    line = auth.export_login(URL)
-    auth.logout(URL)
-
-    assert line.startswith("carta-login-v1:")
-    assert "\n" not in line and "=" not in line
-
-    result = auth.import_login(line + "\n")
-
-    assert result == auth.LoginStatus(URL, "file", result.expires, "alice", True)
-    assert auth._read_store()[URL] == {"storage": "file", "cookie": "login-cookie", "expires": 4102444800}
-    check.assert_called_once_with(URL, "login-cookie")
-
-
-def test_import_asks_for_the_line(mocker, check):
-    auth._save_login(URL, "login-cookie")
-    line = auth.export_login(URL)
-    auth.logout(URL)
-    getpass = mocker.patch("carta.auth.getpass.getpass", return_value=line)
-
-    auth.import_login()
-
-    getpass.assert_called_once()
-    assert auth._find_login(URL)[0].string == "login-cookie"
-
-
-def test_import_without_check(check):
-    auth._save_login(URL, "login-cookie")
-    line = auth.export_login(URL)
-
-    assert auth.import_login(line, check=False).valid is None
-    check.assert_not_called()
-
-
-def test_import_refused_login_is_not_stored(mocker):
-    auth._save_login(URL, "login-cookie")
-    line = auth.export_login(URL)
-    auth.logout(URL)
-    mocker.patch("carta.auth._check", side_effect=CartaBadToken("refused"))
-
-    with pytest.raises(CartaBadToken):
-        auth.import_login(line)
-
-    assert auth._read_store() == {}
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        "login-cookie",
-        "carta-login-v1:!!!",
-        "carta-login-v1:" + base64.urlsafe_b64encode(b'{"url": "x"}').decode(),
-        "carta-login-v1:" + base64.urlsafe_b64encode(b'{"url": "https://h", "cookie": "secret-cookie", "x": ').decode(),
-    ],
-)
-def test_import_invalid_line(line):
-    with pytest.raises(CartaBadToken) as e:
-        auth.import_login(line)
-
-    assert "secret-cookie" not in str(e.value)
-
-
-def test_export_without_login():
-    with pytest.raises(CartaLoginFailed, match="No login is stored"):
-        auth.export_login(URL)
+def test_logins_cannot_be_exported_or_imported():
+    assert not hasattr(auth, "export_login")
+    assert not hasattr(auth, "import_login")
 
 
 # Controller requests
@@ -628,7 +510,7 @@ def test_login_with_password(mocker, no_config):
     assert post.call_args.kwargs["url"] == URL + "/api/auth/login"
     assert json.loads(post.call_args.kwargs["data"]) == {"username": "alice", "password": "pw"}
     assert post.call_args.kwargs["allow_redirects"] is False
-    assert auth._find_login(URL)[0].string == "login-cookie"
+    assert auth._find_login(URL).string == "login-cookie"
 
 
 def test_login_with_password_uses_the_configured_api_address(mocker):
@@ -888,7 +770,7 @@ def test_login_reads_the_cookie_after_chrome_is_quit(display, chrome, check):
     chrome.read.assert_called_once_with(
         profile_dir, "carta.example.org", "/api/auth/refresh", "chrome", cookie_flags=auth._chrome_cookie_flags()
     )
-    assert auth._find_login(URL)[0].string == "login-cookie"
+    assert auth._find_login(URL).string == "login-cookie"
 
 
 def test_login_ends_when_chrome_is_quit_without_a_login(display, chrome, check):
@@ -969,7 +851,7 @@ def test_login_is_stored_if_the_controller_cannot_be_asked(display, chrome, mock
     result = auth.login(URL)
 
     assert (result.valid, result.username) == (None, None)
-    assert auth._find_login(URL)[0].string == "login-cookie"
+    assert auth._find_login(URL).string == "login-cookie"
 
 
 def test_login_refuses_an_invalid_cookie(display, chrome, check):
@@ -990,10 +872,9 @@ def test_login_without_display(monkeypatch, mocker):
         auth.login(URL + "/")
 
     message = str(e.value)
-    assert "carta-python auth export https://carta.example.org" in message
-    assert "import_login" in message
-    assert "CARTA_REFRESH_TOKEN" in message
     assert "login_with_password('https://carta.example.org', USERNAME)" in message
+    assert "on the computer where you use CARTA" in message
+    assert "export" not in message and "import_login" not in message and "CARTA_REFRESH_TOKEN" not in message
     started.assert_not_called()
 
 
@@ -1450,18 +1331,21 @@ def test_cli_status_no_check(check, capsys):
     check.assert_not_called()
 
 
-def test_cli_export_import_and_logout(check, capsys, monkeypatch):
+def test_cli_logout(capsys):
     auth._save_login(URL, "cookie")
 
-    assert _cli.main(["auth", "export", URL]) == 0
-    line = capsys.readouterr().out.strip()
     assert _cli.main(["auth", "logout", URL]) == 0
     assert _cli.main(["auth", "logout", URL]) == 1
-    monkeypatch.setattr("sys.stdin", io.StringIO(line + "\n"))
-    assert _cli.main(["auth", "import"]) == 0
+    assert auth._find_login(URL) is None
 
-    assert "logged in as alice" in capsys.readouterr().out
-    assert auth._find_login(URL)[0].string == "cookie"
+
+@pytest.mark.parametrize("argv", [["auth", "export", URL], ["auth", "import"]])
+def test_cli_has_no_export_or_import(argv, capsys):
+    with pytest.raises(SystemExit) as e:
+        _cli.main(argv)
+
+    assert e.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
 
 
 def fake_browser_login(mocker, result=None):
@@ -1695,26 +1579,6 @@ def test_status_stores_a_rotated_cookie(mocker):
 
     assert login.valid and login.expires == auth._expires_datetime(4102444900)
     assert auth._read_store()[URL]["cookie"] == "new-cookie"
-
-
-def test_status_does_not_store_a_rotated_cookie_from_the_environment(monkeypatch, mocker):
-    monkeypatch.setenv("CARTA_REFRESH_TOKEN", "env-cookie")
-    mocker.patch("carta.auth._check", return_value=("alice", "new-cookie", 4102444900))
-
-    auth.status(URL)
-
-    assert auth._read_store() == {}
-
-
-def test_import_stores_a_rotated_cookie(mocker, check):
-    auth._save_login(URL, "cookie", 4102444800)
-    line = auth.export_login(URL)
-    auth.logout(URL)
-    check.return_value = ("alice", "renewed", 4102444900)
-
-    auth.import_login(line)
-
-    assert auth._read_store()[URL]["cookie"] == "renewed"
 
 
 # The kept Chrome profile
@@ -1996,16 +1860,6 @@ def test_find_chrome_refuses_a_browser_path_which_is_not_a_path(browser_path):
         auth._find_chrome(browser_path)
 
 
-def test_status_lists_the_stored_logins_with_a_broken_exported_login(monkeypatch, caplog):
-    auth._save_login(URL, "cookie")
-    monkeypatch.setenv("CARTA_REFRESH_TOKEN", "carta-login-v1:not-base64!")
-
-    statuses = auth.status(check=False)
-
-    assert [s.url for s in statuses] == [URL]
-    assert "cannot be read" in caplog.text
-
-
 def test_cli_ctrl_d_at_a_prompt_cancels(mocker, capsys):
     mocker.patch("builtins.input", side_effect=EOFError)
 
@@ -2097,11 +1951,3 @@ def test_write_store_closes_the_file_when_fchmod_fails(mocker):
     with pytest.raises(OSError):
         os.fstat(fd)
     assert not os.path.exists(temporary)
-
-
-def test_cli_export_without_login_gives_no_warning(capsys, monkeypatch):
-    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
-
-    assert _cli.main(["auth", "export", URL]) != 0
-
-    assert "Treat it like a password" not in capsys.readouterr().err
