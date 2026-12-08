@@ -52,6 +52,7 @@ FILES = (
     "swapped.fits",
     "matching-cube.fits",
     "no-wcs.fits",
+    "rectangular-pixels.fits",
 )
 """The files which :obj:`write_all` writes."""
 
@@ -136,6 +137,16 @@ def write_image(path):
     fits.PrimaryHDU(data, _header(fits)).writeto(path, overwrite=True)
 
 
+def write_image_with_rectangular_pixels(path):
+    """Write a 2D image whose pixels are 0.1 arcseconds wide and 0.2 arcseconds high."""
+    from astropy.io import fits
+
+    data = _source(WIDTH, HEIGHT, 1)[0, 0]
+    header = _header(fits)
+    header["CDELT2"] = 0.2 / 3600
+    fits.PrimaryHDU(data, header).writeto(path, overwrite=True)
+
+
 def write_image_without_wcs(path):
     """Write a 2D image with a Gaussian source and no world coordinates."""
     from astropy.io import fits
@@ -179,3 +190,4 @@ def write_all(folder):
     write_swapped(folder / "swapped.fits")
     write_cube(folder / "matching-cube.fits", shift=MATCHING_SHIFT)
     write_image_without_wcs(folder / "no-wcs.fits")
+    write_image_with_rectangular_pixels(folder / "rectangular-pixels.fits")

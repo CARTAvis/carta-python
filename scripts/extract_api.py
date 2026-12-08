@@ -675,7 +675,7 @@ def region_runtime_types(instance):
         missing = [
             clazz.__name__
             for clazz in region_classes
-            if all(region_type.name.startswith("ANN") for region_type in getattr(clazz, "REGION_TYPES", ()))
+            if all(region_type.is_annotation for region_type in getattr(clazz, "REGION_TYPES", ()))
             and "FRONTEND_RUNTIME_TYPE" not in clazz.__dict__
         ]
         if missing:
