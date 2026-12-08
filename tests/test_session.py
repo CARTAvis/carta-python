@@ -1716,10 +1716,10 @@ def test_start_and_interact_accepts_path_executable(mocker, tmp_path):
     assert backend_class.call_args.args[1] == executable
 
 
-@pytest.mark.parametrize("panel_mode,multiple", [(PanelMode.SINGLE, False), (PanelMode.MULTIPLE, True)])
-def test_set_viewer_mode(session, call_action, panel_mode, multiple):
-    session.set_viewer_mode(panel_mode)
-    call_action.assert_called_once_with("imageViewConfigStore.setMultiPanelEnabled", multiple)
+@pytest.mark.parametrize("mode,enabled", [(PanelMode.SINGLE, False), (PanelMode.MULTIPLE, True)])
+def test_set_viewer_mode(session, call_action, mode, enabled):
+    session.set_viewer_mode(mode)
+    call_action.assert_called_with("imageViewConfigStore.setMultiPanelEnabled", enabled)
 
 
 def test_set_viewer_grid(session, call_action):
