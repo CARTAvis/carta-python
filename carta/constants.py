@@ -442,7 +442,8 @@ class RegionType(ProtobufEnum, IntEnum):
     """Region types corresponding to the protobuf enum."""
 
     def __init__(self, value):
-        self.is_annotation = self.name.startswith("ANN")
+        # ANNULUS is a region whose name happens to start with "ANN".
+        self.is_annotation = self.name.startswith("ANN") and self.name != "ANNULUS"
         self.label = f"{self.name[3:].title()} - Ann" if self.is_annotation else self.name.title()
 
     POINT = 0
