@@ -462,6 +462,7 @@ class RegionType(ProtobufEnum, IntEnum):
     ANNRULER = 14
     ANNTEXT = 15
     ANNCOMPASS = 16
+    ANNCROSS = 17
 
 
 class CoordinateType(ProtobufEnum, IntEnum):

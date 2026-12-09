@@ -65,9 +65,8 @@ if TYPE_CHECKING:
     from .units import WorldValue
 
 
-# This member exists to match the frontend contract, but adding it through
-# the wrapper is not supported yet.
-UNSUPPORTED_REGION_TYPES = (RegionType.ANNULUS,)
+# These members match the frontend contract. The wrapper cannot create them yet.
+UNSUPPORTED_REGION_TYPES = (RegionType.ANNULUS, RegionType.ANNCROSS)
 
 
 def _is_number_pair(point):
