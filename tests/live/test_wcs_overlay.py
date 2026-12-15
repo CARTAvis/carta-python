@@ -52,11 +52,7 @@ def test_publication_style(session, overlay):
     assert all(component.color is PaletteColor.RED for component in components)
 
 
-def test_publication_style_with_a_hex_color(own_session, tmp_path):
-    # Exports need a session of their own (see own_session in conftest.py). It is closed afterwards, so its colors
-    # need not be restored.
-    session = own_session
-    overlay = session.wcs
+def test_publication_style_with_a_hex_color(session, overlay, tmp_path):
     session.open_image("cube.fits")
     session.export_png(tmp_path / "before.png", background="white", width=400, height=300)
     overlay.set_publication_style("#000000")

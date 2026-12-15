@@ -153,7 +153,8 @@ What's new in 2.0
   frontend applies them to spectrally matched images too.
 * ``Session.channel_map`` shows the channel map view: it enables and
   disables the view, sets the first channel (also by velocity or frequency),
-  the number of columns and rows and the labels of the channels, and
+  the step between the channels, the number of columns and rows and the
+  labels of the channels, and
   ``Session.export_png`` exports the whole grid.
 * Work which runs in the frontend and can take long, such as making moment
   images, is represented by :obj:`carta.jobs.Job`. Methods which start such
