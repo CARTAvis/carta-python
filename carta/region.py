@@ -65,9 +65,43 @@ if TYPE_CHECKING:
     from .units import WorldValue
 
 
-# This member exists to match the frontend contract, but adding it through
-# the wrapper is not supported yet.
-UNSUPPORTED_REGION_TYPES = (RegionType.ANNULUS,)
+ANNULUS_REGION_TYPES = (RegionType.ANNULUS, RegionType.ANNANNULUS)
+
+# The frontend makes the inner ellipse of an annulus at most this fraction of the outer ellipse.
+MAX_ANNULUS_INNER_RATIO = 0.999
+
+# The frontend accepts an annulus only if the axis ratios of its two ellipses differ by at most this fraction.
+ANNULUS_SHAPE_TOLERANCE = 1e-5
+
+
+def _check_annulus_axes(semi_axes, inner_semi_axes):
+    """Raise :obj:`carta.util.CartaValidationFailed` if the frontend would not accept these semi-axes, in pixels, for an annulus."""
+    if any(value <= 0 for value in (*semi_axes, *inner_semi_axes)):
+        raise CartaValidationFailed("The semi-axes of an annulus must be greater than zero.")
+    if any(inner >= outer for inner, outer in zip(inner_semi_axes, semi_axes)):
+        raise CartaValidationFailed("The inner semi-axes of an annulus must be smaller than the outer semi-axes.")
+    outer_ratio = semi_axes[0] / semi_axes[1]
+    inner_ratio = inner_semi_axes[0] / inner_semi_axes[1]
+    if abs(outer_ratio - inner_ratio) > ANNULUS_SHAPE_TOLERANCE * max(outer_ratio, inner_ratio):
+        raise CartaValidationFailed(
+            "The inner and outer semi-axes of an annulus must have the same ratio, because the two ellipses have the same shape."
+        )
+    # The frontend multiplies the outer semi-axes by the ratio, so the same product is compared here.
+    if any(inner > outer * MAX_ANNULUS_INNER_RATIO for inner, outer in zip(inner_semi_axes, semi_axes)):
+        raise CartaValidationFailed(
+            f"The inner semi-axes of an annulus can be at most {MAX_ANNULUS_INNER_RATIO} times the outer semi-axes."
+        )
+
+
+def _check_annulus_size(semi_axes):
+    """Raise :obj:`carta.util.CartaValidationFailed` if an outer semi-axis of an annulus, in pixels, is not greater than zero."""
+    if any(value <= 0 for value in semi_axes):
+        raise CartaValidationFailed("The semi-axes of an annulus must be greater than zero.")
+
+
+def _half_angular_size(value):
+    """Half of an angular size, in arcseconds."""
+    return f'{angular_size_arcsec(value) / 2}"'
 
 
 def _is_number_pair(point):
@@ -200,7 +234,7 @@ class RegionSet(BasePathMixin):
         )
 
     @validate(
-        Constant(RegionType, exclude=UNSUPPORTED_REGION_TYPES),
+        Constant(RegionType),
         IterableOf(Point.NumericPoint()),
         PhysicalQuantity(ANGLE),
         String(),
@@ -226,8 +260,52 @@ class RegionSet(BasePathMixin):
             The rotation of the region, in degrees. Defaults to zero.
         name : {3}
             The name of the region. Defaults to the empty string.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the region is an annulus, and the points are not a center, outer semi-axes and inner semi-axes which the frontend accepts. See :obj:`carta.region.RegionSet.add_annulus`.
         """
+        points = list(points)
+        if region_type in ANNULUS_REGION_TYPES:
+            if len(points) != 3:
+                raise CartaValidationFailed(
+                    "An annulus needs three points: the center, the outer semi-axes and the inner semi-axes."
+                )
+            _check_annulus_axes(points[1], points[2])
         return Region.new(self, region_type, points, ANGLE.value_in_unit(rotation), name)
+
+    def _annulus_pixel_sizes(self, sizes, rotation):
+        """Internal utility function which converts a pair of sizes of an annulus to pixels, ignoring their signs.
+
+        A pair of numbers is a size in pixels. Otherwise the values are angular sizes along the north-south and east-west axes of the annulus, and they are converted with the same pixel size as the frontend uses for an annulus with this rotation. For pixels which are not square, this differs from :obj:`carta.region.RegionSet._from_angular_sizes`, which converts the two values along the image axes.
+
+        Parameters
+        ----------
+        sizes : pair of numbers or pair of angular sizes
+            The sizes.
+        rotation : number
+            The rotation of the annulus, in degrees.
+
+        Returns
+        -------
+        tuple of two numbers
+            The sizes in pixels.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the sizes are angular sizes, and the image has no valid WCS information or the angular size of a pixel is not known.
+        """
+        if _is_number_pair(sizes):
+            return tuple(abs(value) for value in sizes)
+        image = self.image
+        image._require_wcs_for_angular_sizes()
+        scale = image.call_action("getAnnulusWcsAxisScale", rotation)
+        return tuple(
+            abs(angular_size_arcsec(value)) / image._converted_angular_size(scale[axis])
+            for value, axis in zip(sizes, ("x", "y"))
+        )
 
     def _from_world_coordinates(self, points):
         """Internal utility function for coercing world or image coordinates to image coordinates. This is used in various region functions to simplify accepting both world and image coordinates.
@@ -478,6 +556,57 @@ class RegionSet(BasePathMixin):
         [top_right] = self._from_world_coordinates([top_right])
         center, size = RectangularRegion._center_size_from_corners(bottom_left, top_right)
         return self.add_ellipse_from_size(center, size, rotation, annotation, name)
+
+    @validate(
+        Point.CoordinatePoint(), Point.SizePoint(), Point.SizePoint(), PhysicalQuantity(ANGLE), Boolean(), String()
+    )
+    def add_annulus(
+        self,
+        center: CoordinatePointValue,
+        semi_axes: SizePointValue,
+        inner_semi_axes: SizePointValue,
+        rotation: PhysicalValue = 0,
+        annotation: bool = False,
+        name: str = "",
+    ) -> AnnulusRegion:
+        """Add a new annulus region or annulus annotation to this image.
+
+        An annulus is the area between two ellipses with the same center, rotation and shape. The inner semi-axes must therefore have the same ratio as the outer semi-axes, and be at most 0.999 times as large. For a circular annulus, give two equal values for each.
+
+        Both pixel and angular sizes are accepted, but the two values of each size must match. Angular sizes are converted along the axes of the annulus, as the frontend does. Signs will be ignored; only the magnitudes of the values will be used.
+
+        Parameters
+        ----------
+        center : {0}
+            The center position.
+        semi_axes : {1}
+            The outer semi-axes. The two values will be interpreted as the north-south and east-west axes, respectively.
+        inner_semi_axes : {2}
+            The inner semi-axes, in the same order.
+        rotation : {3}
+            The rotation, in degrees. Defaults to zero.
+        annotation : {4}
+            Whether this region should be an annotation. Defaults to ``False``.
+        name : {5}
+            The name. Defaults to the empty string.
+
+        Returns
+        -------
+        :obj:`carta.region.AnnulusRegion` object
+            A new region object.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If a semi-axis is zero, or the inner semi-axes do not have the same ratio as the outer semi-axes, or are more than 0.999 times as large. Also if the sizes are angular sizes and the image has no valid WCS information.
+        """
+        [center] = self._from_world_coordinates([center])
+        degrees = ANGLE.value_in_unit(rotation)
+        semi_axes = self._annulus_pixel_sizes(semi_axes, degrees)
+        inner_semi_axes = self._annulus_pixel_sizes(inner_semi_axes, degrees)
+
+        region_type = RegionType.ANNANNULUS if annotation else RegionType.ANNULUS
+        return self.add_region(region_type, [center, semi_axes, inner_semi_axes], rotation, name)
 
     @validate(
         Union(IterableOf(Point.NumericPoint(), 3), IterableOf(Point.WorldCoordinatePoint(), 3)), Boolean(), String()
@@ -758,7 +887,7 @@ class Region(BasePathMixin):
     @classmethod
     @validate(
         InstanceOf(RegionSet),
-        Constant(RegionType, exclude=UNSUPPORTED_REGION_TYPES),
+        Constant(RegionType),
         IterableOf(Point.NumericPoint()),
         Number(),
         String(),
@@ -2013,6 +2142,208 @@ class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
             A new region object.
         """
         return self.as_polygon(num_vertices, density, delete)
+
+
+class AnnulusRegion(HasRotationMixin, HasSizeMixin, Region):
+    """An annulus region or annotation.
+
+    An annulus is the area between two ellipses with the same center, rotation and shape. Its size is the size of the outer ellipse.
+    """
+
+    REGION_TYPES = ANNULUS_REGION_TYPES
+    """The region types corresponding to this class."""
+
+    def _pixel_sizes(self, sizes):
+        """A pair of sizes along the axes of this annulus in pixels, ignoring their signs. See :obj:`carta.region.RegionSet._annulus_pixel_sizes`."""
+        if _is_number_pair(sizes):
+            return tuple(abs(value) for value in sizes)
+        return self.region_set._annulus_pixel_sizes(sizes, self.rotation)
+
+    # GET PROPERTIES
+
+    def _arcsec_pair(self, size):
+        """The two values of a frontend angular size, as numbers in arcseconds."""
+        return tuple(self.region_set.image._converted_angular_size(size[k]) for k in ("x", "y"))
+
+    @property
+    def semi_axes(self) -> tuple[float, float]:
+        """The outer semi-axes, in pixels.
+
+        The north-south semi-axis is equal to half of the height, and the east-west semi-axis is equal to half of the width.
+
+        Returns
+        -------
+        number
+            The north-south semi-axis, in pixels.
+        number
+            The east-west semi-axis, in pixels.
+        """
+        return super().size
+
+    @property
+    def wcs_semi_axes(self) -> tuple[str, str]:
+        """The outer semi-axes, in angular size units.
+
+        Returns
+        -------
+        string
+            The north-south semi-axis, in angular size units.
+        string
+            The east-west semi-axis, in angular size units.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the image has no valid WCS information.
+        """
+        self.region_set.image._require_wcs_for_angular_sizes()
+        semi_ns, semi_ew = self._arcsec_pair(self.get_value("wcsSize"))
+        return (f'{semi_ns}"', f'{semi_ew}"')
+
+    @property
+    def inner_semi_axes(self) -> tuple[float, float]:
+        """The inner semi-axes, in pixels.
+
+        Returns
+        -------
+        number
+            The north-south semi-axis, in pixels.
+        number
+            The east-west semi-axis, in pixels.
+        """
+        size = self.get_value("innerSize")
+        return Pt(**size).as_tuple()
+
+    @property
+    def wcs_inner_semi_axes(self) -> tuple[str, str]:
+        """The inner semi-axes, in angular size units.
+
+        Returns
+        -------
+        string
+            The north-south semi-axis, in angular size units.
+        string
+            The east-west semi-axis, in angular size units.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the image has no valid WCS information.
+        """
+        self.region_set.image._require_wcs_for_angular_sizes()
+        semi_ns, semi_ew = self._arcsec_pair(self.get_value("wcsInnerSize"))
+        return (f'{semi_ns}"', f'{semi_ew}"')
+
+    @property
+    def size(self) -> tuple[float, float]:
+        """The size of the outer ellipse, in pixels.
+
+        The width is equal to twice the east-west semi-axis, and the height is equal to twice the north-south semi-axis.
+
+        Returns
+        -------
+        number
+            The width.
+        number
+            The height.
+        """
+        semi_ns, semi_ew = self.semi_axes
+        return (semi_ew * 2, semi_ns * 2)
+
+    @property
+    def wcs_size(self) -> tuple[str, str]:
+        """The size of the outer ellipse, in angular size units.
+
+        The width is equal to twice the east-west semi-axis, and the height is equal to twice the north-south semi-axis.
+
+        Returns
+        -------
+        string
+            The width.
+        string
+            The height.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the image has no valid WCS information.
+        """
+        self.region_set.image._require_wcs_for_angular_sizes()
+        semi_ns, semi_ew = self._arcsec_pair(self.get_value("wcsSize"))
+        return (f'{semi_ew * 2}"', f'{semi_ns * 2}"')
+
+    # SET PROPERTIES
+
+    @validate(Point.SizePoint())
+    def set_semi_axes(self, semi_axes: SizePointValue) -> None:
+        """Set the outer semi-axes.
+
+        The inner semi-axes keep their ratio to the outer semi-axes, so the inner ellipse takes the new shape too.
+
+        Both pixel and angular sizes are accepted, but both values must match. Angular sizes are converted along the axes of the annulus, as the frontend does. Signs will be ignored; only the magnitudes of the values will be used.
+
+        Parameters
+        ----------
+        semi_axes : {0}
+            The new north-south and east-west semi-axes, in that order.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If a semi-axis is zero, or the sizes are angular sizes and the image has no valid WCS information.
+        """
+        semi_axes = self._pixel_sizes(semi_axes)
+        _check_annulus_size(semi_axes)
+        self.call_action("setSize", Pt(*semi_axes))
+
+    @validate(Point.SizePoint())
+    def set_size(self, size: SizePointValue) -> None:
+        """Set the size of the outer ellipse.
+
+        The width and height will be used to calculate the semi-axes: the north-south semi-axis is equal to half of the height, and the east-west semi-axis is equal to half of the width. The inner semi-axes keep their ratio to the outer semi-axes.
+
+        Both pixel and angular sizes are accepted, but both values must match. Angular sizes are converted along the axes of the annulus, as the frontend does. Signs will be ignored; only the magnitudes of the values will be used.
+
+        Parameters
+        ----------
+        size : {0}
+            The new width and height, in that order.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the width or the height is zero, or the sizes are angular sizes and the image has no valid WCS information.
+        """
+        width, height = size
+        semi_axes = self._pixel_sizes(
+            (height / 2, width / 2)
+            if _is_number_pair(size)
+            else (_half_angular_size(height), _half_angular_size(width))
+        )
+        _check_annulus_size(semi_axes)
+        self.call_action("setSize", Pt(*semi_axes))
+
+    @validate(Point.SizePoint())
+    def set_inner_semi_axes(self, inner_semi_axes: SizePointValue) -> None:
+        """Set the inner semi-axes.
+
+        They must have the same ratio as the outer semi-axes, and be at most 0.999 times as large.
+
+        Both pixel and angular sizes are accepted, but both values must match. Angular sizes are converted along the axes of the annulus, as the frontend does. Signs will be ignored; only the magnitudes of the values will be used.
+
+        Parameters
+        ----------
+        inner_semi_axes : {0}
+            The new north-south and east-west inner semi-axes, in that order.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If a semi-axis is zero, or the inner semi-axes do not have the same ratio as the outer semi-axes, or are more than 0.999 times as large. Also if the sizes are angular sizes and the image has no valid WCS information.
+        """
+        inner_semi_axes = self._pixel_sizes(inner_semi_axes)
+        _check_annulus_axes(self.semi_axes, inner_semi_axes)
+        self.call_action("setInnerSize", Pt(*inner_semi_axes))
 
 
 class PointAnnotation(Region):
