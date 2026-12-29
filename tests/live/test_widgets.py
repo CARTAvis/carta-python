@@ -62,6 +62,12 @@ def test_move_a_widget(session):
     assert widget.place == "docked" and not is_covered()
     moved = widget.move((100, 80), (500, 300))
     assert (moved.type, moved.place) == ("histogram", "floating") and is_covered()
+    # A widget which floats already moves too.
+    moved = moved.move((300, 200), (600, 400))
+    time.sleep(0.2)
+    box = "const r = document.querySelector('.floating-widget').getBoundingClientRect(); return [r.x, r.y, r.width, r.height];"
+    x, y, width, height = session._browser.driver.execute_script(box)
+    assert (x, y, width) == (300, 200, 600) and height == pytest.approx(400, abs=30)
     docked = moved.dock()
     assert docked.place == "docked" and not is_covered() and docked.widget_id in {a.id for a in session.added()}
     docked.close()
