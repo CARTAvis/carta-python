@@ -2,7 +2,7 @@
 
 import pytest
 
-from carta.constants import JobStatus, Moment
+from carta.constants import JobStatus, Moment, Polarization, Statistic
 from carta.generation import GenerationJob
 from carta.image import Image
 from tests.live import data
@@ -84,3 +84,12 @@ def test_pv_job_settings(session):
         assert settings.region_id == line.region_id
     finally:
         line.delete()
+
+
+def test_moment_of_another_polarization(session):
+    image = session.open_image("iquv.fits")
+    job = image.moments.generate([Moment.MAX], polarization=Polarization.U, wait=False)
+    [moment] = job.wait(timeout=60).values()
+    assert job.settings.polarization is Polarization.U and job.failed_moments == {} and job.notes == []
+    expected = data._source(data.WIDTH, data.HEIGHT, 4, 4)[2].max(axis=0)
+    assert moment.statistics()[Statistic.MAX] == pytest.approx(expected.max(), rel=1e-5)

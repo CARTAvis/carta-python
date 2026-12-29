@@ -101,7 +101,7 @@ def test_spectral_profile_in_velocity(session):
 def test_spectral_profile_of_a_2d_image_is_refused(session):
     image = session.open_image("image.fits")
     region = whole_image(image)
-    with pytest.raises(CartaActionFailed, match="not_a_cube"):
+    with pytest.raises(CartaActionFailed, match="one channel"):
         image.spectral_profile(region)
 
 
@@ -157,7 +157,7 @@ def test_spatial_profile_of_a_polyline(session):
 
 def test_spatial_profile_of_a_rectangle_is_refused(session):
     cube = session.open_image("cube.fits")
-    with pytest.raises(CartaActionFailed, match="unsupported_region"):
+    with pytest.raises(CartaActionFailed, match="no line or polyline region"):
         cube.regions.add_rectangle((16, 24), (9, 9)).spatial_profile()
 
 
@@ -169,5 +169,39 @@ def test_pixel_value(session):
         assert (pixel.x, pixel.y, pixel.channel) == (x, y, 6)
         assert pixel.value == pytest.approx(cube_data()[0, 6, y, x], rel=1e-5)
         assert pixel.unit == "Jy/beam"
-    # The temporary regions are deleted.
-    assert cube.regions.list() == []
+    assert cube.pixel_value(16, 24, channel=2).value == pytest.approx(cube_data()[0, 2, 24, 16], rel=1e-5)
+    assert cube.channel == 6 and cube.regions.list() == []
+
+
+def test_analysis_of_another_channel_and_polarization(session):
+    import numpy as np
+
+    image = session.open_image("iquv.fits")
+    plane = cube_data(4, 4)[1, 3]
+    kwargs = {"channel": 3, "polarization": Polarization.Q, "timeout": 60}
+    stats = image.statistics(quantiles=True, **kwargs)
+    assert (stats.channel, stats.polarization) == (3, Polarization.Q)
+    assert stats[Statistic.MAX] == pytest.approx(plane.max(), rel=1e-5) and stats[Statistic.NAN_COUNT] == 0
+    assert stats[Statistic.MEDIAN] == pytest.approx(np.median(plane), rel=1e-2)
+    assert stats[Statistic.QUARTILE] == pytest.approx(stats[Statistic.Q3] - stats[Statistic.Q1])
+    assert image.histogram(**kwargs).mean == pytest.approx(plane.mean(), rel=1e-5)
+    line = image.regions.add_line((4, 24), (28, 24))
+    profile = line.spatial_profile(width=1, **kwargs)
+    assert profile.width == 1 and profile.y[12] == pytest.approx(plane[24, 16], rel=1e-5)
+    # The image itself does not move.
+    assert (image.channel, image.polarization) == (0, Polarization.I)
+
+
+def test_mean_of_components(session):
+    image = session.open_image("iquv.fits")
+    stats = image.statistics(polarization=Polarization.PLINEAR, timeout=60)
+    _, q, u, _ = cube_data(4, 4)[:, 0]
+    assert stats[Statistic.MEAN] == pytest.approx(((q**2 + u**2) ** 0.5).mean(), rel=1e-5)
+    assert stats[Statistic.MEAN_OF_COMPONENTS] == pytest.approx((q.mean() ** 2 + u.mean() ** 2) ** 0.5, rel=1e-5)
+
+
+def test_spectral_profile_of_the_whole_image(session):
+    cube = session.open_image("cube.fits")
+    profile = cube.spectral_profile(channels=range(4, 9), timeout=60)
+    assert profile.region_id is None and list(profile.channels) == [4, 5, 6, 7, 8]
+    assert list(profile.y) == pytest.approx(list(cube_data()[0, 4:9].mean(axis=(1, 2))), rel=1e-5)

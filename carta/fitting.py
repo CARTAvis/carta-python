@@ -28,13 +28,6 @@ PARAMETERS = ("center_x", "center_y", "amplitude", "fwhm_x", "fwhm_y", "pa")
 _GROUPS = {"center": ("center_x", "center_y"), "fwhm": ("fwhm_x", "fwhm_y")}
 
 
-def _fit_polarization(name: str | None) -> Polarization | None:
-    # The fit job may send the label of the GUI, such as "Stokes I", instead of the name.
-    if name in ("Stokes I", "Stokes Q", "Stokes U", "Stokes V"):
-        name = name.removeprefix("Stokes ")
-    return _polarization(name)
-
-
 def _number(value: Any) -> bool:
     """Whether a value is a finite number, such as a numpy number, but not a boolean."""
     return _is_number(value) and _is_finite(value)
@@ -166,7 +159,7 @@ class GaussianErrors:
     pa : float or None
         The error of the position angle, in degrees.
     integrated_flux : float or None
-        The error of the integrated flux, in Jy, or ``None`` if the backend does not compute the flux.
+        The error of the integrated flux, or ``None`` if the backend does not compute the flux.
     """
 
     center: tuple[float | None, float | None]
@@ -207,7 +200,7 @@ class FittedGaussian:
     pa : float or None
         The position angle, in degrees, counter-clockwise from the y axis of the image.
     integrated_flux : float or None
-        The integrated flux, in Jy, or ``None`` if the backend does not compute it. It computes it for images in Jy/beam and Jy/pixel.
+        The integrated flux, in :obj:`carta.fitting.ImageFit.flux_unit`, or ``None`` if the backend does not compute it. It computes it for images in Jy/beam and Jy/pixel.
     errors : :obj:`carta.fitting.GaussianErrors`
         The errors of the values.
     """
@@ -280,6 +273,10 @@ class ImageFit:
         The error of the background offset. It is 0 if the offset was fixed.
     unit : string
         The unit of the amplitudes and of the offset, which is the unit of the image, such as ``"Jy/beam"``.
+    flux_unit : string or None
+        The unit of the integrated fluxes, such as ``"Jy"``, or ``None`` if the backend does not compute them.
+    initial_values : list of :obj:`carta.fitting.Gaussian`
+        The initial values which the fit started from, also when the backend chose them.
     model_image : :obj:`carta.image.Image` or None
         The model image, if one was asked for.
     residual_image : :obj:`carta.image.Image` or None
@@ -287,7 +284,7 @@ class ImageFit:
     log : string
         The log of the backend, as the Image Fitting dialog shows it.
     message : string or None
-        A warning of the backend, or ``None``.
+        The notes of the frontend and the backend on the fit, or ``None``.
     """
 
     image_id: int
@@ -298,6 +295,8 @@ class ImageFit:
     offset: float | None
     offset_error: float | None
     unit: str
+    flux_unit: str | None
+    initial_values: list[Gaussian]
     model_image: Image | None
     residual_image: Image | None
     log: str
@@ -315,11 +314,16 @@ class ImageFit:
                 image_id=result["fileId"],
                 region_id=None if result["regionId"] == -1 else result["regionId"],
                 channel=result["channel"],
-                polarization=_fit_polarization(result["stokes"]),
+                polarization=_polarization(result["stokes"]),
                 components=[_component(c, fluxes[i] if fluxes else None) for i, c in enumerate(components)],
                 offset=result["offset"]["value"],
                 offset_error=result["offset"]["error"],
                 unit=result["units"]["amplitude"],
+                flux_unit=fluxes[0]["unit"] if fluxes else None,
+                initial_values=[
+                    Gaussian(_xy(value["center"]), value["amplitude"], _xy(value["fwhm"]), value["pa"])
+                    for value in result["initialValues"]
+                ],
                 model_image=None if model is None else image_of(model),
                 residual_image=None if residual is None else image_of(residual),
                 log=result["log"],
@@ -357,6 +361,11 @@ class ImageFit:
             "offset": self.offset,
             "offset_error": self.offset_error,
             "unit": self.unit,
+            "flux_unit": self.flux_unit,
+            "initial_values": [
+                {"center": list(g.center), "amplitude": g.amplitude, "fwhm": list(g.fwhm), "pa": g.pa}
+                for g in self.initial_values
+            ],
             "model_image": None if self.model_image is None else self.model_image.image_id,
             "residual_image": None if self.residual_image is None else self.residual_image.image_id,
             "log": self.log,

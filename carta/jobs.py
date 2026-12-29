@@ -71,6 +71,7 @@ class Job:
         self._final_state = None
         self._converted = _NOT_CONVERTED
         self._completion_reported = False
+        self._notes_logged = False
         self._name = f"job {job_id}" if kind == "job" else f"{kind} job {job_id}"
 
     def __repr__(self):
@@ -143,6 +144,19 @@ class Job:
             The reason given by the frontend, or ``None`` if the job did not fail or no reason was given.
         """
         return self.state()["error"]
+
+    @property
+    def notes(self) -> list[str]:
+        """What the frontend and the backend say about the work although it could be done, such as a moment image that could not be made.
+
+        :obj:`carta.jobs.Job.wait` also logs them as warnings.
+
+        Returns
+        -------
+        list of strings
+            The notes.
+        """
+        return list(self.state().get("notes") or ())
 
     @property
     def finished(self) -> bool:
@@ -229,7 +243,11 @@ class Job:
             state = self.state()
         if state["status"] == JobStatus.CANCELLED:
             raise CartaJobCancelled(
-                f"The {self._name} was cancelled.", job=self, frontend_message=state["error"], code=state.get("code")
+                f"The {self._name} was cancelled.",
+                job=self,
+                frontend_message=state["error"],
+                code=state.get("code"),
+                error_code=state.get("errorCode"),
             )
         if state["status"] == JobStatus.FAILED:
             reason = state["error"]
@@ -238,7 +256,12 @@ class Job:
                 job=self,
                 frontend_message=reason,
                 code=state.get("code"),
+                error_code=state.get("errorCode"),
             )
+        if not self._notes_logged:
+            for note in state.get("notes") or ():
+                logger.warning(f"The {self._name}: {note}")
+            self._notes_logged = True
         if self._converted is _NOT_CONVERTED:
             # A conversion which raises is not kept, so the next call tries again.
             result = state.get("result")

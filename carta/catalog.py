@@ -417,7 +417,7 @@ class Catalog:
         Raises
         ------
         CartaActionFailed
-            If the frontend cannot start: ``[invalid_settings]`` for an unknown column, a column which cannot hold coordinates or a filter which is not valid, ``[catalog_busy]`` if the catalog is reading rows, or ``[unknown_catalog]`` if it was removed.
+            If the frontend cannot start, for example for an unknown column, a column which cannot hold coordinates or a filter which is not valid, or if the catalog is reading rows or was removed.
         CartaJobFailed
             If the rows cannot be drawn, for example because the image or the catalog was closed. The exception's ``code`` says why.
         CartaJobTimeout
@@ -749,7 +749,7 @@ class ImageCatalogs:
         CartaValidationFailed
             If neither or both of *center* and *object_name* are given, if *object_name* is blank, if the declination of *center* is not from -90 to 90 degrees, if the radius is not a positive finite angle, if *tables* is missing for VizieR or given for SIMBAD, or if a table name is blank.
         CartaActionFailed
-            If the frontend cannot start the query: ``[offline]`` if the browser is offline, ``[invalid_settings]`` if it refuses the settings, ``[image_not_open]`` if the image was closed, or ``[workspace_loading]`` if a workspace is loading.
+            If the frontend cannot start the query, for example if the browser is offline, if it refuses the settings, or if a workspace is loading.
         CartaJobFailed
             If the query fails. The exception's ``code`` is ``"not_found"`` if SIMBAD does not know the object, ``"offline"`` if the browser is offline, and ``"request_failed"`` if the mirror cannot be reached; then choose another mirror in the preferences.
         CartaJobTimeout

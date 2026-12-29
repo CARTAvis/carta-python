@@ -166,13 +166,13 @@ class VersionMismatchAction(CartaPythonEnum, StrEnum):
 class Statistic(CartaPythonEnum, StrEnum):
     """Statistics of a region, by the names which the CARTA backend uses.
 
-    :obj:`carta.image.Image.statistics` returns each of them, but the backend does not compute :obj:`NAN_COUNT` for a region, so its value is ``None`` there. :obj:`carta.image.Image.spectral_profile` can use each of them except :obj:`NAN_COUNT`.
+    :obj:`carta.image.Image.statistics` returns each of them, but those from :obj:`MEDIAN` to :obj:`MED_ABS_DEV_MED` only with ``quantiles=True``, and :obj:`MEAN_OF_COMPONENTS` only for a computed polarization. :obj:`carta.image.Image.spectral_profile` can use each of them except :obj:`NAN_COUNT`.
     """
 
     NUM_PIXELS = "NumPixels"
     """The number of pixels which are not NaN. The other statistics are computed from these pixels."""
     NAN_COUNT = "NanCount"
-    """The number of NaN pixels. The backend gives it only for the whole image, and only when the image file has precomputed statistics, such as an HDF5 image made by ``fits2idia``. Otherwise it is ``None``."""
+    """The number of NaN pixels."""
     SUM = "Sum"
     """The sum of the pixel values."""
     FLUX_DENSITY = "FluxDensity"
@@ -191,6 +191,18 @@ class Statistic(CartaPythonEnum, StrEnum):
     """The largest pixel value."""
     EXTREMA = "Extrema"
     """The pixel value which is furthest from zero."""
+    MEDIAN = "Median"
+    """The median of the pixel values."""
+    Q1 = "Q1"
+    """The first quartile of the pixel values."""
+    Q3 = "Q3"
+    """The third quartile of the pixel values."""
+    QUARTILE = "Quartile"
+    """The interquartile range, Q3 - Q1."""
+    MED_ABS_DEV_MED = "MedAbsDevMed"
+    """The median absolute deviation from the median."""
+    MEAN_OF_COMPONENTS = "MeanOfComponents"
+    """The computed polarization of the mean of each Stokes parameter, such as the total polarized intensity of the mean Q, U and V. :obj:`MEAN` is the mean of the computed polarization of each pixel."""
 
 
 class JobStatus(CartaPythonEnum, StrEnum):

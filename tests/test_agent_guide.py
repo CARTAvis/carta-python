@@ -32,6 +32,7 @@ OBJECTS = {
     "preview": "carta.generation.PvPreview",
     "spectrum": "carta.results.SpectralProfile",
     "fit": "carta.profiles.ProfileFit",
+    "job": "carta.jobs.Job",
 }
 
 # Lower-case names in the code of the guide which are not objects of carta-python.

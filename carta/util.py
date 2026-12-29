@@ -144,9 +144,7 @@ class CartaActionFailed(CartaScriptingException):
     frontend_message : str, optional
         The error message returned by the frontend, if any.
     code : str, optional
-        A machine-readable error code returned by the frontend, if any. If the response has no code, the request
-        takes it from a code in brackets at the start of the frontend message, such as ``unknown_job`` from
-        ``"[unknown_job] ..."``. It is ``None`` when the message has no such code.
+        The error code returned by the frontend, if any.
 
     Attributes
     ----------
@@ -157,7 +155,7 @@ class CartaActionFailed(CartaScriptingException):
     frontend_message : str or None
         The error message returned by the frontend.
     code : str or None
-        The machine-readable error code returned by the frontend.
+        The error code returned by the frontend: ``"ERROR_INVALID_REQUEST"``, ``"ERROR_NOT_FOUND"``, ``"ERROR_NO_PERMISSION"``, ``"ERROR_FILE_EXISTS"``, ``"ERROR_UNSUPPORTED"``, ``"ERROR_READ_FAILED"``, ``"ERROR_WRITE_FAILED"``, ``"ERROR_OUT_OF_MEMORY"``, ``"ERROR_CANCELLED"`` or ``"ERROR_INTERNAL"``.
     """
 
     def __init__(
@@ -222,6 +220,8 @@ class CartaJobFailed(CartaScriptingException):
         The reason given by the frontend, if any.
     code : str, optional
         A machine-readable code for the reason, if the frontend gives one, such as ``"image_closed"``.
+    error_code : str, optional
+        The error code, if the frontend gives one, such as ``"ERROR_OUT_OF_MEMORY"``.
 
     Attributes
     ----------
@@ -230,16 +230,24 @@ class CartaJobFailed(CartaScriptingException):
     frontend_message : str or None
         The reason given by the frontend.
     code : str or None
-        A machine-readable code for the reason, such as ``"image_closed"`` or ``"region_deleted"``, or ``None`` if the frontend gives none.
+        A machine-readable code for the reason, such as ``"image_closed"``, ``"connection_lost"`` or ``"file_exists"``. It is ``"request_failed"`` if the backend refused or could not do the work; *error_code* then says more. It is ``None`` if the frontend gives none.
+    error_code : str or None
+        The error code, as in :obj:`carta.util.CartaActionFailed`, such as ``"ERROR_OUT_OF_MEMORY"``, or ``None`` if the frontend gives none.
     """
 
     def __init__(
-        self, *args: object, job: Job | None = None, frontend_message: str | None = None, code: str | None = None
+        self,
+        *args: object,
+        job: Job | None = None,
+        frontend_message: str | None = None,
+        code: str | None = None,
+        error_code: str | None = None,
     ) -> None:
         super().__init__(*args)
         self.job = job
         self.frontend_message = frontend_message
         self.code = code
+        self.error_code = error_code
 
 
 class CartaJobCancelled(CartaJobFailed):

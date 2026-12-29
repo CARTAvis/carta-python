@@ -74,9 +74,10 @@ When you attach to a window that a person is using, the images, regions and sett
 | Colormap and scaling | `image.raster.set_colormap(Colormap.INFERNO)`, `image.raster.set_scaling(Scaling.SQRT)`, `image.raster.set_clip(rank=99.5)` |
 | Moment 0 map | `image.moments.generate([Moment.INTEGRATED], channels=(10, 40))` returns `{Moment.INTEGRATED: Image}` |
 | PV diagram | `line = image.regions.add_line(start, end)`, `image.pv.generate(line, width=3)` |
+| Statistics of a channel or polarization | `image.statistics(channel=10, polarization=Polarization.Q)`; `quantiles=True` adds the median and quartiles |
 | Noise level | `image.regions.add_rectangle(center, size).statistics()[Statistic.RMS]` on a region without emission |
 | Contours at n sigma | `image.contours.plot(levels=[3 * rms, 5 * rms, 10 * rms], color="white")` |
-| Spectrum of a source | `region.spectral_profile(Statistic.FLUX_DENSITY)` returns a `SpectralProfile` with `x`, `y` and units |
+| Spectrum of a source | `region.spectral_profile(Statistic.FLUX_DENSITY)`, or `image.spectral_profile()` for the whole image, returns a `SpectralProfile` with `x`, `y` and units |
 | Smooth or fit a spectrum | `spectrum.smooth("hanning", width=5)`, `spectrum.fit(continuum="constant")` (detects the lines) or `spectrum.fit([Line(center, amplitude, fwhm)])`; `fit[0].integral`, `fit.residual`, `fit.log` |
 | Cut along a line | `line.spatial_profile()` |
 | Histogram | `image.histogram(bins=100)` |
@@ -85,7 +86,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Identify spectral lines | `cube.search_lines(intensity_limit=-5)` (the range of the channels) or `session.search_lines(("230.5 GHz", "230.6 GHz"))`; each line is a dict with `species`, `restFrequency` (in Hz, not the MHz of the GUI), `resolvedQNs` and more |
 | Mark sources from a catalog | `catalog = image.catalogs.load("sources.vot")`, `catalog.plot("RA", "DEC", filters={"Jmag": "<12"})`, `catalog.set_style(color="yellow", shape="cross")` |
 | Sources from SIMBAD or VizieR | `[cat] = image.catalogs.query("simbad", object_name="M17", radius="3arcmin")`, `session.search_vizier_tables(...)`, then `cat.plot(...)` |
-| Try PV cuts quickly | `with image.pv.preview(line) as preview:` `count = preview.update_count`, move the line, `preview.wait_for_update(timeout=30, after=count)` (an older frontend gives `None` and may return before the update), `session.screenshot(whole_window=True)`; then `image.pv.generate(line)` |
+| Try PV cuts quickly | `with image.pv.preview(line) as preview:` `count = preview.update_count`, move the line, `preview.wait_for_update(timeout=30, after=count)`, `session.screenshot(whole_window=True)`; then `image.pv.generate(line)` |
 | Channel map | `session.channel_map.enable()`, then `set_grid(columns=4, rows=3)` and `set_start_channel(...)` (enabling first keeps the start channel) |
 | Several images side by side | `session.set_viewer_mode(PanelMode.MULTIPLE)`, `session.set_viewer_grid(1, 2)` |
 | Match images on the sky | `first.make_spatial_reference()`, `other.set_spatial_matching(True)` |
@@ -125,7 +126,8 @@ box.delete()
 mom0.contours.plot(levels=[n * rms for n in (3, 5, 10, 20)], color="white")
 ```
 
-The statistics are computed for the channel that the image shows.
+The statistics are computed for the channel that the image shows. Give `channel=` for another one; the image does not
+move to it.
 
 ## Check the result
 
@@ -139,8 +141,6 @@ The statistics are computed for the channel that the image shows.
 
 - Pixel data: carta-python does not send image arrays. Read the file with astropy, or save a derived image with
   `image.save(...)` first. `image.pixel_value(x, y)` reads single pixels.
-- Statistics of another channel: move the image there first with `image.set_channel`.
-- A spectral profile of the whole image or of the cursor: use a region that covers the area.
 - A feature which this guide does not list may not be available from scripts. Do not invent methods, such as
   `image.get_spectrum`; search `carta.capabilities()`, or tell the user.
 
@@ -150,10 +150,13 @@ The statistics are computed for the channel that the image shows.
   allowed. In an attached session, `open_image` without `append` raises it when images are open. A parameter which
   takes several values needs a list or a tuple, even for one value: `session.open_images(["a.fits"])`. A string is
   refused, and so is a set where the order matters.
-- `CartaActionFailed`: the frontend refused the request. Scripting-store errors start with a code in brackets, such
-  as `[channel_not_shown]`, `[unsupported_region]` or `[workspace_not_found]`. Check its `code` attribute, which
-  holds this code without brackets, instead of the message.
-- `CartaJobFailed`: a job failed; its `code` attribute says why, such as `channel_changed` or `file_exists`.
+- `CartaActionFailed`: the frontend refused the request. Its `code` attribute says why, such as `ERROR_INVALID_REQUEST`,
+  `ERROR_NOT_FOUND` or `ERROR_UNSUPPORTED`, and the message says more.
+- `CartaJobFailed`: a job failed; its `code` attribute says why, such as `image_closed`, `connection_lost` or
+  `file_exists`. With `request_failed`, the backend could not do the work, and `error_code` says why, such as
+  `ERROR_OUT_OF_MEMORY`.
+- Warnings in the log, such as `The moment images job 3: ...`: the work was done, but not all of it, or not exactly as
+  asked. `job.notes` has them too.
 - `CartaJobTimeout`: a job did not finish within `timeout`. The job keeps running; it is the `job` attribute.
 - `CartaUnsupportedVersion`: the CARTA version is older than carta-python needs. Pass
   `version_mismatch_action="warn"` to connect anyway.

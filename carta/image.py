@@ -18,6 +18,7 @@ from .constants import (
     FrequencyUnit,
     ImageType,
     Polarization,
+    RegionType,
     SpatialAxis,
     SpectralSystem,
     SpectralType,
@@ -1662,9 +1663,12 @@ class Image(View, BasePathMixin):
     # SAVE
 
     def _save_channels(self, channels: range | Sequence[int]) -> list[int]:
-        """Convert a range of channels, or a tuple ``(first, last)`` with *last* included, into the ``[first, last, 1]`` which the frontend reads."""
+        """Convert a range of channels, or a tuple ``(first, last)`` with *last* included, into the ``[first, last, step]`` which the frontend reads."""
+        step = channels.step if isinstance(channels, range) else 1
+        if isinstance(channels, range) and channels and step > 1:
+            channels = (channels[0], channels[-1])
         first, last = _channel_range(self, channels)
-        return [first, last, 1]
+        return [first, last, step]
 
     def _save_polarizations(self, polarizations: Sequence[Polarization]) -> list[int]:
         """Convert polarizations of the file into the range of their indices which the frontend reads."""
@@ -1774,7 +1778,7 @@ class Image(View, BasePathMixin):
         region : {2}
             A rectangle, ellipse or polygon region to cut out. The default is the whole image.
         channels : {3}
-            The channels to save, as a ``range`` of consecutive channels, such as ``range(10, 20)``, or as ``(first, last)``, in which *last* is included. The default is all channels.
+            The channels to save, as a ``range``, such as ``range(10, 20)``, or ``range(10, 20, 2)`` for every second channel, or as ``(first, last)``, in which *last* is included. The default is all channels.
         polarizations : {4}
             The polarizations to save, in the order of the file and with the same step between them, such as ``[Polarization.I, Polarization.U]``. The default is all polarizations.
         rest_frequency : {5}
@@ -1791,16 +1795,16 @@ class Image(View, BasePathMixin):
         Returns
         -------
         string or :obj:`carta.jobs.ScriptingJob`
-            The path of the new file, relative to the CARTA backend's root directory, if *wait* is ``True``, otherwise the job, whose :obj:`carta.jobs.Job.wait` returns it. The backend cannot stop a save, so cancelling the job only stops waiting for it.
+            The path of the new file, relative to the CARTA backend's root directory, if *wait* is ``True``, otherwise the job, whose :obj:`carta.jobs.Job.wait` returns it. Cancelling the job leaves no part of the new file.
 
         Raises
         ------
         CartaValidationFailed
-            If the path has no file name, the region is the cursor or belongs to another session, the channels or polarizations are not a range which the backend can save, or the rest frequency is not positive.
+            If the path has no file name, the region belongs to another session, the channels or polarizations are not a range which the backend can save, or the rest frequency is not positive.
         CartaActionFailed
-            If the save cannot start. The message starts with a code: ``read_only`` if the backend does not write files, ``unsupported_image`` for an image with a non-linear spectral axis, ``unsupported_region`` or ``invalid_settings``.
+            If the save cannot start, for example in read-only mode, for an image with a non-linear spectral axis, or for a region which is not a closed region of this image.
         CartaJobFailed
-            If the backend cannot write the file. The exception's ``code`` is ``"file_exists"`` if the file exists and *overwrite* is ``False``, or ``"request_failed"`` with the message of the backend, such as a path which it may not write.
+            If the backend cannot write the file. The exception's ``code`` is ``"file_exists"`` if the file exists and *overwrite* is ``False``. Otherwise it is ``"request_failed"``, and its ``error_code`` says why, such as ``"ERROR_NO_PERMISSION"`` for a path which the backend may not write.
         CartaJobTimeout
             If the file is not written after *timeout* seconds; the backend still writes it.
         """
@@ -1812,11 +1816,6 @@ class Image(View, BasePathMixin):
         if file_type is not None:
             settings["fileType"] = FileType(file_type).name
         if region is not None:
-            if region.region_id == 0:
-                # The frontend reads region ID 0 as no region and would save the whole image.
-                raise CartaValidationFailed(
-                    "The cursor region cannot be saved; use a rectangle, ellipse or polygon region."
-                )
             settings["regionId"] = self._region_id(region)
         if channels is not None:
             settings["channels"] = self._save_channels(channels)
@@ -1851,12 +1850,31 @@ class Image(View, BasePathMixin):
             raise CartaValidationFailed("The region belongs to another session.")
         return region.region_id
 
+    def _plane_settings(self, channel: int | None, polarization: Polarization | None) -> dict[str, Any]:
+        """Return the settings of an analysis which choose the channel and the polarization. The frontend uses those which the image shows for the others."""
+        settings: dict[str, Any] = {}
+        if channel is not None:
+            settings["channel"] = self._check_channel(channel)
+        if polarization is not None:
+            settings["stokes"] = _polarization_name(Polarization(polarization))
+        return settings
+
+    def _check_channel(self, channel: int) -> int:
+        depth = self.depth
+        if channel >= depth:
+            raise CartaValidationFailed(
+                f"Channel {channel} is not a channel of the image, which has channels 0 to {depth - 1}."
+            )
+        return int(channel)
+
     @overload
     def statistics(
         self,
         region: Region | None = None,
         *,
+        channel: int | None = None,
         polarization: Polarization | None = None,
+        quantiles: bool = False,
         wait: Literal[True] = True,
         timeout: float | None = None,
     ) -> RegionStatistics: ...
@@ -1865,7 +1883,9 @@ class Image(View, BasePathMixin):
         self,
         region: Region | None = None,
         *,
+        channel: int | None = None,
         polarization: Polarization | None = None,
+        quantiles: bool = False,
         wait: Literal[False],
         timeout: float | None = None,
     ) -> ScriptingJob: ...
@@ -1874,37 +1894,52 @@ class Image(View, BasePathMixin):
         self,
         region: Region | None = None,
         *,
+        channel: int | None = None,
         polarization: Polarization | None = None,
+        quantiles: bool = False,
         wait: bool = True,
         timeout: float | None = None,
     ) -> RegionStatistics | ScriptingJob: ...
 
-    @validate(NoneOr(InstanceOf(Region)), NoneOr(Constant(Polarization)), Boolean(), NoneOr(Number.POSITIVE))
+    @validate(
+        NoneOr(InstanceOf(Region)),
+        NoneOr(Number(0, interval=Number.INCLUDE_MIN, step=1)),
+        NoneOr(Constant(Polarization)),
+        Boolean(),
+        Boolean(),
+        NoneOr(Number.POSITIVE),
+    )
     def statistics(
         self,
         region: Region | None = None,
         *,
+        channel: int | None = None,
         polarization: Polarization | None = None,
+        quantiles: bool = False,
         wait: bool = True,
         timeout: float | None = None,
     ) -> RegionStatistics | ScriptingJob:
-        """Compute the statistics of a region, or of the whole image, in the channel which the image shows.
+        """Compute the statistics of a region, or of the whole image, in one channel.
 
-        CARTA computes the statistics in the backend, as the statistics widget of the GUI does, but no widget needs to be open. To get the statistics of another channel, move the image to that channel first with :obj:`carta.image.Image.set_channel`.
+        CARTA computes the statistics in the backend, as the statistics widget of the GUI does, but no widget needs to be open.
 
         Use a region without emission to measure the noise, for example to draw contours at 3, 5 and 10 times the rms. The rms of the whole image includes the emission.
 
-        The statistics are computed from the pixels which are not NaN. :obj:`carta.constants.Statistic.NAN_COUNT` is ``None`` for a region, because the backend does not compute it there.
+        The statistics are computed from the pixels which are not NaN.
 
         Parameters
         ----------
         region : {0}
             A rectangle, ellipse or polygon region of this image, or of the image which it is spatially matched to. The default is the whole image.
-        polarization : {1}
+        channel : {1}
+            The channel. The default is the channel which the image shows. The image does not move to it.
+        polarization : {2}
             The polarization. The default is the polarization which the image shows.
-        wait : {2}
+        quantiles : {3}
+            Whether to compute the median, the quartiles and the median absolute deviation too, which takes longer. The default is ``False``.
+        wait : {4}
             Whether to wait for the statistics. The default is ``True``.
-        timeout : {3}
+        timeout : {5}
             The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
 
         Returns
@@ -1919,11 +1954,13 @@ class Image(View, BasePathMixin):
         CartaActionFailed
             If the frontend cannot start the job, for example if the region is not a closed region of this image, or the image does not have the polarization.
         CartaJobFailed
-            If the job fails, for example because the image moved to another channel or the region was deleted. The exception's ``code`` says why, such as ``"channel_changed"``.
+            If the job fails, for example because the image was closed. The exception's ``code`` says why, such as ``"image_closed"``.
         CartaJobTimeout
             If the statistics are not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
-        settings = {} if polarization is None else {"stokes": _polarization_name(Polarization(polarization))}
+        settings = self._plane_settings(channel, polarization)
+        if quantiles:
+            settings["quantiles"] = True
         state = self.session.call_action(
             "scripting.startRegionStatistics", self.image_id, self._region_id(region), settings, response_expected=True
         )
@@ -1939,9 +1976,10 @@ class Image(View, BasePathMixin):
     @overload
     def spectral_profile(
         self,
-        region: Region,
+        region: Region | None = None,
         statistic: Statistic | None = None,
         *,
+        channels: range | Sequence[int] | None = None,
         polarization: Polarization | None = None,
         wait: Literal[True] = True,
         timeout: float | None = None,
@@ -1949,9 +1987,10 @@ class Image(View, BasePathMixin):
     @overload
     def spectral_profile(
         self,
-        region: Region,
+        region: Region | None = None,
         statistic: Statistic | None = None,
         *,
+        channels: range | Sequence[int] | None = None,
         polarization: Polarization | None = None,
         wait: Literal[False],
         timeout: float | None = None,
@@ -1959,31 +1998,34 @@ class Image(View, BasePathMixin):
     @overload
     def spectral_profile(
         self,
-        region: Region,
+        region: Region | None = None,
         statistic: Statistic | None = None,
         *,
+        channels: range | Sequence[int] | None = None,
         polarization: Polarization | None = None,
         wait: bool = True,
         timeout: float | None = None,
     ) -> SpectralProfile | ScriptingJob: ...
 
     @validate(
-        InstanceOf(Region),
+        NoneOr(InstanceOf(Region)),
         NoneOr(Constant(Statistic, exclude=(Statistic.NAN_COUNT,))),
+        NoneOr(CHANNEL_RANGE),
         NoneOr(Constant(Polarization)),
         Boolean(),
         NoneOr(Number.POSITIVE),
     )
     def spectral_profile(
         self,
-        region: Region,
+        region: Region | None = None,
         statistic: Statistic | None = None,
         *,
+        channels: range | Sequence[int] | None = None,
         polarization: Polarization | None = None,
         wait: bool = True,
         timeout: float | None = None,
     ) -> SpectralProfile | ScriptingJob:
-        """Compute the spectral profile of a region: one value of a statistic of the region for each channel.
+        """Compute the spectral profile of a region, or of the whole image: one value of a statistic for each channel.
 
         CARTA computes the profile in the backend, as the spectral profiler of the GUI does, but no widget needs to be open. A large cube can take a while; the progress is reported while the profile streams in.
 
@@ -1992,14 +2034,16 @@ class Image(View, BasePathMixin):
         Parameters
         ----------
         region : {0}
-            A point, rectangle, ellipse or polygon region of this image, or of the image which it is spatially matched to. A spectral profile of the whole image or of the cursor is not supported.
+            A point, rectangle, ellipse or polygon region of this image, or of the image which it is spatially matched to. The default is the whole image.
         statistic : {1}
-            The statistic of the region for each channel. The default is :obj:`carta.constants.Statistic.MEAN` for a closed region. A point region has only :obj:`carta.constants.Statistic.SUM`, its pixel value.
-        polarization : {2}
+            The statistic of the region for each channel. The default is :obj:`carta.constants.Statistic.MEAN` for a closed region and the whole image. A point region has only :obj:`carta.constants.Statistic.SUM`, its pixel value.
+        channels : {2}
+            The channels, as a ``range`` of consecutive channels, such as ``range(10, 20)``, or as ``(first, last)``, in which *last* is included. The default is all channels.
+        polarization : {3}
             The polarization. The default is the polarization which the image shows.
-        wait : {3}
+        wait : {4}
             Whether to wait for the profile. The default is ``True``.
-        timeout : {4}
+        timeout : {5}
             The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
 
         Returns
@@ -2014,15 +2058,16 @@ class Image(View, BasePathMixin):
         CartaActionFailed
             If the frontend cannot start the job, for example if the image is not a cube, the region is not a point or closed region of this image, or the statistic is not available for the region.
         CartaJobFailed
-            If the job fails, for example because the region was deleted. The exception's ``code`` says why.
+            If the job fails, for example because the image was closed. The exception's ``code`` says why, such as ``"image_closed"``.
         CartaJobTimeout
             If the profile is not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
-        settings = {}
+        settings = self._plane_settings(None, polarization)
         if statistic is not None:
             settings["statistic"] = str(Statistic(statistic))
-        if polarization is not None:
-            settings["stokes"] = _polarization_name(Polarization(polarization))
+        if channels is not None:
+            first, last = _channel_range(self, channels)
+            settings["channels"] = {"min": first, "max": last}
         state = self.session.call_action(
             "scripting.startSpectralProfile", self.image_id, self._region_id(region), settings, response_expected=True
         )
@@ -2040,6 +2085,8 @@ class Image(View, BasePathMixin):
         self,
         region: Region,
         *,
+        width: int | None = None,
+        channel: int | None = None,
         polarization: Polarization | None = None,
         wait: Literal[True] = True,
         timeout: float | None = None,
@@ -2049,6 +2096,8 @@ class Image(View, BasePathMixin):
         self,
         region: Region,
         *,
+        width: int | None = None,
+        channel: int | None = None,
         polarization: Polarization | None = None,
         wait: Literal[False],
         timeout: float | None = None,
@@ -2058,33 +2107,48 @@ class Image(View, BasePathMixin):
         self,
         region: Region,
         *,
+        width: int | None = None,
+        channel: int | None = None,
         polarization: Polarization | None = None,
         wait: bool = True,
         timeout: float | None = None,
     ) -> SpatialProfile | ScriptingJob: ...
 
-    @validate(InstanceOf(Region), NoneOr(Constant(Polarization)), Boolean(), NoneOr(Number.POSITIVE))
+    @validate(
+        InstanceOf(Region),
+        NoneOr(Number(1, 20, step=1)),
+        NoneOr(Number(0, interval=Number.INCLUDE_MIN, step=1)),
+        NoneOr(Constant(Polarization)),
+        Boolean(),
+        NoneOr(Number.POSITIVE),
+    )
     def spatial_profile(
         self,
         region: Region,
         *,
+        width: int | None = None,
+        channel: int | None = None,
         polarization: Polarization | None = None,
         wait: bool = True,
         timeout: float | None = None,
     ) -> SpatialProfile | ScriptingJob:
-        """Compute the values along a line or polyline region, in the channel which the image shows.
+        """Compute the values along a line or polyline region, in one channel.
 
-        CARTA computes the profile in the backend, as the spatial profiler of the GUI does, but no widget needs to be open. The values are averaged over the width of the line which is set in the GUI. To get the profile of another channel, move the image to that channel first with :obj:`carta.image.Image.set_channel`.
+        CARTA computes the profile in the backend, as the spatial profiler of the GUI does, but no widget needs to be open.
 
         Parameters
         ----------
         region : {0}
             A line or polyline region of this image, or of the image which it is spatially matched to.
-        polarization : {1}
+        width : {1}
+            The number of pixels across the line which the values are averaged over. The default is the width which the region has in the GUI.
+        channel : {2}
+            The channel. The default is the channel which the image shows. The image does not move to it.
+        polarization : {3}
             The polarization. The default is the polarization which the image shows.
-        wait : {2}
+        wait : {4}
             Whether to wait for the profile. The default is ``True``.
-        timeout : {3}
+        timeout : {5}
             The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
 
         Returns
@@ -2099,11 +2163,13 @@ class Image(View, BasePathMixin):
         CartaActionFailed
             If the frontend cannot start the job, for example if the region is not a line or polyline region of this image.
         CartaJobFailed
-            If the job fails, for example because the image moved to another channel or the region was deleted. The exception's ``code`` says why, such as ``"channel_changed"``.
+            If the job fails, for example because the image was closed. The exception's ``code`` says why, such as ``"image_closed"``.
         CartaJobTimeout
             If the profile is not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
-        settings = {} if polarization is None else {"stokes": _polarization_name(Polarization(polarization))}
+        settings = self._plane_settings(channel, polarization)
+        if width is not None:
+            settings["width"] = int(width)
         state = self.session.call_action(
             "scripting.startSpatialProfile", self.image_id, self._region_id(region), settings, response_expected=True
         )
@@ -2123,6 +2189,7 @@ class Image(View, BasePathMixin):
         *,
         bins: int | None = None,
         bounds: tuple[float, float] | None = None,
+        channel: int | None = None,
         polarization: Polarization | None = None,
         wait: Literal[True] = True,
         timeout: float | None = None,
@@ -2134,6 +2201,7 @@ class Image(View, BasePathMixin):
         *,
         bins: int | None = None,
         bounds: tuple[float, float] | None = None,
+        channel: int | None = None,
         polarization: Polarization | None = None,
         wait: Literal[False],
         timeout: float | None = None,
@@ -2145,6 +2213,7 @@ class Image(View, BasePathMixin):
         *,
         bins: int | None = None,
         bounds: tuple[float, float] | None = None,
+        channel: int | None = None,
         polarization: Polarization | None = None,
         wait: bool = True,
         timeout: float | None = None,
@@ -2154,6 +2223,7 @@ class Image(View, BasePathMixin):
         NoneOr(InstanceOf(Region)),
         NoneOr(Number(min=1, step=1)),
         NoneOr(IterableOf(Number(), min_size=2, max_size=2)),
+        NoneOr(Number(0, interval=Number.INCLUDE_MIN, step=1)),
         NoneOr(Constant(Polarization)),
         Boolean(),
         NoneOr(Number.POSITIVE),
@@ -2164,13 +2234,14 @@ class Image(View, BasePathMixin):
         *,
         bins: int | None = None,
         bounds: tuple[float, float] | None = None,
+        channel: int | None = None,
         polarization: Polarization | None = None,
         wait: bool = True,
         timeout: float | None = None,
     ) -> Histogram | ScriptingJob:
-        """Compute the histogram of the pixel values of a region, or of the whole image, in the channel which the image shows.
+        """Compute the histogram of the pixel values of a region, or of the whole image, in one channel.
 
-        CARTA computes the histogram in the backend, as the histogram widget of the GUI does, but no widget needs to be open. To get the histogram of another channel, move the image to that channel first with :obj:`carta.image.Image.set_channel`.
+        CARTA computes the histogram in the backend, as the histogram widget of the GUI does, but no widget needs to be open.
 
         Parameters
         ----------
@@ -2180,11 +2251,13 @@ class Image(View, BasePathMixin):
             The number of bins. By default the backend chooses it from the number of pixels.
         bounds : {2}
             The range of the bins, as ``(min, max)``. The default is the range of the pixel values.
-        polarization : {3}
+        channel : {3}
+            The channel. The default is the channel which the image shows. The image does not move to it.
+        polarization : {4}
             The polarization. The default is the polarization which the image shows.
-        wait : {4}
+        wait : {5}
             Whether to wait for the histogram. The default is ``True``.
-        timeout : {5}
+        timeout : {6}
             The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
 
         Returns
@@ -2199,11 +2272,11 @@ class Image(View, BasePathMixin):
         CartaActionFailed
             If the frontend cannot start the job, for example if the region is not a closed region of this image.
         CartaJobFailed
-            If the job fails, for example because the image moved to another channel or the region was deleted. The exception's ``code`` says why, such as ``"channel_changed"``.
+            If the job fails, for example because the image was closed. The exception's ``code`` says why, such as ``"image_closed"``.
         CartaJobTimeout
             If the histogram is not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
-        settings: dict[str, Any] = {}
+        settings = self._plane_settings(channel, polarization)
         if bins is not None:
             settings["bins"] = bins
         if bounds is not None:
@@ -2213,8 +2286,6 @@ class Image(View, BasePathMixin):
                     f"The minimum of the bounds must be smaller than the maximum, not {bounds}."
                 )
             settings["bounds"] = [low, high]
-        if polarization is not None:
-            settings["stokes"] = _polarization_name(Polarization(polarization))
         state = self.session.call_action(
             "scripting.startHistogram", self.image_id, self._region_id(region), settings, response_expected=True
         )
@@ -2227,21 +2298,25 @@ class Image(View, BasePathMixin):
         )
         return finish(job, wait, timeout)
 
-    @staticmethod
-    def _delete_pixel_region(region, x, y):
-        """Delete the region of a pixel after an error, without hiding that error."""
-        try:
-            region.delete()
-        except Exception as e:
-            logger.warning(f"Could not delete the region of the pixel ({x}, {y}): {e}")
-
-    @validate(Number(min=0, step=1), Number(min=0, step=1), NoneOr(Constant(Polarization)), NoneOr(Number.POSITIVE))
+    @validate(
+        Number(0, interval=Number.INCLUDE_MIN, step=1),
+        Number(0, interval=Number.INCLUDE_MIN, step=1),
+        NoneOr(Number(0, interval=Number.INCLUDE_MIN, step=1)),
+        NoneOr(Constant(Polarization)),
+        NoneOr(Number.POSITIVE),
+    )
     def pixel_value(
-        self, x: int, y: int, *, polarization: Polarization | None = None, timeout: float | None = None
+        self,
+        x: int,
+        y: int,
+        *,
+        channel: int | None = None,
+        polarization: Polarization | None = None,
+        timeout: float | None = None,
     ) -> PixelValue:
-        """Read the value of one pixel, in the channel which the image shows.
+        """Read the value of one pixel, in one channel.
 
-        The value is read as the statistics of a rectangle region of one pixel, which is deleted afterwards, so the cursor and the profiles of the GUI are not changed. The region is shown in the GUI while the value is read. An image which is spatially matched to another image shares the regions of that image, in the pixel coordinates of that image, so this refuses such an image: read the pixel on the spatial reference, or disable spatial matching with :obj:`carta.image.Image.set_spatial_matching` first. To read many pixels, read the image file with astropy instead, or save a generated image first with :obj:`carta.image.Image.save`.
+        The cursor and the regions of the GUI are not changed. To read many pixels, read the image file with astropy instead, or save a generated image first with :obj:`carta.image.Image.save`.
 
         Parameters
         ----------
@@ -2249,9 +2324,11 @@ class Image(View, BasePathMixin):
             The x coordinate of the pixel.
         y : {1}
             The y coordinate of the pixel.
-        polarization : {2}
+        channel : {2}
+            The channel. The default is the channel which the image shows. The image does not move to it.
+        polarization : {3}
             The polarization. The default is the polarization which the image shows.
-        timeout : {3}
+        timeout : {4}
             The longest time to wait, in seconds. By default there is no limit.
 
         Returns
@@ -2262,52 +2339,39 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the pixel is outside the image, or if the image is spatially matched to another image.
-        CartaBadResponse
-            If the region does not cover exactly one pixel.
+            If the pixel is outside the image, or if the image does not have the channel.
         CartaTimeout
-            If the value is not ready after *timeout* seconds. The job which reads it is cancelled and the region is deleted.
+            If the value is not ready after *timeout* seconds. The job which reads it is cancelled.
         """
         x, y = int(x), int(y)
         if x >= self.width or y >= self.height:
             raise CartaValidationFailed(
                 f"The pixel ({x}, {y}) is outside the image of {self.width} x {self.height} pixels."
             )
-        if none_if_null(lambda: self.get_value("spatialReference", return_path="frameInfo.fileId")) is not None:
-            raise CartaValidationFailed(
-                f"Image {self.image_id} is spatially matched to another image, so a region of it uses the pixels of the spatial reference. "
-                "Read the pixel on the spatial reference, or disable spatial matching with set_spatial_matching(False) first."
-            )
-        region = self.regions.add_rectangle((x, y), (1, 1))
+        point = {"regionType": RegionType.POINT, "controlPoints": [{"x": x, "y": y}]}
+        settings = {**self._plane_settings(channel, polarization), "shape": point}
+        state = self.session.call_action(
+            "scripting.startRegionStatistics", self.image_id, None, settings, response_expected=True
+        )
+        job = ScriptingJob(
+            self.session,
+            _scripting_job_id(state),
+            "pixel value",
+            convert_result=RegionStatistics._from_frontend,
+            delete_when_done=True,
+        )
         try:
-            stats = self.statistics(region, polarization=polarization, timeout=timeout)
-        except CartaJobTimeout as e:
-            # The job cannot give a useful result once its region is deleted, so it is cancelled, and the error has no job.
-            try:
-                e.job.cancel()
-                # Reading the state once removes the job from the frontend if it has stopped already.
-                e.job.status
-            except Exception as cancel_error:
-                logger.warning(f"Could not cancel the job which reads the pixel ({x}, {y}): {cancel_error}")
-            self._delete_pixel_region(region, x, y)
+            stats = job.wait(timeout=timeout)
+        except CartaJobTimeout:
+            job.cancel()
             raise CartaTimeout(f"The value of the pixel ({x}, {y}) was not ready after {timeout} seconds.") from None
-        except BaseException:
-            self._delete_pixel_region(region, x, y)
-            raise
-        region.delete()
-        # The backend counts only the pixels which are not NaN, so a NaN pixel gives 0.
-        num_pixels = stats[Statistic.NUM_PIXELS]
-        if num_pixels not in (0, 1):
-            raise CartaBadResponse(
-                f"The region of the pixel ({x}, {y}) covers {stats[Statistic.NUM_PIXELS]} pixels instead of one."
-            )
         return PixelValue(
             image_id=self.image_id,
             x=x,
             y=y,
             channel=stats.channel,
             polarization=stats.polarization,
-            value=stats[Statistic.MEAN] if num_pixels == 1 else None,
+            value=stats[Statistic.MEAN],
             unit=stats.units.get(Statistic.MEAN, ""),
         )
 
@@ -2389,7 +2453,7 @@ class Image(View, BasePathMixin):
         CartaValidationFailed
             If the range is not valid or wider than 20 GHz, if the intensity limit is not finite, or if there is no default range because the image has no spectral axis with frequencies.
         CartaActionFailed
-            If the frontend cannot start the search. The message starts with ``[offline]`` if the browser is offline when the search starts.
+            If the frontend cannot start the search, for example if the browser is offline.
         CartaJobFailed
             If the search fails. The exception's ``code`` is ``"offline"`` if the browser goes offline during the search, and ``"request_failed"`` if Splatalogue cannot be reached or refuses the query.
         CartaJobTimeout
@@ -2414,6 +2478,8 @@ class Image(View, BasePathMixin):
         components: int | Sequence[Gaussian] = 1,
         region: Region | None = None,
         *,
+        channel: int | None = None,
+        polarization: Polarization | None = None,
         offset: float = 0,
         fit_offset: bool = False,
         solver: str = "Cholesky",
@@ -2428,6 +2494,8 @@ class Image(View, BasePathMixin):
         components: int | Sequence[Gaussian] = 1,
         region: Region | None = None,
         *,
+        channel: int | None = None,
+        polarization: Polarization | None = None,
         offset: float = 0,
         fit_offset: bool = False,
         solver: str = "Cholesky",
@@ -2442,6 +2510,8 @@ class Image(View, BasePathMixin):
         components: int | Sequence[Gaussian] = 1,
         region: Region | None = None,
         *,
+        channel: int | None = None,
+        polarization: Polarization | None = None,
         offset: float = 0,
         fit_offset: bool = False,
         solver: str = "Cholesky",
@@ -2454,6 +2524,8 @@ class Image(View, BasePathMixin):
     @validate(
         Union(Number(min=1, step=1), IterableOf(InstanceOf(Gaussian), min_size=1)),
         NoneOr(InstanceOf(Region)),
+        NoneOr(Number(0, interval=Number.INCLUDE_MIN, step=1)),
+        NoneOr(Constant(Polarization)),
         Number(),
         Boolean(),
         OneOf(*SOLVERS),
@@ -2467,6 +2539,8 @@ class Image(View, BasePathMixin):
         components: int | Sequence[Gaussian] = 1,
         region: Region | None = None,
         *,
+        channel: int | None = None,
+        polarization: Polarization | None = None,
         offset: float = 0,
         fit_offset: bool = False,
         solver: str = "Cholesky",
@@ -2475,9 +2549,9 @@ class Image(View, BasePathMixin):
         wait: bool = True,
         timeout: float | None = None,
     ) -> ImageFit | ScriptingJob:
-        """Fit 2D Gaussians to the image, or to a region of it, in the channel which the image shows.
+        """Fit 2D Gaussians to the image, or to a region of it, in one channel.
 
-        CARTA fits in the backend, as the Image Fitting dialog of the GUI does, but the dialog is not used or changed. To fit another channel, move the image to that channel first with :obj:`carta.image.Image.set_channel`.
+        CARTA fits in the backend, as the Image Fitting dialog of the GUI does, but the dialog is not used or changed.
 
         Parameters
         ----------
@@ -2485,19 +2559,23 @@ class Image(View, BasePathMixin):
             The number of Gaussians, whose initial values the backend chooses, or the initial values of each Gaussian as :obj:`carta.fitting.Gaussian` objects. The default is one Gaussian.
         region : {1}
             A rectangle, ellipse or polygon region of this image, or of the image which it is spatially matched to. The default is the whole image.
-        offset : {2}
+        channel : {2}
+            The channel. The default is the channel which the image shows. The image does not move to it.
+        polarization : {3}
+            The polarization, stored or computed. The default is the polarization which the image shows.
+        offset : {4}
             The background offset, in the unit of the image. It is the initial value if *fit_offset* is ``True``. The default is 0.
-        fit_offset : {3}
+        fit_offset : {5}
             Whether to fit the background offset. The default is ``False``, which keeps it at *offset*, as the Image Fitting dialog does.
-        solver : {4}
+        solver : {6}
             The solver. The default is ``"Cholesky"``.
-        model_image : {5}
+        model_image : {7}
             Whether to make a model image. The default is ``False``.
-        residual_image : {6}
+        residual_image : {8}
             Whether to make a residual image. The default is ``False``.
-        wait : {7}
+        wait : {9}
             Whether to wait for the fit. The default is ``True``.
-        timeout : {8}
+        timeout : {10}
             The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
 
         Returns
@@ -2517,6 +2595,7 @@ class Image(View, BasePathMixin):
             If the fit is not done after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
         settings: dict[str, Any] = {
+            **self._plane_settings(channel, polarization),
             "offset": float(offset),
             "offsetFixed": not fit_offset,
             "solver": solver,

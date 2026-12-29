@@ -10,7 +10,6 @@ from carta.util import (
     CartaActionFailed,
     CartaBadResponse,
     CartaTimeout,
-    CartaUnsupportedVersion,
     CartaValidationFailed,
 )
 
@@ -135,19 +134,17 @@ def test_preview_state(session, session_call_action):
 def test_update_count(session, session_call_action):
     session_call_action.return_value = dict(DESCRIPTION, updateCount=3)
     assert PvPreview(session, 5).update_count == 3
-    session_call_action.return_value = DESCRIPTION
-    assert PvPreview(session, 5).update_count is None
 
 
 def unknown_preview():
-    message = "[unknown_preview] There is no PV preview with the ID 5"
-    return CartaActionFailed(f"failed: {message}", frontend_message=message, code="unknown_preview")
+    message = "There is no PV preview with the ID 5"
+    return CartaActionFailed(f"failed: {message}", frontend_message=message, code="ERROR_NOT_FOUND")
 
 
 def test_stopped_preview_is_not_running(session, session_call_action):
     session_call_action.side_effect = unknown_preview()
     assert not PvPreview(session, 5).is_running
-    session_call_action.side_effect = CartaActionFailed("[other] failed")
+    session_call_action.side_effect = CartaActionFailed("failed", code="ERROR_INTERNAL")
     with pytest.raises(CartaActionFailed):
         PvPreview(session, 5).is_running
 
@@ -159,12 +156,12 @@ def test_preview_as_a_context_manager(session, session_call_action):
     session_call_action.side_effect = unknown_preview()
     with PvPreview(session, 5):
         pass
-    session_call_action.side_effect = CartaActionFailed("[other] failed")
+    session_call_action.side_effect = CartaActionFailed("failed", code="ERROR_INTERNAL")
     with pytest.raises(CartaActionFailed), PvPreview(session, 5):
         pass
     # Only the code counts, not the message.
     session_call_action.side_effect = CartaActionFailed(
-        "failed: [unknown_preview] gone", frontend_message="[unknown_preview] gone", code="other"
+        "failed: There is no PV preview", frontend_message="There is no PV preview", code="ERROR_INTERNAL"
     )
     with pytest.raises(CartaActionFailed), PvPreview(session, 5):
         pass
@@ -192,20 +189,12 @@ def test_wait_for_update_after_a_count(session, session_call_action, no_sleep):
     assert session_call_action.call_count == 4
 
 
-def test_wait_for_update_after_a_count_on_an_older_frontend(session, session_call_action):
-    session_call_action.return_value = DESCRIPTION
-    with pytest.raises(CartaUnsupportedVersion):
-        PvPreview(session, 5).wait_for_update(after=1)
-
-
 def test_wait_for_update_of_a_preview_which_is_not_running(session, session_call_action):
     session_call_action.return_value = dict(DESCRIPTION, isRunning=False)
     with pytest.raises(CartaActionFailed, match="not running"):
         PvPreview(session, 5).wait_for_update()
-    session_call_action.side_effect = CartaActionFailed(
-        "[unknown_preview] PV preview 5 was stopped", code="unknown_preview"
-    )
-    with pytest.raises(CartaActionFailed, match="unknown_preview"):
+    session_call_action.side_effect = unknown_preview()
+    with pytest.raises(CartaActionFailed, match="There is no PV preview"):
         PvPreview(session, 5).wait_for_update()
 
 

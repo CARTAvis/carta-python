@@ -39,9 +39,9 @@ def test_fit_with_automatic_detection_and_fixed_values(session):
 
 
 def test_fit_errors_of_the_frontend(session):
-    with pytest.raises(CartaActionFailed, match="fit_failed"):
+    with pytest.raises(CartaActionFailed, match="found no component"):
         session.fit_profile(X, np.zeros_like(X))
-    with pytest.raises(CartaActionFailed, match="invalid_settings"):
+    with pytest.raises(CartaActionFailed, match="fewer than 3 values"):
         session.fit_profile(X, LINE, x_range=(0, 1))
 
 
@@ -52,7 +52,7 @@ def test_smooth_a_profile(session):
     assert len(x) == 11 and np.nansum(y) == pytest.approx(1)
     x, y = session.smooth_profile(np.arange(8), np.arange(8), "binning", width=2)
     assert list(y) == pytest.approx([0.5, 2.5, 4.5, 6.5]) and list(x) == pytest.approx([0.5, 2.5, 4.5, 6.5])
-    with pytest.raises(CartaActionFailed, match="invalid_settings"):
+    with pytest.raises(CartaActionFailed, match="hanningSize must be an odd"):
         session.smooth_profile(np.arange(8), np.arange(8), "hanning", width=4)
 
 

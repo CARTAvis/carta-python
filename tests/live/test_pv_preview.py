@@ -2,7 +2,7 @@
 
 import pytest
 
-from carta.constants import JobStatus
+from carta.constants import JobStatus, Polarization
 from carta.generation import PvPreview
 from carta.util import CartaActionFailed
 from tests.live import data
@@ -23,17 +23,32 @@ def test_preview_follows_the_line(session):
         count = preview.update_count
         line.set_endpoints(end=(30, 24))
         preview.wait_for_update(timeout=30, after=count)
-        if count is not None:
-            # A frontend which counts the preview images waits until the new image is shown.
-            assert preview.update_count > count and preview.size[0] == pytest.approx(21, abs=1)
-            line.set_endpoints(end=(40, 24))
-            preview.wait_for_update(timeout=30)
-            assert preview.size[0] == pytest.approx(31, abs=1)
-            line.set_endpoints(end=(30, 24))
-            preview.wait_for_update(timeout=30)
+        assert preview.update_count > count and preview.size[0] == pytest.approx(21, abs=1)
+        line.set_endpoints(end=(40, 24))
+        preview.wait_for_update(timeout=30)
+        assert preview.size[0] == pytest.approx(31, abs=1)
+        line.set_endpoints(end=(30, 24))
+        preview.wait_for_update(timeout=30)
         session.screenshot(whole_window=True)  # waits until the preview is drawn
         assert preview.size[0] == pytest.approx(21, abs=1)
     assert not preview.is_running and cube.pv.previews() == []
+
+
+def test_preview_follows_a_polyline(session):
+    cube = session.open_image("cube.fits")
+    polyline = cube.regions.add_polyline([(10, 10), (30, 10), (30, 30)])
+    with cube.pv.preview(polyline) as preview:
+        count, width = preview.update_count, preview.size[0]
+        polyline.set_vertices([(10, 10), (50, 10), (50, 30)])
+        preview.wait_for_update(timeout=30, after=count)
+        assert preview.size[0] == pytest.approx(width + 20, abs=1)
+
+
+def test_preview_of_a_polarization(session):
+    image = session.open_image("iquv.fits")
+    line = image.regions.add_line((10, 24), (50, 24))
+    with image.pv.preview(line, polarization=Polarization.Q) as preview:
+        assert preview.describe()["settings"]["stokes"] == "Q"
 
 
 def test_preview_settings(session):
@@ -48,7 +63,7 @@ def test_preview_settings(session):
         assert settings["xyRebin"] == 2 and settings["previewRegionId"] == box.region_id and settings["reverse"]
     finally:
         preview.stop()
-    with pytest.raises(CartaActionFailed, match="unknown_preview"):
+    with pytest.raises(CartaActionFailed, match="There is no PV preview"):
         preview.describe()
 
 
@@ -67,7 +82,7 @@ def test_two_previews_of_one_image(session):
             assert a.size[0] == pytest.approx(41, abs=1) and b.size[0] == pytest.approx(36, abs=1)
             a.stop()
             assert b.is_running and cube.pv.previews() == [b]
-        with pytest.raises(CartaActionFailed, match="image_busy"):
+        with pytest.raises(CartaActionFailed, match="is making a PV image or a PV preview"):
             cube.pv.preview(first, wait=False)
             cube.pv.preview(second, wait=False)
     finally:
@@ -99,5 +114,5 @@ def test_preview_ends_when_its_image_closes(session):
         cube.close()
         assert not preview.is_running
         assert preview.describe()["previewId"] == preview.preview_id  # still listed until it is stopped
-    with pytest.raises(CartaActionFailed, match="unknown_preview"):
+    with pytest.raises(CartaActionFailed, match="There is no PV preview"):
         preview.describe()

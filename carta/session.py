@@ -1898,7 +1898,7 @@ class Session:
         CartaValidationFailed
             If neither or both of *center* and *object_name* are given, if *object_name* is blank, if the declination of *center* is not from -90 to 90 degrees, or if the radius is not a positive finite angle.
         CartaActionFailed
-            If the frontend cannot start the search: ``[offline]`` if the browser is offline, or ``[invalid_settings]`` if it refuses the settings.
+            If the frontend cannot start the search, for example if the browser is offline.
         CartaJobFailed
             If the search fails, with the codes of :obj:`carta.catalog.ImageCatalogs.query`.
         CartaJobTimeout
@@ -2030,7 +2030,7 @@ class Session:
         CartaValidationFailed
             If the profile or the settings are not valid.
         CartaActionFailed
-            If the frontend cannot fit: ``[invalid_settings]`` for example if fewer than 3 values are in *x_range* or every value is fixed, and ``[fit_failed]`` if the automatic detection finds no component.
+            If the frontend cannot fit, for example if fewer values are in *x_range* than the fit has free parameters, if every value is fixed, or if the automatic detection finds no component.
         """
         settings = _fit_settings(
             components,
@@ -2122,7 +2122,7 @@ class Session:
         CartaValidationFailed
             If the range is not valid or wider than 20 GHz, or if the intensity limit is not finite.
         CartaActionFailed
-            If the frontend cannot start the search. The message starts with ``[offline]`` if the browser is offline when the search starts.
+            If the frontend cannot start the search, for example if the browser is offline.
         CartaJobFailed
             If the search fails. The exception's ``code`` is ``"offline"`` if the browser goes offline during the search, and ``"request_failed"`` if Splatalogue cannot be reached or refuses the query.
         CartaJobTimeout

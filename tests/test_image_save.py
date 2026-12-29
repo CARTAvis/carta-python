@@ -91,7 +91,8 @@ def test_save_options(iquv, call_action, pwd, mock_property):
 
 
 @pytest.mark.parametrize(
-    "channels,expected", [((3, 7), [3, 7, 1]), (range(5), [0, 4, 1]), (range(19, 20), [19, 19, 1])]
+    "channels,expected",
+    [((3, 7), [3, 7, 1]), (range(5), [0, 4, 1]), (range(19, 20), [19, 19, 1]), (range(0, 11, 3), [0, 9, 3])],
 )
 def test_save_channels(cube, call_action, pwd, channels, expected):
     call_action.return_value = {"id": 5, "status": "running"}
@@ -128,7 +129,6 @@ def test_save_polarizations_which_cannot_be_saved(iquv, call_action, pwd, polari
         {"channels": (5, 2)},
         {"channels": (1,)},
         {"channels": (0, 9, 3)},
-        {"channels": range(0, 10, 2)},
         {"channels": (10, 20)},
         {"channels": range(0)},
         {"channels": range(5, 0, -1)},
@@ -202,12 +202,6 @@ def test_save_result_which_cannot_be_read(image, call_action, pwd, no_sleep):
     call_action.side_effect = [{"id": 5, "status": "running"}, done(None)]
     with pytest.raises(CartaBadResponse, match="saved file"):
         image.save("a.fits")
-
-
-def test_save_cursor_region(image, call_action, pwd):
-    with pytest.raises(CartaValidationFailed, match="cursor"):
-        image.save("a.fits", region=Region(image.regions, 0))
-    call_action.assert_not_called()
 
 
 @pytest.mark.parametrize("kwargs", [{"channels": {3, 7}}, {"polarizations": {Pol.Q, Pol.U}}])

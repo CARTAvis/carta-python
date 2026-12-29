@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from carta.constants import Statistic
+from carta.constants import Polarization, Statistic
 from carta.fitting import Gaussian
 from carta.util import CartaActionFailed
 from tests.live import data
@@ -37,6 +37,8 @@ def test_fit_the_source_of_an_image(session):
     assert source.integrated_flux == pytest.approx(2 * math.pi * SIGMA**2 / BEAM_PIXELS, rel=1e-2)
     assert source.errors.center[0] is not None and source.errors.center[0] < 1e-2
     assert fit.unit == "Jy/beam" and fit.offset == 0 and fit.offset_error == 0
+    assert fit.flux_unit == "Jy" and len(fit.initial_values) == 1
+    assert fit.initial_values[0].center == pytest.approx(source_center(), abs=3)
     assert fit.model_image is None and fit.residual_image is None
     assert fit.log
 
@@ -70,6 +72,15 @@ def test_fit_a_channel_in_a_region_with_initial_values(session):
     assert source.errors.fwhm == (0, 0)
 
 
+def test_fit_another_channel_and_polarization(session):
+    image = session.open_image("iquv.fits")
+    fit = image.fit_gaussians(channel=2, polarization=Polarization.U)
+    assert (fit.channel, fit.polarization, image.channel) == (2, Polarization.U, 0)
+    expected = data._source(data.WIDTH, data.HEIGHT, 4, 4)[2, 2].max()
+    assert fit[0].center == pytest.approx(source_center(2, 4), abs=1e-2)
+    assert fit[0].amplitude == pytest.approx(expected, rel=1e-3)
+
+
 def test_fit_with_the_offset(session):
     image = session.open_image("image.fits")
     fit = image.fit_gaussians(offset=0.1, fit_offset=True)
@@ -80,5 +91,5 @@ def test_fit_with_the_offset(session):
 def test_fit_of_a_line_region_is_refused(session):
     image = session.open_image("image.fits")
     line = image.regions.add_line((10, 10), (30, 30))
-    with pytest.raises(CartaActionFailed, match="unsupported_region"):
+    with pytest.raises(CartaActionFailed, match="no closed region"):
         image.fit_gaussians(region=line)

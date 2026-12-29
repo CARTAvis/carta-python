@@ -250,14 +250,14 @@ class RegionStatistics:
 
 @dataclass(frozen=True, eq=False)
 class SpectralProfile:
-    """The spectral profile of a region: one value of a statistic for each channel.
+    """The spectral profile of a region, or of the whole image: one value of a statistic for each channel.
 
     Attributes
     ----------
     image_id : integer
         The ID of the image.
-    region_id : integer
-        The ID of the region.
+    region_id : integer or None
+        The ID of the region, or ``None`` for the whole image.
     statistic : :obj:`carta.constants.Statistic`
         The statistic of the region which each value is.
     polarization : :obj:`carta.constants.Polarization` or None
@@ -279,7 +279,7 @@ class SpectralProfile:
     """
 
     image_id: int
-    region_id: int
+    region_id: int | None
     statistic: Statistic | str
     polarization: Polarization | None
     channels: Any
@@ -298,7 +298,7 @@ class SpectralProfile:
                 raise ValueError("the channels, x and y have different lengths")
             return cls(
                 image_id=result["fileId"],
-                region_id=result["regionId"],
+                region_id=None if result["regionId"] == -1 else result["regionId"],
                 statistic=_statistic(result["statistic"]),
                 polarization=_polarization(result["stokes"]),
                 channels=_array(result["channels"], "int"),
@@ -453,7 +453,7 @@ class SpatialProfile:
     y_unit : string
         The unit of *y*, such as ``"Jy/beam"``.
     width : integer
-        The width of the line, in pixels, over which the values are averaged, as set in the GUI.
+        The width of the line, in pixels, over which the values are averaged.
     """
 
     image_id: int

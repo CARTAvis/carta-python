@@ -1,4 +1,5 @@
 import base64
+import contextlib
 import http.server
 import json
 import logging
@@ -326,7 +327,7 @@ def test_action_failure_has_structured_fields(requests_session):
 
 def test_action_failure_keeps_frontend_code(requests_session):
     requests_session.post.return_value = json_response(
-        {"success": False, "message": "Busy", "code": "ANIMATION_RUNNING"}
+        {"success": False, "message": "Busy", "code": "ERROR_INVALID_REQUEST"}
     )
     protocol = Protocol(FRONTEND_URL, BackendToken("token"))
 
@@ -334,7 +335,7 @@ def test_action_failure_keeps_frontend_code(requests_session):
         protocol.request_scripting_action(1, "doSomething")
 
     assert e.value.path == "doSomething"
-    assert e.value.code == "ANIMATION_RUNNING"
+    assert e.value.code == "ERROR_INVALID_REQUEST"
 
 
 def test_action_failure_without_message(requests_session):
@@ -390,41 +391,21 @@ def test_action_success_without_response(requests_session):
         protocol.request_scripting_action(1, "doSomething", response_expected=True)
 
 
-@pytest.mark.parametrize(
-    "message, code",
-    [
-        ("[unknown_job] There is no job with the ID 2", "unknown_job"),
-        ("[file_exists2]Busy", "file_exists2"),
-        ("Busy [unknown_job]", None),
-        ("[Unknown_Job] Busy", None),
-        ("[unknown-job] Busy", None),
-        ("[] Busy", None),
-        (" [unknown_job] Busy", None),
-        (None, None),
-    ],
-)
-def test_action_failure_takes_code_from_message(requests_session, message, code):
-    requests_session.post.return_value = json_response({"success": False, "message": message})
-    protocol = Protocol(FRONTEND_URL, BackendToken("token"))
-
-    with pytest.raises(CartaActionFailed) as e:
-        protocol.request_scripting_action(1, "doSomething")
-
-    assert e.value.code == code
-    assert e.value.frontend_message == message
-
-
-def test_action_failure_prefers_code_field_to_message(requests_session):
+@pytest.mark.parametrize("success", [True, False])
+def test_action_notes_are_logged(requests_session, caplog, success):
     requests_session.post.return_value = json_response(
-        {"success": False, "message": "[unknown_job] Busy", "code": "ANIMATION_RUNNING"}
+        {"success": success, "message": "Busy", "notes": ["The beam is not known.", "The range was cut."]}
     )
     protocol = Protocol(FRONTEND_URL, BackendToken("token"))
 
-    with pytest.raises(CartaActionFailed) as e:
-        protocol.request_scripting_action(1, "doSomething")
+    with caplog.at_level("WARNING", logger="carta_scripting"):
+        with contextlib.nullcontext() if success else pytest.raises(CartaActionFailed):
+            protocol.request_scripting_action(1, "doSomething")
 
-    assert e.value.code == "ANIMATION_RUNNING"
-    assert e.value.frontend_message == "[unknown_job] Busy"
+    assert [r.getMessage() for r in caplog.records] == [
+        "doSomething: The beam is not known.",
+        "doSomething: The range was cut.",
+    ]
 
 
 def test_scripting_disabled_suggests_option_for_backend(requests_session):

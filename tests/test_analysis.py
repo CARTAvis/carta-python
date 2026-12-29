@@ -1,3 +1,4 @@
+import itertools
 import math
 
 import pytest
@@ -139,18 +140,19 @@ def test_statistics_job_failure_has_the_code(image, session_call_action, no_slee
         "id": 7,
         "status": "failed",
         "progress": 0,
-        "error": "the channel of the image changed",
-        "code": "channel_changed",
+        "error": "the image was closed",
+        "code": "image_closed",
+        "errorCode": "ERROR_CANCELLED",
         "result": None,
     }
     session_call_action.side_effect = [{"id": 7, "status": "running"}, failed, None]
     with pytest.raises(CartaJobFailed) as e:
         image.statistics()
-    assert e.value.code == "channel_changed"
-    assert e.value.frontend_message == "the channel of the image changed"
+    assert e.value.code == "image_closed" and e.value.error_code == "ERROR_CANCELLED"
+    assert e.value.frontend_message == "the image was closed"
     # The failed job is removed from the frontend, once.
     assert session_call_action.call_args_list[-1].args == ("scripting.deleteJob", 7)
-    assert e.value.job.status == JobStatus.FAILED and e.value.job.error == "the channel of the image changed"
+    assert e.value.job.status == JobStatus.FAILED and e.value.job.error == "the image was closed"
     assert session_call_action.call_count == 3
 
 
@@ -266,9 +268,44 @@ def test_spectral_profile_defaults(region, session_call_action):
     assert isinstance(job, ScriptingJob)
 
 
-def test_spectral_profile_needs_a_region(image, session_call_action):
+def test_spectral_profile_of_the_whole_image(image, session_call_action, no_sleep, mock_property):
+    mock_property("carta.image.Image")("depth", 20)
+    session_call_action.side_effect = [{"id": 7, "status": "running"}, done({**PROFILE_RESULT, "regionId": -1}), None]
+    profile = image.spectral_profile(channels=range(3, 6))
+    assert session_call_action.call_args_list[0].args == (
+        "scripting.startSpectralProfile",
+        0,
+        -1,
+        {"channels": {"min": 3, "max": 5}},
+    )
+    assert profile.region_id is None
+
+
+@pytest.mark.parametrize("channels", [(5, 20), (6, 5), range(0, 10, 2)])
+def test_spectral_profile_refuses_channels(image, session_call_action, mock_property, channels):
+    mock_property("carta.image.Image")("depth", 20)
     with pytest.raises(CartaValidationFailed):
-        image.spectral_profile(None)
+        image.spectral_profile(channels=channels)
+    session_call_action.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "method,action,extra",
+    [
+        ("statistics", "startRegionStatistics", {"quantiles": True}),
+        ("spatial_profile", "startSpatialProfile", {"width": 5}),
+        ("histogram", "startHistogram", {"bins": 4}),
+    ],
+)
+def test_analysis_of_another_channel(image, region, session_call_action, mock_property, method, action, extra):
+    mock_property("carta.image.Image")("depth", 20)
+    session_call_action.return_value = {"id": 7, "status": "running"}
+    getattr(region, method)(channel=19, polarization=Pol.Q, wait=False, **extra)
+    settings = {"channel": 19, "stokes": "Q", **extra}
+    session_call_action.assert_called_once_with(f"scripting.{action}", 0, 3, settings, response_expected=True)
+    session_call_action.reset_mock()
+    with pytest.raises(CartaValidationFailed, match="Channel 20 is not a channel of the image"):
+        getattr(region, method)(channel=20)
     session_call_action.assert_not_called()
 
 
@@ -452,124 +489,56 @@ def test_histogram_that_cannot_be_read():
 
 
 @pytest.fixture
-def pixel_image(image, mocker, mock_property, mock_get_value):
-    mock_property("carta.image.Image")("width", 64)
-    mock_property("carta.image.Image")("height", 48)
-    mock_get_value(image).side_effect = CartaActionFailed(
-        "failed", frontend_message="Cannot read response path from a non-object response: frameInfo.fileId"
-    )
-    region = mocker.Mock()
-    add = mocker.patch("carta.region.RegionSet.add_rectangle", return_value=region)
-    stats = RegionStatistics._from_frontend(
+def pixel_image(image, mock_property):
+    for name, value in (("width", 64), ("height", 48), ("depth", 20)):
+        mock_property("carta.image.Image")(name, value)
+    return image
+
+
+def pixel_result(value, count=1):
+    return done(
         {
             **STATS_RESULT,
-            "values": {"NumPixels": 1, "Mean": 0.25},
+            "regionId": None,
+            "values": {"NumPixels": count, "Mean": value},
             "units": {"NumPixels": "pixel(s)", "Mean": "Jy/beam"},
         }
     )
-    statistics = mocker.patch.object(Image, "statistics", return_value=stats)
-    return image, add, region, statistics
 
 
-def test_pixel_value(pixel_image):
-    image, add, region, statistics = pixel_image
-    value = image.pixel_value(10, 20, polarization=Pol.I, timeout=5)
-    add.assert_called_once_with((10, 20), (1, 1))
-    statistics.assert_called_once_with(region, polarization=Pol.I, timeout=5)
-    region.delete.assert_called_once_with()
+@pytest.mark.parametrize("x,y", [(10, 20), (10.0, 20.0), (with_numpy(lambda np: np.int64(10)), 20)])
+def test_pixel_value(pixel_image, session_call_action, no_sleep, x, y):
+    session_call_action.side_effect = [{"id": 7, "status": "running"}, pixel_result(0.25), None]
+    value = pixel_image.pixel_value(x, y, channel=5, polarization=Pol.I)
+    point = {"regionType": 0, "controlPoints": [{"x": 10, "y": 20}]}
+    settings = {"channel": 5, "stokes": "I", "shape": point}
+    assert session_call_action.call_args_list[0].args == ("scripting.startRegionStatistics", 0, None, settings)
+    assert session_call_action.call_args_list[-1].args == ("scripting.deleteJob", 7)
     assert isinstance(value, PixelValue)
     assert (value.x, value.y, value.channel, value.value, value.unit) == (10, 20, 5, 0.25, "Jy/beam")
+    assert (type(value.x), type(value.y)) == (int, int)
     assert value.to_dict()["polarization"] == "I"
 
 
-def test_pixel_value_deletes_the_region_when_it_fails(pixel_image):
-    image, _, region, statistics = pixel_image
-    statistics.side_effect = CartaJobFailed("failed")
-    with pytest.raises(CartaJobFailed):
-        image.pixel_value(1, 1)
-    region.delete.assert_called_once_with()
+def test_pixel_value_of_a_nan_pixel(pixel_image, session_call_action, no_sleep):
+    session_call_action.side_effect = [{"id": 7, "status": "running"}, pixel_result(None, 0), None]
+    value = pixel_image.pixel_value(1, 1)
+    assert value.value is None and value.unit == "Jy/beam"
 
 
-def test_pixel_value_cancels_the_job_and_deletes_the_region_on_a_timeout(pixel_image, mocker):
-    image, _, region, statistics = pixel_image
-    job = mocker.Mock()
-    status = mocker.PropertyMock(return_value=JobStatus.CANCELLED)
-    type(job).status = status
-    statistics.side_effect = CartaJobTimeout("still running", job=job)
+def test_pixel_value_cancels_the_job_on_a_timeout(pixel_image, session_call_action, mocker):
+    mocker.patch("carta.jobs.time.sleep")
+    mocker.patch("carta.jobs.time.monotonic", side_effect=itertools.count())
+    session_call_action.return_value = {"id": 7, "status": "running"}
     with pytest.raises(CartaTimeout) as e:
-        image.pixel_value(1, 2, timeout=3)
+        pixel_image.pixel_value(1, 2, timeout=3)
     assert not isinstance(e.value, CartaJobTimeout)
     assert "(1, 2)" in str(e.value) and "3 seconds" in str(e.value)
-    job.cancel.assert_called_once_with()
-    # The state is read once, so that a job which has stopped is removed from the frontend.
-    status.assert_called_once_with()
-    region.delete.assert_called_once_with()
-
-
-def test_pixel_value_deletes_the_region_when_the_job_cannot_be_cancelled(pixel_image, mocker):
-    image, _, region, statistics = pixel_image
-    job = mocker.Mock()
-    job.cancel.side_effect = CartaActionFailed("not cancelled")
-    statistics.side_effect = CartaJobTimeout("still running", job=job)
-    with pytest.raises(CartaTimeout):
-        image.pixel_value(1, 2, timeout=3)
-    region.delete.assert_called_once_with()
-
-
-def test_pixel_value_keeps_the_error_when_the_region_cannot_be_deleted(pixel_image):
-    image, _, region, statistics = pixel_image
-    statistics.side_effect = CartaJobFailed("failed")
-    region.delete.side_effect = CartaActionFailed("not deleted")
-    with pytest.raises(CartaJobFailed):
-        image.pixel_value(1, 1)
-
-
-def test_pixel_value_raises_when_the_region_cannot_be_deleted(pixel_image):
-    image, _, region, _ = pixel_image
-    region.delete.side_effect = CartaActionFailed("not deleted")
-    with pytest.raises(CartaActionFailed, match="not deleted"):
-        image.pixel_value(1, 1)
-
-
-@pytest.mark.parametrize("x,y", [(3.0, 4.0), (with_numpy(lambda np: np.int64(3)), with_numpy(lambda np: np.int64(4)))])
-def test_pixel_value_converts_the_coordinates_to_int(pixel_image, x, y):
-    image, add, _, _ = pixel_image
-    value = image.pixel_value(x, y)
-    add.assert_called_once_with((3, 4), (1, 1))
-    assert all(type(c) is int for c in add.call_args.args[0])
-    assert (type(value.x), type(value.y)) == (int, int)
-
-
-def test_pixel_value_needs_one_pixel(pixel_image):
-    image, _, _, statistics = pixel_image
-    statistics.return_value = RegionStatistics._from_frontend({**STATS_RESULT, "values": {"NumPixels": 4, "Mean": 1}})
-    with pytest.raises(CartaBadResponse, match="covers 4 pixels"):
-        image.pixel_value(1, 1)
-
-
-def test_pixel_value_of_a_nan_pixel(pixel_image):
-    image, _, _, statistics = pixel_image
-    statistics.return_value = RegionStatistics._from_frontend(
-        {**STATS_RESULT, "values": {"NumPixels": 0, "Mean": None}, "units": {"Mean": "Jy/beam"}}
-    )
-    value = image.pixel_value(1, 1)
-    assert value.value is None
-    assert value.unit == "Jy/beam"
-
-
-def test_pixel_value_refuses_a_spatially_matched_image(pixel_image):
-    image, add, _, _ = pixel_image
-    image.get_value.side_effect = None
-    image.get_value.return_value = 1
-    with pytest.raises(CartaValidationFailed, match="spatially matched"):
-        image.pixel_value(1, 1)
-    image.get_value.assert_called_once_with("spatialReference", return_path="frameInfo.fileId")
-    add.assert_not_called()
+    assert session_call_action.call_args.args == ("scripting.cancelJob", 7)
 
 
 @pytest.mark.parametrize("x,y", [(64, 0), (0, 48), (-1, 0), (1.5, 0)])
-def test_pixel_value_outside_the_image(pixel_image, x, y):
-    image, add, _, _ = pixel_image
+def test_pixel_value_outside_the_image(pixel_image, session_call_action, x, y):
     with pytest.raises(CartaValidationFailed):
-        image.pixel_value(x, y)
-    add.assert_not_called()
+        pixel_image.pixel_value(x, y)
+    session_call_action.assert_not_called()

@@ -29,9 +29,9 @@ def test_save_load_and_delete_a_workspace(session):
 
 
 def test_missing_workspace(session):
-    with pytest.raises(CartaActionFailed, match="workspace_not_found"):
+    with pytest.raises(CartaActionFailed, match="There is no( valid)? workspace"):
         session.load_workspace("no such workspace")
-    with pytest.raises(CartaActionFailed, match="workspace_not_found"):
+    with pytest.raises(CartaActionFailed, match="There is no( valid)? workspace"):
         session.delete_workspace("no such workspace")
 
 

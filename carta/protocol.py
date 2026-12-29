@@ -2,7 +2,6 @@
 
 import getpass
 import http.cookiejar
-import re
 import time
 
 import requests
@@ -29,17 +28,6 @@ from .util import (
     split_action_path,
     _plain_numbers,
 )
-
-# A frontend error message can start with a code in brackets, such as "[unknown_job] ...".
-_MESSAGE_CODE = re.compile(r"^\[([a-z0-9_]+)\]\s*")
-
-
-def _message_code(message):
-    """Return the code in brackets at the start of a frontend error message, or ``None`` if there is none."""
-    if message is None:
-        return None
-    match = _MESSAGE_CODE.match(message)
-    return match.group(1) if match else None
 
 
 def _request_error(description, error, timeout=None):
@@ -449,19 +437,20 @@ class Protocol:
                 f"{carta_action_description} received a response which is not an object with a boolean success field."
             )
 
+        # What the user should know about a request, also when it worked, such as a value that was changed.
+        for note in response_data.get("notes") or ():
+            logger.warning(f"{action_path}: {note}")
+
         if not response_data["success"]:
             frontend_message = response_data.get("message")
             if frontend_message is not None and not isinstance(frontend_message, str):
                 frontend_message = str(frontend_message)
-            code = response_data.get("code")
-            if code is None:
-                code = _message_code(frontend_message)
             raise CartaActionFailed(
                 f"{carta_action_description} failed: {frontend_message or 'No error message received.'}",
                 path=action_path,
                 parameters=redacted_parameters,
                 frontend_message=frontend_message,
-                code=code,
+                code=response_data.get("code"),
             )
 
         if "response" not in response_data:

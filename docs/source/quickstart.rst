@@ -4,7 +4,7 @@ CARTA scripting quick start
 Installation
 ------------
 
-The initial PyPI release, ``carta-python`` 2.0.0, supports CARTA 6.1.0 or
+The initial PyPI release, ``carta-python`` 2.0.0, supports CARTA 7.0.0 or
 later. Session creation inspects the CARTA version reported by the frontend
 and reports a version mismatch when this requirement is not met. As new
 ``carta-python`` series are published, the compatibility table retains the
@@ -24,16 +24,16 @@ For the initial 2.0.0 release, a version mismatch only recommends upgrading
 CARTA because no older ``carta-python`` releases exist on PyPI. Once multiple
 series have been published, a mismatch may also recommend an older series.
 For example, the following hypothetical future compatibility table response
-shows ``carta-python`` 3.0.x recommending 2.0.x for CARTA 6.1:
+shows ``carta-python`` 3.0.x recommending 2.0.x for CARTA 7.0:
 
 .. code-block:: text
 
     CartaUnsupportedVersion: CARTA version validation failed:
-    - CARTA version '6.1.0' is older than the minimum '7.1.0' required for complete functionality with carta-python 3.0.x.
+    - CARTA version '7.0.0' is older than the minimum '7.2.0' required for complete functionality with carta-python 3.0.x.
 
     Suggested actions:
-    - Upgrade CARTA to at least '7.1.0'.
-    - If CARTA cannot be upgraded, use carta-python 2.0.x, the recommended series for CARTA 6.1 - 7.0.
+    - Upgrade CARTA to at least '7.2.0'.
+    - If CARTA cannot be upgraded, use carta-python 2.0.x, the recommended series for CARTA 7.0 - 7.1.
     - If this combination is known to work, set `version_mismatch_action=VersionMismatchAction.WARN`.
 
 Requires **Python 3.11** or later. Install with ``pip``:
@@ -674,7 +674,7 @@ The channel map shows channels of the first visible image in a grid. ``session.c
 Statistics, spectra and histograms
 ----------------------------------
 
-``image.statistics`` returns the statistics of a region, or of the whole image, in the channel which the image shows, and ``image.spectral_profile`` returns the spectral profile of a region. ``image.spatial_profile`` returns the values along a line or polyline region, and ``image.histogram`` the histogram of the pixel values of a region or of the whole image, both in the channel which the image shows. CARTA computes them in the backend; no widget needs to be open. These four methods wait for the result by default; with ``wait=False`` they return a job (see :obj:`carta.jobs.Job`).
+``image.statistics`` returns the statistics of a region, or of the whole image, and ``image.spectral_profile`` the spectral profile. ``image.spatial_profile`` returns the values along a line or polyline region, and ``image.histogram`` the histogram of the pixel values of a region or of the whole image. They use the channel and the polarization which the image shows, or those which you give. CARTA computes them in the backend; no widget needs to be open, and the image does not move to another channel. These four methods wait for the result by default; with ``wait=False`` they return a job (see :obj:`carta.jobs.Job`).
 
 .. code-block:: python
 
@@ -701,28 +701,32 @@ Statistics, spectra and histograms
     histogram = cube.histogram(bins=100)
     print(histogram.bin_centers, histogram.counts)
 
+    # another channel, with the median and the quartiles
+    stats = cube.statistics(channel=20, quantiles=True)
+    print(stats[Statistic.MEDIAN])
+
     # one pixel
     print(cube.pixel_value(128, 128).value)
 
-The statistics are computed for the channel which the image shows; move it to another channel with ``image.set_channel`` first. The rms of the whole image includes the emission, so measure the noise in a region without emission. ``image.pixel_value`` reads one pixel through a temporary region, so it is meant for a few pixels; read the file with astropy for more. The statistics do not include the positions of the minimum and maximum, which the GUI shows, and a spectral profile needs a point, rectangle, ellipse or polygon region.
+The rms of the whole image includes the emission, so measure the noise in a region without emission. ``image.pixel_value`` sends one request for each pixel, so it is meant for a few pixels; read the file with astropy for more. The statistics do not include the positions of the minimum and maximum, which the GUI shows.
 
 PV previews
 -----------
 
-``image.pv.preview`` shows a PV preview along a line, as the Preview button of the PV generator does: a fast PV image in a floating viewer, which follows the line when it moves. Use it to choose a cut, then make the PV image with ``image.pv.generate``.
+``image.pv.preview`` shows a PV preview along a line or polyline, as the Preview button of the PV generator does: a fast PV image in a floating viewer, which follows the line when it moves. Use it to choose a cut, then make the PV image with ``image.pv.generate``.
 
 .. code-block:: python
 
     line = cube.regions.add_line((100, 128), (156, 128))
     with cube.pv.preview(line, xy_rebin=2) as preview:  # stopped when the block ends
         print(preview.size)
-        count = preview.update_count  # None on an older frontend
+        count = preview.update_count
         line.set_endpoints(end=(156, 140))
         preview.wait_for_update(timeout=30, after=count)  # until a new preview image is shown
         session.screenshot("preview.png", whole_window=True)  # the viewer is a floating window
     pv = cube.pv.generate(line)
 
-On an older frontend, which does not count the preview images, ``wait_for_update`` can return before the backend answers the move of the line, so the preview may still show the old line. The backend updates a preview only when a line region moves: a preview of a polyline does not follow its polyline. With ``after``, ``wait_for_update`` waits until a new image comes, so give it a ``timeout``: a move of a polyline, a move to the same points or a move to a line which is not valid gives no new image.
+With ``after``, ``wait_for_update`` waits until a new image comes, so give it a ``timeout``: a move to a line outside the image gives no new image.
 
 Smoothing and fitting spectra
 -----------------------------
@@ -748,7 +752,7 @@ A spectral profile can be smoothed and fitted with the code of the spectral prof
 Fitting Gaussians
 -----------------
 
-:obj:`carta.image.Image.fit_gaussians` fits 2D Gaussians to an image, or to a closed region of it, in the channel which the image shows, as the Image Fitting dialog of the GUI does. The backend chooses the initial values for a number of components; :obj:`carta.fitting.Gaussian` gives them yourself, and can keep parameters fixed:
+:obj:`carta.image.Image.fit_gaussians` fits 2D Gaussians to an image, or to a closed region of it, as the Image Fitting dialog of the GUI does. The backend chooses the initial values for a number of components; :obj:`carta.fitting.Gaussian` gives them yourself, and can keep parameters fixed. ``fit.initial_values`` has the initial values which were used:
 
 .. code-block:: python
 
@@ -768,7 +772,7 @@ Fitting Gaussians
         Gaussian((140, 125), 0.2, (5, 5)),
     ], fit_offset=True)
 
-The centers and sizes are in pixels, and also in world coordinates and arcsec if the image has celestial coordinates. The integrated flux is in Jy, for images in Jy/beam or Jy/pixel. The model and residual images are opened in the session, but do not become the active image.
+The centers and sizes are in pixels, and also in world coordinates and arcsec if the image has celestial coordinates. The integrated flux, for images in Jy/beam or Jy/pixel, is in ``fit.flux_unit``. The model and residual images are opened in the session, but do not become the active image.
 
 Searching for spectral lines
 ----------------------------

@@ -8,6 +8,7 @@ from carta.constants import (
     SpectralSystem as SS,
     SpectralType as ST,
     SpectralUnit as SU,
+    Polarization as Pol,
 )
 from carta.generation import (
     GenerationJob,
@@ -257,8 +258,8 @@ def ended(status="cancelled", busy=False):
 
 
 def unknown_job(job_id=2):
-    message = f"[unknown_job] There is no job with the ID {job_id}"
-    return CartaActionFailed(f"failed: {message}", frontend_message=message, code="unknown_job")
+    message = f"There is no job with the ID {job_id}"
+    return CartaActionFailed(f"failed: {message}", frontend_message=message, code="ERROR_NOT_FOUND")
 
 
 def test_job_cancel_waits_until_image_is_free(session, session_call_action, mocker):
@@ -603,6 +604,8 @@ MOMENT_REQUEST = {
     "mask": 0,
     "pixelRange": {"min": 0, "max": 0},
     "keep": False,
+    "stokes": "Q",
+    "restFreq": 2.3e11,
 }
 
 
@@ -613,25 +616,47 @@ MOMENT_REQUEST = {
             moment_job,
             MOMENT_REQUEST,
             MomentSettings(
-                region_id=None, moments=(M.MEAN, M.MAX), channels=(2, 9), mask=MM.NONE, pixel_range=None, keep=False
+                region_id=None,
+                moments=(M.MEAN, M.MAX),
+                channels=(2, 9),
+                mask=MM.NONE,
+                pixel_range=None,
+                keep=False,
+                polarization=Pol.Q,
+                rest_frequency=2.3e11,
             ),
         ),
         (
             moment_job,
-            {**MOMENT_REQUEST, "regionId": 5, "mask": 1, "pixelRange": {"min": 0.5, "max": 2.5}, "keep": True},
+            {
+                **MOMENT_REQUEST,
+                "regionId": 5,
+                "mask": 1,
+                "pixelRange": {"min": 0.5, "max": 2.5},
+                "keep": True,
+                "stokes": None,
+                "restFreq": None,
+            },
             MomentSettings(
                 region_id=5, moments=(M.MEAN, M.MAX), channels=(2, 9), mask=MM(1), pixel_range=(0.5, 2.5), keep=True
             ),
         ),
         (
             pv_job,
-            {"regionId": 4, "width": 3, "channelRange": None, "reverse": False, "keep": True},
+            {"regionId": 4, "width": 3, "channelRange": None, "reverse": False, "keep": True, "stokes": None},
             PvSettings(region_id=4, width=3, channels=None, reverse=False, keep=True),
         ),
         (
             pv_job,
-            {"regionId": 4, "width": 5, "channelRange": {"min": 1, "max": 6}, "reverse": True, "keep": False},
-            PvSettings(region_id=4, width=5, channels=(1, 6), reverse=True, keep=False),
+            {
+                "regionId": 4,
+                "width": 5,
+                "channelRange": {"min": 1, "max": 6},
+                "reverse": True,
+                "keep": False,
+                "stokes": "I",
+            },
+            PvSettings(region_id=4, width=5, channels=(1, 6), reverse=True, keep=False, polarization=Pol.I),
         ),
     ],
 )
@@ -753,3 +778,24 @@ def test_channels_which_are_not_a_range_of_the_image(moments, pv, session_call_a
     with pytest.raises(CartaValidationFailed):
         pv.preview(region(RT.LINE, 8), channels=channels)
     session_call_action.assert_not_called()
+
+
+def test_failed_moments(session, session_call_action):
+    failed = [{"moment": 1, "error": "The image has no rest frequency.", "errorCode": "ERROR_UNSUPPORTED"}]
+    session_call_action.return_value = {**ended("done"), "result": {"images": [], "failedMoments": failed}}
+    assert moment_job(session).failed_moments == {M.INTEGRATED: "The image has no rest frequency."}
+    session_call_action.return_value = ended("done")
+    assert pv_job(session).failed_moments == {}
+    session_call_action.return_value = {**ended("done"), "result": {"failedMoments": [{"moment": 99}]}}
+    with pytest.raises(CartaBadResponse):
+        moment_job(session).failed_moments
+
+
+def test_generate_from_another_polarization(moments, pv, session_call_action, region):
+    session_call_action.return_value = {"id": 4}
+    moments.generate([M.MAX], polarization=Pol.U, wait=False)
+    assert session_call_action.call_args.args[2]["stokes"] == "U"
+    pv.generate(region(RT.LINE), polarization=Pol.PTOTAL, wait=False)
+    assert session_call_action.call_args.args[2]["stokes"] == "Ptotal"
+    pv.preview(region(RT.LINE), polarization=Pol.V, wait=False)
+    assert session_call_action.call_args.args[2]["stokes"] == "V"

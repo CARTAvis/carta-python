@@ -105,6 +105,25 @@ def test_wait_on_failed_job():
     assert not isinstance(e.value, CartaJobCancelled)
 
 
+def test_wait_on_failed_job_gives_the_codes():
+    frontend = FakeFrontend(
+        {"status": "failed", "error": "No memory", "code": "request_failed", "errorCode": "ERROR_OUT_OF_MEMORY"}
+    )
+    with pytest.raises(CartaJobFailed) as e:
+        make_job(frontend).wait()
+    assert (e.value.code, e.value.error_code) == ("request_failed", "ERROR_OUT_OF_MEMORY")
+
+
+def test_notes_are_logged_once(caplog):
+    job = make_job(FakeFrontend({**done(), "notes": ["The beam is not known."]}))
+    with caplog.at_level("WARNING", logger="carta_scripting"):
+        job.wait()
+        job.wait()
+    assert [r.getMessage() for r in caplog.records] == ["The test job 7: The beam is not known."]
+    assert job.notes == ["The beam is not known."]
+    assert make_job(FakeFrontend(running())).notes == []
+
+
 def test_wait_on_failed_job_without_reason():
     frontend = FakeFrontend({"status": "failed", "progress": 0})
     with pytest.raises(CartaJobFailed, match="no reason was given"):

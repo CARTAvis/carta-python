@@ -11,10 +11,20 @@ from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, overload
 
-from .constants import ImageType, Moment, MomentMask, RegionType, SpectralSystem, SpectralType, SpectralUnit
+from .constants import (
+    ImageType,
+    Moment,
+    MomentMask,
+    Polarization,
+    RegionType,
+    SpectralSystem,
+    SpectralType,
+    SpectralUnit,
+)
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .region import Region
-from .util import CartaActionFailed, CartaBadResponse, CartaTimeout, CartaUnsupportedVersion, CartaValidationFailed
+from .results import _polarization, _polarization_name
+from .util import CartaActionFailed, CartaBadResponse, CartaTimeout, CartaValidationFailed
 from .validation import validate, Number, Constant, Boolean, IterableOf, NoneOr, InstanceOf, Union
 from .view import View
 
@@ -155,6 +165,10 @@ class MomentSettings:
         The pixel range of the mask, from low to high, or ``None`` when there is no mask.
     keep : boolean
         Whether the moment images made from the image before are kept.
+    polarization : :obj:`carta.constants.Polarization` or None
+        The polarization, or ``None`` if the image has no polarization axis.
+    rest_frequency : float or None
+        The rest frequency of the velocities, in Hz, or ``None`` if the image has none.
     """
 
     region_id: int | None
@@ -163,6 +177,8 @@ class MomentSettings:
     mask: MomentMask
     pixel_range: tuple[float, float] | None
     keep: bool
+    polarization: Polarization | None = None
+    rest_frequency: float | None = None
 
     @classmethod
     def _from_frontend(cls, request: dict[str, Any]) -> MomentSettings:
@@ -174,6 +190,8 @@ class MomentSettings:
             mask=mask,
             pixel_range=None if mask == MomentMask.NONE else _range(request["pixelRange"]),
             keep=bool(request["keep"]),
+            polarization=_polarization(request["stokes"]),
+            rest_frequency=request["restFreq"],
         )
 
 
@@ -195,6 +213,8 @@ class PvSettings:
         Whether the position axis is drawn vertically and the spectral axis horizontally.
     keep : boolean
         Whether the PV images made from the image before are kept.
+    polarization : :obj:`carta.constants.Polarization` or None
+        The polarization, or ``None`` if the image has no polarization axis.
     """
 
     region_id: int
@@ -202,6 +222,7 @@ class PvSettings:
     channels: tuple[int, int] | None
     reverse: bool
     keep: bool
+    polarization: Polarization | None = None
 
     @classmethod
     def _from_frontend(cls, request: dict[str, Any]) -> PvSettings:
@@ -212,6 +233,7 @@ class PvSettings:
             channels=None if channel_range is None else _range(channel_range),
             reverse=bool(request["reverse"]),
             keep=bool(request["keep"]),
+            polarization=_polarization(request["stokes"]),
         )
 
 
@@ -274,6 +296,26 @@ class GenerationJob(ScriptingJob):
         except (KeyError, TypeError, ValueError) as e:
             raise CartaBadResponse(f"The frontend returned job settings that cannot be read: {request!r}.") from e
 
+    @property
+    def failed_moments(self) -> dict[Moment, str]:
+        """The moments that could not be made, with the reason for each. The other moment images are made all the same.
+
+        Returns
+        -------
+        dict of :obj:`carta.constants.Moment` to string
+            The reasons. The dictionary is empty while the job runs, and for a PV image.
+
+        Raises
+        ------
+        CartaBadResponse
+            If the frontend returns failed moments that this wrapper cannot read.
+        """
+        result = self.state().get("result") or {}
+        try:
+            return {Moment(failed["moment"]): failed["error"] for failed in result.get("failedMoments") or ()}
+        except (AttributeError, KeyError, TypeError, ValueError) as e:
+            raise CartaBadResponse(f"The frontend returned a job result that cannot be read: {result!r}.") from e
+
     @validate(Number.POSITIVE)
     def cancel(self, timeout: float = 60) -> None:
         """Cancel the job, and wait until its image is free again.
@@ -328,12 +370,12 @@ class GenerationJob(ScriptingJob):
 
 def _is_unknown_job(error: CartaActionFailed) -> bool:
     """Whether the frontend refused a request because it does not know the job."""
-    return error.code == "unknown_job"
+    return error.code == "ERROR_NOT_FOUND"
 
 
 def _is_unknown_preview(error: CartaActionFailed) -> bool:
     """Whether the frontend refused a request because it does not know the PV preview."""
-    return error.code == "unknown_preview"
+    return error.code == "ERROR_NOT_FOUND"
 
 
 def _is_image_busy(result: Any) -> bool:
@@ -446,6 +488,7 @@ class MomentImages(DerivedImages):
         pixel_range: Collection[float] | None = None,
         keep: bool = True,
         *,
+        polarization: Polarization | None = None,
         wait: Literal[True] = True,
         timeout: float | None = None,
     ) -> dict[Moment, Image]: ...
@@ -463,6 +506,7 @@ class MomentImages(DerivedImages):
         pixel_range: Collection[float] | None = None,
         keep: bool = True,
         *,
+        polarization: Polarization | None = None,
         wait: Literal[False],
         timeout: float | None = None,
     ) -> GenerationJob: ...
@@ -480,6 +524,7 @@ class MomentImages(DerivedImages):
         pixel_range: Collection[float] | None = None,
         keep: bool = True,
         *,
+        polarization: Polarization | None = None,
         wait: bool = True,
         timeout: float | None = None,
     ) -> dict[Moment, Image] | GenerationJob: ...
@@ -495,6 +540,7 @@ class MomentImages(DerivedImages):
         Constant(MomentMask),
         NoneOr(IterableOf(Number(), min_size=2, max_size=2)),
         Boolean(),
+        NoneOr(Constant(Polarization)),
         Boolean(),
         NoneOr(Number.POSITIVE),
     )
@@ -511,6 +557,7 @@ class MomentImages(DerivedImages):
         pixel_range: Collection[float] | None = None,
         keep: bool = True,
         *,
+        polarization: Polarization | None = None,
         wait: bool = True,
         timeout: float | None = None,
     ) -> dict[Moment, Image] | GenerationJob:
@@ -519,8 +566,6 @@ class MomentImages(DerivedImages):
         By default this waits until the images are made, and returns them. A large cube can take minutes. With ``wait=False`` it returns a :obj:`carta.generation.GenerationJob` at once, which a script can wait for, or cancel, later.
 
         Give the channels either as spectral values with *spectral_range*, or as channel indices with *channels*. Give neither to use all channels. The spectral type, unit and system of the values default to those that the image shows. Giving them does not change what the image shows.
-
-        The moments are made of the Stokes parameter that the image shows.
 
         Parameters
         ----------
@@ -544,15 +589,17 @@ class MomentImages(DerivedImages):
             The pixel range of the mask, in the brightness unit of the image. It is needed when *mask* is set, and only then.
         keep : {9}
             Whether to keep the moment images made from this image before. The default is ``True``. With ``False``, the earlier moment images are closed when the job starts, as in the GUI. They stay closed if the job fails or is cancelled.
-        wait : {10}
+        polarization : {10}
+            The polarization, stored or computed. The default is the polarization that the image shows.
+        wait : {11}
             Whether to wait until the images are made. The default is ``True``.
-        timeout : {11}
+        timeout : {12}
             The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
 
         Returns
         -------
         dict of :obj:`carta.constants.Moment` to :obj:`carta.image.Image`, or :obj:`carta.generation.GenerationJob`
-            The new images, by the moment which each image shows, if *wait* is ``True``. The backend leaves out the median coordinate when the mask gives no median. Otherwise the job, whose :obj:`carta.jobs.Job.wait` returns the images in the same form.
+            The new images, by the moment which each image shows, if *wait* is ``True``. A moment that could not be made is left out, and the reason is logged as a warning; :obj:`carta.generation.GenerationJob.failed_moments` of the job gives it too. Otherwise the job, whose :obj:`carta.jobs.Job.wait` returns the images in the same form.
 
         Raises
         ------
@@ -588,6 +635,8 @@ class MomentImages(DerivedImages):
         if channels is not None and spectral_range is None:
             channels = _channel_range(self.image, channels)
         settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
+        if polarization is not None:
+            settings["stokes"] = _polarization_name(Polarization(polarization))
         session = self.session
         job_id = _scripting_job_id(
             session.call_action("scripting.startMoments", self.image.image_id, settings, response_expected=True)
@@ -644,6 +693,7 @@ class PvImages(DerivedImages):
         reverse: bool | None = None,
         keep: bool = True,
         *,
+        polarization: Polarization | None = None,
         wait: Literal[True] = True,
         timeout: float | None = None,
     ) -> Image | None: ...
@@ -660,6 +710,7 @@ class PvImages(DerivedImages):
         reverse: bool | None = None,
         keep: bool = True,
         *,
+        polarization: Polarization | None = None,
         wait: Literal[False],
         timeout: float | None = None,
     ) -> GenerationJob: ...
@@ -676,6 +727,7 @@ class PvImages(DerivedImages):
         reverse: bool | None = None,
         keep: bool = True,
         *,
+        polarization: Polarization | None = None,
         wait: bool = True,
         timeout: float | None = None,
     ) -> Image | None | GenerationJob: ...
@@ -690,6 +742,7 @@ class PvImages(DerivedImages):
         NoneOr(CHANNEL_RANGE),
         NoneOr(Boolean()),
         Boolean(),
+        NoneOr(Constant(Polarization)),
         Boolean(),
         NoneOr(Number.POSITIVE),
     )
@@ -705,6 +758,7 @@ class PvImages(DerivedImages):
         reverse: bool | None = None,
         keep: bool = True,
         *,
+        polarization: Polarization | None = None,
         wait: bool = True,
         timeout: float | None = None,
     ) -> Image | None | GenerationJob:
@@ -734,9 +788,11 @@ class PvImages(DerivedImages):
             Whether to draw the position axis vertically and the spectral axis horizontally. The default follows the PV axes order in the user's preferences, as in the GUI. Give it to get the same result for every user.
         keep : {8}
             Whether to keep the PV images made from this image before. The default is ``True``. With ``False``, the earlier PV images are closed when the job starts, as in the GUI. They stay closed if the job fails or is cancelled.
-        wait : {9}
+        polarization : {9}
+            The polarization, stored or computed. The default is the polarization that the image shows.
+        wait : {10}
             Whether to wait until the image is made. The default is ``True``.
-        timeout : {10}
+        timeout : {11}
             The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
 
         Returns
@@ -769,6 +825,8 @@ class PvImages(DerivedImages):
         if channels is not None and spectral_range is None:
             channels = _channel_range(self.image, channels)
         settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
+        if polarization is not None:
+            settings["stokes"] = _polarization_name(Polarization(polarization))
         session = self.session
         job_id = _scripting_job_id(
             session.call_action("scripting.startPv", self.image.image_id, settings, response_expected=True)
@@ -793,6 +851,7 @@ class PvImages(DerivedImages):
         region: Region | None = None,
         xy_rebin: int = 1,
         z_rebin: int = 1,
+        polarization: Polarization | None = None,
         wait: Literal[True] = True,
         timeout: float | None = None,
     ) -> PvPreview: ...
@@ -811,6 +870,7 @@ class PvImages(DerivedImages):
         region: Region | None = None,
         xy_rebin: int = 1,
         z_rebin: int = 1,
+        polarization: Polarization | None = None,
         wait: Literal[False],
         timeout: float | None = None,
     ) -> ScriptingJob: ...
@@ -829,6 +889,7 @@ class PvImages(DerivedImages):
         region: Region | None = None,
         xy_rebin: int = 1,
         z_rebin: int = 1,
+        polarization: Polarization | None = None,
         wait: bool = True,
         timeout: float | None = None,
     ) -> PvPreview | ScriptingJob: ...
@@ -845,6 +906,7 @@ class PvImages(DerivedImages):
         NoneOr(InstanceOf(Region)),
         Number(min=1, step=1),
         Number(min=1, step=1),
+        NoneOr(Constant(Polarization)),
         Boolean(),
         NoneOr(Number.POSITIVE),
     )
@@ -862,12 +924,13 @@ class PvImages(DerivedImages):
         region: Region | None = None,
         xy_rebin: int = 1,
         z_rebin: int = 1,
+        polarization: Polarization | None = None,
         wait: bool = True,
         timeout: float | None = None,
     ) -> PvPreview | ScriptingJob:
         """Show a PV preview along a line or polyline region, as the Preview button of the PV generator does.
 
-        A preview is a fast PV image which the backend updates when the line moves, for example with :obj:`carta.region.Region.set_control_points`, without making a new image. A preview of a polyline is made once and does not follow later moves of the polyline. It is shown in a floating PV Preview Viewer; the PV generator widget is not opened, and the active image does not change. Use it to find a cut, then make the PV image with :obj:`carta.generation.PvImages.generate`. Look at it with :obj:`carta.session.Session.screenshot` with ``whole_window=True``.
+        A preview is a fast PV image which follows the line or polyline when it moves, for example with :obj:`carta.region.Region.set_control_points`, without making a new image. It is shown in a floating PV Preview Viewer; the PV generator widget is not opened, and the active image does not change. Use it to find a cut, then make the PV image with :obj:`carta.generation.PvImages.generate`. Look at it with :obj:`carta.session.Session.screenshot` with ``whole_window=True``.
 
         The parameters up to *reverse* are those of :obj:`carta.generation.PvImages.generate`.
 
@@ -895,9 +958,11 @@ class PvImages(DerivedImages):
             How many pixels the preview bins in x and y. The default is 1.
         z_rebin : {10}
             How many channels the preview bins. The default is 1.
-        wait : {11}
+        polarization : {11}
+            The polarization, stored or computed. The default is the polarization that the image shows.
+        wait : {12}
             Whether to wait until the preview is shown. The default is ``True``.
-        timeout : {12}
+        timeout : {13}
             The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
 
         Returns
@@ -910,11 +975,11 @@ class PvImages(DerivedImages):
         CartaValidationFailed
             If a region is not of the right type or belongs to another session, if both *spectral_range* and *channels* are given, or if the channels are not a range of channels of the image.
         CartaActionFailed
-            If the frontend cannot start the preview: ``[image_busy]`` if the image is still starting another PV image or preview, ``[invalid_settings]`` for example if the preview would read more data than the limit in the preferences (bin it or limit it with *region*).
+            If the frontend cannot start the preview, for example if the image is still starting another PV image or preview, or if the preview would read more data than the limit in the preferences (bin it or limit it with *region*).
         CartaJobFailed
             If the preview fails, for example if the image was closed.
         CartaJobTimeout
-            If the preview is not shown after *timeout* seconds. The preview is still starting, and until it starts, the image refuses another preview with ``[image_busy]``. Wait for it with ``e.job.wait()``, or stop it with ``e.job.cancel()``; :obj:`carta.generation.PvImages.previews` also lists it, and :obj:`carta.generation.PvPreview.stop` stops it.
+            If the preview is not shown after *timeout* seconds. The preview is still starting, and until it starts, the image refuses another preview. Wait for it with ``e.job.wait()``, or stop it with ``e.job.cancel()``; :obj:`carta.generation.PvImages.previews` also lists it, and :obj:`carta.generation.PvPreview.stop` stops it.
         """
         self._check_region(line_region, LINE_REGION_TYPES, "A PV preview is made along a line or polyline region")
         settings: dict[str, Any] = {"regionId": line_region.region_id, "xyRebin": xy_rebin, "zRebin": z_rebin}
@@ -928,6 +993,8 @@ class PvImages(DerivedImages):
         if channels is not None and spectral_range is None:
             channels = _channel_range(self.image, channels)
         settings.update(channel_settings(spectral_range, spectral_type, spectral_unit, spectral_system, channels))
+        if polarization is not None:
+            settings["stokes"] = _polarization_name(Polarization(polarization))
         session = self.session
         state = session.call_action("scripting.startPvPreview", self.image.image_id, settings, response_expected=True)
 
@@ -1020,12 +1087,12 @@ class PvPreview:
         Returns
         -------
         dict
-            The keys are ``previewId``, ``fileId``, ``regionId``, ``isRunning``, ``isUpdating``, ``width`` and ``height`` (the size of the preview image in pixels) and ``settings``. Newer frontends also give ``updateCount``, the number of preview images shown so far.
+            The keys are ``previewId``, ``fileId``, ``regionId``, ``isRunning``, ``isUpdating``, ``updateCount`` (the number of preview images shown so far), ``width`` and ``height`` (the size of the preview image in pixels) and ``settings``.
 
         Raises
         ------
         CartaActionFailed
-            With ``[unknown_preview]`` if the preview was stopped.
+            If the preview was stopped. The ``code`` of the exception is ``"ERROR_NOT_FOUND"``.
         """
         return self.session.call_action("scripting.getPvPreview", self.preview_id, response_expected=True)
 
@@ -1048,21 +1115,20 @@ class PvPreview:
         return description["width"], description["height"]
 
     @property
-    def update_count(self) -> int | None:
-        """The number of preview images shown so far, the first image included, or ``None`` if the frontend does not count them.
+    def update_count(self) -> int:
+        """The number of preview images shown so far, the first image included.
 
         Read it before moving the line, and pass it to :obj:`carta.generation.PvPreview.wait_for_update` as *after*.
         """
-        count = self.describe().get("updateCount")
-        return None if count is None else int(count)
+        return int(self.describe()["updateCount"])
 
     @validate(NoneOr(Number.POSITIVE), NoneOr(Number(min=0, step=1)))
     def wait_for_update(self, timeout: float | None = None, *, after: int | None = None) -> None:
         """Wait until the preview shows the current line, after the line moved.
 
-        A newer frontend reports the preview as updating from the moment the line moves until the new preview image is shown, so this method waits for the move which was made before the call. An older frontend reports it as updating only while it reads the image that the backend sent. Then this method can return before the backend answers the move, while the preview still shows the old line. Such a frontend does not give :obj:`carta.generation.PvPreview.update_count`, which is ``None``.
+        The preview counts as updating from the moment the line moves until the new preview image is shown, so this method waits for the move which was made before the call.
 
-        To be sure that a new image was shown, read :obj:`carta.generation.PvPreview.update_count` before moving the line, and pass it as *after*. The backend updates a preview only when a line region moves. A preview of a polyline does not follow its polyline: a move of the polyline does not make the preview update, so this method returns at once. With *after*, this method waits until *timeout* if no new image comes: for example after a move of a polyline, a move to the same points, or a move to a line which is not valid. Without a timeout it then waits forever, so give a timeout with *after*.
+        To be sure that a new image was shown, read :obj:`carta.generation.PvPreview.update_count` before moving the line, and pass it as *after*. With *after*, this method waits until *timeout* if no new image comes: for example after a move to a line which is outside the image. Without a timeout it then waits forever, so give a timeout with *after*.
 
         A preview which is still starting is not running yet, but it is updating, so this method waits until its first image is shown. If the preview ends while this method waits, it stops with an error.
 
@@ -1076,9 +1142,7 @@ class PvPreview:
         Raises
         ------
         CartaActionFailed
-            If the preview is not running and not starting, because it was stopped, or because its viewer or image was closed. With ``[unknown_preview]`` if it was stopped with :obj:`carta.generation.PvPreview.stop`.
-        CartaUnsupportedVersion
-            If *after* is given, but the frontend does not count the preview images.
+            If the preview is not running and not starting, because it was stopped, or because its viewer or image was closed.
         CartaTimeout
             If the preview is still updating after *timeout* seconds.
         """
@@ -1090,11 +1154,6 @@ class PvPreview:
                     f"The PV preview {self.preview_id} is not running: its viewer or its image was closed.",
                     path="scripting.getPvPreview",
                     parameters=(self.preview_id,),
-                )
-            if after is not None and description.get("updateCount") is None:
-                raise CartaUnsupportedVersion(
-                    "This CARTA frontend does not count the images of a PV preview, so it cannot wait for a count. "
-                    "Call wait_for_update without after."
                 )
             if not description["isUpdating"] and (after is None or description["updateCount"] > after):
                 return
@@ -1108,6 +1167,6 @@ class PvPreview:
         Raises
         ------
         CartaActionFailed
-            With ``[unknown_preview]`` if the preview was already stopped.
+            If the preview was already stopped.
         """
         self.session.call_action("scripting.stopPvPreview", self.preview_id)

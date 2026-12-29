@@ -46,8 +46,15 @@ def test_save_refuses_an_existing_file_unless_overwrite(session):
     cube.save("saved_twice.fits", channels=(0, 0), timeout=60)
     with pytest.raises(CartaJobFailed) as e:
         cube.save("saved_twice.fits", channels=(0, 0), timeout=60)
-    assert e.value.code == "file_exists"
+    assert e.value.code == "file_exists" and e.value.error_code == "ERROR_FILE_EXISTS"
     assert cube.save("saved_twice.fits", channels=(1, 1), overwrite=True, timeout=60) == "/saved_twice.fits"
+
+
+def test_save_every_third_channel(session, live_data):
+    cube = session.open_image("cube.fits")
+    saved, _ = read(live_data, cube.save("saved_step.fits", channels=range(1, 12, 3), timeout=60))
+    source = data._source(data.WIDTH, data.HEIGHT, data.CHANNELS, 1)
+    assert saved.squeeze() == pytest.approx(source[0, 1:12:3], rel=1e-6)
 
 
 def test_save_a_region_and_drop_degenerate_axes(session, live_data):

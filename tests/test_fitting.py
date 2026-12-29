@@ -48,6 +48,10 @@ FIT_RESULT = {
     "channel": 2,
     "stokes": "I",
     "components": [component(10.0), component(30.0)],
+    "initialValues": [
+        {"center": {"x": 9.0, "y": 21.0}, "amplitude": 1.0, "fwhm": {"x": 5.0, "y": 5.0}, "pa": 0.0},
+        {"center": {"x": 31.0, "y": 19.0}, "amplitude": 1.0, "fwhm": {"x": 5.0, "y": 5.0}, "pa": 0.0},
+    ],
     "integratedFlux": [{"value": 1.5, "error": 0.2, "unit": "Jy"}, {"value": None, "error": None, "unit": "Jy"}],
     "offset": {"value": 0.0, "error": 0},
     "units": {"amplitude": "Jy/beam", "offset": "Jy/beam", "center": "px", "fwhm": "px", "pa": "deg"},
@@ -86,7 +90,8 @@ def test_fit_a_number_of_gaussians(image, session_call_action, no_sleep):
     assert len(fit) == 2 and isinstance(fit[0], FittedGaussian)
     assert [c.center for c in fit] == [(10.0, 20.0), (30.0, 20.0)]
     assert fit.region_id is None and fit.polarization == Pol.I and fit.channel == 2
-    assert fit.unit == "Jy/beam"
+    assert fit.unit == "Jy/beam" and fit.flux_unit == "Jy"
+    assert fit.initial_values[0] == Gaussian((9.0, 21.0), 1.0, (5.0, 5.0), 0.0) and len(fit.initial_values) == 2
     assert isinstance(fit.model_image, Image) and fit.model_image.image_id == 4
     assert fit.model_image.session is image.session
     assert fit.residual_image is None
@@ -135,6 +140,16 @@ def test_region_fit(region, session_call_action):
     region.fit_gaussians(wait=False)
     assert session_call_action.call_args.args[:3] == ("scripting.startImageFitting", 0, 3)
     assert session_call_action.call_args.args[3]["count"] == 1
+
+
+def test_fit_another_channel_and_polarization(region, session_call_action, mock_property):
+    mock_property("carta.image.Image")("depth", 20)
+    session_call_action.return_value = {"id": 7, "status": "running"}
+    region.fit_gaussians(channel=7, polarization=Pol.PTOTAL, wait=False)
+    settings = session_call_action.call_args.args[3]
+    assert settings["channel"] == 7 and settings["stokes"] == "Ptotal"
+    with pytest.raises(CartaValidationFailed, match="Channel 20"):
+        region.fit_gaussians(channel=20)
 
 
 def test_fit_needs_region_of_same_session(image, session_call_action):
@@ -258,16 +273,8 @@ def test_fit_result_values_and_errors():
     assert fit.log.startswith("Gaussian fitting")
 
 
-@pytest.mark.parametrize("stokes", ["I", "Stokes I"])
-def test_fit_result_polarization_name_or_label(stokes):
-    fit = ImageFit._from_frontend(dict(FIT_RESULT, stokes=stokes), lambda file_id: file_id)
-    assert fit.polarization == Pol.I
-
-
-@pytest.mark.parametrize(
-    "stokes, polarization", [("Stokes V", Pol.V), ("XX", Pol.XX), ("Ptotal", Pol.PTOTAL), (None, None)]
-)
-def test_fit_result_other_polarizations(stokes, polarization):
+@pytest.mark.parametrize("stokes, polarization", [("V", Pol.V), ("XX", Pol.XX), ("Ptotal", Pol.PTOTAL), (None, None)])
+def test_fit_result_polarization(stokes, polarization):
     fit = ImageFit._from_frontend(dict(FIT_RESULT, stokes=stokes), lambda file_id: file_id)
     assert fit.polarization is polarization
 
@@ -297,7 +304,7 @@ def test_fit_result_to_dict(image):
         dict(FIT_RESULT, components=None),
         dict(FIT_RESULT, integratedFlux=[{"value": 1, "error": 0, "unit": "Jy"}]),
         dict(FIT_RESULT, offset=None),
-        dict(FIT_RESULT, stokes="Stokes X"),
+        dict(FIT_RESULT, stokes="Stokes V"),
         dict(
             FIT_RESULT,
             components=[{"values": dict(component(10.0)["values"], center=None), "errors": component(10.0)["errors"]}],
