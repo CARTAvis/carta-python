@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from .image import Image
     from .session import Session
 
-CLOSED_REGION_TYPES = (RegionType.RECTANGLE, RegionType.ELLIPSE, RegionType.POLYGON)
+CLOSED_REGION_TYPES = (RegionType.RECTANGLE, RegionType.ELLIPSE, RegionType.ANNULUS, RegionType.POLYGON)
 """The region types that moments can be made over."""
 
 LINE_REGION_TYPES = (RegionType.LINE, RegionType.POLYLINE)
@@ -572,7 +572,7 @@ class MomentImages(DerivedImages):
         moments : {0}
             The moments to make.
         region : {1}
-            A rectangle, ellipse or polygon region of this image, or of the image that it is spatially matched to. The moments are made over the region. The default is the whole image.
+            A rectangle, ellipse, annulus or polygon region of this image, or of the image that it is spatially matched to. The moments are made over the region. The default is the whole image.
         spectral_range : {2}
             The first and last spectral value.
         spectral_type : {3}
@@ -604,7 +604,7 @@ class MomentImages(DerivedImages):
         Raises
         ------
         CartaValidationFailed
-            If the region is not a rectangle, ellipse or polygon region of this session, if both *spectral_range* and *channels* are given, if the channels are not a range of channels of the image, or if only one of a mask and a pixel range is given.
+            If the region is not a rectangle, ellipse, annulus or polygon region of this session, if both *spectral_range* and *channels* are given, if the channels are not a range of channels of the image, or if only one of a mask and a pixel range is given.
         CartaActionFailed
             If the frontend cannot start the job, for example when this image has no such region, or already makes moment images.
         CartaJobFailed
@@ -622,7 +622,7 @@ class MomentImages(DerivedImages):
         settings = {"moments": list(dict.fromkeys(Moment(m) for m in moments)), "mask": mask, "keep": bool(keep)}
         if region is not None:
             self._check_region(
-                region, CLOSED_REGION_TYPES, "Moments are made over a rectangle, ellipse or polygon region"
+                region, CLOSED_REGION_TYPES, "Moments are made over a rectangle, ellipse, annulus or polygon region"
             )
             settings["regionId"] = region.region_id
         if mask != MomentMask.NONE and pixel_range is None:

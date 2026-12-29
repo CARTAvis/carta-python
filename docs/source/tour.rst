@@ -122,6 +122,7 @@ Regions and statistics
 .. code-block:: python
 
     source = cube.regions.add_ellipse(center=(64, 64), semi_axes=(25, 25))
+    background = cube.regions.add_annulus(center=(64, 64), semi_axes=(40, 40), inner_semi_axes=(30, 30))
     stats = source.statistics(channel=20)
     print(stats[Statistic.MEAN], stats[Statistic.MAX])
     print(cube.histogram(bins=50).counts)

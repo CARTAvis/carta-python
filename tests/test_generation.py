@@ -162,7 +162,7 @@ def test_generate_with_all_settings(moments, session_call_action, region):
 def test_generate_needs_closed_region(moments, session_call_action, region, region_type):
     with pytest.raises(CartaValidationFailed) as e:
         moments.generate([M.MAX], region=region(region_type))
-    assert "rectangle, ellipse or polygon region" in str(e.value)
+    assert "rectangle, ellipse, annulus or polygon region" in str(e.value)
     session_call_action.assert_not_called()
 
 

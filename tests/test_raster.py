@@ -54,8 +54,17 @@ def test_set_colormap(mocker, raster, call_action, colormap, invert):
         [
             mocker.call("setColorMap", colormap),
             mocker.call("setInverted", invert),
+            mocker.call("setNumColors", 0),
         ]
     )
+
+
+def test_set_colormap_with_steps(raster, call_action):
+    raster.set_colormap(CM.GRAY, num_colors=8)
+    call_action.assert_called_with("setNumColors", 8)
+    for num_colors in (1, 65, 2.5):
+        with pytest.raises(CartaValidationFailed):
+            raster.set_colormap(CM.GRAY, num_colors=num_colors)
 
 
 @pytest.mark.parametrize(
@@ -252,6 +261,7 @@ def test_raster_getters(raster, mocker):
     values = {
         "colorMap": "viridis",
         "isInverted": True,
+        "numColors": 0,
         "scaling": 1,
         "alpha": 1000,
         "gamma": 1.5,
@@ -266,6 +276,9 @@ def test_raster_getters(raster, mocker):
     get_value = mocker.patch.object(raster, "get_value", side_effect=values.__getitem__)
     assert raster.colormap is CM.VIRIDIS
     assert raster.colormap_inverted is True
+    assert raster.num_colors is None
+    values["numColors"] = 5
+    assert (raster.num_colors, Raster._state(values)["num_colors"]) == (5, 5)
     values["colorMap"] = "custom"
     assert raster.colormap is None
     assert raster.scaling is SC.LOG
@@ -280,4 +293,4 @@ def test_raster_getters(raster, mocker):
     assert (raster.clip_rank, raster.clip_rule) == (None, ClipRule.ZSCALE)
     assert Raster._state(values)["clip_rule"] is ClipRule.ZSCALE
     assert Raster._state(values)["clip_rank"] is None
-    assert get_value.call_count == 18
+    assert get_value.call_count == 20

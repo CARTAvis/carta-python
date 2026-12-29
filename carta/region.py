@@ -72,11 +72,6 @@ if TYPE_CHECKING:
     from .units import WorldValue
 
 
-# This member exists to match the frontend contract, but adding it through
-# the wrapper is not supported yet.
-UNSUPPORTED_REGION_TYPES = (RegionType.ANNULUS,)
-
-
 def _is_number_pair(point):
     """Whether a point is a pair of numbers, which are pixel values."""
     try:
@@ -140,6 +135,7 @@ def _regions_state(image):
                 "region_type": RegionType(region["regionType"]),
                 "center": (region["center"]["x"], region["center"]["y"]),
                 "size": (region["size"]["x"], region["size"]["y"]),
+                **({"inner_size": (inner["x"], inner["y"])} if (inner := region.get("innerSize")) else {}),
                 "rotation": region["rotation"],
                 "color": region["color"],
                 "is_locked": region["isLocked"],
@@ -324,7 +320,7 @@ class RegionSet(BasePathMixin):
         self.session.call_action("scripting.exportRegions", self.image.image_id, settings)
 
     @validate(
-        Constant(RegionType, exclude=UNSUPPORTED_REGION_TYPES),
+        Constant(RegionType),
         IterableOf(Point.NumericPoint()),
         PhysicalQuantity(ANGLE),
         String(),
@@ -537,6 +533,59 @@ class RegionSet(BasePathMixin):
 
         region_type = RegionType.ANNELLIPSE if annotation else RegionType.ELLIPSE
         return self.add_region(region_type, [center, semi_axes], rotation, name)
+
+    @validate(
+        Point.CoordinatePoint(),
+        Point.SizePoint(),
+        Point.SizePoint(),
+        PhysicalQuantity(ANGLE),
+        Boolean(),
+        String(),
+    )
+    def add_annulus(
+        self,
+        center: CoordinatePointValue,
+        semi_axes: SizePointValue,
+        inner_semi_axes: SizePointValue,
+        rotation: PhysicalValue = 0,
+        annotation: bool = False,
+        name: str = "",
+    ) -> AnnularRegion:
+        """Add a new annular region or annular annotation to this image: the area between two ellipses with the same center, shape and rotation.
+
+        Give two equal values for each pair of semi-axes to make a circular annulus.
+
+        Parameters
+        ----------
+        center : {0}
+            The center position.
+        semi_axes : {1}
+            The semi-axes of the outer ellipse. The two values will be interpreted as the north-south and east-west axes, respectively.
+        inner_semi_axes : {2}
+            The semi-axes of the inner ellipse, in the same order. They must be smaller than those of the outer ellipse, and have the same ratio.
+        rotation : {3}
+            The rotation, in degrees. Defaults to zero.
+        annotation : {4}
+            Whether this region should be an annotation. Defaults to ``False``.
+        name : {5}
+            The name. Defaults to the empty string.
+
+        Returns
+        -------
+        :obj:`carta.region.AnnularRegion` object
+            A new region object.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the two ellipses cannot form an annulus.
+        """
+        [center] = self._from_world_coordinates([center])
+        [semi_axes] = self._from_angular_sizes([semi_axes])
+        [inner_semi_axes] = self._from_angular_sizes([inner_semi_axes])
+
+        region_type = RegionType.ANNANNULUS if annotation else RegionType.ANNULUS
+        return self.add_region(region_type, [center, semi_axes, inner_semi_axes], rotation, name)
 
     @validate(Point.CoordinatePoint(), Point.SizePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
     def add_ellipse_from_size(
@@ -945,7 +994,7 @@ class Region(BasePathMixin):
     @classmethod
     @validate(
         InstanceOf(RegionSet),
-        Constant(RegionType, exclude=UNSUPPORTED_REGION_TYPES),
+        Constant(RegionType),
         IterableOf(Point.NumericPoint()),
         Number(),
         String(),
@@ -2339,11 +2388,8 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
         return self.as_polygon(oversampling, density, delete)
 
 
-class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
-    """An elliptical region or annotation."""
-
-    REGION_TYPES = (RegionType.ELLIPSE, RegionType.ANNELLIPSE)
-    """The region types corresponding to this class."""
+class HasSemiAxesMixin(HasSizeMixin):
+    """This is a mixin class for ellipses, whose size the frontend gives as semi-axes."""
 
     # GET PROPERTIES
 
@@ -2443,6 +2489,13 @@ class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
         width, height = size
         super().set_size([height / 2, width / 2])
 
+
+class EllipticalRegion(HasRotationMixin, HasSemiAxesMixin, Region):
+    """An elliptical region or annotation."""
+
+    REGION_TYPES = (RegionType.ELLIPSE, RegionType.ANNELLIPSE)
+    """The region types corresponding to this class."""
+
     # CONVERSION
 
     @validate(*all_optional(Number(min=4), Number(min=0, interval=Number.EXCLUDE), Boolean()))
@@ -2525,6 +2578,94 @@ class EllipticalRegion(HasRotationMixin, HasSizeMixin, Region):
             A new region object.
         """
         return self.as_polygon(num_vertices, density, delete)
+
+
+class AnnularRegion(HasRotationMixin, HasSemiAxesMixin, Region):
+    """An annular region or annotation: the area between two ellipses with the same center, shape and rotation.
+
+    The size and the semi-axes are those of the outer ellipse. If they are changed, the inner ellipse is scaled with them.
+    """
+
+    REGION_TYPES = (RegionType.ANNULUS, RegionType.ANNANNULUS)
+    """The region types corresponding to this class."""
+
+    # GET PROPERTIES
+
+    @property
+    def inner_semi_axes(self) -> tuple[float, float]:
+        """The semi-axes of the inner ellipse, in pixels.
+
+        Returns
+        -------
+        number
+            The north-south semi-axis, in pixels.
+        number
+            The east-west semi-axis, in pixels.
+        """
+        return Pt(**self.get_value("innerSize")).as_tuple()
+
+    @property
+    def wcs_inner_semi_axes(self) -> tuple[str, str]:
+        """The semi-axes of the inner ellipse, in angular size units.
+
+        Returns
+        -------
+        string
+            The north-south semi-axis, in angular size units.
+        string
+            The east-west semi-axis, in angular size units.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the image has no valid WCS information.
+        """
+        image = self.region_set.image
+        image._require_wcs_for_angular_sizes()
+        size = self.get_value("wcsInnerSize")
+        x, y = (image._converted_angular_size(size[k]) for k in ("x", "y"))
+        return (f'{x}"', f'{y}"')
+
+    # SET PROPERTIES
+
+    @validate(Point.SizePoint())
+    def set_inner_semi_axes(self, inner_semi_axes: SizePointValue) -> None:
+        """Set the semi-axes of the inner ellipse. The outer ellipse stays as it is.
+
+        Both pixel and angular sizes are accepted, but both values must match. To change both ellipses, use :obj:`carta.region.AnnularRegion.set_axes`.
+
+        Parameters
+        ----------
+        inner_semi_axes : {0}
+            The new north-south and east-west semi-axes, in that order. They must be smaller than those of the outer ellipse, and have the same ratio.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the two ellipses cannot form an annulus.
+        """
+        self.set_axes(self.semi_axes, inner_semi_axes)
+
+    @validate(Point.SizePoint(), Point.SizePoint())
+    def set_axes(self, semi_axes: SizePointValue, inner_semi_axes: SizePointValue) -> None:
+        """Set the semi-axes of both ellipses.
+
+        Parameters
+        ----------
+        semi_axes : {0}
+            The new north-south and east-west semi-axes of the outer ellipse, in that order.
+        inner_semi_axes : {1}
+            The new semi-axes of the inner ellipse, in the same order. They must be smaller than those of the outer ellipse, and have the same ratio.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the two ellipses cannot form an annulus. Nothing changes then.
+        """
+        [outer] = self.region_set._from_angular_sizes([semi_axes])
+        [inner] = self.region_set._from_angular_sizes([inner_semi_axes])
+        image_id = self.region_set.image.image_id
+        self.session.call_action("scripting.setAnnulusAxes", image_id, self.region_id, Pt(*outer), Pt(*inner))
 
 
 class PointAnnotation(Region):

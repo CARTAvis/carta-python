@@ -1734,6 +1734,7 @@ class Session:
                     "rasterScalingReference.frameInfo.fileId?",
                     "renderConfig.colorMap",
                     "renderConfig.isInverted",
+                    "renderConfig.numColors",
                     "renderConfig.scaling",
                     "renderConfig.alpha",
                     "renderConfig.gamma",

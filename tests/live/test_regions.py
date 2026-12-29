@@ -2,6 +2,8 @@
 
 import pytest
 
+from carta.constants import Moment, RegionType, Statistic
+from carta.region import AnnularRegion
 from carta.units import AngularSize
 from carta.util import CartaValidationFailed
 
@@ -58,3 +60,55 @@ def test_a_rotation_which_carta_cannot_keep_is_refused(session):
 
     plain = session.open_image("no-wcs.fits").regions.add_ellipse((20, 20), (4, 2), rotation=30)
     assert plain.rotation == 30
+
+
+def test_annulus(session):
+    image = session.open_image("image.fits")
+    ring = image.regions.add_annulus((20, 20), (12, 6), (8, 4), name="ring")
+    assert (ring.region_type, ring.name) == (RegionType.ANNULUS, "ring")
+    assert (ring.semi_axes, ring.inner_semi_axes) == ((12, 6), (8, 4))
+    [found] = [r for r in image.regions.list() if r == ring]
+    assert isinstance(found, AnnularRegion)
+
+    outer = image.regions.add_ellipse((20, 20), (12, 6)).statistics()
+    inner = image.regions.add_ellipse((20, 20), (8, 4)).statistics()
+    between = ring.statistics()
+    assert between[Statistic.NUM_PIXELS] == pytest.approx(
+        outer[Statistic.NUM_PIXELS] - inner[Statistic.NUM_PIXELS], abs=8
+    )
+    assert between[Statistic.SUM] == pytest.approx(outer[Statistic.SUM] - inner[Statistic.SUM], rel=0.1)
+
+    ring.set_semi_axes((6, 3))
+    assert ring.inner_semi_axes == pytest.approx((4, 2))
+    ring.set_inner_semi_axes((2, 1))
+    assert (ring.semi_axes, ring.inner_semi_axes) == ((6, 3), (2, 1))
+    ring.set_axes(("3arcsec", "3arcsec"), ("1arcsec", "1arcsec"))
+    assert float(ring.wcs_inner_semi_axes[0].strip('"')) == pytest.approx(1, rel=1e-3)
+    axes = ring.semi_axes
+    for wrong, parameter in (
+        ((axes[0] * 2, axes[1] * 2), "inner_semi_axes"),
+        ((axes[0] / 2, axes[1] / 4), "inner_semi_axes"),
+    ):
+        with pytest.raises(CartaValidationFailed) as e:
+            ring.set_inner_semi_axes(wrong)
+        assert e.value.parameter == parameter
+    assert ring.semi_axes == axes
+    with pytest.raises(CartaValidationFailed, match="smaller"):
+        image.regions.add_annulus((20, 20), (4, 4), (5, 5))
+    ring.set_rotation(30)
+    assert ring.rotation == 30
+
+    [state] = [r for r in session.describe(details=True)["images"][0]["regions"] if r["region_id"] == ring.region_id]
+    assert state["inner_size"] == pytest.approx(ring.inner_semi_axes)
+    assert image.regions.add_annulus((20, 20), (5, 5), (2, 2), annotation=True).region_type is RegionType.ANNANNULUS
+
+
+def test_spectrum_and_moment_of_an_annulus(session):
+    cube = session.open_image("cube.fits")
+    x, y = (size // 2 for size in (cube.width, cube.height))
+    ring = cube.regions.add_annulus((x, y), (6, 6), (3, 3))
+    profile = ring.spectral_profile()
+    assert len(profile.y) == cube.depth
+    assert ring.histogram().counts.sum() == ring.statistics()[Statistic.NUM_PIXELS]
+    [moment] = cube.moments.generate([Moment.INTEGRATED], region=ring).values()
+    moment.close()

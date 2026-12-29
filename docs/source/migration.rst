@@ -82,6 +82,13 @@ What's new in 2.0
   built-in ``TimeoutError`` and ``ConnectionError``, which are subclasses of
   ``OSError``. An ``except OSError:`` around carta-python calls now catches
   them too.
+* ``Image.regions.add_annulus`` makes the area between two ellipses
+  (:obj:`carta.region.AnnularRegion`), for example for a background. It can be
+  used for statistics, histograms, spectral profiles, moments and saving a part of an image.
+* ``Raster.set_colormap(..., num_colors=8)`` divides a colormap into steps.
+* ``Image.set_raster_scaling_matching`` converts the clip range between
+  units, such as Jy/beam and K. It raises
+  :obj:`carta.util.CartaActionFailed` if there is no conversion.
 * ``Raster.set_clip`` can choose the scaling type and the clip range from the
   noise and the peak of the image: ``set_clip(rule=ClipRule.AUTO)``, or
   ``ClipRule.ZSCALE`` for a range similar to zscale of DS9.

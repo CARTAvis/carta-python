@@ -47,6 +47,7 @@ _BY_ACTION = {
         "style.displayMode": "raw",
         "style.sourceRadiusType": "raw",
     },
+    "setAnnulusAxes": {"outerSize": "semi_axes", "innerSize": "inner_semi_axes"},
     "setRegionStyle": {
         "settings.auxiliaryLineDashLength": "dash_length",
         "settings.eastTextOffset": "east_offset",

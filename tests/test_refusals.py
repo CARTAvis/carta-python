@@ -8,7 +8,7 @@ from carta.catalog import Catalog, ImageCatalogs
 from carta.channel_map import ChannelMap
 from carta.generation import MomentImages, PvImages
 from carta.image import Image
-from carta.region import RegionSet, CompassAnnotation, RulerAnnotation
+from carta.region import AnnularRegion, RegionSet, CompassAnnotation, RulerAnnotation
 from carta.session import Session
 from carta.token import BackendToken
 from carta.protocol import Protocol
@@ -18,6 +18,7 @@ from carta.util import CartaActionFailed, CartaJobFailed, CartaStoppedByUser, Ca
 # The method of carta-python which calls each action of the table
 METHODS = {
     "startPv": PvImages.generate,
+    "setAnnulusAxes": AnnularRegion.set_axes,
     "startPvPreview": PvImages.preview,
     "startImageFitting": Image.fit_gaussians,
     "startSaveFile": Image.save,

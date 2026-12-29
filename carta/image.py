@@ -585,10 +585,17 @@ class Image(View, BasePathMixin):
     def set_raster_scaling_matching(self, state: bool) -> None:
         """Enable or disable raster scaling matching.
 
+        If the images have different units, such as Jy/beam and K, the clip range is converted. If one of them has no unit, both use the same numbers.
+
         Parameters
         ----------
         state : boolean
             The desired raster scaling matching state.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the units of this image and of the raster scaling reference cannot be converted. The ``reason`` is ``"no_unit_conversion"``.
         """
         self.session.call_action("setRasterScalingMatchingEnabled", self._frame, state)
 
@@ -1743,7 +1750,7 @@ class Image(View, BasePathMixin):
         file_type : {1}
             The file type. The default is CASA for a CASA image and FITS for the others, as in the Save dialog. An image which a script made, such as a moment image or a PV image, counts as a CASA image.
         region : {2}
-            A rectangle, ellipse or polygon region to cut out. The default is the whole image.
+            A rectangle, ellipse, annulus or polygon region to cut out. The default is the whole image.
         channels : {3}
             The channels to save, as a ``range``, such as ``range(10, 20)``, or ``range(10, 20, 2)`` for every second channel, or as ``(first, last)``, in which *last* is included. The default is all channels.
         polarizations : {4}
@@ -1897,7 +1904,7 @@ class Image(View, BasePathMixin):
         Parameters
         ----------
         region : {0}
-            A rectangle, ellipse or polygon region of this image, or of the image which it is spatially matched to. The default is the whole image.
+            A rectangle, ellipse, annulus or polygon region of this image, or of the image which it is spatially matched to. The default is the whole image.
         channel : {1}
             The channel. The default is the channel which the image shows. The image does not move to it.
         polarization : {2}
@@ -2001,7 +2008,7 @@ class Image(View, BasePathMixin):
         Parameters
         ----------
         region : {0}
-            A point, rectangle, ellipse or polygon region of this image, or of the image which it is spatially matched to. The default is the whole image.
+            A point, rectangle, ellipse, annulus or polygon region of this image, or of the image which it is spatially matched to. The default is the whole image.
         statistic : {1}
             The statistic of the region for each channel. The default is :obj:`carta.constants.Statistic.MEAN` for a closed region and the whole image. A point region has only :obj:`carta.constants.Statistic.SUM`, its pixel value.
         channels : {2}
@@ -2213,7 +2220,7 @@ class Image(View, BasePathMixin):
         Parameters
         ----------
         region : {0}
-            A rectangle, ellipse or polygon region of this image, or of the image which it is spatially matched to. The default is the whole image.
+            A rectangle, ellipse, annulus or polygon region of this image, or of the image which it is spatially matched to. The default is the whole image.
         bins : {1}
             The number of bins. By default the backend chooses it from the number of pixels.
         bounds : {2}
@@ -2529,7 +2536,7 @@ class Image(View, BasePathMixin):
         components : {0}
             The number of Gaussians, whose initial values the backend chooses, or the initial values of each Gaussian as :obj:`carta.fitting.Gaussian` objects. The default is one Gaussian.
         region : {1}
-            A rectangle, ellipse or polygon region of this image, or of the image which it is spatially matched to. The default is the whole image.
+            A rectangle, ellipse, annulus or polygon region of this image, or of the image which it is spatially matched to. The default is the whole image.
         channel : {2}
             The channel. The default is the channel which the image shows. The image does not move to it.
         polarization : {3}

@@ -541,7 +541,7 @@ class RegionType(ProtobufEnum, IntEnum):
     """Region types corresponding to the protobuf enum."""
 
     def __init__(self, value):
-        self.is_annotation = self.name.startswith("ANN")
+        self.is_annotation = self.name.startswith("ANN") and self.name != "ANNULUS"
         self.label = f"{self.name[3:].title()} - Ann" if self.is_annotation else self.name.title()
 
     POINT = 0
@@ -561,6 +561,7 @@ class RegionType(ProtobufEnum, IntEnum):
     ANNRULER = 14
     ANNTEXT = 15
     ANNCOMPASS = 16
+    ANNANNULUS = 17
 
 
 class CoordinateType(ProtobufEnum, IntEnum):

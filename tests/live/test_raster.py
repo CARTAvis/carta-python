@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from carta.constants import ClipRule, Colormap, Scaling
+from carta.util import CartaActionFailed
 
 pytestmark = pytest.mark.live
 
@@ -69,3 +70,42 @@ def test_clip_rule_without_noise(noise):
 def test_new_colormaps(noise, colormap):
     noise.raster.set_colormap(colormap)
     assert noise.raster.colormap is colormap
+
+
+def test_colormap_with_steps(noise):
+    noise.raster.set_colormap(Colormap.BONE, num_colors=8)
+    assert (noise.raster.colormap, noise.raster.num_colors) == (Colormap.BONE, 8)
+    noise.raster.set_colormap(Colormap.VIRIDIS)
+    assert noise.raster.num_colors is None
+
+
+def test_matching_in_another_unit(session, live_data):
+    fits = pytest.importorskip("astropy.io.fits")
+    header = fits.Header()
+    axes = (("RA---SIN", 10, -1e-4, "deg"), ("DEC--SIN", 0, 1e-4, "deg"), ("FREQ", 1e11, 1e9, "Hz"))
+    for i, (name, value, step, unit) in enumerate(axes, 1):
+        header.update({f"CTYPE{i}": name, f"CRVAL{i}": value, f"CDELT{i}": step, f"CRPIX{i}": 1, f"CUNIT{i}": unit})
+    header.update(BMAJ=2 / 3600, BMIN=2 / 3600, BPA=0)
+    values = np.random.default_rng(1).normal(0, 1, (3, 40, 40)).astype("f4")
+    images = {}
+    for name, unit, depth in (
+        ("jy", "Jy/beam", 3),
+        ("k", "K", 3),
+        ("k1", "K", 1),
+        ("count", "count", 3),
+        ("none", "", 3),
+    ):
+        header["BUNIT"] = unit
+        fits.writeto(live_data / f"unit-{name}.fits", values[:depth], header, overwrite=True)
+        images[name] = session.open_image(f"unit-{name}.fits", append=bool(images))
+    images["jy"].make_raster_scaling_reference()
+    images["jy"].raster.set_clip(min=-1, max=2)
+    kelvin = 1.222e6 / 100**2 / 2**2
+    for name, factor in (("k", kelvin), ("k1", kelvin), ("none", 1)):
+        images[name].set_raster_scaling_matching(True)
+        assert images[name].raster.clip == pytest.approx((-factor, 2 * factor), rel=1e-3), name
+    images["k"].raster.set_clip(min=0, max=kelvin)
+    assert images["jy"].raster.clip == pytest.approx((0, 1), rel=1e-3)
+    with pytest.raises(CartaActionFailed, match="no conversion from Jy/beam to count") as e:
+        images["count"].set_raster_scaling_matching(True)
+    assert e.value.reason == "no_unit_conversion"
