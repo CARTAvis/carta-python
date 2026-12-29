@@ -142,6 +142,14 @@ carta.alerts module
    :undoc-members:
    :show-inheritance:
 
+carta.animator module
+---------------------
+
+.. automodule:: carta.animator
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 carta.browser module
 --------------------
 

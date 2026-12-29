@@ -223,6 +223,8 @@ What's new in 2.0
   the step between the channels, the number of columns and rows and the
   labels of the channels, and
   ``Session.export_png`` exports the whole grid.
+* ``Session.animator`` plays and stops animations of the channels, the
+  polarizations or the images.
 * Work which runs in the frontend and can take long, such as making moment
   images, is represented by :obj:`carta.jobs.Job`. Methods which start such
   work wait for it by default and return its result; with ``wait=False``

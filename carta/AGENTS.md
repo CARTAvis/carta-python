@@ -53,7 +53,7 @@ When you attach to a window that a person is using, the images, regions and sett
 
 - `Session`: one CARTA window. `session.images()` lists the open images; `session.active_view` is the active image.
   Session-wide settings: `session.wcs` (the WCS overlay: grid, labels, colorbar, beam, title), `session.raster`,
-  `session.channel_map`, `session.set_viewer_mode`, `session.set_viewer_grid`.
+  `session.channel_map`, `session.animator`, `session.set_viewer_mode`, `session.set_viewer_grid`.
 - `Image`: one open image. Its parts are `image.raster` (colormap, scaling, clip), `image.contours`,
   `image.vectors`, `image.regions` (regions and annotations), `image.wcs` (its title, colorbar and beam),
   `image.moments` and `image.pv` (derived images), and `image.catalogs` (catalog overlays).
@@ -89,6 +89,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Sources from SIMBAD or VizieR | `[cat] = image.catalogs.query("simbad", object_name="M17", radius="3arcmin")`, `session.search_vizier_tables(...)`, then `cat.plot(...)` |
 | Try PV cuts quickly | `with image.pv.preview(line) as preview:` `count = preview.update_count`, move the line, `preview.wait_for_update(timeout=30, after=count)`, `session.screenshot(whole_window=True)`; then `image.pv.generate(line)` |
 | Channel map | `session.channel_map.enable()`, then `set_grid(columns=4, rows=3)` and `set_start_channel(...)` (enabling first keeps the start channel) |
+| Play the channels | `session.animator.play(channels=(10, 40), frame_rate=10)` plays once and waits; `session.animator.start()` goes on until `session.animator.stop()` |
 | Several images side by side | `session.set_viewer_mode(PanelMode.MULTIPLE)`, `session.set_viewer_grid(1, 2)` |
 | Match images on the sky | `first.make_spatial_reference()`, `other.set_spatial_matching(True)` |
 | RGB image | `blending = session.create_color_blending([r, g, b])`, `blending.set_colormap_set(ColormapSet.RGB)` |

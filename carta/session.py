@@ -104,6 +104,7 @@ from .widgets import Widget
 from .workspace import WorkspaceInfo, WorkspaceIssue, WorkspaceLoadResult, _issues
 from .export import ExportResult, _check_output_directory, pixels_from_cm, png_size, png_with_dpi
 from .raster import SessionRaster
+from .animator import Animator
 from .channel_map import ChannelMap
 from .preferences import Preferences
 
@@ -244,6 +245,8 @@ class Session:
         Sub-object with functions related to the global raster image settings.
     channel_map : :obj:`carta.channel_map.ChannelMap`
         Sub-object with functions related to the channel map view.
+    animator : :obj:`carta.animator.Animator`
+        The animator, which plays channels, polarizations or images.
     default_timeout : number
         The time in seconds that a request to the frontend may take when no ``timeout`` is given to the call. The default is 10 seconds.
     """
@@ -268,6 +271,7 @@ class Session:
         self.wcs = SessionWCSOverlay(self)
         self.raster = SessionRaster(self)
         self.channel_map = ChannelMap(self)
+        self.animator = Animator(self)
 
     def _attach_resources(self, browser=None, backend=None):
         self._browser = browser

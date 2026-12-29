@@ -67,6 +67,7 @@ def write_frontend(
     schema={},
     overlay_rules=None,
     region_ranges=STYLE_RANGES,
+    max_step=50,
 ):
     """A minimal carta-frontend checkout with the files which the checks read."""
     (root / "src/enums").mkdir(parents=True)
@@ -90,6 +91,11 @@ def write_frontend(
     (root / "src/stores/ChannelMapStore").mkdir(parents=True)
     (root / "src/stores/ChannelMapStore/ChannelMapStore.ts").write_text(
         f"    public static readonly MAX_GRID_SIZE = {grid_size};\n"
+    )
+    (root / "src/stores/AnimatorStore").mkdir()
+    (root / "src/stores/AnimatorStore/AnimatorStore.ts").write_text(
+        "@observable maxFrameRate: number = 15;\n@observable minFrameRate: number = 1;\n"
+        f"@observable maxStep: number = {max_step};\n@observable minStep: number = 1;\n"
     )
     (root / "src/enums/preference.ts").write_text(
         "".join(f'    KEY_{name} = "scaling{name}",\n' for name in SCALING_RANGES)
@@ -171,9 +177,12 @@ def test_fonts_of_another_length(tmp_path):
 
 def test_ranges(tmp_path):
     # The schema of the preferences comes before the values in the code.
-    problems = check.check_ranges(write_frontend(tmp_path, grid_size=12, schema={"scalingSINH": {"maximum": 5}}))
+    problems = check.check_ranges(
+        write_frontend(tmp_path, grid_size=12, max_step=9, schema={"scalingSINH": {"maximum": 5}})
+    )
     assert problems == [
         "MAX_GRID_SIZE is 10, but 12 in the frontend.",
+        "STEP_RANGE is (1, 50), but (1, 9) in the frontend.",
         "The range of the SINH scaling is (0.05, 3), but (0.05, 5) in the frontend.",
     ]
 

@@ -26,6 +26,7 @@ _MODULES = (
     "contours",
     "vector_overlay",
     "wcs_overlay",
+    "animator",
     "channel_map",
     "color_blending",
     "catalog",

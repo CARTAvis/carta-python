@@ -21,6 +21,7 @@ import re
 import sys
 
 try:
+    from carta.animator import FRAME_RATE_RANGE, STEP_RANGE
     from carta.channel_map import MAX_GRID_SIZE
     from carta.constants import DARK_THEME, LIGHT_THEME, FontFamily, FontStyle, PaletteColor
     from carta.raster import ALPHA_RANGES, GAMMA_RANGE
@@ -44,6 +45,7 @@ update_palette_colours = _load_update_palette_colours()
 SELECTABLE_COLOR_ENUM = "src/enums/color.ts"
 COLOR_CONSTANTS = "src/utilities/color/constants.ts"
 FONT_LIST = "src/ast_wrapper/canvasGrf.ts"
+ANIMATOR = "src/stores/AnimatorStore/AnimatorStore.ts"
 CHANNEL_MAP = "src/stores/ChannelMapStore/ChannelMapStore.ts"
 SCALING = "src/utilities/scaling/scaling.ts"
 OVERLAY_RULES = "src/stores/OverlayStore/overlaySettingRules.ts"
@@ -202,6 +204,14 @@ def check_ranges(frontend):
     text = (pathlib.Path(frontend) / CHANNEL_MAP).read_text()
     size = int(_block(text, r"MAX_GRID_SIZE = (\d+);", "MAX_GRID_SIZE"))
     problems = [f"MAX_GRID_SIZE is {MAX_GRID_SIZE}, but {size} in the frontend."] if size != MAX_GRID_SIZE else []
+    animator = (pathlib.Path(frontend) / ANIMATOR).read_text()
+    for name, limits, suffix in (
+        ("FRAME_RATE_RANGE", FRAME_RATE_RANGE, "FrameRate"),
+        ("STEP_RANGE", STEP_RANGE, "Step"),
+    ):
+        found = tuple(int(_block(animator, rf"{end}{suffix}: number = (\d+);", end + suffix)) for end in ("min", "max"))
+        if found != limits:
+            problems.append(f"{name} is {limits}, but {found} in the frontend.")
     ours = {scaling.name: limits for scaling, limits in ALPHA_RANGES.items()} | {"GAMMA": GAMMA_RANGE}
     theirs = scaling_ranges(frontend)
     for name in sorted(set(ours) | set(theirs)):

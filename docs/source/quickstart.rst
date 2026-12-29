@@ -686,6 +686,23 @@ The channel map shows channels of the first visible image in a grid. ``session.c
     session.export_png("channel_map.png")
     cm.disable()
 
+Playing an animation
+--------------------
+
+``session.animator`` plays the channels or the polarizations of the active image, or the open images. :obj:`carta.animator.Animator.play` plays the range once and waits for its end, and :obj:`carta.animator.Animator.start` goes on until something stops it:
+
+.. code-block:: python
+
+    cube.make_active()
+    session.animator.play(channels=(10, 40), frame_rate=10)
+    session.export_png("last_channel.png")  # the image stays at channel 40
+
+    session.animator.start("polarization", play_mode="bouncing")  # for an audience
+    print(session.animator.state.polarization)
+    session.animator.stop()
+
+Contours, vector overlays, moment and PV images and workspaces are refused while an animation plays, so stop it first, also before an export. :obj:`carta.animator.Animator` lists what works. To save a file for each channel instead, use :obj:`carta.image.Image.export_channels`.
+
 Statistics, spectra and histograms
 ----------------------------------
 
