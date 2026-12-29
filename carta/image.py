@@ -509,7 +509,7 @@ class Image(View, BasePathMixin):
 
         The keys are the names of the properties of the image, such as ``"channel"``, ``"zoom_level"`` and ``"is_active"``, and of its :obj:`carta.image.Image.raster`, :obj:`carta.image.Image.contours` and :obj:`carta.image.Image.vectors` objects, which are nested under ``"raster"``, ``"contours"`` and ``"vectors"``. The values are those of the properties, converted to plain JSON values: an enum member becomes its name, such as ``"LOG"`` for :obj:`carta.constants.Scaling.LOG`, a named tuple becomes a dictionary, and other tuples become lists.
 
-        Some properties are left out: the header, the lists of polarizations and of supported spectral values, the spectral axis with the value of each channel, the axes of the file, and the sizes which ``"shape"`` already gives (``width``, ``height``, ``depth``, ``num_polarizations`` and ``ndim``).
+        Some properties are left out: the header, the lists of polarizations and of supported spectral values, the spectral axis with the value of each channel, the axes of the file (see :obj:`carta.image.Image.axes`), and the sizes which ``"shape"`` already gives (``width``, ``height``, ``depth``, ``num_polarizations`` and ``ndim``).
 
         ``"regions"`` lists the regions and annotations, those which are selected first, and at most 100 of them; ``"num_regions"`` is their number, and ``"selected_regions"`` has the IDs of those which the user or a script has selected. Images which are spatially matched have the same regions, in the pixels of the spatial reference; ``"regions_shared_with"`` has the IDs of the other images.
 
