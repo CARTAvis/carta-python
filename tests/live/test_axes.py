@@ -389,9 +389,10 @@ def test_play_a_time_series_of_images_and_a_cube(session, write, live_data, requ
         write("saved_times.fits", ("RA", "DEC", "FREQ", "TIME"), MJDREFI=MJD), append=True
     )
     names = {image.image_id: name for name, image in images.items()}
-    for image in images.values():
-        # carta-python has no method for this yet.
-        assert session.call_action("setTimeSeriesMember", image._frame, True, response_expected=True)
+    # The order in the list does not matter.
+    session.set_time_series([images["cube"], images["second"], images["first"]])
+    request.addfinalizer(lambda: session.set_time_series([]))
+    assert session.time_series == [images["first"], images["cube"], images["second"]]
     session.set_viewer_mode(mode)
     request.addfinalizer(lambda: session.set_viewer_mode(PanelMode.MULTIPLE))
     with pytest.raises(CartaValidationFailed, match="belongs to a time series"):
@@ -421,3 +422,16 @@ def test_play_a_time_series_of_images_and_a_cube(session, write, live_data, requ
     job.wait(timeout=10)
     shown = shown[shown.index(order[0]) : -1]
     assert shown == order
+
+
+def test_time_series_of_images_without_times(session, write, cube):
+    dated = session.open_image(cube)
+    session.set_time_series([dated])
+    for name in ("image.fits", write("saved_no_start.fits", ("RA", "DEC", "FREQ", "TIME"))):
+        image = session.open_image(name, append=True)
+        with pytest.raises(CartaValidationFailed, match=name) as error:
+            session.set_time_series([dated, image])
+        assert error.value.parameter == "images"
+        assert session.time_series == [dated]
+    session.set_time_series([])
+    assert session.time_series == []

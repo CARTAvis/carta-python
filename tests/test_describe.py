@@ -339,8 +339,8 @@ EXCLUDED = {
     ColorBlending: {"alphas", "depth"},
     # The view index of the layer's image, which is in the description of the image.
     Layer: {"view_index"},
-    # Client settings and the frontend version, which are not part of the state.
-    Session: {"theme", "default_timeout", "carta_version"},
+    # Client settings and the frontend version, which are not part of the state. The time series needs its own request.
+    Session: {"theme", "default_timeout", "carta_version", "time_series"},
 }
 
 

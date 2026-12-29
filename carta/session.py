@@ -1459,6 +1459,47 @@ class Session:
             raise TypeError("The currently active view is not an image.")
         return active
 
+    # TIME SERIES
+
+    @property
+    def time_series(self) -> list[Image]:
+        """The images of the time series, sorted by their first time.
+
+        The user can choose them in the GUI too, in the Image List.
+
+        Returns
+        -------
+        list of :obj:`carta.image.Image`
+            The images, or an empty list if there is no time series.
+        """
+        state = self.call_action("scripting.getTimeSeries", response_expected=True)
+        try:
+            return [Image(self, int(image_id)) for image_id in state["fileIds"]]
+        except (KeyError, TypeError, ValueError) as e:
+            raise CartaBadResponse(f"The frontend returned a time series which cannot be read: {state!r}.") from e
+
+    @validate(IterableOf(InstanceOf(Image), unordered=True))
+    def set_time_series(self, images: Collection[Image]) -> None:
+        """Make these images the time series, in place of the present one.
+
+        The order in the list does not matter, because the series is sorted by time. An image gives one step, at the time of its observation. A cube with a time axis gives one step for each of its times, and the steps of the images are between them where their times are. ``session.animator.play("time series")`` plays the series.
+
+        Parameters
+        ----------
+        images : {0}
+            The open images. An empty list ends the time series.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If an image belongs to another session, or if CARTA does not know its times: an image needs a valid ``DATE-OBS`` or ``MJD-OBS`` in its header, and a time axis needs a date on which it begins. The time series does not change then.
+        CartaActionFailed
+            If an image is no longer open, or if an animation is playing. The time series does not change then.
+        """
+        if any(image.session is not self for image in images):
+            raise CartaValidationFailed("The images must belong to this session.")
+        self.call_action("scripting.setTimeSeries", [image.image_id for image in images], response_expected=True)
+
     # COLOR BLENDING
 
     @validate(NoneOr(IterableOf(InstanceOf(Image), min_size=1)))
@@ -1668,7 +1709,7 @@ class Session:
 
         Unlike the properties, the references and the active view are given by IDs: ``"spatial_reference"``, ``"spectral_reference"`` and ``"raster_scaling_reference"`` are image IDs or ``None``, and ``"active_view"`` is ``None`` or a dictionary with one key, ``"image_id"``, ``"color_blending_id"`` or ``"pv_preview_id"`` (a PV preview, which has no wrapper object).
 
-        The current directory is left out, because reading it changes the file list in the frontend's file browser; use :obj:`carta.session.Session.pwd`. The WCS overlay, pixel grid and channel map settings are also left out.
+        The current directory is left out, because reading it changes the file list in the frontend's file browser; use :obj:`carta.session.Session.pwd`. The WCS overlay, pixel grid and channel map settings and the images of the time series are also left out.
 
         This reads the summary, or the details of all the images, in four requests, and two more for each color blending with *details*. A view which is opened or closed between the requests can give a ``"view_index"`` of ``None``, or a :obj:`carta.util.CartaBadID` error for a color blending.
 

@@ -771,6 +771,11 @@ Playing an animation
 
     session.animator.play("energy")  # an axis with a slider, by its name in image.axes
 
+    # images of one field at different times, and a cube with a time axis: each time is one step
+    session.set_time_series([first, second, time_cube])
+    session.animator.play("time series")
+    session.set_time_series([])  # end the time series
+
 Contours, vector overlays, moment and PV images and workspaces are refused while an animation plays, so stop it first, also before an export. :obj:`carta.animator.Animator` lists what works. To save a file for each channel instead, use :obj:`carta.image.Image.export_channels`.
 
 Statistics, spectra and histograms

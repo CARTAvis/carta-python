@@ -42,6 +42,7 @@ METHODS = {
     "setMask": Image.set_mask,
     "openImageWithAxes": Session.open_image,
     "getFileAxes": Session.file_axes,
+    "setTimeSeries": Session.set_time_series,
     "startAnimation": (Animator.play, Animator.start),
     "setScaleBar": Image.add_scale_bar,
     "setSpectralSystem": Image.set_spectral_system,

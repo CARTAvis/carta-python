@@ -197,6 +197,8 @@ What's new in 2.0
   ``Image.set_axis_index`` shows another place on such an axis, and
   ``Session.open_image`` can use the axes in another way, for example time as
   the channels.
+* ``Session.set_time_series`` makes open images a time series, and
+  ``Session.animator`` plays it.
 * ``Image.add_scale_bar`` shows a scale bar, and ``Image.set_offset_coordinates``
   labels the axes with offsets from a position. ``Session.set_cursor`` moves the
   cursor.

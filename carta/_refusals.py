@@ -59,6 +59,7 @@ _BY_ACTION = {
     "setClip": {"settings.percentile": "rank"},
     "setMask": {"settings.hides": "hide"},
     "openImageWithAxes": {"directory": "path", "file": "path"},
+    "setTimeSeries": {"fileIds": "images"},
     "startAnimation": {"settings.axis": "mode"},
     "getFileAxes": {"directory": "path", "file": "path"},
     "setScaleBar": {
