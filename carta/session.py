@@ -2266,7 +2266,7 @@ class Session:
         Raises
         ------
         CartaActionFailed
-            If the workspace cannot be saved. The ``code`` of the exception is ``"ERROR_NO_PERMISSION"`` if the server keeps the user data of CARTA, such as workspaces, but does not accept changes to it, ``"ERROR_INVALID_REQUEST"`` if the GUI would not save now (for example while an animation runs or a file is still loading) or if the workspace does not pass the schema check of the storage, or ``"ERROR_INTERNAL"`` if the storage refuses the workspace. The message says more. Whether the server accepts changes does not depend on :obj:`carta.session.Session.read_only`, which is about the files of the backend.
+            If the workspace cannot be saved. The ``code`` of the exception is ``"ERROR_NO_PERMISSION"`` if the server keeps the user data of CARTA, such as workspaces, but does not accept changes to it, ``"ERROR_INVALID_REQUEST"`` if the GUI would not save now (for example while an animation runs or a file is still loading) or if a setting has a value which a workspace cannot have (the ``reason`` is then ``"invalid_workspace"``, and the message names the setting), or ``"ERROR_INTERNAL"`` if the storage refuses the workspace. The message says more. Whether the server accepts changes does not depend on :obj:`carta.session.Session.read_only`, which is about the files of the backend.
         """
         result = self.call_action(
             "scripting.saveWorkspace", name, response_expected=True, timeout=self.DRAW_TIMEOUT + self._default_timeout
@@ -2302,7 +2302,7 @@ class Session:
         Raises
         ------
         CartaActionFailed
-            If the GUI would not save now (the exception's ``reason`` is ``"save_blocked"``), for example while an animation runs or a file is still loading. The message says why.
+            If the GUI would not save now (the exception's ``reason`` is ``"save_blocked"``), for example while an animation runs or a file is still loading, or if a setting has a value which a workspace cannot have (``"invalid_workspace"``). The message says why.
         """
         if path is not None:
             path = os.fspath(path)
@@ -2369,7 +2369,7 @@ class Session:
     ) -> WorkspaceLoadResult | ScriptingJob:
         """Open a stored workspace. It replaces everything in the session.
 
-        Items which cannot be opened, such as an image whose file is missing, are skipped without asking, and the result lists them.
+        Items which cannot be opened, such as an image whose file is missing or a setting with a value which is not valid, are skipped without asking, and the result lists them.
 
         Parameters
         ----------
