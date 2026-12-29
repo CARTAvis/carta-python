@@ -406,9 +406,6 @@ def test_play_a_time_series_of_images_and_a_cube(session, write, live_data, requ
     assert end() == ("cube", {"time": 2}, 20000)
     assert end(play_mode="backward") == ("first", {}, 7001)
 
-    if mode == PanelMode.MULTIPLE:
-        # The cube has its own panel, which still shows the time before for a moment when it becomes active.
-        return
     # One round, as they are shown from the first image on
     order = [("first", None), ("cube", 0), ("cube", 1), ("second", None), ("cube", 2)]
     job = session.animator.start("time series", step=1, frame_rate=2, play_mode="forward")
