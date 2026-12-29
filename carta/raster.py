@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .util import BasePathMixin, CartaValidationFailed
-from .constants import Colormap, Scaling, Auto, PaletteColor
+from .constants import ClipRule, Colormap, Scaling, Auto, PaletteColor
 from .validation import validate, Number, Constant, Boolean, all_optional, requires_any_argument, Union
 from .wcs_overlay import _color
 
@@ -55,6 +55,7 @@ class Raster(BasePathMixin):
     def _state(values):
         """The values of the properties, from the frontend values with the same keys as the paths the properties read."""
         rank = values["selectedPercentileVal"]
+        rule = values["clipRule"]
         return {
             "colormap": None if values["colorMap"] == "custom" else Colormap(values["colorMap"]),
             "colormap_inverted": values["isInverted"],
@@ -62,7 +63,8 @@ class Raster(BasePathMixin):
             "alpha": values["alpha"],
             "gamma": values["gamma"],
             "clip": (values["scaleMinVal"], values["scaleMaxVal"]),
-            "clip_rank": None if rank is None or rank < 0 else rank,
+            "clip_rank": None if rule or rank is None or rank < 0 else rank,
+            "clip_rule": ClipRule(rule) if rule else None,
             "bias": values["bias"],
             "contrast": values["contrast"],
             "visible": values["isVisible"],
@@ -130,7 +132,7 @@ class Raster(BasePathMixin):
     def clip(self) -> tuple[float, float]:
         """The clip range in effect.
 
-        This is the range computed from the percentile rank, or the custom range.
+        This is the range computed from the percentile rank or by the clip rule, or the custom range.
 
         Returns
         -------
@@ -146,10 +148,24 @@ class Raster(BasePathMixin):
         Returns
         -------
         float or None
-            The percentile rank, or ``None`` if the clip range is custom. A rank which is not one of the frontend's preset ranks also gives ``None``, because the frontend shows it as a custom range.
+            The percentile rank, or ``None`` if the clip range is custom or chosen by a rule. A rank which is not one of the frontend's preset ranks also gives ``None``, because the frontend shows it as a custom range.
         """
         rank = self.get_value("selectedPercentileVal")
-        return None if rank is None or rank < 0 else rank
+        return None if rank is None or rank < 0 or self.clip_rule else rank
+
+    @property
+    def clip_rule(self) -> ClipRule | None:
+        """The rule which chooses the scaling type and the clip range.
+
+        CARTA applies the rule again when the image shows another channel or polarization, but not during an animation. If it cannot measure the noise, because half or more of the pixels have the same value, it uses the last percentile rank instead and keeps the rule.
+
+        Returns
+        -------
+        a member of :obj:`carta.constants.ClipRule` or None
+            The rule, or ``None`` if the clip range comes from a percentile rank or is custom.
+        """
+        rule = self.get_value("clipRule")
+        return ClipRule(rule) if rule else None
 
     @property
     def bias(self) -> float:
@@ -211,7 +227,7 @@ class Raster(BasePathMixin):
     ) -> None:
         """Set the raster colormap scaling options.
 
-        If one of the values is refused, nothing changes.
+        If one of the values is refused, nothing changes. A scaling type, or an alpha value for the scaling type in use, ends a clip rule: the clip range stays as it is.
 
         Parameters
         ----------
@@ -232,9 +248,17 @@ class Raster(BasePathMixin):
         self.session.call_action("scripting.setRasterScaling", self.image.image_id, settings)
 
     @requires_any_argument()
-    @validate(*all_optional(Number(0, 100), Number(), Number()))
-    def set_clip(self, rank: float | None = None, min: float | None = None, max: float | None = None) -> None:
+    @validate(*all_optional(Number(0, 100), Number(), Number(), Constant(ClipRule)))
+    def set_clip(
+        self,
+        rank: float | None = None,
+        min: float | None = None,
+        max: float | None = None,
+        rule: ClipRule | None = None,
+    ) -> None:
         """Set the raster clip options.
+
+        Give a percentile rank, a custom range or a rule.
 
         Parameters
         ----------
@@ -244,12 +268,22 @@ class Raster(BasePathMixin):
             Custom clip minimum. Must be given together with *max*. Ignored if *rank* is set.
         max : {2}
             Custom clip maximum. Must be given together with *min*. Ignored if *rank* is set.
+        rule : {3}
+            A rule which chooses the scaling type as well as the clip range, also for the channels which are shown later. This function returns after the rule has been applied to the image, except during an animation or if the image is not shown yet.
 
         Raises
         ------
         CartaValidationFailed
-            If no parameter is given, or if only one of *min* and *max* is given without *rank*.
+            If no parameter is given, if only one of *min* and *max* is given without *rank*, or if *rule* is given together with another parameter.
         """
+        if rule is not None:
+            if (rank, min, max) != (None, None, None):
+                raise CartaValidationFailed(
+                    "Raster.set_clip() takes a rule alone, because the rule chooses the clip range."
+                )
+            self.session.call_action("scripting.setClipRule", self.image.image_id, rule)
+            return
+
         if rank is None and (min is None) != (max is None):
             raise CartaValidationFailed(
                 "Raster.set_clip() needs both min and max for a custom clip range; only one of them was given."

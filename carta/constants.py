@@ -138,6 +138,13 @@ class Colormap(FrontendEnum, StrEnum, external_name="ColorMap"):
     RED = "Red"
     VIOLET = "Violet"
     YELLOW = "Yellow"
+    BERLIN = "berlin"
+    CIVIDIS = "cividis"
+    MANAGUA = "managua"
+    TURBO = "turbo"
+    TWILIGHT = "twilight"
+    TWILIGHT_SHIFTED = "twilight_shifted"
+    VANIMO = "vanimo"
 
 
 class ColormapSet(FrontendEnum, StrEnum):
@@ -227,6 +234,15 @@ class Scaling(FrontendEnum, IntEnum, external_name="FrameScaling"):
     CUSTOM = 7
     SINH = 8
     ASINH = 9
+
+
+class ClipRule(FrontendEnum, StrEnum):
+    """Rules which choose the scaling type and the clip range of an image."""
+
+    AUTO = "auto"
+    """From the noise and the peak. The scaling type is ``ASINH`` if the image has bright sources, and ``LINEAR`` otherwise."""
+    ZSCALE = "zscale"
+    """``LINEAR``, around the median, similar to zscale of DS9. It shows faint structure best, and bright sources are saturated."""
 
 
 class HipsProjection(FrontendEnum, StrEnum):

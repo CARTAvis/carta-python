@@ -82,6 +82,12 @@ What's new in 2.0
   built-in ``TimeoutError`` and ``ConnectionError``, which are subclasses of
   ``OSError``. An ``except OSError:`` around carta-python calls now catches
   them too.
+* ``Raster.set_clip`` can choose the scaling type and the clip range from the
+  noise and the peak of the image: ``set_clip(rule=ClipRule.AUTO)``, or
+  ``ClipRule.ZSCALE`` for a range similar to zscale of DS9.
+  ``Raster.clip_rule`` returns the rule. ``Colormap`` has ``TURBO``,
+  ``CIVIDIS``, ``BERLIN``, ``MANAGUA``, ``VANIMO`` and, for angles, the cyclic
+  ``TWILIGHT`` and ``TWILIGHT_SHIFTED``.
 * World coordinates and angular sizes accept astropy ``SkyCoord``,
   ``Angle`` and ``Quantity`` objects. Install ``carta-python[astropy]``
   to use them; astropy is not required otherwise.

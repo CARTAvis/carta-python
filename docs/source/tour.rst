@@ -102,7 +102,7 @@ Change the view
 
 .. code-block:: python
 
-    from carta.constants import Scaling
+    from carta.constants import ClipRule, Scaling
 
     cube.make_active()
     cube.set_channel(20)
@@ -113,6 +113,7 @@ Change the view
     cube.raster.set_colormap(Colormap.VIRIDIS)
     cube.raster.set_scaling(Scaling.SQRT)
     cube.raster.set_clip(rank=99.5)
+    cube.raster.set_clip(rule=ClipRule.AUTO)  # chooses the scaling as well
     print(cube.channel, cube.zoom_level)
 
 Regions and statistics

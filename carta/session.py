@@ -1740,6 +1740,7 @@ class Session:
                     "renderConfig.scaleMinVal",
                     "renderConfig.scaleMaxVal",
                     "renderConfig.selectedPercentileVal",
+                    "renderConfig.clipRule",
                     "renderConfig.bias",
                     "renderConfig.contrast",
                     "renderConfig.isVisible",

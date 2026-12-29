@@ -1,7 +1,7 @@
 import pytest
 
 from carta.raster import ALPHA_RANGES, Raster, SessionRaster
-from carta.constants import Colormap as CM, Scaling as SC, Auto, PaletteColor as PC
+from carta.constants import ClipRule, Colormap as CM, Scaling as SC, Auto, PaletteColor as PC
 from carta.util import CartaValidationFailed
 
 # FIXTURES
@@ -107,11 +107,19 @@ def test_set_clip_valid(mocker, raster, call_action, args, kwargs, expected_call
     call_action.assert_has_calls([mocker.call(*call) for call in expected_calls])
 
 
+def test_set_clip_rule(raster, session_call_action):
+    raster.set_clip(rule=ClipRule.AUTO)
+    session_call_action.assert_called_once_with("scripting.setClipRule", raster.image.image_id, ClipRule.AUTO)
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [
         {"rank": -1},
         {"rank": 101},
+        {"rule": "other"},
+        {"rule": ClipRule.AUTO, "rank": 99},
+        {"rule": ClipRule.AUTO, "min": 0, "max": 1},
     ],
 )
 def test_set_clip_invalid(raster, kwargs):
@@ -250,6 +258,7 @@ def test_raster_getters(raster, mocker):
         "scaleMinVal": -0.1,
         "scaleMaxVal": 2.5,
         "selectedPercentileVal": 99.5,
+        "clipRule": None,
         "bias": 0.2,
         "contrast": 1.3,
         "isVisible": False,
@@ -266,4 +275,9 @@ def test_raster_getters(raster, mocker):
     assert (raster.bias, raster.contrast, raster.visible) == (0.2, 1.3, False)
     values["selectedPercentileVal"] = -1
     assert raster.clip_rank is None
-    assert get_value.call_count == 13
+    assert raster.clip_rule is None
+    values.update(selectedPercentileVal=99.5, clipRule="zscale")
+    assert (raster.clip_rank, raster.clip_rule) == (None, ClipRule.ZSCALE)
+    assert Raster._state(values)["clip_rule"] is ClipRule.ZSCALE
+    assert Raster._state(values)["clip_rank"] is None
+    assert get_value.call_count == 18

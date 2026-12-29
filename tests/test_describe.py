@@ -36,6 +36,7 @@ def render_config(**values):
         "scaleMinVal": -0.5,
         "scaleMaxVal": 2.5,
         "selectedPercentileVal": 99.5,
+        "clipRule": None,
         "bias": 0,
         "contrast": 1,
         "isVisible": True,
