@@ -273,7 +273,7 @@ def test_the_documentation_of_the_widths_has_every_range():
     doc = Grid.set_width.__doc__
     for name, (low, high) in RANGES.items():
         if name.lower().endswith("width"):
-            assert f"from {low} to {high}" in doc, name
+            assert (f"at least {low}" if high is None else f"from {low} to {high}") in doc, name
 
 
 @pytest.mark.parametrize("args,color", [((), "auto-black"), ((PC.WHITE,), "auto-white"), (("#000000",), "#000000")])

@@ -39,11 +39,11 @@ FONT_SIZE_RANGE = (7, 96)
 RANGES = {
     "global.tolerance": (0.1, None),
     "title.fontSize": FONT_SIZE_RANGE,
-    "grid.width": (0.001, 30),
+    "grid.width": (0.001, None),
     "grid.gapX": (0.001, None),
     "grid.gapY": (0.001, None),
     "border.width": (0.5, 30),
-    "axes.width": (0.001, 30),
+    "axes.width": (0.001, None),
     "ticks.densityX": (0, None),
     "ticks.densityY": (0, None),
     "ticks.width": (0.001, 30),
@@ -505,7 +505,7 @@ class HasWidth:
         Parameters
         ----------
         width : {0}
-            The width, in pixels: from 0.001 to 30 for the grid, the axes and the ticks, from 0.5 to 30 for the border and for the border and the ticks of the colorbar, and from 1 to 100 for the colorbar.
+            The width, in pixels: at least 0.001 for the grid and the axes, from 0.001 to 30 for the ticks, from 0.5 to 30 for the border and for the border and the ticks of the colorbar, and from 1 to 100 for the colorbar.
         """
         self._set(width=width)
 

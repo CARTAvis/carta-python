@@ -215,5 +215,5 @@ def test_overlay_ranges(tmp_path):
     rules = overlay_table({**RANGES, "grid.width": (0.001, 40), "border.radius": (0, None)})
     assert check.check_overlay_ranges(write_frontend(tmp_path, overlay_rules=rules)) == [
         "The range of border.radius is None, but (0.0, None) in the frontend.",
-        "The range of grid.width is (0.001, 30), but (0.001, 40.0) in the frontend.",
+        "The range of grid.width is (0.001, None), but (0.001, 40.0) in the frontend.",
     ]
