@@ -432,6 +432,7 @@ NOT_LISTED = {
     "_cli",
     "_launch",
     "_refusals",
+    "_tables",
     "_typing",
     "compatibility",
     "constants",

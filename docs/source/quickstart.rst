@@ -847,6 +847,30 @@ Catalog overlays
 
 Without columns, ``catalog.plot()`` uses the position columns which CARTA chooses from their names and units. If it cannot choose, the error lists the columns.
 
+``image.catalogs.add`` makes a catalog from a table in Python: a dictionary of columns, an astropy table, a pandas data frame or a numpy structured array. No file is needed, and a workspace saves the rows. The user can then filter, sort and select the rows, and make plots of them. The rows do not need to have positions.
+
+.. code-block:: python
+
+    table = image.catalogs.add(
+        {"ID": [7, 8, 9], "RA": [275.21, 275.19, 275.2], "DEC": [-16.18, -16.17, -16.16], "Flux": [1.2, 0.4, 3.1]},
+        "My sources",
+        units={"RA": "deg", "DEC": "deg", "Flux": "Jy"},
+    )
+    table.show_table()
+    table.plot("RA", "DEC")  # markers on the image
+    table.show_scatter_plot("RA", "Flux")
+    table.show_histogram("Flux", bins=10)
+
+A row which is selected in the table, in a plot or on the image is selected in all of them. ``select`` does it from Python, and ``read_rows`` gives the rows which the user has selected. This also works for catalogs from files and queries.
+
+.. code-block:: python
+
+    table.select([0, 2])
+    start = session.changes().latest
+    for change in session.changes(start, source="user", timeout=60):  # wait until the user does something
+        if change.event == "catalogSelectionChanged":
+            print(table.read_rows(selected=True, columns=["ID", "Flux"]).columns)
+
 ``image.catalogs.query`` queries SIMBAD or VizieR for the sources in a circle, as the Online Catalog Query dialog does, and loads them as catalogs. The browser which runs CARTA sends the query to the mirror chosen in the Online Catalog Query preferences.
 
 .. code-block:: python

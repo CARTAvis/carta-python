@@ -22,6 +22,8 @@ METHODS = {
     "startSaveFile": Image.save,
     "startLineSearch": Session.search_lines,
     "startLoadCatalog": ImageCatalogs.load,
+    "addCatalogTable": ImageCatalogs.add,
+    "showCatalogPlot": Catalog.show_histogram,
     "startQueryCatalog": ImageCatalogs.query,
     "startSearchVizierTables": Session.search_vizier_tables,
     "setCatalogStyle": Catalog.set_style,

@@ -369,3 +369,135 @@ def test_search_vizier_tables_invalid(session, session_call_action, kwargs):
     with pytest.raises(CartaValidationFailed):
         session.search_vizier_tables(**kwargs)
     session_call_action.assert_not_called()
+
+
+TABLE_DESCRIPTION = {**DESCRIPTION, "type": "table"}
+
+
+def columns_of(session_call_action):
+    [call] = session_call_action.call_args_list
+    assert call.args[:2] == ("scripting.addCatalogTable", 0)
+    return {c["name"]: c for c in call.args[2]["columns"]}
+
+
+def test_add_a_dictionary(session, image, session_call_action):
+    session_call_action.side_effect = [TABLE_DESCRIPTION]
+    table = {
+        "RA": [1, 2.5, float("nan")],
+        "ID": [2**60 + 1, None, 3],
+        "Name": ["a", b"b", None],
+        "star": [True, None, False],
+        "Flux": [float("inf"), None, 1.0],
+    }
+    assert image.catalogs.add(table, "Mine", units={"RA": "deg"}, system="FK5") == Catalog(session, 2)
+    settings = session_call_action.call_args.args[2]
+    assert (settings["name"], settings["system"]) == ("Mine", "FK5")
+    assert settings["columns"] == [
+        {"name": "RA", "type": "number", "values": [1.0, 2.5, None], "unit": "deg"},
+        {"name": "ID", "type": "integer", "values": [str(2**60 + 1), None, 3]},
+        {"name": "Name", "type": "string", "values": ["a", "b", None]},
+        {"name": "star", "type": "boolean", "values": [True, None, False]},
+        {"name": "Flux", "type": "number", "values": [None, None, 1.0]},
+    ]
+
+
+def test_add_an_astropy_table(image, session_call_action):
+    np = pytest.importorskip("numpy")
+    astropy_table = pytest.importorskip("astropy.table")
+    u = pytest.importorskip("astropy.units")
+    session_call_action.side_effect = [TABLE_DESCRIPTION]
+    table = astropy_table.QTable()
+    table["RA"] = np.array([1.5, 2.5]) * u.deg
+    table["ID"] = astropy_table.MaskedColumn(
+        np.array([2**63 + 1, 5], dtype=np.uint64), mask=[False, True], description="the ID"
+    )
+    table["Name"] = np.array([b"a", b"bc"])
+    image.catalogs.add(table)
+    assert columns_of(session_call_action) == {
+        "RA": {"name": "RA", "type": "number", "values": [1.5, 2.5], "unit": "deg"},
+        "ID": {"name": "ID", "type": "integer", "values": [str(2**63 + 1), None], "description": "the ID"},
+        "Name": {"name": "Name", "type": "string", "values": ["a", "bc"]},
+    }
+
+
+def test_add_a_masked_quantity(image, session_call_action):
+    masked = pytest.importorskip("astropy.utils.masked")
+    u = pytest.importorskip("astropy.units")
+    session_call_action.side_effect = [TABLE_DESCRIPTION]
+    image.catalogs.add({"x": masked.Masked([1.0, 2.0] * u.Jy, mask=[True, False])})
+    assert columns_of(session_call_action)["x"] == {"name": "x", "type": "number", "values": [None, 2.0], "unit": "Jy"}
+
+
+def test_add_a_structured_array(image, session_call_action):
+    np = pytest.importorskip("numpy")
+    session_call_action.side_effect = [TABLE_DESCRIPTION]
+    image.catalogs.add(np.array([(1, 2.5), (3, 4.5)], dtype=[("a", "i4"), ("b", "f4")]))
+    columns = columns_of(session_call_action)
+    assert (columns["a"]["type"], columns["a"]["values"]) == ("integer", [1, 3])
+    assert (columns["b"]["type"], columns["b"]["values"]) == ("number", [2.5, 4.5])
+
+
+@pytest.mark.parametrize(
+    "table, kwargs, message",
+    [
+        ([1, 2], {}, "not list"),
+        ({}, {}, "no rows"),
+        ({"a": []}, {}, "no rows"),
+        ({"a": [1], "b": [1, 2]}, {}, "same length"),
+        ({"a": "text"}, {}, "not a list"),
+        ({"a": 3}, {}, "not a list"),
+        ({"a": [1, "b"]}, {}, "'a' must have only numbers.*int, str"),
+        ({"a": [1, True]}, {}, "bool, int"),
+        ({"a": [[1, 2]]}, {}, "list"),
+        ({"a": [1]}, {"units": {"b": "deg"}}, "no columns \\['b'\\]"),
+        ({"a": [1]}, {"system": "x"}, "not one of ICRS"),
+    ],
+)
+def test_add_a_bad_table(image, session_call_action, table, kwargs, message):
+    with pytest.raises(CartaValidationFailed, match=message):
+        image.catalogs.add(table, **kwargs)
+    session_call_action.assert_not_called()
+
+
+def test_read_rows(catalog, session_call_action):
+    raw = {
+        "rows": [4, 0],
+        "numRows": 9,
+        "columns": [
+            {"name": "ID", "type": "Int64", "values": [str(2**60 + 1), None]},
+            {"name": "Name", "type": "String", "values": ["12", None]},
+        ],
+    }
+    session_call_action.side_effect = [raw]
+    rows = catalog.read_rows(selected=True, columns=["ID", "Name"], start=1, max_rows=2)
+    assert (rows.rows, rows.num_rows) == ([4, 0], 9)
+    assert rows.columns == {"ID": [2**60 + 1, None], "Name": ["12", None]}
+    session_call_action.assert_called_with(
+        "scripting.getCatalogRows",
+        2,
+        {"isSelectedOnly": True, "columns": ["ID", "Name"], "start": 1, "maxRows": 2},
+        response_expected=True,
+    )
+    session_call_action.side_effect = [{"rows": []}]
+    with pytest.raises(CartaBadResponse):
+        catalog.selected_rows
+
+
+def test_select_and_show(catalog, session_call_action):
+    catalog.select([3, 1], center=True)
+    session_call_action.assert_called_with("scripting.selectCatalogRows", 2, [3, 1], {"isCentered": True})
+    widget = {"id": "catalog-plot-0", "type": "catalog-plot", "title": "Plot", "place": "floating"}
+    session_call_action.side_effect = [widget] * 3
+    assert catalog.show_table().widget_id == "catalog-plot-0"
+    session_call_action.assert_called_with("scripting.showCatalogTable", 2, response_expected=True)
+    catalog.show_scatter_plot("a", "b")
+    session_call_action.assert_called_with(
+        "scripting.showCatalogPlot", 2, {"type": "scatter", "xColumn": "a", "yColumn": "b"}, response_expected=True
+    )
+    catalog.show_histogram("a", bins=5, log_scale=False)
+    session_call_action.assert_called_with(
+        "scripting.showCatalogPlot",
+        2,
+        {"type": "histogram", "xColumn": "a", "numBins": 5, "isLogScale": False},
+        response_expected=True,
+    )

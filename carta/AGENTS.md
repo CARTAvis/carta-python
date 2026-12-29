@@ -106,6 +106,8 @@ When you attach to a window that a person is using, the images, regions and sett
 | Fit Gaussians to sources | `fit = image.fit_gaussians(2)` or `region.fit_gaussians([Gaussian(center, amplitude, fwhm, pa)])`; `fit[0].center_world`, `fit[0].fwhm_arcsec`, `fit[0].integrated_flux`, `fit[0].errors` |
 | Identify spectral lines | `cube.search_lines(intensity_limit=-5)` (the range of the channels) or `session.search_lines(("230.5 GHz", "230.6 GHz"))`; each line is a dict with `species`, `restFrequency` (in Hz, not the MHz of the GUI), `resolvedQNs` and more |
 | Mark sources from a catalog | `catalog = image.catalogs.load("sources.vot")`, `catalog.plot("RA", "DEC", filters={"Jmag": "<12"})` (without columns, CARTA chooses them), `catalog.set_style(color="yellow", shape="cross")` |
+| Show a table to the user, who can sort, filter and select it | `table = image.catalogs.add({"ID": ids, "Flux": fluxes}, "My sources", units={"Flux": "Jy"})` (also an astropy table or a pandas data frame; positions are not needed), `table.show_table()`, `table.show_scatter_plot("ID", "Flux")`, `table.show_histogram("Flux")` |
+| Use the rows which the user selected | `table.read_rows(selected=True).columns`; to wait for them, the event `catalogSelectionChanged` of `session.changes(start, source="user", timeout=60)`; `table.select([0, 2])` selects rows |
 | Sources from SIMBAD or VizieR | `[cat] = image.catalogs.query("simbad", object_name="M17", radius="3arcmin")`, `session.search_vizier_tables(...)`, then `cat.plot(...)` |
 | Try PV cuts quickly | `with image.pv.preview(line) as preview:` `count = preview.update_count`, move the line, `preview.wait_for_update(timeout=30, after=count)`, `session.screenshot(whole_window=True)`; then `image.pv.generate(line)` |
 | Channel map | `session.channel_map.enable()`, then `set_grid(columns=4, rows=3)` and `set_start_channel(...)` (enabling first keeps the start channel) |
@@ -179,8 +181,7 @@ move to it.
 ## Not supported, and what to do instead
 
 - Plots: CARTA cannot show a plot or a text which a script made, except as annotations on an image. Make the plot with
-  matplotlib and give the user the file. A table can be shown as a catalog: write a VOTable where the backend can read
-  it, then `image.catalogs.load(path)` and `session.show_widget("catalog-overlay")`.
+  matplotlib and give the user the file. Scatter plots and histograms of a table are possible, see `image.catalogs.add`.
 - A fit of a spectrum is returned to Python; the spectral profiler does not show it.
 - Undo: there is none for settings, such as the channel. Put back the values which you noted.
 - Whether another person can open a stored workspace depends on the server. Do not promise it.

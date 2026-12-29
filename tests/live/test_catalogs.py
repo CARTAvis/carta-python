@@ -86,3 +86,107 @@ def test_load_a_missing_catalog(session):
     with pytest.raises(CartaJobFailed) as e:
         image.catalogs.load("missing.vot")
     assert e.value.reason == "request_failed"
+
+
+BIG_ID = 4295806720038400001  # a float cannot hold it
+
+
+@pytest.fixture
+def table(session):
+    session.remove_added()
+    image = session.open_image("image.fits")
+    stars = image.catalogs.load("catalog.vot")
+    columns = stars.read_rows(columns=["RA", "DEC"]).columns
+    stars.remove()
+    ra, dec = columns["RA"], columns["DEC"]
+    n = len(ra)
+    table = image.catalogs.add(
+        {
+            "ID": [BIG_ID + i for i in range(n)],
+            "RA": ra,
+            "DEC": dec,
+            "Flux": [float(n - i) for i in range(n)],
+            "Name": [f"s{i}" for i in range(n)],
+            "Star": [i % 2 == 0 for i in range(n)],
+        },
+        "My sources",
+        units={"RA": "deg", "DEC": "deg", "Flux": "mJy"},
+    )
+    yield table
+    if table in image.catalogs.list():
+        table.remove()
+
+
+def test_add_a_table(session, table):
+    assert (table.name, table.num_rows, table.describe()["type"]) == ("My sources", data.CATALOG_ROWS, "table")
+    rows = table.read_rows()
+    assert rows.columns["ID"] == [BIG_ID + i for i in range(data.CATALOG_ROWS)]
+    assert rows.columns["Star"][:2] == [True, False] and rows.columns["Name"][0] == "s0"
+    table.plot()  # CARTA finds the position columns
+    assert table.num_drawn == data.CATALOG_ROWS
+    table.plot(filters={"Flux": "<=2"})
+    assert table.num_drawn == 2 and table.read_rows().rows == [data.CATALOG_ROWS - 2, data.CATALOG_ROWS - 1]
+    assert [a.kind for a in session.added()].count("catalog") == 1
+
+
+def test_select_rows(session, table):
+    table.plot()
+    start = session.changes().latest
+    table.select([3, 1], center=True)
+    assert table.selected_rows == [1, 3]
+    assert table.read_rows(selected=True, columns=["ID"]).columns == {"ID": [BIG_ID + 1, BIG_ID + 3]}
+    assert "catalogSelectionChanged" in {change.event for change in session.changes(start)}
+    table.select([])
+    assert table.selected_rows == []
+    with pytest.raises(CartaValidationFailed, match="does not show row 999"):
+        table.select([999])
+
+
+def test_show_a_table_and_plots(session, table, tmp_path):
+    widgets = [
+        table.show_table(),
+        table.show_scatter_plot("Flux", "RA"),
+        table.show_histogram("Flux", bins=4, log_scale=False),
+    ]
+    assert [w.type for w in widgets][0] == "catalog-overlay"
+    assert len({w.widget_id for w in widgets}) == 3 and {w.widget_id for w in widgets} <= {
+        w.widget_id for w in session.widgets()
+    }
+    assert table.show_table().widget_id == widgets[0].widget_id
+    with pytest.raises(CartaValidationFailed) as e:
+        table.show_histogram("Name")
+    assert e.value.parameter == "x_column"
+    for widget in widgets:
+        widget.close()
+
+
+def check_restored(session):
+    [restored] = session.images()[0].catalogs.list()
+    assert restored.name == "My sources" and restored.filters == {"Flux": ">1"}
+    assert restored.num_drawn == data.CATALOG_ROWS - 1
+    assert restored.read_rows(selected=True, columns=["ID"]).columns == {"ID": [BIG_ID + 2]}
+    assert restored.read_rows(columns=["Star"]).columns["Star"][:2] == [True, False]
+    assert [column.unit for column in restored.columns][:3] == ["", "deg", "deg"]
+    restored.remove()
+
+
+def test_a_workspace_keeps_a_table(session, table):
+    table.plot(filters={"Flux": ">1"})
+    table.select([2])
+    assert session.save_workspace("live-table", overwrite=True) == []
+    table.remove()
+    try:
+        assert session.load_workspace("live-table", timeout=60).issues == []
+        check_restored(session)
+    finally:
+        session.delete_workspace("live-table")
+
+
+def test_an_exported_workspace_has_the_table(session, table, tmp_path):
+    table.plot(filters={"Flux": ">1"})
+    table.select([2])
+    session.export_workspace(tmp_path / "table.json")
+    table.remove()
+    # Another person, who has only the file
+    assert session.import_workspace(tmp_path / "table.json", timeout=60).issues == []
+    check_restored(session)

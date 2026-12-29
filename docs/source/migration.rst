@@ -151,8 +151,9 @@ What's new in 2.0
 * ``Image.moments`` and ``Image.pv`` make moment and PV images, and
   ``Image.pv.preview`` shows PV previews. ``Image.save`` writes an image, or a
   part of it, to a file.
-* ``Image.catalogs`` loads catalogs from files, SIMBAD and VizieR, and draws
-  them. ``Image.search_lines`` and ``Session.search_lines`` search Splatalogue.
+* ``Image.catalogs`` loads catalogs from files, SIMBAD and VizieR, or makes them
+  from tables in Python, and draws them. ``Catalog.read_rows`` and ``select`` use
+  the selection of the user. ``Image.search_lines`` and ``Session.search_lines`` search Splatalogue.
 * ``Session.save_workspace``, ``load_workspace``, ``export_workspace`` and
   ``import_workspace`` keep and restore a session.
 * ``Session.screenshot`` takes a picture of the viewer or of the whole window,

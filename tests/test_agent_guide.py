@@ -29,6 +29,7 @@ OBJECTS = {
     "cube": "carta.image.Image",
     "catalog": "carta.catalog.Catalog",
     "cat": "carta.catalog.Catalog",
+    "table": "carta.catalog.Catalog",
     "preview": "carta.generation.PvPreview",
     "spectrum": "carta.results.SpectralProfile",
     "fit": "carta.profiles.ProfileFit",

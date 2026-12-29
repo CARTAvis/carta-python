@@ -1,6 +1,6 @@
 """This module provides catalog overlays: tables of sources which are drawn as markers on an image.
 
-The catalogs of an image are reached through :obj:`carta.image.Image.catalogs`, which is an :obj:`carta.catalog.ImageCatalogs` object. :obj:`carta.catalog.ImageCatalogs.load` loads a catalog file, and :obj:`carta.catalog.ImageCatalogs.query` queries SIMBAD or VizieR; both give :obj:`carta.catalog.Catalog` objects, and :obj:`carta.catalog.Catalog.plot` draws their rows. No catalog widget is opened or changed. These classes should not be instantiated directly.
+The catalogs of an image are reached through :obj:`carta.image.Image.catalogs`, which is an :obj:`carta.catalog.ImageCatalogs` object. :obj:`carta.catalog.ImageCatalogs.load` loads a catalog file, :obj:`carta.catalog.ImageCatalogs.add` adds a table from Python, and :obj:`carta.catalog.ImageCatalogs.query` queries SIMBAD or VizieR. They give :obj:`carta.catalog.Catalog` objects, and :obj:`carta.catalog.Catalog.plot` draws their rows on the image. No catalog widget is opened until :obj:`carta.catalog.Catalog.show_table`, :obj:`carta.catalog.Catalog.show_scatter_plot` or :obj:`carta.catalog.Catalog.show_histogram`. These classes should not be instantiated directly.
 """
 
 from __future__ import annotations
@@ -11,8 +11,10 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, overload
 
+from ._tables import read_values, table_columns
 from .constants import Colormap
 from .jobs import ScriptingJob, _scripting_job_id, finish
+from .results import _read
 from .units import ANGLE
 from .util import CartaBadResponse, CartaValidationFailed
 from .validation import (
@@ -31,6 +33,7 @@ from .validation import (
     Union,
     validate,
 )
+from .widgets import Widget
 
 if TYPE_CHECKING:
     from ._typing import PhysicalValue
@@ -102,6 +105,25 @@ class CatalogColumn:
     type: str
     unit: str
     description: str
+
+
+@dataclass(frozen=True)
+class CatalogRows:
+    """Rows of a catalog, in the order of its table.
+
+    Attributes
+    ----------
+    rows : list of integers
+        The numbers of the rows, from 0, which :obj:`carta.catalog.Catalog.select` takes. For a table from Python and for an online catalog, they are the first order of the rows, whatever the filters and the sorting. For a file, they count the rows which CARTA has read, and change with the filters and the sorting.
+    num_rows : integer
+        How many rows there are, also those which *start* and *max_rows* leave out.
+    columns : dictionary of lists
+        The values of each column, by name. An astropy table or a pandas data frame can be made from it. A missing value and a number which is not finite are ``None``. Integers are exact.
+    """
+
+    rows: list[int]
+    num_rows: int
+    columns: dict[str, list[Any]]
 
 
 DATABASES = ("simbad", "vizier")
@@ -285,7 +307,7 @@ class Catalog:
         Returns
         -------
         dict
-            The keys are ``catalogId``, ``imageFileId``, ``type`` (``"file"``, ``"simbad"`` or ``"vizier"``), ``name``, ``directory``, ``numRows``, ``columns``, ``coordinateSystem``, ``maxRows``, ``filters``, ``numMatchingRows``, ``overlay`` (the drawn columns, system, row limit and ``numDrawn``, or ``None`` before :obj:`carta.catalog.Catalog.plot`), ``style`` and ``isLoading``.
+            The keys are ``catalogId``, ``imageFileId``, ``type`` (``"file"``, ``"simbad"``, ``"vizier"`` or ``"table"``), ``name``, ``directory``, ``numRows``, ``columns``, ``coordinateSystem``, ``maxRows``, ``filters``, ``numMatchingRows``, ``overlay`` (the drawn columns, system, row limit and ``numDrawn``, or ``None`` before :obj:`carta.catalog.Catalog.plot`), ``style`` and ``isLoading``.
         """
         return self.session.call_action("scripting.getCatalog", self.catalog_id, response_expected=True)
 
@@ -565,6 +587,169 @@ class Catalog:
             raise CartaValidationFailed("Give at least one setting of the style.")
         self.session.call_action("scripting.setCatalogStyle", self.catalog_id, style, response_expected=True)
 
+    @validate(
+        Boolean(),
+        NoneOr(IterableOf(String(), min_size=1)),
+        Number(min=0, step=1),
+        NoneOr(Number(min=1, step=1)),
+    )
+    def read_rows(
+        self,
+        selected: bool = False,
+        *,
+        columns: Sequence[str] | None = None,
+        start: int = 0,
+        max_rows: int | None = None,
+    ) -> CatalogRows:
+        """The rows of the catalog, or only those which are selected.
+
+        The user selects rows with a click in the table, on the markers or in a plot, and a script with :obj:`carta.catalog.Catalog.select`. :obj:`carta.session.Session.changes` can wait for a selection, which is the change ``"catalogSelectionChanged"``.
+
+        These are the rows which match the filters. Of a file, CARTA has read only the first ones, and only the columns which its table shows, until :obj:`carta.catalog.Catalog.plot` reads all up to its *max_rows*.
+
+        Parameters
+        ----------
+        selected : {0}
+            Whether to give only the selected rows.
+        columns : {1}
+            The names of the columns to give. By default, all which CARTA has read.
+        start : {2}
+            How many rows to leave out at the start.
+        max_rows : {3}
+            The most rows to give. By default, all.
+
+        Returns
+        -------
+        :obj:`carta.catalog.CatalogRows`
+            The rows.
+
+        Raises
+        ------
+        CartaValidationFailed
+            For a column which the catalog does not have, or which CARTA has not read.
+        CartaActionFailed
+            If the catalog is reading rows, or was removed.
+        """
+        options: dict[str, Any] = {"isSelectedOnly": bool(selected), "start": int(start)}
+        if columns is not None:
+            options["columns"] = list(columns)
+        if max_rows is not None:
+            options["maxRows"] = int(max_rows)
+        raw = self.session.call_action("scripting.getCatalogRows", self.catalog_id, options, response_expected=True)
+        return _read(
+            "rows of a catalog",
+            lambda raw: CatalogRows(
+                rows=[int(row) for row in raw["rows"]],
+                num_rows=int(raw["numRows"]),
+                columns={column["name"]: read_values(column) for column in raw["columns"]},
+            ),
+            raw,
+        )
+
+    @property
+    def selected_rows(self) -> list[int]:
+        """The numbers of the selected rows. :obj:`carta.catalog.Catalog.read_rows` gives their values."""
+        return self.read_rows(selected=True).rows
+
+    @validate(IterableOf(Number(min=0, step=1)), Boolean())
+    def select(self, rows: Sequence[int], *, center: bool = False) -> None:
+        """Select rows. They are marked in the table, in the plots and on the image.
+
+        Parameters
+        ----------
+        rows : {0}
+            The numbers of the rows, as :obj:`carta.catalog.CatalogRows.rows` has them. They replace the selection, and an empty list clears it.
+        center : {1}
+            Whether to move the view of the image to the selected rows, as a click in the table does. The catalog must be drawn on the image.
+
+        Raises
+        ------
+        CartaValidationFailed
+            For a row which the table does not have, or which the filters hide.
+        CartaActionFailed
+            If the catalog is reading rows, or was removed.
+        """
+        self.session.call_action(
+            "scripting.selectCatalogRows",
+            self.catalog_id,
+            [int(row) for row in rows],
+            {"isCentered": bool(center)},
+        )
+
+    def show_table(self) -> Widget:
+        """Show the catalog to the user in a table, where they can filter, sort and select rows.
+
+        The table widget which is open shows it, and a new one opens if there is none. The image of the catalog becomes the active image.
+
+        Returns
+        -------
+        :obj:`carta.widgets.Widget`
+            The widget.
+        """
+        raw = self.session.call_action("scripting.showCatalogTable", self.catalog_id, response_expected=True)
+        return Widget._from_frontend(self.session, raw)
+
+    def _show_plot(self, **settings: Any) -> Widget:
+        given = {name: value for name, value in settings.items() if value is not None}
+        raw = self.session.call_action("scripting.showCatalogPlot", self.catalog_id, given, response_expected=True)
+        return Widget._from_frontend(self.session, raw)
+
+    @validate(String(), String())
+    def show_scatter_plot(self, x_column: str, y_column: str) -> Widget:
+        """Show the user a scatter plot of two columns, in a new widget.
+
+        Points which the user selects in the plot are selected in the table and on the image too. The image of the catalog becomes the active image.
+
+        Parameters
+        ----------
+        x_column : {0}
+            The column of the x axis. It must have numbers.
+        y_column : {1}
+            The column of the y axis. It must have numbers.
+
+        Returns
+        -------
+        :obj:`carta.widgets.Widget`
+            The widget.
+
+        Raises
+        ------
+        CartaValidationFailed
+            For a column which the catalog does not have, or which has no numbers.
+        CartaActionFailed
+            If the catalog is reading rows, or was removed.
+        """
+        return self._show_plot(type="scatter", xColumn=x_column, yColumn=y_column)
+
+    @validate(String(), NoneOr(Number(min=1, step=1)), NoneOr(Boolean()))
+    def show_histogram(self, x_column: str, *, bins: int | None = None, log_scale: bool | None = None) -> Widget:
+        """Show the user a histogram of a column, in a new widget.
+
+        Parameters
+        ----------
+        x_column : {0}
+            The column. It must have numbers.
+        bins : {1}
+            The number of bins. By default, CARTA chooses it.
+        log_scale : {2}
+            Whether the axis of the counts is logarithmic. It is by default, as in the histograms which the user opens.
+
+        Returns
+        -------
+        :obj:`carta.widgets.Widget`
+            The widget.
+
+        Raises
+        ------
+        CartaValidationFailed
+            For a column which the catalog does not have, or which has no numbers.
+        CartaActionFailed
+            If the catalog is reading rows, or was removed.
+        """
+        return self._show_plot(
+            type="histogram", xColumn=x_column, numBins=None if bins is None else int(bins), isLogScale=log_scale
+        )
+
     def remove(self) -> None:
         """Close the catalog and remove its markers."""
         self.session.call_action("scripting.removeCatalog", self.catalog_id)
@@ -662,6 +847,50 @@ class ImageCatalogs:
             delete_when_done=True,
         )
         return finish(job, wait, timeout)
+
+    @validate(AnyParameter(), String(), NoneOr(MapOf(String(), String())), NoneOr(OneOf(*SYSTEMS)))
+    def add(
+        self,
+        table: Any,
+        name: str = "Table",
+        *,
+        units: Mapping[str, str] | None = None,
+        system: str | None = None,
+    ) -> Catalog:
+        """Add a table from Python to this image, as a catalog.
+
+        No file is needed, so it also works with a server where you cannot write. The user can filter, sort and select the rows, and a workspace saves them, up to 4 MB for all tables together, or about 200,000 values. Show the table with :obj:`carta.catalog.Catalog.show_table`, or draw the rows on the image with :obj:`carta.catalog.Catalog.plot`. The columns do not need to have positions.
+
+        Parameters
+        ----------
+        table : {0}
+            The columns by name, for example ``{{"RA": [1.5, 2.5], "DEC": [3.1, 3.2], "ID": [7, 8]}}``, an astropy table, a pandas data frame or a numpy structured array. Each column has only numbers, only text or only booleans. ``None``, NaN and a masked value are missing values. Infinity becomes a missing value too.
+        name : {1}
+            The name of the catalog, which the user sees.
+        units : {2}
+            The unit of each column, such as ``{{"RA": "deg"}}``. They replace the units of an astropy table. CARTA uses them to find the columns of the positions, and to read them.
+        system : {3}
+            The coordinate system of the position columns. The default is ICRS.
+
+        Returns
+        -------
+        :obj:`carta.catalog.Catalog`
+            The catalog.
+
+        Raises
+        ------
+        CartaValidationFailed
+            For a table without rows, columns of different lengths, a column with values of different types or of another type, such as times, or an integer with more than 64 bits.
+        CartaActionFailed
+            If the image was closed.
+        """
+        settings: dict[str, Any] = {"name": name, "columns": table_columns(table, units)}
+        if system is not None:
+            settings["system"] = system
+        raw = self.session.call_action(
+            "scripting.addCatalogTable", self.image.image_id, settings, response_expected=True
+        )
+        return _description_reader(self.session)(raw)
 
     @overload
     def query(

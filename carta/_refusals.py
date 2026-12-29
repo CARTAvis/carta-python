@@ -32,6 +32,8 @@ _BY_ACTION = {
     },
     "startLineSearch": {"settings.frequencyMin": "frequency_range", "settings.frequencyMax": "frequency_range"},
     "startLoadCatalog": {"settings.directory": "path", "settings.filename": "path"},
+    "addCatalogTable": {"settings.columns": "table"},
+    "showCatalogPlot": {"settings.numBins": "bins"},
     "startQueryCatalog": {"settings.radiusUnit": "radius"},
     "startSearchVizierTables": {"settings.radiusUnit": "radius"},
     "setCatalogStyle": {

@@ -229,6 +229,12 @@ Catalogs
     catalog.set_style(color="yellow", shape="cross", size=15)
     print(catalog.num_drawn)
 
+    # A table from Python, which the user can sort, filter and select
+    table = continuum.catalogs.add({"Name": ["A", "B"], "Flux": [1.2, 0.8]}, "Fluxes", units={"Flux": "Jy"})
+    table.show_table().close()
+    table.select([1])
+    print(table.read_rows(selected=True).columns)
+
 Labels and scale bars
 ~~~~~~~~~~~~~~~~~~~~~
 
