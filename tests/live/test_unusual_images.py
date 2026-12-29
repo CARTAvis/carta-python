@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from carta.constants import SpectralType
+from carta.constants import RegionType as RT, SpectralType
 
 fits = pytest.importorskip("astropy.io.fits")
 
@@ -114,3 +114,35 @@ def test_frequency_after_a_time_axis(session, write):
     axis = image.spectral_axis
     assert axis.spectral_type == SpectralType.FREQ
     assert axis.values == pytest.approx([1.4, 1.401, 1.402, 1.403, 1.404])
+
+
+def test_rotated_regions_of_pixels_that_are_not_square(session, write, live_data, request):
+    # CARTA cannot rotate regions on such an image, so they come as polygons.
+    image = session.open_image(write("saved_tall_pixels.fits", np.ones((60, 80)), (1, 2)))
+    path = live_data / "saved_rotated.reg"
+    request.addfinalizer(lambda: path.unlink(missing_ok=True))
+    x, y = 150 - 0.5 * ARCSEC, 2.0
+    shapes = [f'ellipse({x},{y},12",6",30)', f'box({x},{y},20",10",30)', f'box({x},{y},20",10",90)']
+    shapes.append(f'ellipse({x},{y},6",3",12",6",30)')
+    path.write_text("\n".join(["# Region file format: DS9", "icrs", *shapes, ""]))
+    session.alerts()
+    image.regions.import_from(path.name)
+
+    ellipse, box, upright = image.regions.list()
+    assert [r.region_type for r in (ellipse, box, upright)] == [RT.POLYGON, RT.POLYGON, RT.RECTANGLE]
+    assert upright.size == pytest.approx((10, 10), abs=1e-3)
+    # Back in arcsec, the corners have the distances and the directions of the file.
+    center = np.array(upright.center)
+    turn = np.radians(30)
+    along, across = np.array([np.cos(turn), np.sin(turn)]), np.array([-np.sin(turn), np.cos(turn)])
+
+    def in_shape(region):
+        offsets = (np.array(region.vertices) - center) * (1, 2)
+        return offsets @ along, offsets @ across
+
+    a, b = in_shape(box)
+    assert np.abs(a) == pytest.approx(10, abs=1e-3) and np.abs(b) == pytest.approx(5, abs=1e-3)
+    a, b = in_shape(ellipse)
+    assert len(a) == 64 and (a / 12) ** 2 + (b / 6) ** 2 == pytest.approx(1, abs=1e-3)
+    notes = " ".join(alert.text for alert in session.alerts())
+    assert "polygons" in notes and "annulus" in notes and "not square" in notes
