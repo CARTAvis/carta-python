@@ -170,9 +170,11 @@ class GaussianErrors:
     fwhm : pair of floats
         The error of the FWHM along the position angle and across it, in pixels.
     fwhm_arcsec : pair of floats or None
-        The error of the FWHM in arcsec, or ``None`` if the image has no celestial coordinates. It is converted like :obj:`carta.fitting.FittedGaussian.fwhm_arcsec`, so it is exact only for square pixels.
+        The error of the FWHM in arcsec, or ``None`` if the image has no celestial coordinates. It follows from the errors of the values in pixels, as if these were independent.
     pa : float or None
-        The error of the position angle, in degrees.
+        The error of the angle in pixels, in degrees.
+    pa_sky : float or None
+        The error of :obj:`carta.fitting.FittedGaussian.pa_sky`, in degrees.
     integrated_flux : float or None
         The error of the integrated flux, or ``None`` if the backend does not compute the flux.
     """
@@ -182,6 +184,7 @@ class GaussianErrors:
     fwhm: tuple[float | None, float | None]
     fwhm_arcsec: tuple[float | None, float | None] | None
     pa: float | None
+    pa_sky: float | None
     integrated_flux: float | None
 
     def to_dict(self) -> dict[str, Any]:
@@ -192,6 +195,7 @@ class GaussianErrors:
             "fwhm": list(self.fwhm),
             "fwhm_arcsec": None if self.fwhm_arcsec is None else list(self.fwhm_arcsec),
             "pa": self.pa,
+            "pa_sky": self.pa_sky,
             "integrated_flux": self.integrated_flux,
         }
 
@@ -211,9 +215,11 @@ class FittedGaussian:
     fwhm : pair of floats
         The FWHM along the position angle and across it, in pixels.
     fwhm_arcsec : pair of floats or None
-        The FWHM in arcsec, or ``None`` if the image has no celestial coordinates. Like the Image Fitting dialog, CARTA multiplies the first value by the pixel size along x and the second by the pixel size along y, although they run along the position angle and across it, so the values are exact only for square pixels.
+        The FWHM on the sky along *pa_sky* and across it, in arcsec, or ``None`` if the image has no celestial coordinates.
     pa : float or None
-        The position angle, in degrees, counter-clockwise from the y axis of the image.
+        The angle of the first axis of *fwhm*, in degrees, counter-clockwise from the y axis of the image, in pixels.
+    pa_sky : float or None
+        The angle of the first axis of *fwhm_arcsec*, in degrees, counter-clockwise from the y axis of the image, with x and y drawn at the same scale, as CARTA shows the image. It is *pa* unless the pixels are not square, and ``None`` if the image has no celestial coordinates.
     integrated_flux : float or None
         The integrated flux, in :obj:`carta.fitting.ImageFit.flux_unit`, or ``None`` if the backend does not compute it. It computes it for images in Jy/beam and Jy/pixel.
     errors : :obj:`carta.fitting.GaussianErrors`
@@ -226,6 +232,7 @@ class FittedGaussian:
     fwhm: tuple[float | None, float | None]
     fwhm_arcsec: tuple[float | None, float | None] | None
     pa: float | None
+    pa_sky: float | None
     integrated_flux: float | None
     errors: GaussianErrors
 
@@ -238,6 +245,7 @@ class FittedGaussian:
             "fwhm": list(self.fwhm),
             "fwhm_arcsec": None if self.fwhm_arcsec is None else list(self.fwhm_arcsec),
             "pa": self.pa,
+            "pa_sky": self.pa_sky,
             "integrated_flux": self.integrated_flux,
             "errors": self.errors.to_dict(),
         }
@@ -252,6 +260,7 @@ def _component(component: Any, flux: Any) -> FittedGaussian:
         fwhm=_xy(values["fwhm"]),
         fwhm_arcsec=_point(values["fwhmArcsec"]),
         pa=values["pa"],
+        pa_sky=values["paSky"],
         integrated_flux=None if flux is None else flux["value"],
         errors=GaussianErrors(
             center=_xy(errors["center"]),
@@ -259,6 +268,7 @@ def _component(component: Any, flux: Any) -> FittedGaussian:
             fwhm=_xy(errors["fwhm"]),
             fwhm_arcsec=_point(errors["fwhmArcsec"]),
             pa=errors["pa"],
+            pa_sky=errors["paSky"],
             integrated_flux=None if flux is None else flux["error"],
         ),
     )

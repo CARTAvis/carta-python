@@ -34,9 +34,10 @@ def component(x, error=0.1, world=True):
         "fwhm": {"x": 4.0, "y": 3.0},
         "fwhmArcsec": {"x": 8.0, "y": 6.0} if world else None,
         "pa": 30.0,
+        "paSky": 40.0 if world else None,
     }
     errors = {k: v for k, v in values.items()}
-    errors.update(center={"x": error, "y": error}, amplitude=None, pa=0)
+    errors.update(center={"x": error, "y": error}, amplitude=None, pa=0, paSky=0.5 if world else None)
     if world:
         values["centerWorld"] = {"x": "17:59:59.9", "y": "-22:00:01"}
     else:
@@ -273,8 +274,9 @@ def test_fit_result_values_and_errors():
     first, second = fit
     assert first.center_world == ("17:59:59.9", "-22:00:01")
     assert first.amplitude == 2.0 and first.fwhm == (4.0, 3.0) and first.fwhm_arcsec == (8.0, 6.0)
-    assert first.pa == 30.0 and first.integrated_flux == 1.5
+    assert first.pa == 30.0 and first.pa_sky == 40.0 and first.integrated_flux == 1.5
     assert first.errors.center == (0.1, 0.1) and first.errors.amplitude is None and first.errors.pa == 0
+    assert first.errors.pa_sky == 0.5
     assert first.errors.integrated_flux == 0.2
     assert second.integrated_flux is None and second.errors.integrated_flux is None
     assert fit.offset == 0.0 and fit.offset_error == 0
@@ -290,6 +292,7 @@ def test_fit_result_polarization(stokes, polarization):
 def test_fit_result_without_wcs_or_flux():
     result = dict(FIT_RESULT, components=[component(10.0, world=False)], integratedFlux=[], modelImage=None)
     fit = ImageFit._from_frontend(result, lambda file_id: file_id)
+    assert fit[0].pa_sky is None and fit[0].errors.pa_sky is None
     assert fit[0].center_world is None and fit[0].fwhm_arcsec is None and fit[0].errors.fwhm_arcsec is None
     assert fit[0].integrated_flux is None
     assert fit.model_image is None

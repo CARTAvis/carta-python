@@ -1629,6 +1629,19 @@ def test_set_semi_axes(mocker, region, mock_from_angular, region_type, semi_axes
     mock_region_set_size.assert_called_with((20, 30))
 
 
+def test_semi_axes_of_pixels_that_are_not_square(image, mocker, session_call_action):
+    # The first semi-axis is north-south, so the height of a pixel converts it. A pixel is 1" wide and 2" high here.
+    mocker.patch.object(
+        image, "from_angular_size_points", lambda points: [(_number(x), _number(y) / 2) for x, y in points]
+    )
+    mocker.patch.object(image.regions, "_from_world_coordinates", lambda points: points)
+    add_region = mocker.patch.object(image.regions, "add_region")
+    image.regions.add_ellipse((10, 10), ("8deg", "3deg"))
+    assert add_region.call_args.args[1] == [(10, 10), (4, 3)]
+    image.regions.add_annulus((10, 10), ("8deg", "4deg"), ("4deg", "2deg"))
+    assert add_region.call_args.args[1] == [(10, 10), (4, 4), (2, 2)]
+
+
 @pytest.mark.parametrize(
     "method_name,value_name,mocked_value,expected_value",
     [

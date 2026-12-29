@@ -402,6 +402,14 @@ class RegionSet(BasePathMixin):
             return points
         return self.image.from_angular_size_points(points)
 
+    def _from_angular_semi_axes(self, points):
+        """Internal utility function for coercing the semi-axes of ellipses to pixels, as :obj:`carta.region.RegionSet._from_angular_sizes` does for widths and heights.
+
+        The north-south semi-axis comes first, so it needs the height of a pixel, and not the width.
+        """
+        sizes = self._from_angular_sizes([(east_west, north_south) for north_south, east_west in points])
+        return [(north_south, east_west) for east_west, north_south in sizes]
+
     @overload
     def add_point(self, center: CoordinatePointValue, annotation: Literal[True], name: str = "") -> PointAnnotation: ...
     @overload
@@ -529,7 +537,7 @@ class RegionSet(BasePathMixin):
             A new region object.
         """
         [center] = self._from_world_coordinates([center])
-        [semi_axes] = self._from_angular_sizes([semi_axes])
+        [semi_axes] = self._from_angular_semi_axes([semi_axes])
 
         region_type = RegionType.ANNELLIPSE if annotation else RegionType.ELLIPSE
         return self.add_region(region_type, [center, semi_axes], rotation, name)
@@ -581,8 +589,8 @@ class RegionSet(BasePathMixin):
             If the two ellipses cannot form an annulus.
         """
         [center] = self._from_world_coordinates([center])
-        [semi_axes] = self._from_angular_sizes([semi_axes])
-        [inner_semi_axes] = self._from_angular_sizes([inner_semi_axes])
+        [semi_axes] = self._from_angular_semi_axes([semi_axes])
+        [inner_semi_axes] = self._from_angular_semi_axes([inner_semi_axes])
 
         region_type = RegionType.ANNANNULUS if annotation else RegionType.ANNULUS
         return self.add_region(region_type, [center, semi_axes, inner_semi_axes], rotation, name)
@@ -2469,7 +2477,7 @@ class HasSemiAxesMixin(HasSizeMixin):
         size : {0}
             The new north-south and east-west semi-axes, in that order.
         """
-        [semi_axes] = self.region_set._from_angular_sizes([semi_axes])
+        [semi_axes] = self.region_set._from_angular_semi_axes([semi_axes])
         super().set_size(semi_axes)
 
     @validate(Point.SizePoint())
@@ -2662,8 +2670,8 @@ class AnnularRegion(HasRotationMixin, HasSemiAxesMixin, Region):
         CartaValidationFailed
             If the two ellipses cannot form an annulus. Nothing changes then.
         """
-        [outer] = self.region_set._from_angular_sizes([semi_axes])
-        [inner] = self.region_set._from_angular_sizes([inner_semi_axes])
+        [outer] = self.region_set._from_angular_semi_axes([semi_axes])
+        [inner] = self.region_set._from_angular_semi_axes([inner_semi_axes])
         image_id = self.region_set.image.image_id
         self.session.call_action("scripting.setAnnulusAxes", image_id, self.region_id, Pt(*outer), Pt(*inner))
 
