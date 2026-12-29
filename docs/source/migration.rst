@@ -185,6 +185,9 @@ What's new in 2.0
   ``RegionSet.select`` selects some. ``describe()`` lists the regions, the open
   widgets and the state of the animator too.
 * ``zoom_to_fit`` of an image shows the whole image.
+* ``Session.changes`` tells what the user or a script changed, and can wait for the
+  user. ``Session.added`` and ``Session.remove_added`` list and remove what scripts
+  have added.
 * Nothing which exists is replaced unless the script asks for it with
   ``overwrite=True``: images, region files, workspaces, layouts, and the files which
   ``Session.export_png``, ``Session.screenshot`` and the other exports write.

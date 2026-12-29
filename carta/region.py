@@ -145,6 +145,7 @@ def _regions_state(image):
                 "is_locked": region["isLocked"],
                 "is_visible": region["isVisible"],
                 "is_selected": region["isSelected"],
+                "is_added_by_script": region["isAddedByScript"],
                 **({"text": region["text"]} if "text" in region else {}),
             }
             for region in image["regions"]

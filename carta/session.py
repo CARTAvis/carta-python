@@ -111,6 +111,7 @@ from .raster import SessionRaster
 from .region import _regions_state
 from .animator import Animator, AnimatorState
 from .channel_map import ChannelMap
+from .changes import KINDS, SOURCES, AddedObject, RemovedObjects, SessionChanges, _added_objects
 from .preferences import Preferences
 
 if TYPE_CHECKING:
@@ -2204,6 +2205,87 @@ class Session:
         """
         raw = self.call_action("scripting.showWidget", widget_type, {"isNew": bool(new)}, response_expected=True)
         return Widget._from_frontend(self, raw)
+
+    # CHANGES
+
+    @validate(Number(0, step=1), NoneOr(OneOf(*SOURCES)), NoneOr(Number.POSITIVE))
+    def changes(self, since: int = 0, *, source: str | None = None, timeout: float | None = None) -> SessionChanges:
+        """Return what changed in the session, for example to find a region which the user has just drawn.
+
+        CARTA starts to write down the changes with the first request of a script, so call this once before you ask the user to do something, and give the number of the latest change afterwards::
+
+            start = session.changes().latest
+            ...  # the user draws a region
+            for change in session.changes(start, source="user", timeout=60):
+                if change.event == "regionCreated":
+                    region = image.regions.get(change.region_id)
+
+        The zoom, the center of the view and the cursor are left out.
+
+        Parameters
+        ----------
+        since : {0}
+            Return the changes after this number. The default is all.
+        source : {1}
+            Return only the changes of the user, of scripts, or those which can be of either because a script was working. The default is all.
+        timeout : {2}
+            Wait up to this time, in seconds, if there is no such change yet. When the user drags something, this waits until it stands still. By default this does not wait.
+
+        Returns
+        -------
+        :obj:`carta.changes.SessionChanges`
+            The changes, which are empty if none came in time, and the number of the latest one.
+        """
+        options: dict[str, Any] = {}
+        if source is not None:
+            options["source"] = source
+        if timeout is not None:
+            options["waitMs"] = round(timeout * 1000)
+        raw = self.call_action(
+            "scripting.getChanges",
+            int(since),
+            options,
+            response_expected=True,
+            timeout=(timeout or 0) + self._default_timeout,
+        )
+        return SessionChanges._from_frontend(raw)
+
+    @validate()
+    def added(self) -> list[AddedObject]:
+        """Return what scripts have added to this session and is still there: images, regions, contours, vector overlays, catalogs, color blendings and widgets.
+
+        This has the objects of every script which has used the session since the page was loaded. Contours and vector overlays are listed only if the image had none before, and if the user has not changed them.
+
+        Returns
+        -------
+        list of :obj:`carta.changes.AddedObject`
+            The objects.
+        """
+        return _added_objects(self.call_action("scripting.listAdded", response_expected=True))
+
+    @validate(NoneOr(IterableOf(OneOf(*KINDS), unordered=True)))
+    def remove_added(self, kinds: Collection[str] | None = None) -> RemovedObjects:
+        """Remove what scripts have added, for example when the user does not want the result.
+
+        This leaves what belongs to the user: a region which the user has changed since, and an image on which the user has drawn a region, or which another image, a color blending or a catalog of the user needs. It does not put back settings which a script has changed, such as the channel or the colormap.
+
+        Parameters
+        ----------
+        kinds : {0}
+            Remove only these kinds. By default everything is removed, also the images which a script has opened.
+
+        Returns
+        -------
+        :obj:`carta.changes.RemovedObjects`
+            What was removed, and what is left with the reason.
+        """
+        names = None if kinds is None else [KINDS[kind] for kind in kinds]
+        raw = self.call_action("scripting.removeAdded", names, response_expected=True)
+        return _read(
+            "list of removed objects",
+            lambda raw: RemovedObjects(_added_objects(raw["removed"]), _added_objects(raw["kept"])),
+            raw,
+        )
 
     # SKY SURVEYS
 

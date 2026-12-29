@@ -977,6 +977,30 @@ A workspace can also be kept in a file, for example to reproduce a figure from v
 
 The paths of the images are relative to the top-level folder of the backend, so the same files must be there when the workspace is opened. A workspace keeps the size of the browser window, and a headless browser may have another size, so its views can look a little different from the saved ones.
 
+Working in the user's window
+----------------------------
+
+A script or an agent can work in a window which a person uses at the same time. :obj:`carta.session.Session.changes` tells what changed, and whether the user or a script did it. It can also wait, for example until the user has drawn a region:
+
+.. code-block:: python
+
+    start = session.changes().latest
+    print("Please draw a region around the source.")
+    for change in session.changes(start, source="user", timeout=60):
+        if change.event == "regionCreated":
+            region = session.view_by_id(image_id=change.image_id).regions.get(change.region_id)
+            print(region.statistics())
+
+:obj:`carta.session.Session.added` lists what scripts have added to the session, and :obj:`carta.session.Session.remove_added` removes it, but nothing which the user has changed or needs:
+
+.. code-block:: python
+
+    result = session.remove_added()
+    for item in result.kept:
+        print(item.kind, item.name, item.kept_because)
+
+It does not put back settings, such as the channel or the colormap.
+
 Images of sky surveys
 ---------------------
 

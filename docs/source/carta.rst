@@ -166,6 +166,14 @@ carta.catalog module
    :undoc-members:
    :show-inheritance:
 
+carta.changes module
+--------------------
+
+.. automodule:: carta.changes
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 carta.channel_map module
 ------------------------
 

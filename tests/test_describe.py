@@ -243,6 +243,7 @@ def script_state(is_detailed):
         "isLocked": False,
         "isVisible": True,
         "isSelected": True,
+        "isAddedByScript": False,
     }
     images = [{"fileId": i, "ownerId": 0, "sharedWith": [1 - i], "count": 1, "selectedRegionIds": [5]} for i in (0, 1)]
     if is_detailed:

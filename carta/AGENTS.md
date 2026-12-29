@@ -38,10 +38,14 @@ When you attach to a window that a person is using, the images, regions and sett
   and the viewer settings. `image.describe()` also lists the regions and annotations of the image.
 - "The region I selected" or "this circle" is `image.regions.selected`. If it is empty or has several, ask.
 - Images which are spatially matched have the same regions: a region or a label which you add to one is on the others too.
-  Delete what you made one by one with `region.delete()`. `image.regions.clear()` also deletes what the user drew.
+  Delete what you made with `region.delete()` or `session.remove_added(["region"])`. `image.regions.clear()` also deletes
+  what the user drew.
 - Do not change settings of the whole window, such as the publication style, the viewer mode or the layout, unless the
   task needs it. The cookbook scripts do, because they make a figure in a session of their own.
-- To put things back later, note the values which you change (`image.describe()`) and the objects which you make.
+- When the user says that they changed or drew something, `session.changes(since, source="user")` tells what.
+  `session.changes().latest` gives the number to start from, and `timeout=60` waits for the user.
+- To put things back later, `session.remove_added()` removes the regions, overlays, images, catalogs and widgets which
+  scripts added, and leaves what the user has changed. For settings, note the values which you change (`image.describe()`) and the objects which you make.
 - Open images with `session.open_image(path, append=True)`. Without `append`, `open_image` refuses to run in such a
   session if images are open, because `append=False` closes them.
 - Before larger changes, save a workspace (`session.save_workspace("before script")`) or export one
@@ -81,6 +85,8 @@ When you attach to a window that a person is using, the images, regions and sett
 | The whole image in the view | `image.zoom_to_fit()` |
 | The regions which the user selected | `image.regions.selected`; `image.regions.select([region])` shows the user which one you mean |
 | Write a label | `image.regions.add_text((x, y), text="S1: 5.8 Jy")`; the box fits the text. The size is in screen pixels, so the label does not grow with the zoom |
+| What the user did | `start = session.changes().latest`, then `session.changes(start, source="user", timeout=60)`; each change has `event`, `region_id` and `details` |
+| Remove what scripts added | `session.added()` lists it, `session.remove_added()` removes it |
 | Colormap and scaling | `image.raster.set_colormap(Colormap.INFERNO)`, `image.raster.set_scaling(Scaling.SQRT)`, `image.raster.set_clip(rank=99.5)` |
 | Moment 0 map | `image.moments.generate([Moment.INTEGRATED], channels=(10, 40))` returns `{Moment.INTEGRATED: Image}` |
 | PV diagram | `line = image.regions.add_line(start, end)`, `image.pv.generate(line, width=3)` |
@@ -172,7 +178,7 @@ move to it.
   matplotlib and give the user the file. A table can be shown as a catalog: write a VOTable where the backend can read
   it, then `image.catalogs.load(path)` and `session.show_widget("catalog-overlay")`.
 - A fit of a spectrum is returned to Python; the spectral profiler does not show it.
-- Undo: there is none. Put back the values which you noted.
+- Undo: there is none for settings, such as the channel. Put back the values which you noted.
 - Whether another person can open a stored workspace depends on the server. Do not promise it.
 - Pixel data: carta-python does not send image arrays. Read the file with astropy, or save a derived image with
   `image.save(...)` first. `image.pixel_value(x, y)` reads single pixels.
