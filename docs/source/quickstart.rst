@@ -899,6 +899,14 @@ Screenshots
     png = session.screenshot("view.png", max_width=800)
     whole = session.screenshot(whole_window=True, format="jpeg")
 
+:obj:`carta.session.Session.show_widget` opens a widget, or brings it to the front, before a picture of the whole window. :obj:`carta.session.Session.widgets` lists the open widgets.
+
+.. code-block:: python
+
+    widget = session.show_widget("spatial-profiler")
+    session.screenshot("window.png", whole_window=True)
+    widget.close()
+
 Workspaces
 ----------
 

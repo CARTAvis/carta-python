@@ -100,6 +100,7 @@ from .profiles import (
 )
 from .units import FREQUENCY
 from .jobs import ScriptingJob, _scripting_job_id, finish
+from .widgets import Widget
 from .workspace import WorkspaceInfo, WorkspaceIssue, WorkspaceLoadResult, _issues
 from .export import ExportResult, _check_output_directory, pixels_from_cm, png_size, png_with_dpi
 from .raster import SessionRaster
@@ -2130,6 +2131,92 @@ class Session:
         """
         low, high = (FREQUENCY.value_in_unit(f) for f in frequency_range)
         return _search(self, low, high, intensity_limit, max_rows, wait, timeout)
+
+    # WIDGETS
+
+    @validate()
+    def widgets(self) -> list[Widget]:
+        """Return the open widgets: those docked in the layout, and the floating ones.
+
+        Returns
+        -------
+        list of :obj:`carta.widgets.Widget`
+            The widgets.
+        """
+        items = self.call_action("scripting.listWidgets", response_expected=True)
+        if not isinstance(items, list):
+            raise CartaBadResponse(f"The frontend returned a list of widgets which cannot be read: {items!r}.")
+        return [Widget._from_frontend(self, item) for item in items]
+
+    @validate(String(), Boolean())
+    def show_widget(self, widget_type: str, *, new: bool = False) -> Widget:
+        """Show a widget, for example before a screenshot of the whole window.
+
+        If a widget of this type is open, its tab is selected, or it is brought above the other floating widgets. Otherwise a floating widget is opened.
+
+        Parameters
+        ----------
+        widget_type : {0}
+            The type, such as ``"spatial-profiler"``, ``"spectral-profiler"``, ``"histogram"`` or ``"animator"``. The error for an unknown type lists every type.
+        new : {1}
+            Whether to open another widget even if one of this type is open. The default is ``False``.
+
+        Returns
+        -------
+        :obj:`carta.widgets.Widget`
+            The widget.
+
+        Raises
+        ------
+        CartaActionFailed
+            If CARTA cannot open a widget of this type.
+        """
+        raw = self.call_action("scripting.showWidget", widget_type, {"isNew": bool(new)}, response_expected=True)
+        return Widget._from_frontend(self, raw)
+
+    # JAVASCRIPT
+
+    @overload
+    def execute_js(self, code: str, *, wait: Literal[True] = True, timeout: float | None = None) -> Any: ...
+
+    @overload
+    def execute_js(self, code: str, *, wait: Literal[False], timeout: float | None = None) -> ScriptingJob: ...
+
+    @overload
+    def execute_js(self, code: str, *, wait: bool = True, timeout: float | None = None) -> Any: ...
+
+    @validate(String(), Boolean(), NoneOr(Number.POSITIVE))
+    def execute_js(self, code: str, *, wait: bool = True, timeout: float | None = None) -> Any:
+        """Run JavaScript in the CARTA window, as the Code Snippet dialog does.
+
+        This is for features which carta-python does not have. It is not stable: the objects of the frontend, such as ``app``, can change in any version of CARTA. The user must first enable code snippets in the preferences of CARTA.
+
+        Parameters
+        ----------
+        code : {0}
+            The code. It can use ``await``, and ``return`` gives the result.
+        wait : {1}
+            Whether to wait until the code has run. The default is ``True``.
+        timeout : {2}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        object or :obj:`carta.jobs.ScriptingJob`
+            What the code returned, as JSON data, if *wait* is ``True``, otherwise the job. A number which is not finite becomes ``None``. Cancelling the job drops the result, but does not stop the code.
+
+        Raises
+        ------
+        CartaActionFailed
+            If code snippets are not enabled, or if the code has a syntax error. Then nothing was run.
+        CartaJobFailed
+            If the code throws an error (the exception's ``code`` is ``"code_failed"``), or if it returns something which is not data, such as a store or a function (``"invalid_result"``).
+        CartaJobTimeout
+            If the code has not finished after *timeout* seconds. It goes on running.
+        """
+        state = self.call_action("scripting.startCode", code, response_expected=True)
+        job = ScriptingJob(self, _scripting_job_id(state), "JavaScript", delete_when_done=True)
+        return finish(job, wait, timeout)
 
     # WORKSPACES
 

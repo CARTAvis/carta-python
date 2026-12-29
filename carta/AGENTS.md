@@ -93,6 +93,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | RGB image | `blending = session.create_color_blending([r, g, b])`, `blending.set_colormap_set(ColormapSet.RGB)` |
 | Figure for a journal | `session.wcs.set_publication_style()`, `session.export_png("fig.png", background="white", width_cm=8.5, dpi=300, scale=2)` |
 | Save a derived image as FITS | `mom0.save("mom0.fits", file_type=FileType.FITS)` |
+| Open or close a widget | `widget = session.show_widget("spatial-profiler")`, `session.widgets()`, `widget.close()` |
 | Look at the window | `session.screenshot("view.png", max_width=800)` |
 | Save the state for a person | `session.save_workspace("figure 1")` |
 

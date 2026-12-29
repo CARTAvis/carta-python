@@ -35,6 +35,7 @@ _MODULES = (
     "metadata",
     "profiles",
     "preferences",
+    "widgets",
     "workspace",
     "jobs",
     "results",

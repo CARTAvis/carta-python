@@ -378,6 +378,14 @@ carta.wcs_overlay module
    :undoc-members:
    :show-inheritance:
 
+carta.widgets module
+--------------------
+
+.. automodule:: carta.widgets
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 carta.workspace module
 ----------------------
 

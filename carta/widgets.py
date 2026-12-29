@@ -1,0 +1,58 @@
+"""This module provides the widgets of the CARTA window, such as the spatial profiler or the animator.
+
+:obj:`carta.session.Session.widgets` and :obj:`carta.session.Session.show_widget` return :obj:`carta.widgets.Widget` objects; they should not be instantiated directly.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from .util import CartaBadResponse
+
+if TYPE_CHECKING:
+    from .session import Session
+
+
+@dataclass(frozen=True)
+class Widget:
+    """An open widget.
+
+    This describes the widget as it was when it was read. The user can move or close it at any time.
+
+    Attributes
+    ----------
+    widget_id : string
+        The ID of the widget.
+    type : string
+        The type, such as ``"spatial-profiler"``.
+    title : string
+        The title.
+    place : string
+        ``"docked"`` for a tab of the layout, ``"floating"`` for a widget above the layout, or ``"window"`` for one in its own browser window.
+    session : :obj:`carta.session.Session`
+        The session of the widget.
+    """
+
+    widget_id: str
+    type: str
+    title: str
+    place: str
+    session: Session = field(repr=False, compare=False)
+
+    @classmethod
+    def _from_frontend(cls, session: Session, raw: Any) -> Widget:
+        try:
+            return cls(raw["id"], raw["type"], raw["title"], raw["place"], session)
+        except (KeyError, TypeError) as e:
+            raise CartaBadResponse(f"The frontend returned a widget which cannot be read: {raw!r}.") from e
+
+    def close(self) -> None:
+        """Close the widget, as its close button does.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the widget is not open any more, or if it cannot be closed, such as the image view.
+        """
+        self.session.call_action("scripting.closeWidget", self.widget_id)
