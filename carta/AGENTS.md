@@ -123,7 +123,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | RGB image | `blending = session.create_color_blending([r, g, b])`, `blending.set_colormap_set(ColormapSet.RGB)` |
 | Figure for a journal | `session.wcs.set_publication_style()`, `session.export_png("fig.png", background="white", width_cm=8.5, dpi=300, scale=2)` |
 | Save a derived image as FITS | `mom0.save("mom0.fits", file_type=FileType.FITS)` |
-| Play images by their times | `session.set_time_series([image1, image2, cube])`, in any order, then `session.animator.play("time series")`. `session.time_series` gives the images |
+| Play images by their times | `session.set_time_series([image1, image2, cube])`, in any order, then `session.animator.play("time series")`. `session.time_series` gives the images, and `session.time_series_steps` the times in their order |
 | Open or close a widget | `widget = session.show_widget("spatial-profiler")`, `session.widgets()`, `widget.close()`. A new widget does not cover the image; `widget = widget.move((x, y), (width, height))` puts it elsewhere. Types: `region-list`, `log`, `spatial-profiler`, `spectral-profiler`, `stats`, `histogram`, `animator`, `channel-map-control`, `render-config`, `stokes`, `layer-list`, `catalog-overlay` (the table of a loaded catalog), `spectral-line-query`, `cursor-info`, `pv-generator` |
 | Look at the window | `session.screenshot("view.png", max_width=800)` |
 | Save the state for a person | `session.save_workspace("figure 1")` |

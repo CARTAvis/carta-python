@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import pytest
 
 from carta.image import Image
@@ -36,3 +38,17 @@ def test_time_series(session, action):
     action.return_value = None
     with pytest.raises(CartaBadResponse, match="time series"):
         session.time_series
+
+
+def test_time_series_steps(session, action):
+    steps = [{"fileId": 5, "timeIndex": 1, "mjdUtc": 61353.5}, {"fileId": 2, "timeIndex": None, "mjdUtc": 61354}]
+    action.return_value = {"fileIds": [5, 2], "steps": steps}
+    first, second = session.time_series_steps
+    assert first == (Image(session, 5), 1, datetime(2026, 11, 9, 12, tzinfo=timezone.utc))
+    assert (second.image, second.index, second.time.day) == (Image(session, 2), None, 10)
+    action.return_value = {"fileIds": [], "steps": []}
+    assert session.time_series_steps == ()
+    for answer in (None, {"steps": [{}]}):
+        action.return_value = answer
+        with pytest.raises(CartaBadResponse, match="time series"):
+            session.time_series_steps

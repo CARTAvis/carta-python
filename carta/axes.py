@@ -15,7 +15,20 @@ from .units import _is_number, is_quantity
 from .util import CartaBadResponse, CartaValidationFailed
 
 if TYPE_CHECKING:
+    from .image import Image
     from ._typing import PhysicalValue
+
+
+class TimeSeriesStep(NamedTuple):
+    """A time of the time series of a session. See :obj:`carta.session.Session.time_series_steps`."""
+
+    image: Image
+    """The image."""
+    index: int | None
+    """The index on the time axis of the image, from 0, or ``None`` for an image without a time axis."""
+    time: datetime
+    """The time, in UTC."""
+
 
 ROLES = ("x", "y", "channel", "polarization")
 """What an axis can be used for."""
@@ -159,6 +172,11 @@ def _factor(given: str, unit: str | None) -> float:
         raise CartaValidationFailed(f"{given} cannot be converted to the unit of the axis, {unit or 'none'}.") from e
 
 
+def _time_of_mjd(mjd: float) -> datetime:
+    """The time of a modified Julian date in UTC."""
+    return _MJD_ZERO + timedelta(days=mjd)
+
+
 def _utc(time: datetime | str) -> datetime:
     """A time in UTC. A time without a time zone is in UTC already."""
     if isinstance(time, str):
@@ -191,7 +209,7 @@ class _AxisValues(NamedTuple):
             raise CartaValidationFailed(
                 f"The file does not say when the times of the axis {self.name!r} begin. Image.axis_values gives its values."
             )
-        return _MJD_ZERO + timedelta(days=self.zero_mjd), seconds
+        return _time_of_mjd(self.zero_mjd), seconds
 
     def times(self) -> tuple[datetime | None, ...]:
         begin, seconds = self._begin()

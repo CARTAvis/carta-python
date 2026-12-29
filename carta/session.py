@@ -19,7 +19,7 @@ from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Literal, Self, overload
 
-from .axes import ImageAxis, _axes
+from .axes import ImageAxis, TimeSeriesStep, _axes, _time_of_mjd
 from .image import Image
 from .view import View
 from .color_blending import ColorBlending
@@ -1472,12 +1472,32 @@ class Session:
         Returns
         -------
         list of :obj:`carta.image.Image`
-            The images, or an empty list if there is no time series.
+            The images, or an empty list if there is no time series. :obj:`carta.session.Session.time_series_steps` gives their times.
         """
         state = self.call_action("scripting.getTimeSeries", response_expected=True)
         try:
             return [Image(self, int(image_id)) for image_id in state["fileIds"]]
         except (KeyError, TypeError, ValueError) as e:
+            raise CartaBadResponse(f"The frontend returned a time series which cannot be read: {state!r}.") from e
+
+    @property
+    def time_series_steps(self) -> tuple[TimeSeriesStep, ...]:
+        """The times of the time series, in the order in which they are played.
+
+        An image gives one step, and a cube with a time axis one for each of its times.
+
+        Returns
+        -------
+        tuple of :obj:`carta.axes.TimeSeriesStep`
+            The steps, each with its ``image``, ``index`` and ``time``. It is empty if there is no time series.
+        """
+        state = self.call_action("scripting.getTimeSeries", response_expected=True)
+        try:
+            return tuple(
+                TimeSeriesStep(Image(self, int(step["fileId"])), step["timeIndex"], _time_of_mjd(step["mjdUtc"]))
+                for step in state["steps"]
+            )
+        except (KeyError, TypeError, ValueError, OverflowError) as e:
             raise CartaBadResponse(f"The frontend returned a time series which cannot be read: {state!r}.") from e
 
     @validate(IterableOf(InstanceOf(Image), unordered=True))

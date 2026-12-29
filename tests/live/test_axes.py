@@ -393,6 +393,16 @@ def test_play_a_time_series_of_images_and_a_cube(session, write, live_data, requ
     session.set_time_series([images["cube"], images["second"], images["first"]])
     request.addfinalizer(lambda: session.set_time_series([]))
     assert session.time_series == [images["first"], images["cube"], images["second"]]
+    steps = session.time_series_steps
+    assert [(names[step.image.image_id], step.index) for step in steps] == [
+        ("first", None),
+        ("cube", 0),
+        ("cube", 1),
+        ("second", None),
+        ("cube", 2),
+    ]
+    for step, minutes in zip(steps, (-60, 0, 60, 90, 120), strict=True):
+        assert abs(step.time - START - timedelta(minutes=minutes)) < timedelta(milliseconds=1)
     session.set_viewer_mode(mode)
     request.addfinalizer(lambda: session.set_viewer_mode(PanelMode.MULTIPLE))
     with pytest.raises(CartaValidationFailed, match="belongs to a time series"):

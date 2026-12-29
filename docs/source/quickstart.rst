@@ -773,6 +773,8 @@ Playing an animation
 
     # images of one field at different times, and a cube with a time axis: each time is one step
     session.set_time_series([first, second, time_cube])
+    for step in session.time_series_steps:
+        print(step.image.file_name, step.index, step.time)
     session.animator.play("time series")
     session.set_time_series([])  # end the time series
 
