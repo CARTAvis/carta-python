@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from carta.constants import Statistic
+from carta.constants import Polarization, Statistic, VectorOverlaySource
 
 pytestmark = pytest.mark.live
 
@@ -59,3 +59,18 @@ def test_pixels_of_exactly_a_limit_belong_to_the_range(session, live_data, reque
     assert kept() == (2, 0.7, 0.9)
     image.set_mask(0.3, 0.7, hide="inside")
     assert kept() == (2, 0.1, 0.9)
+
+
+def test_masks_of_computed_vectors(session):
+    image = session.open_image("iquv.fits")
+
+    def count():
+        image.vectors.plot(angular_source=VectorOverlaySource.COMPUTED, pixel_averaging=2, timeout=10)
+        # The image has one tile.
+        return session.get_value("activeFrame.vectorOverlayStore.tiles[0].numVertices")
+
+    everything = count()
+    image.set_mask(0.1, polarization=Polarization.PLINEAR)
+    assert 0 < count() < everything
+    image.clear_mask(Polarization.PLINEAR)
+    assert count() == everything
