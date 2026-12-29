@@ -50,6 +50,9 @@ What's new in 2.0
   ``"viridis"`` or a point given as a list there, although carta-python still
   accepts them. The names of the type aliases in the signatures are explained
   in :ref:`type-aliases`.
+* **Breaking:** ``apply`` and ``plot`` of ``Contours`` and ``VectorOverlay`` wait
+  until everything is drawn. ``Contours`` then returns the number of vertices of
+  each level. ``wait=False`` returns a job instead.
 * **Breaking:** ``VectorOverlay.configure`` and ``VectorOverlay.plot`` take
   keyword arguments only, and ``pixel_averaging_enabled`` was removed.
 * **Breaking:** an invalid session ID or a token of the wrong type passed to
