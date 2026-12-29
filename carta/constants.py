@@ -229,6 +229,14 @@ class Scaling(FrontendEnum, IntEnum, external_name="FrameScaling"):
     ASINH = 9
 
 
+class Theme(FrontendEnum, StrEnum):
+    """The themes of the CARTA window. ``AUTO`` follows the browser or the operating system."""
+
+    AUTO = "auto"
+    LIGHT = "light"
+    DARK = "dark"
+
+
 class CoordinateSystem(FrontendEnum, StrEnum, external_name="SystemType"):
     """Coordinate systems."""
 

@@ -302,7 +302,7 @@ EXCLUDED = {
     # The view index of the layer's image, which is in the description of the image.
     Layer: {"view_index"},
     # Client settings and the frontend version, which are not part of the state.
-    Session: {"default_timeout", "carta_version"},
+    Session: {"theme", "default_timeout", "carta_version"},
 }
 
 

@@ -22,6 +22,7 @@ from .image import Image
 from .view import View
 from .color_blending import ColorBlending
 from .constants import (
+    Theme,
     PanelMode,
     GridMode,
     ComplexComponent,
@@ -100,7 +101,7 @@ from .profiles import (
 )
 from .units import FREQUENCY
 from .jobs import ScriptingJob, _scripting_job_id, finish
-from .widgets import Widget
+from .widgets import Layout, Widget
 from .workspace import WorkspaceInfo, WorkspaceIssue, WorkspaceLoadResult, _issues
 from .export import ExportResult, _check_output_directory, pixels_from_cm, png_size, png_with_dpi
 from .raster import SessionRaster
@@ -247,6 +248,8 @@ class Session:
         Sub-object with functions related to the channel map view.
     animator : :obj:`carta.animator.Animator`
         The animator, which plays channels, polarizations or images.
+    preferences : :obj:`carta.preferences.Preferences`
+        The preferences of the user.
     default_timeout : number
         The time in seconds that a request to the frontend may take when no ``timeout`` is given to the call. The default is 10 seconds.
     """
@@ -264,7 +267,6 @@ class Session:
         self._protocol = protocol
         self._browser = browser
         self._backend = backend
-        self._preferences = Preferences(self)
         self._alerts_shown = True
 
         # Sub-objects grouping related functions
@@ -272,6 +274,7 @@ class Session:
         self.raster = SessionRaster(self)
         self.channel_map = ChannelMap(self)
         self.animator = Animator(self)
+        self.preferences = Preferences(self)
 
     def _attach_resources(self, browser=None, backend=None):
         self._browser = browser
@@ -2175,6 +2178,100 @@ class Session:
         """
         raw = self.call_action("scripting.showWidget", widget_type, {"isNew": bool(new)}, response_expected=True)
         return Widget._from_frontend(self, raw)
+
+    # LAYOUTS AND THEME
+
+    @validate()
+    def layouts(self) -> list[Layout]:
+        """Return the layouts of the widgets: those of CARTA first, then those which the user has saved.
+
+        Returns
+        -------
+        list of :obj:`carta.widgets.Layout`
+            The layouts.
+        """
+        raw = self.call_action("scripting.listLayouts", response_expected=True)
+        return Layout._list_from_frontend(raw)
+
+    @validate(String())
+    def apply_layout(self, name: str) -> None:
+        """Apply a layout. It replaces every widget, also the floating ones.
+
+        This does not change what is stored for the user. The preference ``"layout"`` is the layout with which CARTA starts.
+
+        Parameters
+        ----------
+        name : {0}
+            The name, such as ``"Cube View"``.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If there is no such layout.
+        """
+        self.call_action("scripting.applyLayout", name)
+
+    @validate(String(), Boolean())
+    def save_layout(self, name: str, *, overwrite: bool = False) -> None:
+        """Save the present layout of the widgets for the user, who keeps it after this session.
+
+        Parameters
+        ----------
+        name : {0}
+            The name. Most punctuation is not allowed.
+        overwrite : {1}
+            Whether to replace a saved layout with this name. The default is ``False``.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the name is not allowed, or if there is already a layout with this name and *overwrite* is ``False``.
+        CartaActionFailed
+            If the user has 10 saved layouts, if an image view is in a window of its own, or if the layout cannot be stored.
+        """
+        self.call_action("scripting.saveLayout", name, {"canOverwrite": bool(overwrite)})
+
+    @validate(String())
+    def delete_layout(self, name: str) -> None:
+        """Delete a layout which the user has saved. This cannot be undone.
+
+        Parameters
+        ----------
+        name : {0}
+            The name.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If there is no such layout, or if it is a layout of CARTA.
+        CartaActionFailed
+            If the layout cannot be deleted from the storage.
+        """
+        self.call_action("scripting.deleteLayout", name)
+
+    @property
+    def theme(self) -> Theme:
+        """The theme of the CARTA window.
+
+        Returns
+        -------
+        :obj:`carta.constants.Theme`
+            The theme.
+        """
+        return Theme(self.preferences.get("theme"))
+
+    @validate(Constant(Theme))
+    def set_theme(self, theme: Theme) -> None:
+        """Set the theme of the CARTA window.
+
+        This is a preference which is stored for the user, so the theme stays after this session.
+
+        Parameters
+        ----------
+        theme : {0}
+            The theme.
+        """
+        self.preferences.set("theme", theme)
 
     # JAVASCRIPT
 

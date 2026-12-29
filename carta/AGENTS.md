@@ -89,6 +89,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Sources from SIMBAD or VizieR | `[cat] = image.catalogs.query("simbad", object_name="M17", radius="3arcmin")`, `session.search_vizier_tables(...)`, then `cat.plot(...)` |
 | Try PV cuts quickly | `with image.pv.preview(line) as preview:` `count = preview.update_count`, move the line, `preview.wait_for_update(timeout=30, after=count)`, `session.screenshot(whole_window=True)`; then `image.pv.generate(line)` |
 | Channel map | `session.channel_map.enable()`, then `set_grid(columns=4, rows=3)` and `set_start_channel(...)` (enabling first keeps the start channel) |
+| Another layout, or the dark theme | `session.apply_layout("Cube View")`, `session.set_theme("dark")` (stored for the user) |
 | Play the channels | `session.animator.play(channels=(10, 40), frame_rate=10)` plays once and waits; `session.animator.start()` goes on until `session.animator.stop()` |
 | Several images side by side | `session.set_viewer_mode(PanelMode.MULTIPLE)`, `session.set_viewer_grid(1, 2)` |
 | Match images on the sky | `first.make_spatial_reference()`, `other.set_spatial_matching(True)` |
@@ -148,6 +149,12 @@ move to it.
   `image.get_spectrum`; search `carta.capabilities()`, or tell the user.
 - `session.execute_js(code)` runs JavaScript in the CARTA window, but only if the user has enabled code snippets in the
   preferences. Do not enable them yourself. The objects of the frontend are not documented and can change.
+
+## What a script changes for the user
+
+`session.preferences.set`, `session.set_theme`, `session.save_layout`, `session.delete_layout` and the pixel grid methods
+change what CARTA has stored for the user, also after the session. Use them only if the user asked for it. For a
+preference of one script, use `session.preferences.set(name, value, session_only=True)`.
 
 ## Common errors
 

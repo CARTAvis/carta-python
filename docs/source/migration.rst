@@ -225,6 +225,8 @@ What's new in 2.0
   ``Session.export_png`` exports the whole grid.
 * ``Session.animator`` plays and stops animations of the channels, the
   polarizations or the images.
+* ``Session.apply_layout``, ``Session.save_layout``, ``Session.set_theme`` and
+  ``Session.preferences`` change the layout, the theme and the preferences.
 * Work which runs in the frontend and can take long, such as making moment
   images, is represented by :obj:`carta.jobs.Job`. Methods which start such
   work wait for it by default and return its result; with ``wait=False``

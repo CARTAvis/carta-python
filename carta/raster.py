@@ -344,18 +344,18 @@ class SessionRaster:
         a member of :obj:`carta.constants.color.PaletteColor`, or string
             The palette color, or another color as an HTML color specification, which the GUI's color picker can store.
         """
-        return _color(self.session._preferences.get("pixelGridColor"))
+        return _color(self.session.preferences.get("pixelGridColor"))
 
     @validate(Boolean())
     def set_pixel_grid_visible(self, visible: bool) -> None:
-        """Set the visibility of the pixel grid.
+        """Set the visibility of the pixel grid. This is a preference which is stored for the user.
 
         Parameters
         ----------
         visible : {0}
             Whether the pixel grid should be visible.
         """
-        self.session._preferences.set("pixelGridVisible", visible)
+        self.session.preferences.set("pixelGridVisible", visible)
 
     def show_pixel_grid(self) -> None:
         """Show the pixel grid."""
@@ -367,14 +367,14 @@ class SessionRaster:
 
     @validate(Constant(PaletteColor))
     def set_pixel_grid_color(self, color: PaletteColor) -> None:
-        """Set the color of the pixel grid.
+        """Set the color of the pixel grid. This is a preference which is stored for the user.
 
         Parameters
         ----------
         color : {0}
             The color.
         """
-        self.session._preferences.set("pixelGridColor", color)
+        self.session.preferences.set("pixelGridColor", color)
 
     @requires_any_argument()
     @validate(*all_optional(Boolean(), Constant(PaletteColor)))

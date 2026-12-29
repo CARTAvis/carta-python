@@ -1,62 +1,157 @@
-"""This module contains functionality for interacting with the CARTA UI preferences. The class in this module should not be instantiated directly. When a session object is created, a preferences object is automatically created as a property."""
+"""This module provides the preferences of CARTA, as the Preferences dialog shows them. The classes in this module should not be instantiated directly. When a session object is created, a preferences object is automatically created as a property."""
 
 from __future__ import annotations
 
-from typing import Any, TYPE_CHECKING
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
-from .util import BasePathMixin
-from .validation import validate, String, Any as AnyValue
+from .results import _read
+from .validation import Any as AnyValue
+from .validation import Boolean, IterableOf, String, validate
 
 if TYPE_CHECKING:
     from .session import Session
 
 
-class Preferences(BasePathMixin):
-    """This class is a low-level interface to the CARTA UI preferences.
+@dataclass(frozen=True)
+class Preference:
+    """A preference at one moment.
 
-    No validation is performed on any of the preference names or values passed as parameters to the functions in this class.
+    Attributes
+    ----------
+    name : string
+        The name.
+    value : object
+        The value which CARTA uses now.
+    session_only : boolean
+        Whether the value is for this session only, set by a script or by a workspace, and hides the value which is stored for the user.
+    allows_session_only : boolean
+        Whether a script can set the preference for this session only.
+    protected : boolean
+        Whether only the user can change the preference, because it is a permission or a consent.
+    """
+
+    name: str
+    value: Any
+    session_only: bool
+    allows_session_only: bool
+    protected: bool
+
+
+class Preferences:
+    """The preferences of the user who runs CARTA.
+
+    .. warning::
+
+        :obj:`carta.preferences.Preferences.set` and :obj:`carta.preferences.Preferences.reset` change what is stored for the user. The change stays after the session, and applies to every later session of the user, also in their own browser if they are logged in to the same CARTA. Use ``session_only=True`` for a script which should not leave anything behind. Most preferences for new images, contours, regions and the overlay allow it. The theme, the layout and the performance preferences do not.
+
+    A preference mostly sets how CARTA starts, or what it does with the next image or region. Use the methods of the session, the image or the region to change what is open now.
 
     Parameters
     ----------
     session : :obj:`carta.session.Session`
-        The session object associated with this component.
+        The session.
 
     Attributes
     ----------
     session : :obj:`carta.session.Session`
-        The session object associated with this component.
+        The session.
     """
 
     def __init__(self, session: Session) -> None:
         self.session = session
-        self._base_path = "preferenceStore"
 
-    @validate(String())
-    def get(self, name: str) -> Any:
-        """Get the value of a preference.
+    def __repr__(self):
+        """A representation with the session ID."""
+        return f"Preferences(session_id={self.session.session_id})"
 
-        Parameters
-        ----------
-        name : {0}
-            The name of the preference.
+    def _read(self, *args) -> dict[str, Preference]:
+        raw = self.session.call_action("scripting.getPreferences", *args, response_expected=True)
+        return _read(
+            "preferences",
+            lambda raw: {
+                name: Preference(
+                    name=name,
+                    value=item["value"],
+                    session_only=item["isSessionOnly"],
+                    allows_session_only=item["scope"] == "session",
+                    protected=item["scope"] == "none",
+                )
+                for name, item in raw.items()
+            },
+            raw,
+        )
+
+    @validate()
+    def all(self) -> dict[str, Preference]:
+        """Return every preference which a script can read.
 
         Returns
         -------
-        any value
-            The value of the preference.
+        dictionary from string to :obj:`carta.preferences.Preference`
+            The preferences by name. The names are those which CARTA stores, such as ``"regionLineWidth"``.
         """
-        # carta-api:dynamic path=*
-        return self.get_value(name)
+        return self._read()
 
-    @validate(String(), AnyValue())
-    def set(self, name: str, value: Any) -> None:
-        """Set the value of a preference.
+    @validate(String())
+    def get(self, name: str) -> Any:
+        """Return the value of a preference which CARTA uses now.
 
         Parameters
         ----------
         name : {0}
-            The name of the preference.
-        value : {1}
-            The new value for the preference.
+            The name, such as ``"regionLineWidth"``. :obj:`carta.preferences.Preferences.all` has every name.
+
+        Returns
+        -------
+        object
+            The value.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If there is no such preference.
         """
-        self.call_action("setPreference", name, value)
+        return self._read([name])[name].value
+
+    @validate(String(), AnyValue(), Boolean())
+    def set(self, name: str, value: Any, *, session_only: bool = False) -> None:
+        """Set a preference: for the user, also after this session, or for this session only.
+
+        Parameters
+        ----------
+        name : {0}
+            The name, such as ``"regionLineWidth"``.
+        value : {1}
+            The value. The error for a wrong value says what is allowed.
+        session_only : {2}
+            Whether to use the value in this session only, and to leave what is stored for the user. It ends when the last image is closed or replaced, or when a workspace is opened, so set it after opening the image if it is not for that image. The default is ``False``.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If there is no such preference, if it does not allow the value, or if it cannot be set for one session only.
+        CartaActionFailed
+            If the preference is a permission or a consent, such as the one for code snippets, which only the user can change, or if the value cannot be stored.
+        """
+        self.session.call_action("scripting.setPreference", name, value, {"isSessionOnly": bool(session_only)})
+
+    @validate(IterableOf(String()), Boolean())
+    def reset(self, names: list[str], *, session_only: bool = False) -> None:
+        """Set preferences back to the defaults of CARTA, or back to what is stored for the user.
+
+        Parameters
+        ----------
+        names : {0}
+            The names.
+        session_only : {1}
+            Whether to remove only the values which were set for this session, so that CARTA uses those stored for the user again. By default the stored values are deleted, and CARTA uses its defaults.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If there is no such preference.
+        CartaActionFailed
+            If only the user can change one of the preferences, or if the storage fails.
+        """
+        self.session.call_action("scripting.resetPreferences", list(names), {"isSessionOnly": bool(session_only)})

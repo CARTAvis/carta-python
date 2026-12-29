@@ -975,6 +975,31 @@ A workspace can also be kept in a file, for example to reproduce a figure from v
 
 The paths of the images are relative to the top-level folder of the backend, so the same files must be there when the workspace is opened. A workspace keeps the size of the browser window, and a headless browser may have another size, so its views can look a little different from the saved ones.
 
+Layouts, theme and preferences
+------------------------------
+
+:obj:`carta.session.Session.apply_layout` changes the widgets of the window to one of the layouts, which :obj:`carta.session.Session.layouts` lists:
+
+.. code-block:: python
+
+    session.apply_layout("Cube View")
+
+The following methods change what CARTA has **stored for the user**. The change stays after the session, and the user sees it in their next session:
+
+.. code-block:: python
+
+    session.save_layout("My layout")
+    session.set_theme("dark")
+    session.preferences.set("regionLineWidth", 4)
+
+To change a preference for one script only, use ``session_only=True``. This works for most preferences which set how new images, contours, regions and overlays look, but not for the theme:
+
+.. code-block:: python
+
+    session.preferences.set("contourNumLevels", 8, session_only=True)
+
+``session.preferences.all()`` returns every preference with its value, and says which of them allow this. :obj:`carta.preferences.Preferences.reset` goes back to the defaults of CARTA. Some preferences are a permission or a consent of the user, such as running code snippets or sending usage data. A script can read them, but only the user can change them, in the Preferences dialog.
+
 Running JavaScript
 ------------------
 

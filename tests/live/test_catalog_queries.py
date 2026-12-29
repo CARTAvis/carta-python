@@ -32,10 +32,10 @@ MIRRORS = {
 @pytest.fixture
 def mirrors(session):
     for name, (first, _) in MIRRORS.items():
-        session._preferences.set(name, first)
+        session.call_action("preferenceStore.setPreference", name, first)
     yield
     for name, (_, default) in MIRRORS.items():
-        session._preferences.set(name, default)
+        session.call_action("preferenceStore.setPreference", name, default)
 
 
 def online(call):

@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from .results import _read
 from .util import CartaBadResponse
 
 if TYPE_CHECKING:
@@ -56,3 +57,33 @@ class Widget:
             If the widget is not open any more, or if it cannot be closed, such as the image view.
         """
         self.session.call_action("scripting.closeWidget", self.widget_id)
+
+
+@dataclass(frozen=True)
+class Layout:
+    """A layout of the widgets. :obj:`carta.session.Session.apply_layout` applies it.
+
+    Attributes
+    ----------
+    name : string
+        The name.
+    preset : boolean
+        Whether the layout is one of CARTA. Otherwise the user has saved it.
+    current : boolean
+        Whether this is the layout which was applied or saved last. The widgets can have been moved since.
+    """
+
+    name: str
+    preset: bool
+    current: bool
+
+    @classmethod
+    def _list_from_frontend(cls, raw: Any) -> list[Layout]:
+        return _read(
+            "layouts",
+            lambda raw: [
+                cls(name=item["name"], preset=item["isPreset"], current=item["name"] == raw["current"])
+                for item in raw["layouts"]
+            ],
+            raw,
+        )

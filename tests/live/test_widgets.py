@@ -43,9 +43,9 @@ def test_widgets_which_cannot_open_or_close(session):
 
 @pytest.fixture
 def snippets(session):
-    session._preferences.set("codeSnippetsEnabled", True)
+    session.call_action("preferenceStore.setPreference", "codeSnippetsEnabled", True)
     yield
-    session._preferences.set("codeSnippetsEnabled", False)
+    session.call_action("preferenceStore.setPreference", "codeSnippetsEnabled", False)
 
 
 def test_execute_js_is_off_by_default(session):

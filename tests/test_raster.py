@@ -176,7 +176,9 @@ def test_pixel_grid_visible(session_raster, session_get_value):
 @pytest.mark.parametrize("state", [True, False])
 def test_set_pixel_grid_visible(session_raster, session_call_action, state):
     session_raster.set_pixel_grid_visible(state)
-    session_call_action.assert_called_with("preferenceStore.setPreference", "pixelGridVisible", state)
+    session_call_action.assert_called_with(
+        "scripting.setPreference", "pixelGridVisible", state, {"isSessionOnly": False}
+    )
 
 
 def test_show_hide_pixel_grid(mocker, session_raster, session_raster_method):
@@ -191,22 +193,19 @@ def test_show_hide_pixel_grid(mocker, session_raster, session_raster_method):
     )
 
 
-def test_pixel_grid_color(session_raster, session_get_value):
-    session_get_value.side_effect = [PC.BLUE]
-    color = session_raster.pixel_grid_color
-    session_get_value.assert_called_with("preferenceStore.pixelGridColor", return_path=None)
-    assert color is PC.BLUE
-
-
-def test_pixel_grid_color_which_is_not_in_the_palette(session_raster, session_get_value):
+@pytest.mark.parametrize("stored, color", [(PC.BLUE, PC.BLUE), ("#0a1b2c", "#0a1b2c")])
+def test_pixel_grid_color(session_raster, session_call_action, stored, color):
     # The GUI's color picker can store a hex triplet in the preference.
-    session_get_value.side_effect = ["#0a1b2c"]
-    assert session_raster.pixel_grid_color == "#0a1b2c"
+    session_call_action.return_value = {"pixelGridColor": {"value": stored, "isSessionOnly": False, "scope": "session"}}
+    assert session_raster.pixel_grid_color == color
+    session_call_action.assert_called_with("scripting.getPreferences", ["pixelGridColor"], response_expected=True)
 
 
 def test_set_pixel_grid_color(session_raster, session_call_action):
     session_raster.set_pixel_grid_color(PC.BLUE)
-    session_call_action.assert_called_with("preferenceStore.setPreference", "pixelGridColor", PC.BLUE)
+    session_call_action.assert_called_with(
+        "scripting.setPreference", "pixelGridColor", PC.BLUE, {"isSessionOnly": False}
+    )
 
 
 @pytest.mark.parametrize(
@@ -216,12 +215,12 @@ def test_set_pixel_grid_color(session_raster, session_call_action):
             [True, PC.BLUE],
             {},
             [
-                ("preferenceStore.setPreference", "pixelGridVisible", True),
-                ("preferenceStore.setPreference", "pixelGridColor", PC.BLUE),
+                ("scripting.setPreference", "pixelGridVisible", True, {"isSessionOnly": False}),
+                ("scripting.setPreference", "pixelGridColor", PC.BLUE, {"isSessionOnly": False}),
             ],
         ),
-        ([], {"visible": True}, [("preferenceStore.setPreference", "pixelGridVisible", True)]),
-        ([], {"color": PC.BLUE}, [("preferenceStore.setPreference", "pixelGridColor", PC.BLUE)]),
+        ([], {"visible": True}, [("scripting.setPreference", "pixelGridVisible", True, {"isSessionOnly": False})]),
+        ([], {"color": PC.BLUE}, [("scripting.setPreference", "pixelGridColor", PC.BLUE, {"isSessionOnly": False})]),
     ],
 )
 def test_set_pixel_grid(mocker, session_raster, session_call_action, args, kwargs, expected_calls):
