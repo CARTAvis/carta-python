@@ -2363,6 +2363,8 @@ class Image(View, BasePathMixin):
 
         CARTA computes the profile in the backend, as the spatial profiler of the GUI does, but no widget needs to be open.
 
+        The values of a line go from its end point to its start point, and the offset is 0 at its center. Those of a polyline go the other way, from its first point to its last, and the distance is 0 at the first point. A PV image along the same region has the same direction.
+
         Parameters
         ----------
         region : {0}

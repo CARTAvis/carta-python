@@ -2,7 +2,7 @@
 
 import pytest
 
-from carta.constants import Polarization, Statistic
+from carta.constants import FileType, Polarization, Statistic
 from carta.util import CartaActionFailed, CartaValidationFailed
 from tests.live import data
 
@@ -142,9 +142,36 @@ def test_spatial_profile_of_a_line(session):
     assert profile.x[0] == pytest.approx(-profile.x[-1])
     # The source is a round Gaussian centred on the line, so the profile is symmetric, and at the centre the mean of
     # the 3 pixels across the line equals the mean of the 3 pixels along it. The backend averages over boxes along
-    # the line; this test does not fix their direction.
+    # the line; test_direction_of_profiles_and_pv_images checks their direction.
     assert list(profile.y) == pytest.approx(list(reversed(profile.y)), rel=1e-6)
     assert profile.y[12] == pytest.approx(cube_data()[0, 0, 23:26, 16].mean(), rel=1e-5)
+
+
+def test_direction_of_profiles_and_pv_images(session, live_data, request):
+    """Users trip over this: a line and a polyline go in opposite directions, but a PV image goes as the profile."""
+    import numpy as np
+
+    fits = pytest.importorskip("astropy.io.fits")
+    names = ("saved_ramp.fits", "saved_ramp_pv.fits")
+    request.addfinalizer(lambda: [(live_data / name).unlink(missing_ok=True) for name in names])
+    # Each pixel has its x coordinate, in all channels.
+    ramp = np.tile(np.arange(64, dtype="f4"), (3, 48, 1))
+    header = fits.getheader(live_data / "cube.fits")
+    fits.writeto(live_data / names[0], ramp, header, overwrite=True)
+    image = session.open_image(names[0])
+    line = image.regions.add_line((10, 20), (40, 20))
+    polyline = image.regions.add_polyline([(10, 20), (25, 20), (40, 20)])
+    for region, is_upward, middle in ((line, False, 25), (polyline, True, 10)):
+        profile = image.spatial_profile(region)
+        assert list(np.diff(profile.x) > 0) == [True] * (len(profile) - 1)
+        assert (profile.y[-1] > profile.y[0]) == is_upward
+        # Where the position is 0
+        assert np.interp(0, profile.x, profile.y) == pytest.approx(middle, abs=0.51)
+        pv = image.pv.generate(region, width=1, reverse=False)
+        pv.save(names[1], file_type=FileType.FITS, overwrite=True)
+        positions = np.squeeze(fits.getdata(live_data / names[1]))[0]
+        assert list(positions) == pytest.approx(list(profile.y), abs=1e-3)
+        image.make_active()
 
 
 def test_spatial_profile_of_a_polyline(session):

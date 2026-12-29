@@ -511,13 +511,13 @@ class SpatialProfile:
     polarization : :obj:`carta.constants.Polarization` or None
         The polarization, or ``None`` if the image has no polarization axis.
     x : array of numbers
-        The position of each value along the region: for a line, the offset from its center; for a polyline, the distance from its start.
+        The position of each value along the region: for a line, the offset from its center, which is negative on the side of the end point; for a polyline, the distance from its first point.
     x_unit : string
         The unit of *x*, such as ``"arcsec"``.
     x_type : string
         ``"Offset"`` for a line, or ``"Distance"`` for a polyline.
     y : array of numbers
-        The values.
+        The values, in the order of *x*: from the end point of a line to its start point, but from the first point of a polyline to its last.
     y_unit : string
         The unit of *y*, such as ``"Jy/beam"``.
     width : integer

@@ -772,6 +772,8 @@ class PvImages(DerivedImages):
     ) -> Image | None | GenerationJob:
         """Make a PV image of this image along a line or polyline region.
 
+        The position axis of a line goes from its end point to its start point, and the offset is 0 at its center. That of a polyline goes the other way, from its first point to its last, and the distance is 0 at the first point. :obj:`carta.image.Image.spatial_profile` has the same direction.
+
         By default this waits until the image is made, and returns it. With ``wait=False`` it returns a :obj:`carta.generation.GenerationJob` at once, which a script can wait for, or cancel, later.
 
         Give the channels either as spectral values with *spectral_range*, or as channel indices with *channels*. Give neither to use all channels. The spectral type, unit and system of the values default to those that the image shows. Giving them does not change what the image shows.

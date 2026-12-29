@@ -797,7 +797,7 @@ Statistics, spectra and histograms
 
     # a cut through the source, and the histogram of the whole image
     cut = cube.regions.add_line((100, 128), (156, 128)).spatial_profile()
-    print(cut.x_unit, cut.y)  # offsets from the centre of the line, such as arcsec
+    print(cut.x_unit, cut.y)  # offsets from the centre of the line, from its end (negative) to its start
     histogram = cube.histogram(bins=100)
     print(histogram.bin_centers, histogram.counts)
 
