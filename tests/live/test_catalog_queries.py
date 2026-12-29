@@ -1,5 +1,5 @@
 """Live tests of online catalog queries. The browser asks SIMBAD and VizieR, so the tests are skipped if no mirror can
-be reached. The CfA Harvard mirrors are tried first; afterwards the mirrors are set back to the default order."""
+be reached. The mirrors outside CDS are tried first; afterwards the mirrors are set back to the default order."""
 
 import pytest
 
@@ -15,7 +15,7 @@ MIRRORS = {
         ["simbad.u-strasbg.fr", "simbad.cfa.harvard.edu", "simbad.idia.ac.za"],
     ),
     "catalogQueryVizierEnabledMirrors": (
-        ["vizier.cfa.harvard.edu", "vizier.cds.unistra.fr"],
+        ["vizier.idia.ac.za", "vizier.cfa.harvard.edu", "vizier.china-vo.org"],
         [
             "vizier.cds.unistra.fr",
             "vizier.nao.ac.jp",
@@ -78,14 +78,14 @@ def test_unknown_object(session, mirrors):
 
 
 def test_query_vizier(session, mirrors):
-    tables = online(lambda: session.search_vizier_tables(object_name="M17", radius="3arcmin", keywords="2MASS"))
+    # Coordinates, because an object name needs SIMBAD
+    center = (275.196, -16.172)
+    tables = online(lambda: session.search_vizier_tables(center=center, radius="3arcmin", keywords="2MASS"))
     assert all(isinstance(t, VizierTable) for t in tables)
     assert "II/246/out" in [t.name for t in tables]
     image = session.open_image("image.fits")
     query = online(
-        lambda: image.catalogs.query(
-            "vizier", object_name="M17", radius="3arcmin", tables=["II/246/out"], max_objects=30
-        )
+        lambda: image.catalogs.query("vizier", center=center, radius="3arcmin", tables=["II/246/out"], max_objects=30)
     )
     [catalog] = query
     description = catalog.describe()
