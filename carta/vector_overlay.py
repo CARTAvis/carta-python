@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, overload
 
 from .units import ANGLE
+from .jobs import ScriptingJob, _scripting_job_id, finish
 from .util import logger, Macro, BasePathMixin, CartaValidationFailed, rgba_hex
 from .constants import Colormap, VectorOverlaySource, Polarization, Auto
 from .validation import (
     PhysicalQuantity,
     validate,
+    NoneOr,
     Number,
     Color,
     Constant,
@@ -495,9 +497,135 @@ class VectorOverlay(BasePathMixin):
         if contrast is not None:
             self.call_action("setColormapContrast", contrast)
 
-    def apply(self) -> None:
-        """Apply the vector overlay configuration."""
-        self.image.call_action("applyVectorOverlay")
+    @overload
+    def apply(self, *, wait: Literal[True] = True, timeout: float | None = None) -> None: ...
+
+    @overload
+    def apply(self, *, wait: Literal[False], timeout: float | None = None) -> ScriptingJob: ...
+
+    @overload
+    def apply(self, *, wait: bool = True, timeout: float | None = None) -> None | ScriptingJob: ...
+
+    @validate(Boolean(), NoneOr(Number.POSITIVE))
+    def apply(self, *, wait: bool = True, timeout: float | None = None) -> None | ScriptingJob:
+        """Apply the vector overlay configuration, and wait until everything is drawn.
+
+        Parameters
+        ----------
+        wait : {0}
+            Whether to wait until all vectors are drawn. The default is ``True``.
+        timeout : {1}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        None or :obj:`carta.jobs.ScriptingJob`
+            Nothing if *wait* is ``True``, otherwise the job. Cancelling the job removes the vector overlay.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the frontend cannot start, for example because an animation is playing or the configuration is not valid.
+        CartaJobFailed
+            If the lines cannot be drawn, for example because the image was closed or set to another channel. The exception's ``code`` says why.
+        CartaJobTimeout
+            If the lines are not drawn after *timeout* seconds.
+        """
+        state = self.session.call_action(
+            "scripting.startVectorOverlay", self.image.image_id, {}, response_expected=True
+        )
+        job = ScriptingJob(
+            self.session,
+            _scripting_job_id(state),
+            "vector overlay",
+            convert_result=lambda result: None,
+            delete_when_done=True,
+        )
+        return finish(job, wait, timeout)
+
+    @overload
+    def plot(
+        self,
+        *,
+        angular_source: VectorOverlaySource | None = None,
+        intensity_source: VectorOverlaySource | None = None,
+        pixel_averaging: int | None = None,
+        fractional_intensity: bool | None = None,
+        threshold_enabled: bool | None = None,
+        threshold: float | None = None,
+        threshold_option: Polarization | None = None,
+        debiasing: bool | None = None,
+        q_error: float | None = None,
+        u_error: float | None = None,
+        thickness: float | None = None,
+        intensity_min: float | Auto | None = None,
+        intensity_max: float | Auto | None = None,
+        length_min: float | None = None,
+        length_max: float | None = None,
+        rotation_offset: PhysicalValue | None = None,
+        color: str | None = None,
+        colormap: Colormap | None = None,
+        bias: float | None = None,
+        contrast: float | None = None,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> None: ...
+
+    @overload
+    def plot(
+        self,
+        *,
+        angular_source: VectorOverlaySource | None = None,
+        intensity_source: VectorOverlaySource | None = None,
+        pixel_averaging: int | None = None,
+        fractional_intensity: bool | None = None,
+        threshold_enabled: bool | None = None,
+        threshold: float | None = None,
+        threshold_option: Polarization | None = None,
+        debiasing: bool | None = None,
+        q_error: float | None = None,
+        u_error: float | None = None,
+        thickness: float | None = None,
+        intensity_min: float | Auto | None = None,
+        intensity_max: float | Auto | None = None,
+        length_min: float | None = None,
+        length_max: float | None = None,
+        rotation_offset: PhysicalValue | None = None,
+        color: str | None = None,
+        colormap: Colormap | None = None,
+        bias: float | None = None,
+        contrast: float | None = None,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+
+    @overload
+    def plot(
+        self,
+        *,
+        angular_source: VectorOverlaySource | None = None,
+        intensity_source: VectorOverlaySource | None = None,
+        pixel_averaging: int | None = None,
+        fractional_intensity: bool | None = None,
+        threshold_enabled: bool | None = None,
+        threshold: float | None = None,
+        threshold_option: Polarization | None = None,
+        debiasing: bool | None = None,
+        q_error: float | None = None,
+        u_error: float | None = None,
+        thickness: float | None = None,
+        intensity_min: float | Auto | None = None,
+        intensity_max: float | Auto | None = None,
+        length_min: float | None = None,
+        length_max: float | None = None,
+        rotation_offset: PhysicalValue | None = None,
+        color: str | None = None,
+        colormap: Colormap | None = None,
+        bias: float | None = None,
+        contrast: float | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> None | ScriptingJob: ...
 
     @requires_any_argument()
     @validate(
@@ -512,7 +640,9 @@ class VectorOverlay(BasePathMixin):
                 set_colormap,
                 set_bias_and_contrast,
             ),
-        )
+        ),
+        Boolean(),
+        NoneOr(Number.POSITIVE),
     )
     def plot(
         self,
@@ -537,7 +667,9 @@ class VectorOverlay(BasePathMixin):
         colormap: Colormap | None = None,
         bias: float | None = None,
         contrast: float | None = None,
-    ) -> None:
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> None | ScriptingJob:
         """Configure, style, and apply the vector overlay in a single step.
 
         If both a color and a colormap are provided, the colormap will be enabled. All parameters are keyword-only.
@@ -584,9 +716,25 @@ class VectorOverlay(BasePathMixin):
             The colormap bias. The initial value is ``0``.
         contrast : {19}
             The colormap contrast. The initial value is ``1``.
-        """
-        changes_made = False
+        wait : {20}
+            Whether to wait until all vectors are drawn. The default is ``True``.
+        timeout : {21}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
 
+        Returns
+        -------
+        None or :obj:`carta.jobs.ScriptingJob`
+            Nothing if *wait* is ``True``, otherwise the job. Cancelling the job removes the vector overlay.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the frontend cannot start, for example because an animation is playing or the configuration is not valid.
+        CartaJobFailed
+            If the lines cannot be drawn, for example because the image was closed or set to another channel. The exception's ``code`` says why.
+        CartaJobTimeout
+            If the lines are not drawn after *timeout* seconds.
+        """
         configuration = {
             "angular_source": angular_source,
             "intensity_source": intensity_source,
@@ -601,7 +749,6 @@ class VectorOverlay(BasePathMixin):
         }
         if any(v is not None for v in configuration.values()):
             self.configure(**configuration)
-            changes_made = True
 
         for method, args in [
             (self.set_thickness, (thickness,)),
@@ -614,10 +761,8 @@ class VectorOverlay(BasePathMixin):
         ]:
             if any(a is not None for a in args):
                 method(*args)
-                changes_made = True
 
-        if changes_made:
-            self.apply()
+        return self.apply(wait=wait, timeout=timeout)
 
     def clear(self) -> None:
         """Clear the vector overlay configuration."""

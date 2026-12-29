@@ -1,5 +1,6 @@
 import pytest
 
+from carta.jobs import ScriptingJob
 from carta.util import CartaValidationFailed
 
 from carta.contours import Contours
@@ -26,6 +27,10 @@ def method(contours, mock_method):
 @pytest.fixture
 def image_call_action(image, mock_call_action):
     return mock_call_action(image)
+
+
+# The parameters which plot gives to apply by default
+APPLIED = {"wait": True, "timeout": None}
 
 
 # TESTS
@@ -131,9 +136,38 @@ def test_set_bias_and_contrast_invalid(contours, call_action, kwargs):
     call_action.assert_not_called()
 
 
-def test_apply(contours, image_call_action):
-    contours.apply()
-    image_call_action.assert_called_with("applyContours")
+@pytest.fixture
+def session_call_action(contours, mocker):
+    """Answers like a frontend whose job is done."""
+    state = {
+        "id": 3,
+        "status": "done",
+        "progress": 1,
+        "error": None,
+        "notes": [],
+        "result": {"fileId": 0, "channel": 0, "levels": [{"level": 1.5, "vertices": 20, "error": None}]},
+    }
+    return mocker.patch.object(contours.session, "call_action", return_value=state)
+
+
+def test_apply_waits_for_the_drawing(mocker, contours, session_call_action):
+    assert contours.apply() == {1.5: 20}
+    assert session_call_action.call_args_list[:2] == [
+        mocker.call("scripting.startContours", contours.image.image_id, {}, response_expected=True),
+        mocker.call("scripting.getJob", 3, response_expected=True),
+    ]
+
+
+def test_apply_without_waiting(contours, session_call_action):
+    job = contours.apply(wait=False)
+    assert isinstance(job, ScriptingJob) and job.job_id == 3
+    session_call_action.assert_called_once()
+
+
+def test_plot_gives_the_wait_parameters_to_apply(mocker, contours, call_action):
+    apply = mocker.patch.object(contours, "apply")
+    assert contours.plot(color="red", wait=False, timeout=5) is apply.return_value
+    apply.assert_called_once_with(wait=False, timeout=5)
 
 
 def test_clear(contours, image_call_action):
@@ -154,15 +188,15 @@ def test_clear(contours, image_call_action):
                 ("set_color", "blue"),
                 ("set_colormap", CM.VIRIDIS),
                 ("set_bias_and_contrast", 0.5, 1.5),
-                ("apply",),
+                ("apply", APPLIED),
             ],
         ),
-        ([], {"smoothing_mode": SM.GAUSSIAN_BLUR}, [("configure", None, SM.GAUSSIAN_BLUR, None), ("apply",)]),
-        ([], {"dash_mode": CDM.DASHED}, [("set_dash_mode", CDM.DASHED), ("apply",)]),
-        ([], {"thickness": 2}, [("set_thickness", 2), ("apply",)]),
-        ([], {"color": "blue"}, [("set_color", "blue"), ("apply",)]),
-        ([], {"colormap": CM.VIRIDIS}, [("set_colormap", CM.VIRIDIS), ("apply",)]),
-        ([], {"bias": 0.5}, [("set_bias_and_contrast", 0.5, None), ("apply",)]),
+        ([], {"smoothing_mode": SM.GAUSSIAN_BLUR}, [("configure", None, SM.GAUSSIAN_BLUR, None), ("apply", APPLIED)]),
+        ([], {"dash_mode": CDM.DASHED}, [("set_dash_mode", CDM.DASHED), ("apply", APPLIED)]),
+        ([], {"thickness": 2}, [("set_thickness", 2), ("apply", APPLIED)]),
+        ([], {"color": "blue"}, [("set_color", "blue"), ("apply", APPLIED)]),
+        ([], {"colormap": CM.VIRIDIS}, [("set_colormap", CM.VIRIDIS), ("apply", APPLIED)]),
+        ([], {"bias": 0.5}, [("set_bias_and_contrast", 0.5, None), ("apply", APPLIED)]),
     ],
 )
 def test_plot(contours, method, args, kwargs, expected_calls):
@@ -181,7 +215,10 @@ def test_plot(contours, method, args, kwargs, expected_calls):
     contours.plot(*args, **kwargs)
 
     for method_name, *expected_args in expected_calls:
-        mocks[method_name].assert_called_with(*expected_args)
+        if expected_args == [APPLIED]:
+            mocks[method_name].assert_called_with(**APPLIED)
+        else:
+            mocks[method_name].assert_called_with(*expected_args)
 
 
 @pytest.mark.parametrize("state", [True, False])

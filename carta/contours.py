@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, overload
 
+from .jobs import ScriptingJob, _scripting_job_id, finish
 from .util import BasePathMixin, rgba_hex
 from .constants import Colormap, SmoothingMode, ContourDashMode
 from .validation import (
@@ -14,6 +15,7 @@ from .validation import (
     Constant,
     Boolean,
     IterableOf,
+    NoneOr,
     all_optional,
     requires_any_argument,
     vargs,
@@ -287,13 +289,106 @@ class Contours(BasePathMixin):
         if contrast is not None:
             self.call_action("setColormapContrast", contrast)
 
-    def apply(self) -> None:
-        """Apply the contour configuration."""
-        self.image.call_action("applyContours")
+    @overload
+    def apply(self, *, wait: Literal[True] = True, timeout: float | None = None) -> dict[float, int]: ...
+
+    @overload
+    def apply(self, *, wait: Literal[False], timeout: float | None = None) -> ScriptingJob: ...
+
+    @overload
+    def apply(self, *, wait: bool = True, timeout: float | None = None) -> dict[float, int] | ScriptingJob: ...
+
+    @validate(Boolean(), NoneOr(Number.POSITIVE))
+    def apply(self, *, wait: bool = True, timeout: float | None = None) -> dict[float, int] | ScriptingJob:
+        """Apply the contours configuration, and wait until everything is drawn.
+
+        Parameters
+        ----------
+        wait : {0}
+            Whether to wait until all contours are drawn. The default is ``True``.
+        timeout : {1}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        dict or :obj:`carta.jobs.ScriptingJob`
+            The number of vertices of each level if *wait* is ``True``, otherwise the job. It is 0 for a level which no pixel reaches. Cancelling the job removes the contours.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the frontend cannot start, for example because an animation is playing or the configuration is not valid.
+        CartaJobFailed
+            If the lines cannot be drawn, for example because the image was closed or set to another channel. The exception's ``code`` says why.
+        CartaJobTimeout
+            If the lines are not drawn after *timeout* seconds.
+        """
+        state = self.session.call_action("scripting.startContours", self.image.image_id, {}, response_expected=True)
+        job = ScriptingJob(
+            self.session,
+            _scripting_job_id(state),
+            "contours",
+            convert_result=lambda result: {level["level"]: level["vertices"] for level in result["levels"]},
+            delete_when_done=True,
+        )
+        return finish(job, wait, timeout)
+
+    @overload
+    def plot(
+        self,
+        levels: Collection[float] | None = None,
+        smoothing_mode: SmoothingMode | None = None,
+        smoothing_factor: int | None = None,
+        dash_mode: ContourDashMode | None = None,
+        thickness: float | None = None,
+        color: str | None = None,
+        colormap: Colormap | None = None,
+        bias: float | None = None,
+        contrast: float | None = None,
+        *,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> dict[float, int]: ...
+
+    @overload
+    def plot(
+        self,
+        levels: Collection[float] | None = None,
+        smoothing_mode: SmoothingMode | None = None,
+        smoothing_factor: int | None = None,
+        dash_mode: ContourDashMode | None = None,
+        thickness: float | None = None,
+        color: str | None = None,
+        colormap: Colormap | None = None,
+        bias: float | None = None,
+        contrast: float | None = None,
+        *,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+
+    @overload
+    def plot(
+        self,
+        levels: Collection[float] | None = None,
+        smoothing_mode: SmoothingMode | None = None,
+        smoothing_factor: int | None = None,
+        dash_mode: ContourDashMode | None = None,
+        thickness: float | None = None,
+        color: str | None = None,
+        colormap: Colormap | None = None,
+        bias: float | None = None,
+        contrast: float | None = None,
+        *,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> dict[float, int] | ScriptingJob: ...
 
     @requires_any_argument()
     @validate(
-        *all_optional(*vargs(configure, set_dash_mode, set_thickness, set_color, set_colormap, set_bias_and_contrast))
+        *all_optional(*vargs(configure, set_dash_mode, set_thickness, set_color, set_colormap, set_bias_and_contrast)),
+        Boolean(),
+        NoneOr(Number.POSITIVE),
     )
     def plot(
         self,
@@ -306,7 +401,10 @@ class Contours(BasePathMixin):
         colormap: Colormap | None = None,
         bias: float | None = None,
         contrast: float | None = None,
-    ) -> None:
+        *,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> dict[float, int] | ScriptingJob:
         """Configure contour levels, scaling, dash, and colour or colourmap; and apply contours; in a single step.
 
         If both a colour and a colourmap are provided, the colourmap will be visible.
@@ -331,9 +429,25 @@ class Contours(BasePathMixin):
             The colormap bias.
         contrast : {8}
             The colormap contrast.
-        """
-        changes_made = False
+        wait : {9}
+            Whether to wait until all contours are drawn. The default is ``True``.
+        timeout : {10}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
 
+        Returns
+        -------
+        dict or :obj:`carta.jobs.ScriptingJob`
+            The number of vertices of each level if *wait* is ``True``, otherwise the job. It is 0 for a level which no pixel reaches. Cancelling the job removes the contours.
+
+        Raises
+        ------
+        CartaActionFailed
+            If the frontend cannot start, for example because an animation is playing or the configuration is not valid.
+        CartaJobFailed
+            If the lines cannot be drawn, for example because the image was closed or set to another channel. The exception's ``code`` says why.
+        CartaJobTimeout
+            If the lines are not drawn after *timeout* seconds.
+        """
         for method, args in [
             (self.configure, (levels, smoothing_mode, smoothing_factor)),
             (self.set_dash_mode, (dash_mode,)),
@@ -344,10 +458,8 @@ class Contours(BasePathMixin):
         ]:
             if any(a is not None for a in args):
                 method(*args)
-                changes_made = True
 
-        if changes_made:
-            self.apply()
+        return self.apply(wait=wait, timeout=timeout)
 
     def clear(self) -> None:
         """Clear the contours."""

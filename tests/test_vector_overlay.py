@@ -1,5 +1,6 @@
 import pytest
 
+from carta.jobs import ScriptingJob
 from carta.vector_overlay import VectorOverlay
 from carta.util import Macro, CartaValidationFailed
 from carta.constants import VectorOverlaySource as VOS, Polarization as Pol, Auto, Colormap as CM
@@ -29,8 +30,9 @@ def image_call_action(image, mock_call_action):
 
 
 @pytest.fixture(params=["configure", "plot"])
-def configure_or_plot(request, vector_overlay):
-    """Run each configuration test through both configure and plot."""
+def configure_or_plot(request, vector_overlay, mocker):
+    """Run each configuration test through both configure and plot, which draws nothing here."""
+    mocker.patch.object(vector_overlay, "apply")
     return getattr(vector_overlay, request.param)
 
 
@@ -52,6 +54,10 @@ CONFIGURATION_ATTRIBUTES = (
 def expected_configuration(**values):
     """The expected configuration arguments. Attributes that are not given keep their current value."""
     return tuple(values.get(attribute, f"M({attribute})") for attribute in CONFIGURATION_ATTRIBUTES)
+
+
+# The parameters which plot gives to apply by default
+APPLIED = {"wait": True, "timeout": None}
 
 
 # TESTS
@@ -299,9 +305,38 @@ def test_set_bias_and_contrast_invalid(vector_overlay, call_action, kwargs):
     call_action.assert_not_called()
 
 
-def test_apply(vector_overlay, image_call_action):
-    vector_overlay.apply()
-    image_call_action.assert_called_with("applyVectorOverlay")
+@pytest.fixture
+def session_call_action(vector_overlay, mocker):
+    """Answers like a frontend whose job is done."""
+    state = {
+        "id": 3,
+        "status": "done",
+        "progress": 1,
+        "error": None,
+        "notes": [],
+        "result": {"fileId": 0, "channel": 0},
+    }
+    return mocker.patch.object(vector_overlay.session, "call_action", return_value=state)
+
+
+def test_apply_waits_for_the_drawing(mocker, vector_overlay, session_call_action):
+    assert vector_overlay.apply() is None
+    assert session_call_action.call_args_list[:2] == [
+        mocker.call("scripting.startVectorOverlay", vector_overlay.image.image_id, {}, response_expected=True),
+        mocker.call("scripting.getJob", 3, response_expected=True),
+    ]
+
+
+def test_apply_without_waiting(vector_overlay, session_call_action):
+    job = vector_overlay.apply(wait=False)
+    assert isinstance(job, ScriptingJob) and job.job_id == 3
+    session_call_action.assert_called_once()
+
+
+def test_plot_gives_the_wait_parameters_to_apply(mocker, vector_overlay, call_action):
+    apply = mocker.patch.object(vector_overlay, "apply")
+    assert vector_overlay.plot(color="red", wait=False, timeout=5) is apply.return_value
+    apply.assert_called_once_with(wait=False, timeout=5)
 
 
 def test_clear(vector_overlay, image_call_action):
@@ -373,7 +408,7 @@ CONFIGURATION_NONE = {
                 ("set_color", "blue"),
                 ("set_colormap", CM.VIRIDIS),
                 ("set_bias_and_contrast", 0.5, 1.5),
-                ("apply",),
+                ("apply", APPLIED),
             ],
         ),
         (
@@ -384,15 +419,15 @@ CONFIGURATION_NONE = {
                 ("set_thickness", 2),
                 ("set_color", "blue"),
                 ("set_bias_and_contrast", 0.5, None),
-                ("apply",),
+                ("apply", APPLIED),
             ],
         ),
         (
             [],
             {"angular_source": VOS.COMPUTED},
-            [("configure", {**CONFIGURATION_NONE, "angular_source": VOS.COMPUTED}), ("apply",)],
+            [("configure", {**CONFIGURATION_NONE, "angular_source": VOS.COMPUTED}), ("apply", APPLIED)],
         ),
-        ([], {"thickness": 2}, [("set_thickness", 2), ("apply",)]),
+        ([], {"thickness": 2}, [("set_thickness", 2), ("apply", APPLIED)]),
     ],
 )
 def test_plot(vector_overlay, method, args, kwargs, expected_calls):
@@ -413,7 +448,7 @@ def test_plot(vector_overlay, method, args, kwargs, expected_calls):
     vector_overlay.plot(*args, **kwargs)
 
     for method_name, *expected_args in expected_calls:
-        if method_name == "configure":
+        if method_name in ("configure", "apply"):
             (expected_keywords,) = expected_args
             mocks[method_name].assert_called_with(**expected_keywords)
         else:

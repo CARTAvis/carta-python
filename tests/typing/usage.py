@@ -136,8 +136,11 @@ image.raster.set_bias_and_contrast(bias=Auto.AUTO, contrast=1.2)
 assert_type(session.raster.pixel_grid_color, PaletteColor | str)
 assert_type(image.contours.levels, list[float])
 image.contours.plot(levels=[1, 2, 3], smoothing_mode=SmoothingMode.GAUSSIAN_BLUR, dash_mode=ContourDashMode.DASHED)
+assert_type(image.contours.plot(levels=[1, 2, 3]), dict[float, int])
+assert_type(image.contours.apply(wait=False), ScriptingJob)
 assert_type(image.vectors.intensity_range, tuple[float | Auto, float | Auto])
 image.vectors.plot(angular_source=VectorOverlaySource.CURRENT, rotation_offset="10deg", color="#ff0000")
+assert_type(image.vectors.apply(wait=False), ScriptingJob)
 
 # WCS overlay
 session.wcs.set_publication_style()
