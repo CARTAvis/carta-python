@@ -52,9 +52,30 @@ def test_the_theme(session, preferences):
         assert session.get_value("isDarkTheme") is (theme is Theme.DARK)
 
 
+def test_the_form_of_shown_numbers(session, preferences):
+    names = ("numberNotation", "numberDigits", "extraCoordinateDigits")
+    # A stored preference of the user who runs the test comes back afterwards.
+    for name in names:
+        assert not preferences.all()[name].allows_session_only
+    for value in (("scientific", 4, 2), ("decimal", 12, 4), ("automatic", 0, 0)):
+        for name, new in zip(names, value):
+            preferences.set(name, new)
+        assert tuple(preferences.get(name) for name in names) == value
+        stored = session.call_action("apiService.getPreferences", response_expected=True)
+        assert tuple(stored[name] for name in names) == value
+
+
 @pytest.mark.parametrize(
     "name, value, parameter",
-    [("regionLineWidth", 11, "value"), ("theme", "blue", "value"), ("nope", 1, "name"), ("layout", "nope", "value")],
+    [
+        ("regionLineWidth", 11, "value"),
+        ("theme", "blue", "value"),
+        ("nope", 1, "name"),
+        ("layout", "nope", "value"),
+        ("numberDigits", 1, "value"),
+        ("numberNotation", "nope", "value"),
+        ("extraCoordinateDigits", 5, "value"),
+    ],
 )
 def test_what_a_preference_cannot_be(preferences, name, value, parameter):
     with pytest.raises(CartaValidationFailed) as e:

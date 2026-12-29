@@ -1089,6 +1089,14 @@ To change a preference for one script only, use ``session_only=True``. This work
 
     session.preferences.set("contourNumLevels", 8, session_only=True)
 
+Three preferences set how CARTA shows numbers. They change what the window shows, but not the values which carta-python returns or the files which CARTA saves:
+
+.. code-block:: python
+
+    session.preferences.set("numberNotation", "scientific")  # or "automatic", "decimal"
+    session.preferences.set("numberDigits", 4)               # 2 to 12, or 0 for as many as a value needs
+    session.preferences.set("extraCoordinateDigits", 2)      # 0 to 4 more digits of coordinates
+
 ``session.preferences.all()`` returns every preference with its value, and says which of them allow this. :obj:`carta.preferences.Preferences.reset` goes back to the defaults of CARTA. Some preferences are a permission or a consent of the user, such as running code snippets or sending usage data. A script can read them, but only the user can change them, in the Preferences dialog.
 
 Running JavaScript
