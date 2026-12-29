@@ -50,7 +50,7 @@ from carta.workspace import WorkspaceInfo, WorkspaceIssue, WorkspaceLoadResult
 from carta.channel_map import ChannelMapLabels
 from astropy.coordinates import SkyCoord
 
-from carta.region import EllipticalRegion, LineRegion, PointAnnotation, PolygonRegion, RectangularRegion, Region
+from carta.region import EllipticalRegion, PointAnnotation, PolygonRegion, RectangularRegion, Region
 from carta.units import WorldValue
 from carta.scale_bar import ScaleBar
 from carta.wcs_overlay import ImageWCSOverlay, OverlayComponent, Title
@@ -167,8 +167,8 @@ assert_type(image.moments.images(), list[Image])
 assert_type(session.channel_map.set_channel_step(2), None)
 bar = image.add_scale_bar("10arcsec", corner="top-left")
 assert_type(bar, ScaleBar)
-assert_type(bar.line, LineRegion)
-assert_type(bar.length, str)
+assert_type(bar.length, str | None)
+assert_type(image.scale_bar, ScaleBar | None)
 
 # Regions
 rectangle = image.regions.add_rectangle((10, 10), ("2arcsec", "3arcsec"), rotation="30deg")

@@ -266,7 +266,7 @@ def test_parameter_without_validator_uses_the_docstring_and_literal(by_name):
     path = by_name[("carta.token.ControllerToken", "save")]["parameters"][0]
     assert path["description"]
     corner = [p for p in by_name[("carta.image.Image", "add_scale_bar")]["parameters"] if p["name"] == "corner"][0]
-    assert corner["choices"] == ["bottom-left", "bottom-right", "top-left", "top-right"]
+    assert corner["choices"] == ["bottom-left", "bottom-right", "top-left", "top-right", None]
 
 
 @pytest.mark.parametrize(

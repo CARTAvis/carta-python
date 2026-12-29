@@ -743,52 +743,50 @@ class Image(View, BasePathMixin):
             settings["center"] = {"x": center[0], "y": center[1]}
         self.session.call_action("scripting.setOffsetCoordinates", self.image_id, settings)
 
-    # SCALE BARS
+    # SCALE BAR
 
     @validate(
-        _scale_bar.ScaleBarLength(),
-        OneOf(*_scale_bar.CORNERS),
+        NoneOr(_scale_bar.ScaleBarLength()),
+        NoneOr(OneOf(*_scale_bar.CORNERS)),
         NoneOr(String()),
         NoneOr(PhysicalQuantity(_scale_bar.DISTANCE)),
         NoneOr(Color()),
         NoneOr(Number(0.5, 10)),
-        NoneOr(Number(0.5, 100)),
+        NoneOr(Number(6, 40)),
     )
     def add_scale_bar(
         self,
-        length: str | Quantity,
+        length: str | Quantity | None = None,
         *,
-        corner: Literal["bottom-left", "bottom-right", "top-left", "top-right"] = "bottom-left",
+        corner: Literal["bottom-left", "bottom-right", "top-left", "top-right"] | None = None,
         label: str | None = None,
         distance: PhysicalValue | None = None,
         color: str | None = None,
         line_width: float | None = None,
         font_size: float | None = None,
     ) -> ScaleBar:
-        """Draw a scale bar in a corner of the view.
+        """Show a scale bar in a corner of the view.
 
-        The frontend has no scale bar of its own, so this draws a horizontal line annotation with a text annotation above it, both named ``"Scale bar N"``. Set the view first, as for an export: the bar is placed in the visible part of the image, and it is fixed in image coordinates afterwards, so it moves with the image when the view is panned or zoomed. The label keeps its size on the screen.
+        An image has one scale bar, so another call changes it. The bar stays in its corner when the image is panned, and its length on the screen follows the zoom level. It is also in the pictures which are saved.
 
-        The length in pixels comes from the pixel scale of the image at its reference pixel, along the X axis of the image, so no correction for the declination is needed. For a wide field, the scale at the bar can differ from the scale at the reference pixel.
-
-        For a spatially matched image, the annotations belong to the spatial reference, so the bar uses the pixel grid of the spatial reference, and it is shown on every matched image.
+        The length on the screen comes from the pixel scale of the image at its reference pixel. For a wide field, the scale at the bar can differ from it.
 
         Parameters
         ----------
         length : {0}
-            The length.
+            The length. By default, a round length which fits the view and changes with the zoom level: an angle, or a physical length if a distance is given.
         corner : {1}
-            The corner of the view. The default is ``"bottom-left"``.
+            The corner of the view. By default, it stays where it is, at first in the corner which the user prefers.
         label : {2}
-            The label. By default, the length as given, such as ``1"``, ``50 mas`` or ``100 au``. It can have several lines.
+            The label. By default, the length, such as ``1"`` or ``100 au``. It can have several lines, and an empty string hides it.
         distance : {3}
             The distance of the source, needed for a physical length. For a distant galaxy, give the angular diameter distance.
         color : {4}
-            The color of the line and the label. By default, the annotation color of the frontend.
+            The color of the line and the label. By default, it does not change.
         line_width : {5}
-            The line width, in screen pixels.
+            The line width, in screen pixels. By default, it does not change.
         font_size : {6}
-            The font size of the label, in screen pixels. The default is 20.
+            The font size of the label, in screen pixels. By default, it does not change.
 
         Returns
         -------
@@ -798,44 +796,28 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If a physical length is given without a distance or an angle with one; if the image has no valid WCS information or is a PV, UV or swapped-axis image; or if the bar or its label does not fit in the visible part of the image.
+            If a physical length is given without a distance or an angle with one; if the image has no pixel size on the sky, such as a PV image; or if the bar is longer than the view. Then the image keeps the scale bar which it had.
         """
         return _scale_bar._add_scale_bar(self, length, corner, label, distance, color, line_width, font_size)
 
-    def _region_entries(self):
-        """The ID, type and name of every region of this image, read in one request."""
-        return self.session.get_value(
-            f"frameMap[{self.image_id}].regionSet.regions", return_path=["regionId", "regionType", "name"]
-        )
-
-    def _scale_bar_geometry(self):
-        """The values which place a scale bar on this image, read in one request."""
-        return self.session.get_value(
-            f"frameMap[{self.image_id}]",
-            return_path=[
-                "isValidWcs",
-                "isPVImage",
-                "isSwappedZ",
-                "isUVImage",
-                "zoomLevel",
-                "aspectRatio",
-                "requiredFrameView",
-                "frameInfo.fileInfoExtended.width",
-                "frameInfo.fileInfoExtended.height",
-            ],
-        )
-
-    def scale_bars(self) -> list[ScaleBar]:
-        """The scale bars of this image.
-
-        These are the pairs of a line annotation and a text annotation which have the same name ``"Scale bar N"``, as drawn by :obj:`carta.image.Image.add_scale_bar`. A pair of which one annotation was deleted or renamed is not listed. For a spatially matched image, this lists the scale bars of all the matched images, because they share their annotations.
+    @property
+    def scale_bar(self) -> ScaleBar | None:
+        """The scale bar of this image.
 
         Returns
         -------
-        list of :obj:`carta.scale_bar.ScaleBar`
-            The scale bars.
+        :obj:`carta.scale_bar.ScaleBar` or None
+            The scale bar, or ``None`` if the image shows none.
         """
-        return _scale_bar._scale_bars(self)
+        return _scale_bar.ScaleBar(self) if self._scale_bar_state()["settings"]["isVisible"] else None
+
+    def _scale_bar_state(self) -> dict[str, Any]:
+        """The settings of the scale bar, what is drawn, and why nothing is drawn."""
+        return self.session.call_action("scripting.getScaleBar", self.image_id, response_expected=True)
+
+    def _set_scale_bar(self, settings: dict[str, Any]) -> dict[str, Any]:
+        """Change settings of the scale bar. This returns the new state."""
+        return self.session.call_action("scripting.setScaleBar", self.image_id, settings, response_expected=True)
 
     # NAVIGATION
 

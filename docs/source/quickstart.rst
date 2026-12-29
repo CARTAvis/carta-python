@@ -451,8 +451,8 @@ Properties specific to individual images can be accessed through image objects:
     # label the axes with offsets from a source position
     img.set_offset_coordinates(True, "16h00m00s", "-30d00m00s")
 
-    # draw a scale bar in the visible part of the image (set the view first)
-    img.add_scale_bar("1arcsec")
+    # show a scale bar, with a round length which follows the zoom level or with a given one
+    img.add_scale_bar()
     img.add_scale_bar("100 au", distance="101 pc", corner="top-right")
 
     # change colormap

@@ -324,6 +324,8 @@ EXCLUDED = {
         "depth",
         "num_polarizations",
         "ndim",
+        # An object with its own requests.
+        "scale_bar",
     },
     # "layers" gives these.
     ColorBlending: {"alphas", "depth"},

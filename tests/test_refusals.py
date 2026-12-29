@@ -36,6 +36,7 @@ METHODS = {
         RulerAnnotation.set_auxiliary_lines_style,
         RulerAnnotation.set_text_offset,
     ),
+    "setScaleBar": Image.add_scale_bar,
     "setSpectralSystem": Image.set_spectral_system,
     "setSpectralCoordinate": Image.set_spectral_coordinate,
     "setChannelMap": ChannelMap.set_start_channel,
