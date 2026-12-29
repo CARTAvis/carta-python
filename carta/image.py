@@ -867,7 +867,7 @@ class Image(View, BasePathMixin):
 
         A masked pixel counts as NaN in the image and in everything which is calculated from it afterwards, such as statistics, histograms, spectra, contours, moment images, PV images and fits. The file does not change, and images which are made already do not change either.
 
-        Both limits belong to the range. A pixel of exactly 0.5 is kept by ``set_mask(0.5, 2)``, and is masked by ``set_mask(0.5, 2, hide="inside")``. The limits are compared with the pixels with all digits which the file has, not with the rounded numbers on the screen.
+        Both limits belong to the range. A pixel of exactly 0.5 is kept by ``set_mask(0.5, 2)``, and is masked by ``set_mask(0.5, 2, hide="inside")``. The limits are compared with the pixels with all digits which the file has, not with the rounded numbers on the screen. For an image with 32-bit pixels, they are first rounded to 32 bits, so that the limit 0.3 includes the pixels which the file stores as 0.3.
 
         Each polarization has its own mask, and another call replaces it. This function returns when the backend uses the mask.
 

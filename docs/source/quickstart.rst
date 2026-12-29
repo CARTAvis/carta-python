@@ -514,7 +514,7 @@ Masking pixels by their value
     img.save("masked.fits")
     img.save("all_pixels.fits", ignore_mask=True)
 
-Both limits belong to the range, and a limit which is left out is no limit. The limits are compared with the pixels with all digits which the file has, not with the rounded numbers on the screen.
+Both limits belong to the range, and a limit which is left out is no limit. The limits are compared with the pixels with all digits which the file has, not with the rounded numbers on the screen. For an image with 32-bit pixels, they are first rounded to 32 bits, so that the limit 0.3 includes the pixels which the file stores as 0.3.
 
 Changing session properties
 ---------------------------

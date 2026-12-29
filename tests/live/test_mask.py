@@ -31,3 +31,31 @@ def test_a_mask_counts_in_the_statistics_and_in_a_saved_file(session, live_data,
     image.clear_mask()
     assert image.masks == ()
     assert image.statistics()[Statistic.NUM_PIXELS] == np.isfinite(pixels).sum()
+
+
+@pytest.mark.parametrize("dtype", ["f4", "f8"])
+def test_pixels_of_exactly_a_limit_belong_to_the_range(session, live_data, request, dtype):
+    # 32 bits store 0.3 as a number which is larger, and 0.7 as one which is smaller.
+    fits = pytest.importorskip("astropy.io.fits")
+    values = np.array([0.1, 0.3, 0.5, 0.7, 0.9], dtype)
+    path = live_data / f"saved_limits_{dtype}.fits"
+    request.addfinalizer(lambda: path.unlink(missing_ok=True))
+    fits.writeto(path, np.tile(values, (5, 1)), overwrite=True)
+    image = session.open_image(path.name)
+
+    def kept():
+        statistics = image.statistics()
+        return (
+            statistics[Statistic.NUM_PIXELS] / 5,
+            pytest.approx(statistics[Statistic.MIN]),
+            pytest.approx(statistics[Statistic.MAX]),
+        )
+
+    image.set_mask(0.3, 0.7)
+    assert kept() == (3, 0.3, 0.7)
+    image.set_mask(max=0.3)
+    assert kept() == (2, 0.1, 0.3)
+    image.set_mask(0.7)
+    assert kept() == (2, 0.7, 0.9)
+    image.set_mask(0.3, 0.7, hide="inside")
+    assert kept() == (2, 0.1, 0.9)
