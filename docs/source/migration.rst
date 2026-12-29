@@ -366,29 +366,6 @@ These changes can stop a script for 1.x, or change its result.
   CARTA desktop app if it is installed, and not the ``carta`` on ``PATH``, unless you
   give ``executable_path``.
 
-If you used the development version
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Regions and annotations, and the methods which convert coordinates, are not in
-1.2.0. If you used them from a checkout of the repository after 1.2.0, these
-changes matter too:
-
-* ``Image.to_world_coordinate_points`` and the region properties in world
-  coordinates return :obj:`carta.units.WorldValue` objects instead of strings.
-* Angular sizes are refused for an image without valid WCS information.
-* ``WorldCoordinate`` can be imported from ``carta.units``, but not from ``carta.util``.
-* Styles outside the ranges of the GUI are refused: a line width from 0.5 to 10, a
-  dash length from 0 to 50, a font size from 0.5 to 100, a pointer width and
-  length from 0 to 50, a point width from 0.5 to 50, and the label offsets of a
-  compass and the text offset of a ruler from -50 to 50.
-* ``RegionSet.export_to`` and ``Region.export_to`` refuse a file which exists unless
-  ``overwrite=True`` is given. They export the regions of their own image, also when
-  another image is active.
-* ``RegionSet.clear`` refuses to delete regions which other images have too, because
-  the images are spatially matched, unless ``shared=True`` is given.
-* ``Region.scale`` refuses a factor which is not positive, and ``RegionSet.get`` a
-  region ID which is negative or not a whole number.
-
 The sections below explain how to update a 1.x script.
 
 Installation
@@ -844,15 +821,6 @@ for pixel positions. Use ``output="strings"`` for the strings formatted by
 the frontend, or ``output="skycoord"`` for astropy ``SkyCoord``
 objects. The region properties which return world coordinates, such as
 ``Region.wcs_center``, return :obj:`carta.units.WorldValue` objects too.
-
-Before, in the development version after 1.2.0:
-
-.. code-block:: python
-
-    [(ra, dec)] = image.to_world_coordinate_points([(100, 100)])
-    # ra and dec were strings such as "12:30:00.000"
-
-After:
 
 .. code-block:: python
 
