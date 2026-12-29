@@ -33,6 +33,48 @@ from .validation import (
     Color,
 )
 
+FONT_SIZE_RANGE = (7, 96)
+"""The range of the font sizes, in pixels."""
+
+RANGES = {
+    "global.tolerance": (0.1, None),
+    "title.fontSize": FONT_SIZE_RANGE,
+    "grid.width": (0.001, 30),
+    "grid.gapX": (0.001, None),
+    "grid.gapY": (0.001, None),
+    "border.width": (0.5, 30),
+    "axes.width": (0.001, 30),
+    "ticks.densityX": (0, None),
+    "ticks.densityY": (0, None),
+    "ticks.width": (0.001, 30),
+    "ticks.length": (0, 100),
+    "ticks.majorLength": (0, 100),
+    "numbers.fontSize": FONT_SIZE_RANGE,
+    "numbers.precision": (0, None),
+    "labels.fontSize": FONT_SIZE_RANGE,
+    "colorbar.width": (1, 100),
+    "colorbar.offset": (0, 100),
+    "colorbar.borderWidth": (0.5, 30),
+    "colorbar.tickDensity": (0.2, 20),
+    "colorbar.tickLen": (0.5, None),
+    "colorbar.tickWidth": (0.5, 30),
+    "colorbar.numberFontSize": FONT_SIZE_RANGE,
+    "colorbar.numberPrecision": (0, 15),
+    "colorbar.labelFontSize": FONT_SIZE_RANGE,
+}
+"""The range of each number, by the name in the frontend. CARTA checks them; ``scripts/check_frontend_values.py`` compares this copy, which is for the documentation."""
+
+
+def _range(limits):
+    """A number with limits which CARTA checks."""
+    return Number(*limits, enforced=False)
+
+
+def _given(**settings):
+    """The settings which are not ``None``."""
+    return {name: value for name, value in settings.items() if value is not None}
+
+
 ANY_COLOR = Union(Constant(PaletteColor), Color())
 """A palette colour, which follows the GUI theme, or any HTML colour specification, such as ``"#000000"``."""
 
@@ -210,22 +252,10 @@ class SessionWCSOverlay(BasePathMixin):
             The color. The default is the palette's black, which is #111418 in both themes; use ``"#000000"`` for pure
             black.
         """
-        self.global_.set_color(color)
-        for component in (
-            self.title,
-            self.grid,
-            self.border,
-            self.ticks,
-            self.axes,
-            self.numbers,
-            self.labels,
-            self.colorbar,
-            self.colorbar.border,
-            self.colorbar.ticks,
-            self.colorbar.numbers,
-            self.colorbar.label,
-        ):
-            component.set_custom_color(False)
+        sections = ("title", "grid", "border", "ticks", "axes", "numbers", "labels", "colorbar")
+        settings: dict[str, dict[str, Any]] = {section: {"hasCustomColor": False} for section in sections}
+        settings["colorbar"].update({f"has{part}CustomColor": False for part in ("Border", "Tick", "Number", "Label")})
+        self.session.call_action("scripting.setWcsOverlay", {"global": {"color": color}, **settings})
 
     @deprecated("session.wcs.set_view_area() is deprecated; use session.set_view_size() instead.")
     @validate(Number(), Number())
@@ -266,6 +296,10 @@ class OverlayComponent(BasePathMixin):
         self._base_path = f"overlaySettings.{self.COMPONENT}"
         self.session = overlay.session
 
+    def _set(self, **settings: Any) -> None:
+        """Change settings of this component in one call. CARTA refuses all of them if one is not valid."""
+        self.session.call_action("scripting.setWcsOverlay", {self.COMPONENT: settings})
+
 
 class HasColor:
     """Components which inherit this class have a palette color setting."""
@@ -290,7 +324,7 @@ class HasColor:
         color : {0}
             The color. A palette color changes with the GUI theme, apart from black and white.
         """
-        self.call_action("setColor", color)
+        self._set(color=color)
 
 
 class HasCustomColor(HasColor):
@@ -318,8 +352,7 @@ class HasCustomColor(HasColor):
         color : {0}
             The color. A palette color changes with the GUI theme, apart from black and white.
         """
-        self.call_action("setColor", color)
-        self.set_custom_color(True)
+        self._set(color=color, hasCustomColor=True)
 
     @validate(Boolean())
     def set_custom_color(self, state: bool) -> None:
@@ -330,7 +363,7 @@ class HasCustomColor(HasColor):
         state : {0}
             Whether a custom color should be applied to this component. By default the global color is applied.
         """
-        self.call_action("setCustomColor", state)
+        self._set(hasCustomColor=state)
 
 
 class HasCustomText:
@@ -356,7 +389,7 @@ class HasCustomText:
         state : {0}
             Whether custom text should be applied to this component. By default the text is generated automatically.
         """
-        self.call_action("setCustomText", state)
+        self._set(hasCustomText=state)
 
 
 class HasFont:
@@ -403,9 +436,9 @@ class HasFont:
             font_family = current_family
         if font_style is None:
             font_style = current_style
-        self.call_action("setFont", _font_id(font_family, font_style))
+        self._set(font=_font_id(font_family, font_style))
 
-    @validate(Number(7, 96))
+    @validate(_range(FONT_SIZE_RANGE))
     def set_font_size(self, font_size: float) -> None:
         """Set the font size of this component.
 
@@ -414,7 +447,7 @@ class HasFont:
         font_size : {0}
             The font size, in pixels.
         """
-        self.call_action("setFontSize", font_size)
+        self._set(fontSize=font_size)
 
 
 class HasVisibility:
@@ -440,7 +473,7 @@ class HasVisibility:
         visible : {0}
             Whether this component should be visible.
         """
-        self.call_action("setVisible", state)
+        self._set(isVisible=state)
 
     def show(self) -> None:
         """Show this component."""
@@ -465,16 +498,16 @@ class HasWidth:
         """
         return self.get_value("width")
 
-    @validate(Number.POSITIVE)
+    @validate(Number())
     def set_width(self, width: float) -> None:
         """Set the width of this component.
 
         Parameters
         ----------
         width : {0}
-            The width.
+            The width, in pixels: from 0.001 to 30 for the grid, the axes and the ticks, from 0.5 to 30 for the border and for the border and the ticks of the colorbar, and from 1 to 100 for the colorbar.
         """
-        self.call_action("setWidth", width)
+        self._set(width=width)
 
 
 class HasRotation:
@@ -491,16 +524,16 @@ class HasRotation:
         """
         return self.get_value("rotation")
 
-    @validate(Number(min=-90, max=90, step=90))
+    @validate(Number(min=-90, max=90, step=90, enforced=False))
     def set_rotation(self, rotation: float) -> None:
         """Set the rotation of this component.
 
         Parameters
         ----------
         rotation : {0}
-            The rotation in degrees.
+            The rotation in degrees. The label of the colorbar cannot be 0.
         """
-        self.call_action("setRotation", rotation)
+        self._set(rotation=rotation)
 
 
 class HasCustomPrecision:
@@ -528,7 +561,7 @@ class HasCustomPrecision:
         """
         return self.get_value("hasCustomPrecision")
 
-    @validate(Number(min=0))
+    @validate(Number(min=0, step=1, enforced=False))
     def set_precision(self, precision: int) -> None:
         """Set the precision of this component.
 
@@ -537,10 +570,9 @@ class HasCustomPrecision:
         Parameters
         ----------
         precision : {0}
-            The precision.
+            The precision. The largest precision of the colorbar numbers is 15.
         """
-        self.call_action("setPrecision", precision)
-        self.set_custom_precision(True)
+        self._set(precision=precision, hasCustomPrecision=True)
 
     @validate(Boolean())
     def set_custom_precision(self, state: bool) -> None:
@@ -551,7 +583,7 @@ class HasCustomPrecision:
         state : boolean
             Whether a custom precision should be applied.
         """
-        self.call_action("setCustomPrecision", state)
+        self._set(hasCustomPrecision=state)
 
 
 class ImageWCSConnector:
@@ -649,7 +681,7 @@ class Global(HasColor, OverlayComponent):
         """
         return LabelType(self.get_value("labelType"))
 
-    @validate(Number.PERCENTAGE)
+    @validate(_range(RANGES["global.tolerance"]))
     def set_tolerance(self, tolerance: float) -> None:
         """Set the tolerance.
 
@@ -658,7 +690,7 @@ class Global(HasColor, OverlayComponent):
         tolerance : {0}
             The tolerance, as a percentage.
         """
-        self.call_action("setTolerance", tolerance)
+        self._set(tolerance=tolerance)
 
     @validate(Constant(CoordinateSystem))
     def set_coordinate_system(self, coordinate_system: CoordinateSystem) -> None:
@@ -680,7 +712,7 @@ class Global(HasColor, OverlayComponent):
         labelling : {0}
             The type of labelling.
         """
-        self.call_action("setLabelType", labelling)
+        self._set(labelType=labelling)
 
 
 class Title(HasCustomColor, HasCustomText, HasFont, HasVisibility, ImageWCSConnector, OverlayComponent):
@@ -764,7 +796,7 @@ class Grid(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
         return self.get_value("hasCustomGap")
 
     @requires_any_argument()
-    @validate(*all_optional(Number.POSITIVE, Number.POSITIVE))
+    @validate(*all_optional(_range(RANGES["grid.gapX"]), _range(RANGES["grid.gapY"])))
     def set_gap(self, gap_x: float | None = None, gap_y: float | None = None) -> None:
         """Set the gap.
 
@@ -777,12 +809,7 @@ class Grid(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
         gap_y : {1}
             The Y gap.
         """
-        if gap_x is not None:
-            self.call_action("setGapX", gap_x)
-        if gap_y is not None:
-            self.call_action("setGapY", gap_y)
-        if gap_x is not None or gap_y is not None:
-            self.set_custom_gap(True)
+        self._set(hasCustomGap=True, **_given(gapX=gap_x, gapY=gap_y))
 
     @validate(Boolean())
     def set_custom_gap(self, state: bool) -> None:
@@ -793,7 +820,7 @@ class Grid(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
         state : {0}
             Whether a custom gap should be applied.
         """
-        self.call_action("setCustomGap", state)
+        self._set(hasCustomGap=state)
 
 
 class Border(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
@@ -881,12 +908,7 @@ class Numbers(HasCustomColor, HasFont, HasVisibility, HasCustomPrecision, Overla
         format_y : {1}
             The Y format.
         """
-        if format_x is not None:
-            self.call_action("setFormatX", format_x)
-        if format_y is not None:
-            self.call_action("setFormatY", format_y)
-        if format_x is not None or format_y is not None:
-            self.set_custom_format(True)
+        self._set(hasCustomFormat=True, **_given(formatX=format_x, formatY=format_y))
 
     @validate(Boolean())
     def set_custom_format(self, state: bool) -> None:
@@ -897,7 +919,7 @@ class Numbers(HasCustomColor, HasFont, HasVisibility, HasCustomPrecision, Overla
         state : {0}
             Whether a custom format should be applied.
         """
-        self.call_action("setCustomFormat", state)
+        self._set(hasCustomFormat=state)
 
 
 class Labels(HasCustomColor, HasCustomText, HasFont, HasVisibility, OverlayComponent):
@@ -941,12 +963,7 @@ class Labels(HasCustomColor, HasCustomText, HasFont, HasVisibility, OverlayCompo
         label_y : {1}
             The Y-axis label text.
         """
-        if label_x is not None:
-            self.call_action("setCustomLabelX", label_x)
-        if label_y is not None:
-            self.call_action("setCustomLabelY", label_y)
-        if label_x is not None or label_y is not None:
-            self.call_action("setCustomText", True)
+        self._set(hasCustomText=True, **_given(customLabelX=label_x, customLabelY=label_y))
 
 
 class Ticks(HasCustomColor, HasWidth, OverlayComponent):
@@ -1019,18 +1036,13 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
         return self.get_value("majorLength")
 
     @requires_any_argument()
-    @validate(*all_optional(Number.POSITIVE, Number.POSITIVE))
+    @validate(*all_optional(_range(RANGES["ticks.densityX"]), _range(RANGES["ticks.densityY"])))
     def set_density(self, density_x: float | None = None, density_y: float | None = None) -> None:
         """Set the density.
 
         This also automatically enables the custom density.
         """
-        if density_x is not None:
-            self.call_action("setDensityX", density_x)
-        if density_y is not None:
-            self.call_action("setDensityY", density_y)
-        if density_x is not None or density_y is not None:
-            self.set_custom_density(True)
+        self._set(hasCustomDensity=True, **_given(densityX=density_x, densityY=density_y))
 
     @validate(Boolean())
     def set_custom_density(self, state: bool) -> None:
@@ -1041,7 +1053,7 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
         state : {0}
             Whether a custom density should be applied.
         """
-        self.call_action("setCustomDensity", state)
+        self._set(hasCustomDensity=state)
 
     @validate(Boolean())
     def set_draw_on_all_edges(self, state: bool) -> None:
@@ -1052,9 +1064,9 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
         state : {0}
             Whether the ticks should be drawn on all edges.
         """
-        self.call_action("setDrawAll", state)
+        self._set(shouldDrawAll=state)
 
-    @validate(Number.PERCENTAGE)
+    @validate(_range(RANGES["ticks.length"]))
     def set_minor_length(self, length: float) -> None:
         """Set the minor tick length.
 
@@ -1063,9 +1075,9 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
         length : {0}
             The minor tick length, as a percentage.
         """
-        self.call_action("setLength", length)
+        self._set(length=length)
 
-    @validate(Number.PERCENTAGE)
+    @validate(_range(RANGES["ticks.majorLength"]))
     def set_major_length(self, length: float) -> None:
         """Set the major tick length.
 
@@ -1074,7 +1086,7 @@ class Ticks(HasCustomColor, HasWidth, OverlayComponent):
         length : {0}
             The major tick length, as a percentage.
         """
-        self.call_action("setMajorLength", length)
+        self._set(majorLength=length)
 
 
 class ColorbarComponent:
@@ -1093,6 +1105,10 @@ class ColorbarComponent:
     def __init__(self, colorbar: Colorbar) -> None:
         self.colorbar = colorbar
         self.session = colorbar.session
+
+    def _set(self, **settings: Any) -> None:
+        """Change settings of this component in one call, with this subcomponent's name inserted as in :obj:`carta.wcs_overlay.ColorbarComponent.get_value`."""
+        self.colorbar._set(**{self._full_name(name): value for name, value in settings.items()})
 
     def call_action(self, path: str, *args: Any, **kwargs: Any) -> Any:
         """Convenience wrapper for the colorbar object's generic action method.
@@ -1147,12 +1163,14 @@ class ColorbarComponent:
             If the path contains a ``.``.
         """
         self._check_path(path)
-        match = re.match(r"^(is|has)([A-Z].*)", path)
+        return self.colorbar.get_value(self._full_name(path), return_path=return_path)
+
+    def _full_name(self, name: str) -> str:
+        """The name of an attribute on the colorbar object's store."""
+        match = re.match(r"^(is|has)([A-Z].*)", name)
         if match:
-            path = f"{match.group(1)}{self.PREFIX.title()}{match.group(2)}"
-        else:
-            path = f"{self.PREFIX}{path[:1].upper()}{path[1:]}"
-        return self.colorbar.get_value(path, return_path=return_path)
+            return f"{match.group(1)}{self.PREFIX.title()}{match.group(2)}"
+        return f"{self.PREFIX}{name[:1].upper()}{name[1:]}"
 
     @staticmethod
     def _check_path(path):
@@ -1205,7 +1223,7 @@ class ColorbarTicks(HasVisibility, HasWidth, HasCustomColor, ColorbarComponent):
         """
         return self.get_value("len")
 
-    @validate(Number.POSITIVE)
+    @validate(_range(RANGES["colorbar.tickDensity"]))
     def set_density(self, density: float) -> None:
         """Set the colorbar ticks density.
 
@@ -1214,9 +1232,9 @@ class ColorbarTicks(HasVisibility, HasWidth, HasCustomColor, ColorbarComponent):
         density : {0}
             The density.
         """
-        self.call_action("setDensity", density)
+        self._set(density=density)
 
-    @validate(Number.POSITIVE)
+    @validate(_range(RANGES["colorbar.tickLen"]))
     def set_length(self, length: float) -> None:
         """Set the colorbar ticks length.
 
@@ -1225,7 +1243,7 @@ class ColorbarTicks(HasVisibility, HasWidth, HasCustomColor, ColorbarComponent):
         length : {0}
             The length.
         """
-        self.call_action("setLen", length)
+        self._set(len=length)
 
 
 class ColorbarNumbers(HasVisibility, HasCustomPrecision, HasCustomColor, HasFont, HasRotation, ColorbarComponent):
@@ -1372,9 +1390,9 @@ class Colorbar(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
         state : {0}
             Whether the colorbar should be interactive.
         """
-        self.call_action("setInteractive", state)
+        self._set(isInteractive=state)
 
-    @validate(Number(min=0))
+    @validate(_range(RANGES["colorbar.offset"]))
     def set_offset(self, offset: float) -> None:
         """Set the colorbar offset.
 
@@ -1383,7 +1401,7 @@ class Colorbar(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
         offset : {0}
             The offset, in pixels.
         """
-        self.call_action("setOffset", offset)
+        self._set(offset=offset)
 
     @validate(Constant(ColorbarPosition))
     def set_position(self, position: ColorbarPosition) -> None:
@@ -1394,7 +1412,7 @@ class Colorbar(HasCustomColor, HasVisibility, HasWidth, OverlayComponent):
         offset : {0}
             The position.
         """
-        self.call_action("setPosition", position)
+        self._set(position=position)
 
 
 class Beam(ImageWCSConnector, OverlayComponent):
@@ -1702,6 +1720,24 @@ class ImageWCSOverlay(BasePathMixin):
         def __init__(self, image: Image) -> None:
             self._base_path = f"{image._base_path}.overlayBeamSettings"
             self.session = image.session
+
+        def _set(self, **settings: Any) -> None:
+            """Change the color or the visibility of this beam, as :obj:`carta.wcs_overlay.OverlayComponent` does for a component."""
+            if "color" in settings:
+                self.call_action("setColor", settings["color"])
+            if "isVisible" in settings:
+                self.call_action("setVisible", settings["isVisible"])
+
+        @validate(Number.POSITIVE)
+        def set_width(self, width: float) -> None:
+            """Set the width of this component.
+
+            Parameters
+            ----------
+            width : {0}
+                The width.
+            """
+            self.call_action("setWidth", width)
 
         @property
         def position(self) -> tuple[float, float]:

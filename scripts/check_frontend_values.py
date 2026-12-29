@@ -24,6 +24,7 @@ try:
     from carta.channel_map import MAX_GRID_SIZE
     from carta.constants import DARK_THEME, LIGHT_THEME, FontFamily, FontStyle, PaletteColor
     from carta.raster import ALPHA_RANGES, GAMMA_RANGE
+    from carta.wcs_overlay import RANGES
 except ImportError:
     sys.exit("Cannot import carta. Run this script from the carta-python repository with uv run.")
 
@@ -44,6 +45,7 @@ COLOR_CONSTANTS = "src/utilities/color/constants.ts"
 FONT_LIST = "src/ast_wrapper/canvasGrf.ts"
 CHANNEL_MAP = "src/stores/ChannelMapStore/ChannelMapStore.ts"
 SCALING = "src/utilities/scaling/scaling.ts"
+OVERLAY_RULES = "src/stores/OverlayStore/overlaySettingRules.ts"
 PREFERENCE_KEYS = "src/enums/preference.ts"
 PREFERENCES_SCHEMA = "schemas/preferences_schema_2.json"
 
@@ -164,6 +166,35 @@ def scaling_ranges(frontend):
     return ranges
 
 
+def overlay_ranges(frontend):
+    """The range of each number of the WCS overlay in the frontend, such as ``{"title.fontSize": (7, 96)}``."""
+    text = (pathlib.Path(frontend) / OVERLAY_RULES).read_text()
+    font_size = _block(text, r"const FONT_SIZE = (\{.*?\})", "FONT_SIZE")
+    rules = _block(text, r"OVERLAY_SETTING_RULES = \{\n(.*?)\n\} as const", "OVERLAY_SETTING_RULES").replace(
+        "FONT_SIZE", font_size
+    )
+    ranges = {}
+    # A section is one line, or ends at a brace with the same indentation.
+    for section, one_line, lines in re.findall(
+        r"^    (\w+): \{(?:([^\n]+)\},?|\n(.*?)\n    \},?)$", rules, re.DOTALL | re.MULTILINE
+    ):
+        for name, low, high in re.findall(
+            r'(\w+): \{kind: "number", min: ([\d.]+)(?:, max: ([\d.]+))?', one_line or lines
+        ):
+            ranges[f"{section}.{name}"] = (float(low), float(high) if high else None)
+    return ranges
+
+
+def check_overlay_ranges(frontend):
+    """Differences between the ranges of the WCS overlay in carta-python and those which the frontend checks."""
+    theirs = overlay_ranges(frontend)
+    return [
+        f"The range of {name} is {RANGES.get(name)}, but {theirs.get(name)} in the frontend."
+        for name in sorted(set(RANGES) | set(theirs))
+        if RANGES.get(name) != theirs.get(name)
+    ]
+
+
 def check_ranges(frontend):
     """Differences between the ranges of carta-python and those which the frontend checks."""
     text = (pathlib.Path(frontend) / CHANNEL_MAP).read_text()
@@ -179,7 +210,7 @@ def check_ranges(frontend):
     return problems
 
 
-CHECKS = (check_palette_members, check_palette_colours, check_fonts, check_ranges)
+CHECKS = (check_palette_members, check_palette_colours, check_fonts, check_ranges, check_overlay_ranges)
 
 
 def main():

@@ -91,6 +91,14 @@ def python_parameter(parameter: str, action: str = "") -> str:
     string
         The name of the parameter, such as ``"components"``.
     """
+    if action.endswith(".setWcsOverlay"):
+        # The section and the component of the colorbar are the object whose method was called, such as wcs.colorbar.border.
+        section, _, name = parameter.removeprefix("settings.").partition(".")
+        if section == "colorbar":
+            name = re.sub(r"^(border|tick|number|label)(?=[A-Z])", "", name)
+        return {"Len": "length", "majorLength": "length", "labelType": "labelling"}.get(
+            name, _snake_case(name or section)
+        )
     names = {**_COMMON, **_BY_ACTION.get(action.rpartition(".")[2], {})}
     parts = re.sub(r"\[[^\]]*\]", "", parameter).split(".")
     for end in range(len(parts), 0, -1):
@@ -99,6 +107,10 @@ def python_parameter(parameter: str, action: str = "") -> str:
             return name
     # The settings are an object of the frontend, and carta-python has a parameter for each of them.
     name = parts[1] if len(parts) > 1 and parts[0] in ("settings", "style", "options") else parts[0]
+    return _snake_case(name)
+
+
+def _snake_case(name):
     return re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", name).lower()
 
 

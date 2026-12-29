@@ -3,6 +3,7 @@
 import pytest
 
 from carta.constants import PaletteColor
+from carta.util import CartaValidationFailed
 
 pytestmark = pytest.mark.live
 
@@ -74,3 +75,32 @@ def test_beam_color_which_is_not_in_the_palette(session):
     image = session.open_image("cube.fits")
     image.wcs.beam.set_color("#123456")
     assert image.wcs.beam.color == "#123456"
+
+
+def test_settings_at_the_ends_of_their_ranges(session, overlay):
+    session.open_image("cube.fits")
+    before = overlay.grid.width, overlay.colorbar.border.width, overlay.colorbar.ticks.density, overlay.title.font_size
+    try:
+        for grid, border, density, font_size in ((0.001, 0.5, 0.2, 7), (30, 30, 20, 96)):
+            overlay.grid.set_width(grid)
+            overlay.colorbar.border.set_width(border)
+            overlay.colorbar.ticks.set_density(density)
+            overlay.title.set_font_size(font_size)
+            assert (overlay.grid.width, overlay.colorbar.border.width) == (grid, border)
+            assert (overlay.colorbar.ticks.density, overlay.title.font_size) == (density, font_size)
+        for setter, value, parameter in (
+            (overlay.grid.set_width, 31, "width"),
+            (overlay.colorbar.border.set_width, 0.4, "width"),
+            (overlay.colorbar.ticks.set_density, 21, "density"),
+            (overlay.title.set_font_size, 6, "font_size"),
+            (overlay.colorbar.label.set_rotation, 0, "rotation"),
+        ):
+            with pytest.raises(CartaValidationFailed) as e:
+                setter(value)
+            assert e.value.parameter == parameter
+        assert (overlay.grid.width, overlay.title.font_size) == (30, 96)
+    finally:
+        overlay.grid.set_width(before[0])
+        overlay.colorbar.border.set_width(before[1])
+        overlay.colorbar.ticks.set_density(before[2])
+        overlay.title.set_font_size(before[3])

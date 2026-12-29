@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from carta.wcs_overlay import RANGES
 from carta.constants import DARK_THEME, LIGHT_THEME, FontFamily, FontStyle, PaletteColor
 from tests.helpers import load_script
 
@@ -23,6 +24,22 @@ SCALING_RANGES = {
 }
 
 
+def overlay_table(ranges):
+    """The rules of the WCS overlay as the frontend writes them, with the title in one line."""
+    sections = {}
+    for name, (low, high) in ranges.items():
+        section, key = name.split(".")
+        rule = f'{{kind: "number", min: {low}{f", max: {high}" if high is not None else ""}}}'
+        sections.setdefault(section, []).append(f"{key}: {'FONT_SIZE' if key == 'fontSize' else rule}")
+    text = 'const FONT_SIZE = {kind: "number", min: 7, max: 96} as const;\nexport const OVERLAY_SETTING_RULES = {\n'
+    for section, rules in sections.items():
+        if section == "title":
+            text += f"    title: {{isVisible: SWITCH, {', '.join(rules)}}},\n"
+        else:
+            text += f"    {section}: {{\n        " + ",\n        ".join(rules) + "\n    },\n"
+    return text.removesuffix(",\n") + "\n} as const satisfies SectionRules;\n"
+
+
 def enum_name(color):
     return "".join(part.title() for part in color.split("_"))
 
@@ -37,6 +54,7 @@ def write_frontend(
     dark=DARK_THEME,
     grid_size=10,
     schema={},
+    overlay_rules=None,
 ):
     """A minimal carta-frontend checkout with the files which the checks read."""
     (root / "src/enums").mkdir(parents=True)
@@ -71,6 +89,8 @@ def write_frontend(
             for name, (low, high) in SCALING_RANGES.items()
         )
     )
+    (root / "src/stores/OverlayStore").mkdir()
+    (root / "src/stores/OverlayStore/overlaySettingRules.ts").write_text(overlay_rules or overlay_table(RANGES))
     (root / "schemas").mkdir()
     (root / "schemas/preferences_schema_2.json").write_text(json.dumps({"properties": schema}))
     blueprint = root / "node_modules/@blueprintjs/colors/src"
@@ -189,3 +209,11 @@ def test_loading_the_scripts_leaves_sys_path_and_sys_modules_alone():
 
     assert not any(path.endswith("scripts") for path in sys.path)
     assert "update_palette_colours" not in sys.modules
+
+
+def test_overlay_ranges(tmp_path):
+    rules = overlay_table({**RANGES, "grid.width": (0.001, 40), "border.radius": (0, None)})
+    assert check.check_overlay_ranges(write_frontend(tmp_path, overlay_rules=rules)) == [
+        "The range of border.radius is None, but (0.0, None) in the frontend.",
+        "The range of grid.width is (0.001, 30), but (0.001, 40.0) in the frontend.",
+    ]
