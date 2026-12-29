@@ -771,8 +771,10 @@ class Session:
         string
             The session's current directory, as an absolute path relative to the CARTA backend's root directory, which is ``"/"``.
         """
-        self.call_action("fileBrowserStore.getFileList", Macro("fileBrowserStore", "startingDirectory"))
-        directory = self.get_value("fileBrowserStore.fileList.directory")
+        # Ask the backend and not the file browser, whose list is empty for a moment whenever the file browser opens.
+        directory = self.call_action(
+            "backendService.getFileList", Macro("fileBrowserStore", "startingDirectory"), 2, return_path="directory"
+        )
         return "/" + directory.strip("/")
 
     @validate(NoneOr(String()))
@@ -1709,7 +1711,7 @@ class Session:
 
         Unlike the properties, the references and the active view are given by IDs: ``"spatial_reference"``, ``"spectral_reference"`` and ``"raster_scaling_reference"`` are image IDs or ``None``, and ``"active_view"`` is ``None`` or a dictionary with one key, ``"image_id"``, ``"color_blending_id"`` or ``"pv_preview_id"`` (a PV preview, which has no wrapper object).
 
-        The current directory is left out, because reading it changes the file list in the frontend's file browser; use :obj:`carta.session.Session.pwd`. The WCS overlay, pixel grid and channel map settings and the images of the time series are also left out.
+        The current directory is left out, because the backend has to be asked for it; use :obj:`carta.session.Session.pwd`. The WCS overlay, pixel grid and channel map settings and the images of the time series are also left out.
 
         This reads the summary, or the details of all the images, in four requests, and two more for each color blending with *details*. A view which is opened or closed between the requests can give a ``"view_index"`` of ``None``, or a :obj:`carta.util.CartaBadID` error for a color blending.
 

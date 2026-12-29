@@ -590,11 +590,13 @@ def test_resolve_file_path(session, method, path, expected_path):
 @pytest.mark.parametrize(
     "directory, expected", [("current/dir/", "/current/dir"), ("/current/dir", "/current/dir"), ("", "/"), ("/", "/")]
 )
-def test_pwd(session, call_action, get_value, directory, expected):
-    get_value.side_effect = [directory]
+def test_pwd(session, call_action, directory, expected):
+    call_action.side_effect = [directory]
     pwd = session.pwd()
-    call_action.assert_called_with("fileBrowserStore.getFileList", Macro("fileBrowserStore", "startingDirectory"))
-    get_value.assert_called_with("fileBrowserStore.fileList.directory")
+    # The list of the file browser is not used: it is empty while the file browser opens.
+    call_action.assert_called_once_with(
+        "backendService.getFileList", Macro("fileBrowserStore", "startingDirectory"), 2, return_path="directory"
+    )
     assert pwd == expected
 
 
