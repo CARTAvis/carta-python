@@ -44,6 +44,7 @@ _BY_ACTION = {
         "style.displayMode": "raw",
         "style.sourceRadiusType": "raw",
     },
+    "setOffsetCoordinates": {"settings.isShown": "enabled", "settings.center": "x"},
     "setSpectralSystem": {"system": "spectral_system"},
     "setSpectralCoordinate": {"type": "spectral_type", "unit": "spectral_unit"},
     "setChannelMap": {"settings.startChannel": "channel"},

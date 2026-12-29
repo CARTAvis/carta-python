@@ -24,6 +24,7 @@ METHODS = {
     "startQueryCatalog": ImageCatalogs.query,
     "startSearchVizierTables": Session.search_vizier_tables,
     "setCatalogStyle": Catalog.set_style,
+    "setOffsetCoordinates": Image.set_offset_coordinates,
     "setSpectralSystem": Image.set_spectral_system,
     "setSpectralCoordinate": Image.set_spectral_coordinate,
     "setChannelMap": ChannelMap.set_start_channel,

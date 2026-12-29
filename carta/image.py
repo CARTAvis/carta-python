@@ -25,7 +25,7 @@ from .constants import (
     SpectralUnit,
     Statistic,
 )
-from .view import View, ViewBounds, _check_accepted, _image_point
+from .view import View, ViewBounds, _image_point
 from .export import _check_output_directory
 from .util import (
     Macro,
@@ -723,31 +723,15 @@ class Image(View, BasePathMixin):
         CartaValidationFailed
             If the image has no valid WCS information, or is a PV, UV or swapped-axis image (the GUI also disables offset coordinates for these); if a center is given with *enabled* set to ``False``; or if the center is invalid as for :obj:`carta.view.View.set_center`.
         CartaActionFailed
-            If the frontend does not accept the center.
+            If the center is not on the sky.
         """
         if not enabled and (x is not None or y is not None):
             raise CartaValidationFailed("A center can only be given when offset coordinates are enabled.")
-        state = self.session.get_value(
-            f"frameMap[{self.image_id}]",
-            return_path=["isOffsetCoord", "isValidWcs", "isPVImage", "isSwappedZ", "isUVImage"],
-        )
-        if enabled:
-            if not state["isValidWcs"]:
-                raise CartaValidationFailed("Offset coordinates need an image with valid WCS information.")
-            if state["isPVImage"] or state["isSwappedZ"] or state["isUVImage"]:
-                raise CartaValidationFailed("Offset coordinates are not available for PV, UV or swapped-axis images.")
+        settings: dict[str, Any] = {"isShown": bool(enabled)}
         if x is not None or y is not None:
             center = _image_point(lambda: self, x, y, "set_offset_coordinates")
-            accepted = self.call_action("setOffsetCenter", *center)
-            _check_accepted(
-                accepted,
-                self,
-                "setOffsetCenter",
-                center,
-                f"The frontend did not accept the offset center {center}. The image coordinates must be finite numbers.",
-            )
-        if state["isOffsetCoord"] != enabled:
-            self.call_action("toggleOffsetCoord")
+            settings["center"] = {"x": center[0], "y": center[1]}
+        self.session.call_action("scripting.setOffsetCoordinates", self.image_id, settings)
 
     # SCALE BARS
 

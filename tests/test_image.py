@@ -1063,71 +1063,49 @@ def test_unit(image, get_value, unit, expected):
 # OFFSET COORDINATES
 
 
-def offset_state(**values):
-    state = {"isOffsetCoord": False, "isValidWcs": True, "isPVImage": False, "isSwappedZ": False, "isUVImage": False}
-    state.update(values)
-    return state
+@pytest.fixture
+def offset_calls(image, call_action, mocker):
+    """The mocked calls of the session, which convert a world coordinate to the pixel (5, 6)."""
+    session_call_action = mocker.patch.object(image.session, "call_action", return_value=None)
+    call_action.side_effect = converted_center
+    return session_call_action
 
 
 @pytest.mark.parametrize(
-    "enabled,state,center,expected",
+    "args,settings",
     [
-        (True, offset_state(), None, [("toggleOffsetCoord",)]),
-        (True, offset_state(isOffsetCoord=True), None, []),
-        (False, offset_state(isOffsetCoord=True), None, [("toggleOffsetCoord",)]),
-        (False, offset_state(), None, []),
-        (True, offset_state(), (3, 4.5), [("setOffsetCenter", 3, 4.5), ("toggleOffsetCoord",)]),
-        (True, offset_state(isOffsetCoord=True), (3, 4.5), [("setOffsetCenter", 3, 4.5)]),
+        ((), {"isShown": True}),
+        ((False,), {"isShown": False}),
+        ((True, 3, 4.5), {"isShown": True, "center": {"x": 3, "y": 4.5}}),
     ],
 )
-def test_set_offset_coordinates(image, session_get_value, call_action, enabled, state, center, expected):
-    session_get_value.return_value = state
-    call_action.return_value = True
-    image.set_offset_coordinates(enabled, *(center or ()))
-    session_get_value.assert_called_once_with(
-        "frameMap[0]", return_path=["isOffsetCoord", "isValidWcs", "isPVImage", "isSwappedZ", "isUVImage"]
-    )
-    assert [c.args for c in call_action.call_args_list] == expected
+def test_set_offset_coordinates(image, offset_calls, args, settings):
+    image.set_offset_coordinates(*args)
+    offset_calls.assert_called_once_with("scripting.setOffsetCoordinates", image.image_id, settings)
 
 
-def test_set_offset_coordinates_world_center(image, session_get_value, property_, world_settings, call_action):
-    session_get_value.return_value = offset_state()
+def test_set_offset_coordinates_world_center(image, property_, world_settings, offset_calls):
     property_("valid_wcs", True)
     world_settings()
-    call_action.side_effect = converted_center
     image.set_offset_coordinates(True, "187.5deg", "-30.5deg")
-    (action, [point]), _ = call_action.call_args_list[0]
-    assert (action, point.x, point.y) == ("getImagePosFromWCS", "187.5", "-30.5")
-    assert [c.args for c in call_action.call_args_list[1:]] == [("setOffsetCenter", 5, 6), ("toggleOffsetCoord",)]
+    settings = {"isShown": True, "center": {"x": 5, "y": 6}}
+    offset_calls.assert_called_once_with("scripting.setOffsetCoordinates", image.image_id, settings)
 
 
 @pytest.mark.parametrize(
-    "enabled,state,center,error",
+    "enabled,center,error",
     [
-        (True, offset_state(isValidWcs=False), None, "valid WCS"),
-        (True, offset_state(isPVImage=True), None, "not available for PV"),
-        (True, offset_state(isSwappedZ=True), None, "not available for PV"),
-        (True, offset_state(isUVImage=True), None, "not available for PV"),
-        (False, offset_state(isOffsetCoord=True), (1, 2), "only be given when offset coordinates are enabled"),
-        (True, offset_state(), (1, "2deg"), "Cannot mix"),
-        (True, offset_state(), (float("nan"), 2), "is not a finite number"),
-        (True, offset_state(), (None, 5), "needs both x and y"),
-        (True, offset_state(), (None, "10deg"), "needs both x and y"),
+        (False, (1, 2), "only be given when offset coordinates are enabled"),
+        (True, (1, "2deg"), "Cannot mix"),
+        (True, (float("nan"), 2), "is not a finite number"),
+        (True, (None, 5), "needs both x and y"),
+        (True, (None, "10deg"), "needs both x and y"),
     ],
 )
-def test_set_offset_coordinates_invalid(image, session_get_value, call_action, enabled, state, center, error):
-    session_get_value.return_value = state
+def test_set_offset_coordinates_invalid(image, offset_calls, enabled, center, error):
     with pytest.raises(CartaValidationFailed, match=error):
-        image.set_offset_coordinates(enabled, *(center or ()))
-    call_action.assert_not_called()
-
-
-def test_set_offset_coordinates_refused_center(image, session_get_value, call_action):
-    session_get_value.return_value = offset_state()
-    call_action.return_value = False
-    with pytest.raises(CartaActionFailed, match="did not accept the offset center"):
-        image.set_offset_coordinates(True, 1, 2)
-    call_action.assert_called_once_with("setOffsetCenter", 1, 2)
+        image.set_offset_coordinates(enabled, *center)
+    offset_calls.assert_not_called()
 
 
 @pytest.mark.parametrize(
