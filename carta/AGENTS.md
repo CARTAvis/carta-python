@@ -99,11 +99,11 @@ When you attach to a window that a person is using, the images, regions and sett
 | Contours at n sigma | `image.contours.plot(levels=[3 * rms, 5 * rms, 10 * rms], color="white")` returns the number of vertices of each level |
 | Polarization vectors | `image.vectors.plot(pixel_averaging=4, threshold=0.5)` |
 | Spectrum of a source | `region.spectral_profile(Statistic.FLUX_DENSITY)`, or `image.spectral_profile()` for the whole image, returns a `SpectralProfile` with `x`, `y` and units |
-| Smooth or fit a spectrum | `spectrum.smooth("hanning", width=5)`, `spectrum.fit(continuum="constant")` (detects the lines) or `spectrum.fit([Line(center, amplitude, fwhm)])`; `fit[0].integral`, `fit.residual`, `fit.log` |
+| Smooth or fit a spectrum | `spectrum.smooth("hanning", width=5)`, `spectrum.fit(continuum="constant")` (detects the lines) or `spectrum.fit([Line(center, amplitude, fwhm)])`; `fit[0].integral`, `fit.residual`, `fit.log`. `spectrum.show(fit)` shows it to the user in the spectral profiler |
 | Cut along a line | `line.spatial_profile()` |
 | Histogram | `image.histogram(bins=100)` |
 | One pixel value | `image.pixel_value(x, y)` (slow: use astropy for many pixels) |
-| Fit Gaussians to sources | `fit = image.fit_gaussians(2)` or `region.fit_gaussians([Gaussian(center, amplitude, fwhm, pa)])`; `fit[0].center_world`, `fit[0].fwhm_arcsec`, `fit[0].integrated_flux`, `fit[0].errors` |
+| Fit Gaussians to sources | `fit = image.fit_gaussians(2)` or `region.fit_gaussians([Gaussian(center, amplitude, fwhm, pa)])`; `fit[0].center_world`, `fit[0].fwhm_arcsec`, `fit[0].integrated_flux`, `fit[0].errors`. Its `show()` draws an ellipse for each component |
 | Identify spectral lines | `cube.search_lines(intensity_limit=-5)` (the range of the channels) or `session.search_lines(("230.5 GHz", "230.6 GHz"))`; each line is a dict with `species`, `restFrequency` (in Hz, not the MHz of the GUI), `resolvedQNs` and more |
 | Mark sources from a catalog | `catalog = image.catalogs.load("sources.vot")`, `catalog.plot("RA", "DEC", filters={"Jmag": "<12"})` (without columns, CARTA chooses them), `catalog.set_style(color="yellow", shape="cross")` |
 | Show a table to the user, who can sort, filter and select it | `table = image.catalogs.add({"ID": ids, "Flux": fluxes}, "My sources", units={"Flux": "Jy"})` (also an astropy table or a pandas data frame; positions are not needed), `table.show_table()`, `table.show_scatter_plot("ID", "Flux")`, `table.show_histogram("Flux")` |
@@ -119,9 +119,10 @@ When you attach to a window that a person is using, the images, regions and sett
 | RGB image | `blending = session.create_color_blending([r, g, b])`, `blending.set_colormap_set(ColormapSet.RGB)` |
 | Figure for a journal | `session.wcs.set_publication_style()`, `session.export_png("fig.png", background="white", width_cm=8.5, dpi=300, scale=2)` |
 | Save a derived image as FITS | `mom0.save("mom0.fits", file_type=FileType.FITS)` |
-| Open or close a widget | `widget = session.show_widget("spatial-profiler")`, `session.widgets()`, `widget.close()`. Types: `region-list`, `log`, `spatial-profiler`, `spectral-profiler`, `stats`, `histogram`, `animator`, `channel-map-control`, `render-config`, `stokes`, `layer-list`, `catalog-overlay` (the table of a loaded catalog), `spectral-line-query`, `cursor-info`, `pv-generator` |
+| Open or close a widget | `widget = session.show_widget("spatial-profiler")`, `session.widgets()`, `widget.close()`. A new widget does not cover the image; `widget = widget.move((x, y), (width, height))` puts it elsewhere. Types: `region-list`, `log`, `spatial-profiler`, `spectral-profiler`, `stats`, `histogram`, `animator`, `channel-map-control`, `render-config`, `stokes`, `layer-list`, `catalog-overlay` (the table of a loaded catalog), `spectral-line-query`, `cursor-info`, `pv-generator` |
 | Look at the window | `session.screenshot("view.png", max_width=800)` |
 | Save the state for a person | `session.save_workspace("figure 1")` |
+| Give others a link to it | `session.share_workspace("figure 1")`, only with the CARTA controller. Ask first |
 
 The enums are in `carta.constants`, for example `from carta.constants import Colormap, Moment, Statistic`.
 `Gaussian` is in `carta.fitting`, and `Line` (initial values of a spectral line fit) in `carta.profiles`.
@@ -134,6 +135,7 @@ result field, with the parameters and the values which they accept; search it be
 
 Ask before you do one of these, unless the user asked for it in this conversation:
 
+- share a workspace, because CARTA cannot take that back;
 - replace a file, a workspace or a layout (`overwrite=True`), or delete one;
 - delete regions which you did not make, or close images which you did not open;
 - apply a layout, load or import a workspace, or open an image with `append=False`, because these replace what is open;
@@ -182,9 +184,8 @@ move to it.
 
 - Plots: CARTA cannot show a plot or a text which a script made, except as annotations on an image. Make the plot with
   matplotlib and give the user the file. Scatter plots and histograms of a table are possible, see `image.catalogs.add`.
-- A fit of a spectrum is returned to Python; the spectral profiler does not show it.
 - Undo: there is none for settings, such as the channel. Put back the values which you noted.
-- Whether another person can open a stored workspace depends on the server. Do not promise it.
+- Whether another person can open the images of a shared workspace depends on their rights on the server. Do not promise it.
 - Pixel data: carta-python does not send image arrays. Read the file with astropy, or save a derived image with
   `image.save(...)` first. `image.pixel_value(x, y)` reads single pixels.
 - A feature which this guide does not list may not be available from scripts. Do not invent methods, such as

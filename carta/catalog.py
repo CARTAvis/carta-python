@@ -676,17 +676,25 @@ class Catalog:
             {"isCentered": bool(center)},
         )
 
-    def show_table(self) -> Widget:
+    @validate(Boolean())
+    def show_table(self, *, floating: bool = False) -> Widget:
         """Show the catalog to the user in a table, where they can filter, sort and select rows.
 
         The table widget which is open shows it, and a new one opens if there is none. The image of the catalog becomes the active image.
+
+        Parameters
+        ----------
+        floating : {0}
+            Whether to open a new widget where the menu of the GUI opens it, above the layout, where it can cover the image. By default it is beside the image: a tab of the largest panel which has no image, or above the other panels if that panel is too small for it.
 
         Returns
         -------
         :obj:`carta.widgets.Widget`
             The widget.
         """
-        raw = self.session.call_action("scripting.showCatalogTable", self.catalog_id, response_expected=True)
+        raw = self.session.call_action(
+            "scripting.showCatalogTable", self.catalog_id, {"isFloating": bool(floating)}, response_expected=True
+        )
         return Widget._from_frontend(self.session, raw)
 
     def _show_plot(self, **settings: Any) -> Widget:
@@ -694,8 +702,8 @@ class Catalog:
         raw = self.session.call_action("scripting.showCatalogPlot", self.catalog_id, given, response_expected=True)
         return Widget._from_frontend(self.session, raw)
 
-    @validate(String(), String())
-    def show_scatter_plot(self, x_column: str, y_column: str) -> Widget:
+    @validate(String(), String(), Boolean())
+    def show_scatter_plot(self, x_column: str, y_column: str, *, floating: bool = False) -> Widget:
         """Show the user a scatter plot of two columns, in a new widget.
 
         Points which the user selects in the plot are selected in the table and on the image too. The image of the catalog becomes the active image.
@@ -706,6 +714,8 @@ class Catalog:
             The column of the x axis. It must have numbers.
         y_column : {1}
             The column of the y axis. It must have numbers.
+        floating : {2}
+            Whether to open a new widget where the menu of the GUI opens it, above the layout, where it can cover the image. By default it is beside the image: a tab of the largest panel which has no image, or above the other panels if that panel is too small for it.
 
         Returns
         -------
@@ -719,10 +729,12 @@ class Catalog:
         CartaActionFailed
             If the catalog is reading rows, or was removed.
         """
-        return self._show_plot(type="scatter", xColumn=x_column, yColumn=y_column)
+        return self._show_plot(type="scatter", xColumn=x_column, yColumn=y_column, isFloating=bool(floating))
 
-    @validate(String(), NoneOr(Number(min=1, step=1)), NoneOr(Boolean()))
-    def show_histogram(self, x_column: str, *, bins: int | None = None, log_scale: bool | None = None) -> Widget:
+    @validate(String(), NoneOr(Number(min=1, step=1)), NoneOr(Boolean()), Boolean())
+    def show_histogram(
+        self, x_column: str, *, bins: int | None = None, log_scale: bool | None = None, floating: bool = False
+    ) -> Widget:
         """Show the user a histogram of a column, in a new widget.
 
         Parameters
@@ -733,6 +745,8 @@ class Catalog:
             The number of bins. By default, CARTA chooses it.
         log_scale : {2}
             Whether the axis of the counts is logarithmic. It is by default, as in the histograms which the user opens.
+        floating : {3}
+            Whether to open a new widget where the menu of the GUI opens it, above the layout, where it can cover the image. By default it is beside the image: a tab of the largest panel which has no image, or above the other panels if that panel is too small for it.
 
         Returns
         -------
@@ -747,7 +761,11 @@ class Catalog:
             If the catalog is reading rows, or was removed.
         """
         return self._show_plot(
-            type="histogram", xColumn=x_column, numBins=None if bins is None else int(bins), isLogScale=log_scale
+            type="histogram",
+            xColumn=x_column,
+            numBins=None if bins is None else int(bins),
+            isLogScale=log_scale,
+            isFloating=bool(floating),
         )
 
     def remove(self) -> None:

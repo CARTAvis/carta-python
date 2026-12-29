@@ -12,6 +12,7 @@ from carta.region import RegionSet, CompassAnnotation, RulerAnnotation
 from carta.session import Session
 from carta.token import BackendToken
 from carta.protocol import Protocol
+from carta.widgets import Widget
 from carta.util import CartaActionFailed, CartaJobFailed, CartaStoppedByUser, CartaValidationFailed
 
 # The method of carta-python which calls each action of the table
@@ -40,6 +41,7 @@ METHODS = {
     "exportRegions": RegionSet.export_to,
     "selectRegions": RegionSet.select,
     "showWidget": Session.show_widget,
+    "moveWidget": Widget.move,
     "smoothProfile": Session.smooth_profile,
     "fitProfile": Session.fit_profile,
 }

@@ -148,7 +148,10 @@ def test_show_a_table_and_plots(session, table, tmp_path):
         table.show_scatter_plot("Flux", "RA"),
         table.show_histogram("Flux", bins=4, log_scale=False),
     ]
-    assert [w.type for w in widgets][0] == "catalog-overlay"
+    assert [w.type for w in widgets] == ["catalog-overlay", "catalog-plot", "catalog-plot"]
+    # A plot keeps its catalog and its columns when it moves
+    widgets[1] = widgets[1].move((50, 60), (500, 350))
+    assert widgets[1].place == "floating" and "My sources" in session.widgets()[-1].title
     assert len({w.widget_id for w in widgets}) == 3 and {w.widget_id for w in widgets} <= {
         w.widget_id for w in session.widgets()
     }

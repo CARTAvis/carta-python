@@ -375,3 +375,41 @@ def test_fit_a_spectral_profile(session, session_call_action):
 def test_fit_that_cannot_be_read(result):
     with pytest.raises(CartaBadResponse):
         ProfileFit._from_frontend(result)
+
+
+# SHOWING A FIT
+
+PLACED = {"id": "spectral-profiler-0", "type": "spectral-profiler", "title": "Z Profile", "place": "docked"}
+
+
+def test_show_a_profile_with_its_fit(session, session_call_action):
+    raw = dict(PROFILE, regionId=3, x=[1.0, 2.0, 3.0, 4.0], xUnit="km/s", yUnit="Jy/beam")
+    profile = SpectralProfile._from_frontend(raw, session)
+    session_call_action.return_value = FIT
+    fit = profile.fit()
+    session_call_action.return_value = PLACED
+    assert profile.show(fit).widget_id == "spectral-profiler-0"
+    action, image_id, region_id, settings = session_call_action.call_args.args
+    assert (action, image_id, region_id) == ("scripting.showSpectralProfile", profile.image_id, 3)
+    assert (settings["xUnit"], settings["yUnit"], settings["isFloating"]) == ("km/s", "Jy/beam", False)
+    # The fit goes back as the frontend gave it.
+    for key in ("function", "components", "continuum", "initialComponents", "log"):
+        assert settings["fit"][key] == FIT[key]
+    # The fit used 3 of the 4 values.
+    assert settings["range"] == [1 - 0.75, 4 + 0.75]
+    profile.show(floating=True)
+    settings = session_call_action.call_args.args[3]
+    assert "fit" not in settings and "range" not in settings and settings["isFloating"] is True
+
+
+def test_show_refuses_what_the_widget_cannot_show(session, session_call_action):
+    with pytest.raises(CartaValidationFailed, match="whole image"):
+        SpectralProfile._from_frontend(dict(PROFILE, regionId=-1), session).show()
+    with pytest.raises(CartaValidationFailed, match="no session"):
+        SpectralProfile._from_frontend(dict(PROFILE, regionId=3)).show()
+    session_call_action.return_value = FIT
+    fit = session.fit_profile([1, 2, 4], [1, 2, 3])
+    session_call_action.reset_mock()
+    with pytest.raises(CartaValidationFailed, match="other units"):
+        SpectralProfile._from_frontend(dict(PROFILE, regionId=3, xUnit="GHz"), session).show(fit)
+    session_call_action.assert_not_called()

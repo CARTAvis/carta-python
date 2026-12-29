@@ -785,6 +785,13 @@ A spectral profile can be smoothed and fitted with the code of the spectral prof
 
 :obj:`carta.session.Session.smooth_profile` and :obj:`carta.session.Session.fit_profile` work on any x and y values.
 
+A fit is not shown in the CARTA window unless you ask for it. ``show`` opens a spectral profiler with the profile, and draws the fit in it as if the user had made it there:
+
+.. code-block:: python
+
+    fit = spectrum.fit()
+    spectrum.show(fit)
+
 Fitting Gaussians
 -----------------
 
@@ -809,6 +816,13 @@ Fitting Gaussians
     ], fit_offset=True)
 
 The centers and sizes are in pixels, and also in world coordinates and arcsec if the image has celestial coordinates. The integrated flux, for images in Jy/beam or Jy/pixel, is in ``fit.flux_unit``. The model and residual images are opened in the session, but do not become the active image.
+
+``show`` draws the fitted components on the image, as ellipses with the size of the FWHM. They are annotations which you can change:
+
+.. code-block:: python
+
+    for ellipse in fit.show("Source"):
+        ellipse.set_color("lime")
 
 Searching for spectral lines
 ----------------------------
@@ -989,6 +1003,8 @@ A workspace keeps the images, regions, contours, overlays, layout and other sett
 
     session.save_workspace("figure 1", overwrite=True)  # a stored workspace is only replaced when you ask for it
     session.delete_workspace("figure 1")
+
+On a server with the CARTA controller, ``session.share_workspace("figure 1")`` returns a link with which other users of the server can open the stored workspace. They also need to be allowed to read the image files. CARTA cannot stop sharing a workspace, except by deleting it.
 
 If a workspace cannot be saved, opened or deleted, the ``code`` of the :obj:`carta.util.CartaActionFailed` says why, such as ``"ERROR_NOT_FOUND"`` or ``"ERROR_NO_PERMISSION"``.
 

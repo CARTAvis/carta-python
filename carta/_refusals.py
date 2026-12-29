@@ -61,6 +61,12 @@ _BY_ACTION = {
     "exportRegions": {"settings.filename": "path", "settings.directory": "path"},
     "selectRegions": {"regionIds": "regions"},
     "showWidget": {"type": "widget_type"},
+    "moveWidget": {
+        "bounds.x": "position",
+        "bounds.y": "position",
+        "bounds.width": "size",
+        "bounds.height": "size",
+    },
     "smoothProfile": {
         "profile.x": "x",
         "profile.y": "y",

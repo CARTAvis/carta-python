@@ -2439,6 +2439,10 @@ class Image(View, BasePathMixin):
 
     # FITTING
 
+    def _has_square_pixels(self) -> bool:
+        """Whether CARTA can rotate shapes on this image. It cannot if the pixels are not square, or if the image has no coordinates."""
+        return bool(self.get_value("hasSquarePixels"))
+
     @overload
     def fit_gaussians(
         self,

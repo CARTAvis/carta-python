@@ -32,7 +32,9 @@ def test_widgets_which_cannot_be_read(session, call_action, raw):
 def test_show_widget(session, call_action, new):
     call_action.return_value = RAW
     assert session.show_widget("histogram", new=new).widget_id == "histogram-0"
-    call_action.assert_called_once_with("scripting.showWidget", "histogram", {"isNew": new}, response_expected=True)
+    call_action.assert_called_once_with(
+        "scripting.showWidget", "histogram", {"isNew": new, "isFloating": False}, response_expected=True
+    )
 
 
 def test_execute_js(session, call_action):
@@ -62,3 +64,18 @@ def test_execute_js_without_waiting(session, call_action):
     assert isinstance(session.execute_js("return 1;", wait=False), ScriptingJob)
     with pytest.raises(CartaValidationFailed):
         session.execute_js(1)
+
+
+def test_move_and_dock_a_widget(session, call_action):
+    widget = Widget("histogram-0", "histogram", "Histogram", "docked", session)
+    call_action.return_value = RAW
+    assert widget.move((10, 20), (300, 200)).place == "floating"
+    bounds = {"x": 10, "y": 20, "width": 300, "height": 200}
+    call_action.assert_called_with("scripting.moveWidget", "histogram-0", bounds, response_expected=True)
+    widget.move(size=(300, 200))
+    assert call_action.call_args.args[2] == {"width": 300, "height": 200}
+    widget.dock()
+    call_action.assert_called_with("scripting.dockWidget", "histogram-0", response_expected=True)
+    for bad in ((1,), (-1, 2), "ab"):
+        with pytest.raises(CartaValidationFailed):
+            widget.move(bad)

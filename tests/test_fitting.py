@@ -1,3 +1,5 @@
+import math
+
 import pytest
 
 from carta.constants import Polarization as Pol
@@ -349,3 +351,33 @@ def test_gaussian_pa_without_unit_in_strict_mode(image, session_call_action, str
     assert "30 has no unit. Strict units are enabled" in message
     assert "``" not in message
     session_call_action.assert_not_called()
+
+
+@pytest.mark.parametrize("square_pixels, pa, is_polygon", [(True, 30, False), (False, 30, True), (False, 180, False)])
+def test_show_the_components(mocker, image, square_pixels, pa, is_polygon):
+    first, second = component(10.0), component(30.0)
+    first["values"] = dict(first["values"], pa=pa)
+    second["values"] = dict(second["values"], pa=None)
+    fit = ImageFit._from_frontend(
+        dict(FIT_RESULT, components=[first, second]), lambda file_id: Image(image.session, file_id)
+    )
+    mocker.patch.object(Image, "_has_square_pixels", return_value=square_pixels)
+    ellipse = mocker.patch("carta.region.RegionSet.add_ellipse")
+    polygon = mocker.patch("carta.region.RegionSet.add_polygon")
+    shown = fit.show("Source")
+    assert shown == [(polygon if is_polygon else ellipse).return_value]
+    x, y = fit[0].center
+    if is_polygon:
+        points = polygon.call_args.args[0]
+        assert polygon.call_args.kwargs == {"annotation": True, "name": "Source 1"}
+        # The first point is on the axis at 30 degrees from north to the left.
+        assert points[0] == pytest.approx((x - 2 * math.sin(math.radians(30)), y + 2 * math.cos(math.radians(30))))
+        assert points[12] == pytest.approx((x + 1.5 * math.cos(math.radians(30)), y + 1.5 * math.sin(math.radians(30))))
+    else:
+        ellipse.assert_called_once_with((x, y), (2.0, 1.5), rotation=pa, annotation=True, name="Source 1")
+
+
+def test_show_needs_an_image():
+    fit = ImageFit._from_frontend(FIT_RESULT, lambda file_id: None)
+    with pytest.raises(CartaValidationFailed, match="no image"):
+        fit.show()

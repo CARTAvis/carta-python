@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Set
 import re
 from dataclasses import dataclass, field
@@ -17,6 +18,7 @@ from .util import CartaValidationFailed
 if TYPE_CHECKING:
     from .constants import Polarization
     from .image import Image
+    from .region import Region
     from ._typing import PhysicalValue
 
 SOLVERS = ("Cholesky", "QR", "SVD")
@@ -132,6 +134,19 @@ class Gaussian:
             "pa": pa,
             "fixed": [p in fixed for p in PARAMETERS],
         }
+
+
+def _ellipse_points(
+    center: tuple[float, float], semi_axes: tuple[float, float], pa: float
+) -> list[tuple[float, float]]:
+    """Points on an ellipse whose first axis is at *pa* degrees, counter-clockwise from the y axis."""
+    (x, y), (along, across), angle = center, semi_axes, math.radians(pa)
+    points = []
+    for i in range(48):
+        t = 2 * math.pi * i / 48
+        u, v = along * math.cos(t), across * math.sin(t)
+        points.append((x - u * math.sin(angle) + v * math.cos(angle), y + u * math.cos(angle) + v * math.sin(angle)))
+    return points
 
 
 def _xy(value: Any) -> tuple[Any, Any]:
@@ -301,6 +316,7 @@ class ImageFit:
     residual_image: Image | None
     log: str
     message: str | None
+    _image: Image | None = field(default=None, repr=False)
 
     @classmethod
     def _from_frontend(cls, result: Any, image_of: Callable[[int], Image]) -> ImageFit:
@@ -328,9 +344,52 @@ class ImageFit:
                 residual_image=None if residual is None else image_of(residual),
                 log=result["log"],
                 message=result["message"],
+                _image=image_of(result["fileId"]),
             )
 
         return _read("fit result", read, result)
+
+    def show(self, name: str = "Fit") -> list[Region]:
+        """Draw the fitted components on the image, each as an ellipse with the size of its FWHM.
+
+        CARTA cannot rotate an ellipse on an image whose pixels are not square, or which has no coordinates. There, a tilted ellipse is drawn as a polygon.
+
+        The ellipses are annotations, so the user can hide, change or delete them, and :obj:`carta.session.Session.remove_added` removes them. A component with a value which the backend could not compute is left out.
+
+        Parameters
+        ----------
+        name : string
+            The start of the name of each ellipse, such as ``"Fit 1"``.
+
+        Returns
+        -------
+        list of :obj:`carta.region.Region`
+            The ellipses, for example to change their color.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the fit does not come from a session.
+        """
+        if self._image is None:
+            raise CartaValidationFailed("This fit has no image.")
+        ellipses = []
+        for i, component in enumerate(self.components, 1):
+            values = [*component.center, *component.fwhm, component.pa]
+            if any(value is None for value in values):
+                continue
+            x, y, along, across, pa = values
+            regions = self._image.regions
+            if abs((pa + 90) % 180 - 90) < 0.01 or self._image._has_square_pixels():
+                ellipse = regions.add_ellipse(
+                    (x, y), (along / 2, across / 2), rotation=pa, annotation=True, name=f"{name} {i}"
+                )
+            else:
+                ellipse = regions.add_polygon(
+                    _ellipse_points((x, y), (along / 2, across / 2), pa), annotation=True, name=f"{name} {i}"
+                )
+            ellipses.append(ellipse)
+        return ellipses
 
     def __len__(self) -> int:
         """The number of fitted components."""

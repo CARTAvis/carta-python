@@ -96,6 +96,15 @@ def test_save_workspace_that_cannot_be_read(session, call_action):
         session.save_workspace("figure")
 
 
+def test_share_workspace(session, call_action):
+    call_action.return_value = {"name": "figure", "url": "https://carta.example/?key=abc"}
+    assert session.share_workspace("figure") == "https://carta.example/?key=abc"
+    call_action.assert_called_once_with("scripting.shareWorkspace", "figure", response_expected=True)
+    call_action.return_value = {}
+    with pytest.raises(CartaBadResponse):
+        session.share_workspace("figure")
+
+
 def test_delete_workspace(session, call_action):
     session.delete_workspace("figure")
     call_action.assert_called_once_with("scripting.deleteWorkspace", "figure")

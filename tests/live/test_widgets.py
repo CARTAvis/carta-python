@@ -1,5 +1,7 @@
 """Live tests of the widgets and of running JavaScript."""
 
+import time
+
 import pytest
 
 from carta.util import CartaActionFailed, CartaJobFailed, CartaValidationFailed
@@ -11,7 +13,7 @@ def test_widgets_open_and_close(session):
     before = session.widgets()
     assert "image-view" in [w.type for w in before]
     widget = session.show_widget("spectral-line-query")
-    assert widget.place == "floating" and widget in session.widgets()
+    assert widget in session.widgets()
     assert session.show_widget("spectral-line-query") == widget
     second = session.show_widget("spectral-line-query", new=True)
     assert second != widget
@@ -29,8 +31,44 @@ def test_show_and_close_a_docked_widget(session):
     widget.close()
     assert widget not in session.widgets()
     new = session.show_widget(widget.type, new=True)
-    assert new.type == widget.type and new.place == "floating"
+    assert new.type == widget.type and new.place == "docked"
     new.close()
+
+
+COVERED = """
+const box = selector => document.querySelector(selector)?.getBoundingClientRect();
+const covers = (widget, other) => !!other && widget.left < other.right - 1 && widget.right > other.left + 1 && widget.top < other.bottom - 1 && widget.bottom > other.top + 1;
+const others = [box(".image-view-div"), box("[data-testid=script-connection-button]")];
+return [...document.querySelectorAll(".floating-widget")].map(e => e.getBoundingClientRect()).some(widget => others.some(other => covers(widget, other)));
+"""
+
+
+@pytest.mark.parametrize("widget_type", ["spectral-profiler", "histogram", "catalog-overlay", "stats", "region-list"])
+def test_new_widgets_leave_the_image_and_the_stop_button_free(session, widget_type):
+    widgets = [session.show_widget(widget_type, new=True) for _ in range(3)]
+    time.sleep(0.3)
+    assert not session._browser.driver.execute_script(COVERED), [w.place for w in widgets]
+    for widget in widgets:
+        widget.close()
+
+
+def test_move_a_widget(session):
+    def is_covered():
+        time.sleep(0.2)
+        return session._browser.driver.execute_script(COVERED)
+
+    before = session.widgets()
+    widget = session.show_widget("histogram", new=True)
+    assert widget.place == "docked" and not is_covered()
+    moved = widget.move((100, 80), (500, 300))
+    assert (moved.type, moved.place) == ("histogram", "floating") and is_covered()
+    docked = moved.dock()
+    assert docked.place == "docked" and not is_covered() and docked.widget_id in {a.id for a in session.added()}
+    docked.close()
+    floating = session.show_widget("histogram", new=True, floating=True)
+    assert floating.place == "floating"
+    floating.close()
+    assert session.widgets() == before
 
 
 def test_widgets_which_cannot_open_or_close(session):

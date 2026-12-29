@@ -290,6 +290,42 @@ class ProfileFit:
 
         return _read("profile fit", read, result)
 
+    def _to_frontend(self) -> dict[str, Any]:
+        """The fit as the frontend gave it, for a widget which shows it."""
+        return {
+            "function": self.function,
+            "continuum": {
+                "order": "none",
+                "yIntercept": 0,
+                "yInterceptError": 0,
+                "slope": 0,
+                "slopeError": 0,
+            }
+            if self.continuum is None
+            else {
+                "order": self.continuum,
+                "yIntercept": self.y_intercept,
+                "yInterceptError": self.y_intercept_error,
+                "slope": self.slope,
+                "slopeError": self.slope_error,
+            },
+            "components": [
+                {
+                    "center": c.center,
+                    "centerError": c.center_error,
+                    "amplitude": c.amplitude,
+                    "amplitudeError": c.amplitude_error,
+                    "fwhm": c.fwhm,
+                    "fwhmError": c.fwhm_error,
+                    "integral": c.integral,
+                    "integralError": c.integral_error,
+                }
+                for c in self.components
+            ],
+            "initialComponents": [line._settings(i) for i, line in enumerate(self.initial_components)],
+            "log": self.log,
+        }
+
     def __len__(self) -> int:
         """The number of fitted components."""
         return len(self.components)

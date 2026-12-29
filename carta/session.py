@@ -2180,11 +2180,11 @@ class Session:
             raise CartaBadResponse(f"The frontend returned a list of widgets which cannot be read: {items!r}.")
         return [Widget._from_frontend(self, item) for item in items]
 
-    @validate(String(), Boolean())
-    def show_widget(self, widget_type: str, *, new: bool = False) -> Widget:
+    @validate(String(), Boolean(), Boolean())
+    def show_widget(self, widget_type: str, *, new: bool = False, floating: bool = False) -> Widget:
         """Show a widget, for example before a screenshot of the whole window.
 
-        If a widget of this type is open, its tab is selected, or it is brought above the other floating widgets. Otherwise a floating widget is opened.
+        If a widget of this type is open, its tab is selected, or it is brought above the other floating widgets. Otherwise a widget is opened beside the image. :obj:`carta.widgets.Widget.move` puts it elsewhere.
 
         Parameters
         ----------
@@ -2192,6 +2192,8 @@ class Session:
             The type, such as ``"spatial-profiler"``, ``"spectral-profiler"``, ``"histogram"`` or ``"animator"``. The error for an unknown type lists every type.
         new : {1}
             Whether to open another widget even if one of this type is open. The default is ``False``.
+        floating : {2}
+            Whether to open a new widget where the menu of the GUI opens it, above the layout, where it can cover the image. By default it is beside the image: a tab of the largest panel which has no image, or above the other panels if that panel is too small for it.
 
         Returns
         -------
@@ -2203,7 +2205,12 @@ class Session:
         CartaValidationFailed
             If CARTA cannot open a widget of this type.
         """
-        raw = self.call_action("scripting.showWidget", widget_type, {"isNew": bool(new)}, response_expected=True)
+        raw = self.call_action(
+            "scripting.showWidget",
+            widget_type,
+            {"isNew": bool(new), "isFloating": bool(floating)},
+            response_expected=True,
+        )
         return Widget._from_frontend(self, raw)
 
     # CHANGES
@@ -2702,6 +2709,34 @@ class Session:
             items = "; ".join(str(issue) for issue in issues)
             warnings.warn(f"The workspace leaves out some items: {items}", stacklevel=3)
         return workspace
+
+    @validate(String(_WORKSPACE_NAME))
+    def share_workspace(self, name: str) -> str:
+        """Share a stored workspace, and return a link which opens it.
+
+        This does what the Share Workspace dialog of the GUI does. Anyone who can sign in to the same server can open the workspace with the link. CARTA cannot stop sharing it, except by deleting the workspace, so ask the owner of the session first. The link gives no access to the image files: the other person must be allowed to read them.
+
+        This needs a server which keeps the workspaces of its users, such as one with the CARTA controller. Elsewhere, give the other person the file which :obj:`carta.session.Session.export_workspace` writes.
+
+        Parameters
+        ----------
+        name : {0}
+            The name of the workspace, as :obj:`carta.session.Session.save_workspace` stored it. Save the session first, because the link opens the stored workspace, not the session.
+
+        Returns
+        -------
+        string
+            The link.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If there is no workspace with this name.
+        CartaActionFailed
+            If the workspaces are not kept by a server, or if the server does not share them. The ``reason`` of the exception is then ``"sharing_unavailable"``.
+        """
+        result = self.call_action("scripting.shareWorkspace", name, response_expected=True)
+        return _read("link of a workspace", lambda result: str(result["url"]), result)
 
     @validate(String(_WORKSPACE_NAME))
     def delete_workspace(self, name: str) -> None:

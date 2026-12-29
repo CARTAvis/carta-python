@@ -489,15 +489,20 @@ def test_select_and_show(catalog, session_call_action):
     widget = {"id": "catalog-plot-0", "type": "catalog-plot", "title": "Plot", "place": "floating"}
     session_call_action.side_effect = [widget] * 3
     assert catalog.show_table().widget_id == "catalog-plot-0"
-    session_call_action.assert_called_with("scripting.showCatalogTable", 2, response_expected=True)
-    catalog.show_scatter_plot("a", "b")
     session_call_action.assert_called_with(
-        "scripting.showCatalogPlot", 2, {"type": "scatter", "xColumn": "a", "yColumn": "b"}, response_expected=True
+        "scripting.showCatalogTable", 2, {"isFloating": False}, response_expected=True
     )
-    catalog.show_histogram("a", bins=5, log_scale=False)
+    catalog.show_scatter_plot("a", "b")
     session_call_action.assert_called_with(
         "scripting.showCatalogPlot",
         2,
-        {"type": "histogram", "xColumn": "a", "numBins": 5, "isLogScale": False},
+        {"type": "scatter", "xColumn": "a", "yColumn": "b", "isFloating": False},
+        response_expected=True,
+    )
+    catalog.show_histogram("a", bins=5, log_scale=False, floating=True)
+    session_call_action.assert_called_with(
+        "scripting.showCatalogPlot",
+        2,
+        {"type": "histogram", "xColumn": "a", "numBins": 5, "isLogScale": False, "isFloating": True},
         response_expected=True,
     )

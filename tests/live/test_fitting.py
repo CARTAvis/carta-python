@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from carta.constants import Polarization, Statistic
+from carta.constants import Polarization, RegionType, Statistic
 from carta.fitting import Gaussian
 from carta.util import CartaValidationFailed
 from tests.live import data
@@ -41,6 +41,17 @@ def test_fit_the_source_of_an_image(session):
     assert fit.initial_values[0].center == pytest.approx(source_center(), abs=3)
     assert fit.model_image is None and fit.residual_image is None
     assert fit.log
+
+
+def test_draw_the_fitted_components(session):
+    image = session.open_image("image.fits")
+    fit = image.fit_gaussians(1)
+    [ellipse] = fit.show()
+    assert ellipse.region_type == RegionType.ANNELLIPSE and ellipse.name == "Fit 1"
+    assert ellipse.center == pytest.approx(fit[0].center)
+    assert ellipse.semi_axes == pytest.approx((fit[0].fwhm[0] / 2, fit[0].fwhm[1] / 2))
+    assert ellipse.rotation % 360 == pytest.approx(fit[0].pa % 360, abs=1e-3)
+    assert ellipse.region_id in {a.id for a in session.added()}
 
 
 def test_fit_makes_model_and_residual_images(session):

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
     from .profiles import Line, ProfileFit
     from .session import Session
+    from .widgets import Widget
 
 # The names of the polarizations in the scripting store of the frontend, where they differ from the member names.
 _POLARIZATION_NAMES = {
@@ -382,6 +383,63 @@ class SpectralProfile:
             x_unit=self.x_unit,
             y_unit=self.y_unit,
         )
+
+    def show(self, fit: ProfileFit | None = None, *, floating: bool = False) -> Widget:
+        """Show the user this profile in a new spectral profiler, and a fit of it.
+
+        The widget draws the components, the continuum and the residual of the fit over the profile, and lists the results, as if the user had made the fit there. The user can change the fit in the settings of the widget. A profile which was smoothed in Python is shown as it was before, and the residual is the one of that profile.
+
+        The widget shows the profile of the region as it is now, so show it before the region, the spectral coordinate or the unit of the image changes.
+
+        Parameters
+        ----------
+        fit : :obj:`carta.profiles.ProfileFit`, optional
+            The fit, which :obj:`carta.results.SpectralProfile.fit` returned for this profile.
+        floating : bool
+            Whether to open the widget where the menu of the GUI opens it, above the layout, where it can cover the image. By default it is beside the image: a tab of the largest panel which has no image, or above the other panels if that panel is too small for it.
+
+        Returns
+        -------
+        :obj:`carta.widgets.Widget`
+            The widget.
+
+        Raises
+        ------
+        CartaValidationFailed
+            For a profile of the whole image, which the spectral profiler does not show, for a statistic which the user has not turned on in the preferences, if the image now shows another spectral coordinate or unit, or if the fit is not one of this profile.
+        CartaActionFailed
+            If the image is not open any more.
+        """
+        from .widgets import Widget
+
+        session = self._session_or_fail()
+        if self.region_id is None:
+            raise CartaValidationFailed(
+                "The spectral profiler shows no profile of a whole image. Get the profile of a region, such as a rectangle around the image."
+            )
+        settings: dict[str, Any] = {
+            "statistic": str(self.statistic),
+            "stokes": None if self.polarization is None else _polarization_name(self.polarization),
+            "xUnit": self.x_unit,
+            "xType": self.x_type,
+            "xSystem": self.x_system,
+            "yUnit": self.y_unit,
+            "isFloating": bool(floating),
+        }
+        if fit is not None:
+            if (fit.units["center"], fit.units["amplitude"]) != (self.x_unit, self.y_unit):
+                raise CartaValidationFailed("The fit has other units than the profile, so it is not a fit of it.")
+            settings["fit"] = fit._to_frontend()
+            xs = [x for x in _plain_values(self.x) if x is not None]
+            fitted = [float(x) for x in fit.x]
+            if len(xs) > len(fitted) > 1:
+                # The fit used a part of the profile. The widget fits what it shows.
+                margin = (max(fitted) - min(fitted)) / (len(fitted) - 1) / 2
+                settings["range"] = [min(fitted) - margin, max(fitted) + margin]
+        raw = session.call_action(
+            "scripting.showSpectralProfile", self.image_id, self.region_id, settings, response_expected=True
+        )
+        return Widget._from_frontend(session, raw)
 
     def to_dict(self) -> dict[str, Any]:
         """Return the profile as a dictionary of plain values.

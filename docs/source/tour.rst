@@ -145,6 +145,9 @@ Spectra and line fits
     fit = spectrum.smooth("hanning", width=3).fit()
     for line in fit:
         print(line.center, line.fwhm, fit.units)
+    widget = spectrum.show(fit)  # the profile and the fit, in a new spectral profiler beside the image
+    widget = widget.move(position=(100, 100), size=(600, 350))
+    widget.close()
     table = spectrum.to_astropy()  # an astropy table, for your own plots
 
 Position-velocity images
@@ -166,6 +169,7 @@ Fit sources in an image
     fit = continuum.fit_gaussians(2)
     for component in fit:
         print(component.center_world, component.fwhm_arcsec, component.integrated_flux)
+    fit.show()  # an ellipse for each component
 
 Compare images
 ~~~~~~~~~~~~~~
