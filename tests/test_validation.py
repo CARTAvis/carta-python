@@ -683,3 +683,13 @@ def test_iterable_of_with_several_values_does_not_advise_a_single_value_in_a_lis
     with pytest.raises(CartaValidationFailed) as e:
         f(None, "1 2")
     assert "single value" not in str(e.value)
+
+
+def test_number_with_bounds_which_carta_checks():
+    number = Number(1, 10, step=1, enforced=False)
+    assert number.description == Number(1, 10, step=1).description
+    for value in (0, 11, -3):
+        number.validate(value, None)
+    for value in (1.5, "2", float("nan"), float("inf")):
+        with pytest.raises((TypeError, ValueError)):
+            number.validate(value, None)

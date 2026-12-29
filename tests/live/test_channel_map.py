@@ -61,6 +61,10 @@ def test_grid_and_start_channel(session, channel_map):
     assert channel_map.channels == (data.CHANNELS - 2, data.CHANNELS - 1)
     with pytest.raises(CartaValidationFailed, match="not a channel of the image"):
         channel_map.set_start_channel(data.CHANNELS)
+    # Nothing changes when one of the values is refused.
+    with pytest.raises(CartaValidationFailed, match="number of rows") as e:
+        channel_map.set_grid(columns=4, rows=11)
+    assert e.value.parameter == "rows" and channel_map.columns == 3
 
 
 def test_start_channel_by_frequency_and_velocity(session, channel_map):
@@ -109,7 +113,7 @@ def test_channel_step(session, channel_map):
     assert channel_map.channels == (data.CHANNELS - 3, data.CHANNELS - 1)
     channel_map.set_channel_step(data.CHANNELS - 1)
     assert channel_map.channel_step == data.CHANNELS - 1
-    with pytest.raises(CartaValidationFailed, match="too large"):
+    with pytest.raises(CartaValidationFailed, match=f"from 1 to {data.CHANNELS - 1}"):
         channel_map.set_channel_step(data.CHANNELS)
     assert channel_map.channel_step == data.CHANNELS - 1
 

@@ -91,13 +91,18 @@ def test_start_channel_and_channels(channel_map, get_value):
     get_value.assert_called_with("channelMapStore.channelArray", return_path=None)
 
 
-def test_set_start_channel(channel_map, call_action, displayed, image_property):
-    displayed(0)
-    image_property("depth", 20)
-    assert channel_map.set_start_channel(19) == 19
-    call_action.assert_called_with("channelMapStore.setStartChannel", 19)
+def sent(call_action):
+    """The settings of each call of setChannelMap."""
+    assert {c.args[0] for c in call_action.call_args_list} == {"scripting.setChannelMap"}
+    return [c.args[1] for c in call_action.call_args_list]
+
+
+def test_set_start_channel(channel_map, call_action, get_value):
     channel = channel_map.set_start_channel(3.0)
     assert channel == 3 and isinstance(channel, int)
+    assert sent(call_action) == [{"startChannel": 3}]
+    # CARTA checks the channel, so the image is not read.
+    get_value.assert_not_called()
 
 
 @pytest.mark.parametrize("kwargs", [{"velocity": "5 km/s"}, {"frequency": "230.5 GHz"}])
@@ -106,7 +111,7 @@ def test_set_start_channel_by_velocity_or_frequency(channel_map, call_action, di
     find_channel = mocker.patch.object(Image, "find_channel", return_value=6)
     assert channel_map.set_start_channel(**kwargs) == 6
     find_channel.assert_called_with(velocity=kwargs.get("velocity"), frequency=kwargs.get("frequency"))
-    call_action.assert_called_with("channelMapStore.setStartChannel", 6)
+    assert sent(call_action) == [{"startChannel": 6}]
 
 
 @pytest.mark.parametrize(
@@ -115,7 +120,6 @@ def test_set_start_channel_by_velocity_or_frequency(channel_map, call_action, di
         ([], {}, "not none"),
         ([2], {"velocity": "5 km/s"}, "not channel and velocity"),
         ([], {"velocity": "5 km/s", "frequency": "230 GHz"}, "not velocity and frequency"),
-        ([-1], {}, "-1"),
         ([1.5], {}, "1.5"),
     ],
 )
@@ -126,18 +130,10 @@ def test_set_start_channel_refuses(channel_map, call_action, displayed, args, kw
     call_action.assert_not_called()
 
 
-def test_set_start_channel_outside_the_image(channel_map, call_action, displayed, image_property):
-    displayed(0)
-    image_property("depth", 20)
-    with pytest.raises(CartaValidationFailed, match="channels 0 to 19"):
-        channel_map.set_start_channel(20)
-    call_action.assert_not_called()
-
-
 def test_set_start_channel_without_an_image(channel_map, call_action, displayed):
     displayed(None)
     with pytest.raises(CartaValidationFailed, match="no image is open"):
-        channel_map.set_start_channel(0)
+        channel_map.set_start_channel(velocity="5 km/s")
     call_action.assert_not_called()
 
 
@@ -148,35 +144,17 @@ def test_channel_step(channel_map, get_value):
 
 
 def test_set_channel_step(channel_map, get_value, call_action):
-    get_value.return_value = 20
     channel_map.set_channel_step(20)
-    get_value.assert_called_with("channelMapStore.maxChannelStep", return_path=None)
-    call_action.assert_called_with("channelMapStore.setChannelStep", 20)
     channel_map.set_channel_step(2.0)
-    assert call_action.call_args.args == ("channelMapStore.setChannelStep", 2)
-    assert isinstance(call_action.call_args.args[1], int)
+    assert sent(call_action) == [{"step": 20}, {"step": 2}]
+    assert isinstance(call_action.call_args.args[1]["step"], int)
+    get_value.assert_not_called()
 
 
-@pytest.mark.parametrize("step", [0, -1, 1.5, "2"])
-def test_set_channel_step_refuses_an_invalid_step(channel_map, get_value, call_action, step):
+@pytest.mark.parametrize("step", [1.5, "2", None])
+def test_set_channel_step_refuses_what_is_not_a_whole_number(channel_map, call_action, step):
     with pytest.raises(CartaValidationFailed):
         channel_map.set_channel_step(step)
-    call_action.assert_not_called()
-
-
-def test_set_channel_step_refuses_a_step_larger_than_the_image(channel_map, get_value, call_action, mocker):
-    mocker.patch.object(type(channel_map), "image", new_callable=mocker.PropertyMock, return_value=object())
-    get_value.return_value = 20
-    with pytest.raises(CartaValidationFailed, match="largest step for this image is 20"):
-        channel_map.set_channel_step(21)
-    call_action.assert_not_called()
-
-
-def test_set_channel_step_without_an_image(channel_map, get_value, call_action, mocker):
-    mocker.patch.object(type(channel_map), "image", new_callable=mocker.PropertyMock, return_value=None)
-    get_value.return_value = 1
-    with pytest.raises(CartaValidationFailed, match="No image is open, so the largest step is 1"):
-        channel_map.set_channel_step(2)
     call_action.assert_not_called()
 
 
@@ -190,20 +168,13 @@ def test_columns_and_rows(channel_map, get_value):
     get_value.assert_called_with("channelMapStore.numRows", return_path=None)
 
 
-@pytest.mark.parametrize(
-    "kwargs,calls",
-    [
-        ({"columns": 4, "rows": 3}, [("setNumColumns", 4), ("setNumRows", 3)]),
-        ({"columns": 1}, [("setNumColumns", 1)]),
-        ({"rows": 10}, [("setNumRows", 10)]),
-    ],
-)
-def test_set_grid(channel_map, call_action, kwargs, calls):
+@pytest.mark.parametrize("kwargs", [{"columns": 4, "rows": 3}, {"columns": 1}, {"rows": 10}])
+def test_set_grid(channel_map, call_action, kwargs):
     channel_map.set_grid(**kwargs)
-    assert [c.args for c in call_action.call_args_list] == [(f"channelMapStore.{a}", v) for a, v in calls]
+    assert sent(call_action) == [kwargs]
 
 
-@pytest.mark.parametrize("kwargs", [{}, {"columns": 0}, {"rows": 11}, {"columns": 2.5}])
+@pytest.mark.parametrize("kwargs", [{}, {"columns": 2.5}, {"rows": "3"}])
 def test_set_grid_refuses(channel_map, call_action, kwargs):
     with pytest.raises(CartaValidationFailed):
         channel_map.set_grid(**kwargs)

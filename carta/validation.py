@@ -212,6 +212,8 @@ class Number(Parameter):
         A step size to which the value must conform. May be a fractional value. If this is unset, any value within the range is permitted.
     offset : number, optional
         A step offset. Ignored if a step size is not set. By default permitted values are aligned with the lower bound if it is set, otherwise with zero.
+    enforced : bool, optional
+        Whether a value outside the bounds is refused here. Set this to ``False`` for bounds which CARTA checks, so that there is one place which decides; then they are only in the description. The step is checked all the same.
     finite : bool, optional
         Whether the value must be finite. By default infinity is refused: the backend cannot read it in a request. Set this to ``False`` only for a value which is used in Python and never sent. NaN is always refused.
 
@@ -229,14 +231,17 @@ class Number(Parameter):
         The step size.
     offset : number, optional
         The step offset.
+    enforced : bool
+        Whether a value outside the bounds is refused here.
     finite : bool
         Whether the value must be finite.
     """
 
     EXCLUDE, INCLUDE_MIN, INCLUDE_MAX, INCLUDE = range(4)
 
-    def __init__(self, min=None, max=None, interval=INCLUDE, step=None, offset=None, finite=True):
+    def __init__(self, min=None, max=None, interval=INCLUDE, step=None, offset=None, finite=True, enforced=True):
         self.finite = finite
+        self.enforced = enforced
         self.min = min
         self.max = max
         self.min_included = bool(interval & self.INCLUDE_MIN)
@@ -270,7 +275,7 @@ class Number(Parameter):
         if type(value).__module__ == "numpy":
             value = int(value) if isinstance(value, numbers.Integral) else float(value)
 
-        if self.min is not None:
+        if self.enforced and self.min is not None:
             if self.min_included:
                 if value < self.min:
                     raise ValueError(f"{value} is smaller than lower bound {self.min}, but must be greater or equal.")
@@ -280,7 +285,7 @@ class Number(Parameter):
                 if value < self.min:
                     raise ValueError(f"{value} is smaller than lower bound {self.min}, but must be greater.")
 
-        if self.max is not None:
+        if self.enforced and self.max is not None:
             if self.max_included:
                 if value > self.max:
                     raise ValueError(f"{value} is greater than upper bound {self.max}, but must be smaller or equal.")

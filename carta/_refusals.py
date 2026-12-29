@@ -44,6 +44,7 @@ _BY_ACTION = {
         "style.displayMode": "raw",
         "style.sourceRadiusType": "raw",
     },
+    "setChannelMap": {"settings.startChannel": "channel"},
     "showWidget": {"type": "widget_type"},
     "smoothProfile": {
         "profile.x": "x",

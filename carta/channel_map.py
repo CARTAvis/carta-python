@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 
 MAX_GRID_SIZE = 10
-"""The largest number of rows or columns, which is also the largest which the GUI allows."""
+"""The largest number of rows or columns. CARTA checks it; ``scripts/check_frontend_values.py`` compares this copy."""
 
 MIN_FONT_SIZE = 7
 """The smallest label font size in pixels which the GUI allows."""
@@ -157,7 +157,7 @@ class ChannelMap(BasePathMixin):
         return tuple(self.get_value("channelArray"))
 
     @validate(
-        NoneOr(Number(0, interval=Number.INCLUDE_MIN, step=1)),
+        NoneOr(Number(0, step=1, enforced=False)),
         NoneOr(PhysicalQuantity(VELOCITY)),
         NoneOr(PhysicalQuantity(FREQUENCY)),
     )
@@ -200,19 +200,15 @@ class ChannelMap(BasePathMixin):
             raise CartaValidationFailed(
                 f"Give exactly one of channel, velocity and frequency, not {' and '.join(given) if given else 'none'}."
             )
-        image = self.image
-        if image is None:
-            raise CartaValidationFailed("Cannot set the start channel of the channel map, because no image is open.")
         if channel is None:
-            channel = image.find_channel(velocity=velocity, frequency=frequency)
-        else:
-            depth = image.depth
-            if channel >= depth:
+            image = self.image
+            if image is None:
                 raise CartaValidationFailed(
-                    f"Channel {channel} is not a channel of the image, which has channels 0 to {depth - 1}."
+                    "Cannot set the start channel of the channel map, because no image is open."
                 )
+            channel = image.find_channel(velocity=velocity, frequency=frequency)
         channel = int(channel)
-        self.call_action("setStartChannel", channel)
+        self.session.call_action("scripting.setChannelMap", {"startChannel": channel})
         return channel
 
     @property
@@ -228,7 +224,7 @@ class ChannelMap(BasePathMixin):
         """
         return self.get_value("channelStep")
 
-    @validate(Number(1, interval=Number.INCLUDE_MIN, step=1))
+    @validate(Number(1, step=1, enforced=False))
     def set_channel_step(self, step: int) -> None:
         """Set the step between the channels which the channel map shows.
 
@@ -244,17 +240,7 @@ class ChannelMap(BasePathMixin):
         CartaValidationFailed
             If the step is larger than the number of channels of :obj:`image` less one. With no image open, the largest step is 1.
         """
-        max_step = self.get_value("maxChannelStep")
-        if step > max_step:
-            if self.image is None:
-                raise CartaValidationFailed(
-                    f"The channel step {step} is too large. No image is open, so the largest step is {max_step}."
-                )
-            raise CartaValidationFailed(
-                f"The channel step {step} is too large. The largest step for this image is {max_step}, "
-                "from its first channel to its last one."
-            )
-        self.call_action("setChannelStep", int(step))
+        self.session.call_action("scripting.setChannelMap", {"step": int(step)})
 
     # GRID
 
@@ -281,7 +267,7 @@ class ChannelMap(BasePathMixin):
         return self.get_value("numRows")
 
     @requires_any_argument()
-    @validate(*all_optional(Number(1, MAX_GRID_SIZE, step=1), Number(1, MAX_GRID_SIZE, step=1)))
+    @validate(*all_optional(*[Number(1, MAX_GRID_SIZE, step=1, enforced=False)] * 2))
     def set_grid(self, columns: int | None = None, rows: int | None = None) -> None:
         """Set the number of columns and rows.
 
@@ -292,10 +278,9 @@ class ChannelMap(BasePathMixin):
         rows : {1}
             The number of rows.
         """
-        if columns is not None:
-            self.call_action("setNumColumns", columns)
-        if rows is not None:
-            self.call_action("setNumRows", rows)
+        given = {"columns": columns, "rows": rows}
+        settings = {name: int(value) for name, value in given.items() if value is not None}
+        self.session.call_action("scripting.setChannelMap", settings)
 
     # LABELS
 

@@ -5,6 +5,7 @@ import pytest
 from carta import _refusals
 from carta._refusals import python_parameter
 from carta.catalog import Catalog, ImageCatalogs
+from carta.channel_map import ChannelMap
 from carta.generation import MomentImages, PvImages
 from carta.image import Image
 from carta.session import Session
@@ -23,6 +24,7 @@ METHODS = {
     "startQueryCatalog": ImageCatalogs.query,
     "startSearchVizierTables": Session.search_vizier_tables,
     "setCatalogStyle": Catalog.set_style,
+    "setChannelMap": ChannelMap.set_start_channel,
     "showWidget": Session.show_widget,
     "smoothProfile": Session.smooth_profile,
     "fitProfile": Session.fit_profile,
