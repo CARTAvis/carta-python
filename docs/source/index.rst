@@ -6,6 +6,7 @@ carta-python: a scripting wrapper for CARTA
    :caption: Contents:
 
    introduction
+   tour
    quickstart
    cookbook
    agents

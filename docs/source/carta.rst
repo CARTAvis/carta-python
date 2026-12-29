@@ -118,22 +118,6 @@ catches those two:
     * :obj:`carta.util.CartaBadIndex` (:obj:`IndexError`): an index, such as
       a view index, is out of range.
 
-carta.auth module
------------------
-
-.. automodule:: carta.auth
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-carta.backend module
---------------------
-
-.. automodule:: carta.backend
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
 carta.alerts module
 -------------------
 
@@ -150,10 +134,34 @@ carta.animator module
    :undoc-members:
    :show-inheritance:
 
+carta.auth module
+-----------------
+
+.. automodule:: carta.auth
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+carta.backend module
+--------------------
+
+.. automodule:: carta.backend
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 carta.browser module
 --------------------
 
 .. automodule:: carta.browser
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+carta.catalog module
+--------------------
+
+.. automodule:: carta.catalog
    :members:
    :undoc-members:
    :show-inheritance:
@@ -208,14 +216,6 @@ carta.fitting module
    :undoc-members:
    :show-inheritance:
 
-carta.catalog module
---------------------
-
-.. automodule:: carta.catalog
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
 carta.generation module
 -----------------------
 
@@ -238,14 +238,6 @@ carta.jobs module
 -----------------
 
 .. automodule:: carta.jobs
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-carta.view module
------------------
-
-.. automodule:: carta.view
    :members:
    :undoc-members:
    :show-inheritance:
@@ -322,18 +314,18 @@ carta.scale_bar module
    :undoc-members:
    :show-inheritance:
 
-carta.spectral module
----------------------
-
-.. automodule:: carta.spectral
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
 carta.session module
 --------------------
 
 .. automodule:: carta.session
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+carta.spectral module
+---------------------
+
+.. automodule:: carta.spectral
    :members:
    :undoc-members:
    :show-inheritance:
@@ -374,6 +366,14 @@ carta.vector_overlay module
 ---------------------------
 
 .. automodule:: carta.vector_overlay
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+carta.view module
+-----------------
+
+.. automodule:: carta.view
    :members:
    :undoc-members:
    :show-inheritance:

@@ -7,9 +7,10 @@ scripts written for 1.x (the last 1.x release is 1.2.0).
 What's new in 2.0
 -----------------
 
+:doc:`tour` shows most of the new features with examples.
+
 * The package is published on PyPI as ``carta-python``. Install it with
   ``pip install carta-python``.
-* **Breaking:** 2.0 requires Python 3.11 or later and CARTA 7.0.0 or later.
 * Every session creation method checks the CARTA version. An unsupported
   version raises :obj:`carta.util.CartaUnsupportedVersion`; use
   ``version_mismatch_action=VersionMismatchAction.WARN`` to continue with a
@@ -50,28 +51,6 @@ What's new in 2.0
   ``"viridis"`` or a point given as a list there, although carta-python still
   accepts them. The names of the type aliases in the signatures are explained
   in :ref:`type-aliases`.
-* **Breaking:** ``apply`` and ``plot`` of ``Contours`` and ``VectorOverlay`` wait
-  until everything is drawn. ``Contours`` then returns the number of vertices of
-  each level. ``wait=False`` returns a job instead.
-* **Breaking:** ``VectorOverlay.configure`` and ``VectorOverlay.plot`` take
-  keyword arguments only, and ``pixel_averaging_enabled`` was removed.
-* **Breaking:** an invalid session ID or a token of the wrong type passed to
-  the session creation methods raises
-  :obj:`carta.util.CartaValidationFailed` (it was ``CartaBadID`` or
-  ``CartaBadToken``).
-* **Breaking:** ``Image.from_list`` was removed. Use ``Session.images``.
-* **Breaking:** a parameter which takes a number refuses ``True`` and
-  ``False``, NaN and infinity with :obj:`carta.util.CartaValidationFailed`.
-  This includes a number with a unit, such as a rotation, and timeouts.
-  In 1.x a boolean was accepted as ``1`` or ``0``, and NaN or infinity made
-  the request fail with an unclear error. Numbers from numpy, such as
-  ``numpy.int64`` and ``numpy.float32``, are accepted.
-* **Breaking:** a parameter which takes a boolean refuses numbers such as
-  ``1`` and ``0`` with :obj:`carta.util.CartaValidationFailed`, and a
-  parameter which takes a constant, such as a moment mask, refuses ``True``
-  and ``False``. In 1.x these values were sent to the frontend unchanged,
-  and it read them differently from the wrapper. ``numpy.bool_`` is
-  accepted as a boolean.
 * Selenium is an optional dependency: install
   ``carta-python[browser]`` to create sessions in a browser controlled by the
   wrapper.
@@ -92,22 +71,6 @@ What's new in 2.0
   :obj:`carta.util.CartaActionFailed`, or :obj:`carta.util.CartaJobFailed` for a
   job, so that a script can try it again. All of them have a ``reason``, such as
   ``"image_busy"``.
-* **Breaking:** a request which times out raises
-  :obj:`carta.util.CartaTimeout`, and a request which cannot reach the
-  backend or controller raises :obj:`carta.util.CartaConnectionError`. Both
-  were ``CartaBadRequest``.
-* **Breaking:** setters whose parameters are all optional raise
-  :obj:`carta.util.CartaValidationFailed` when they are called without any
-  of them, instead of doing nothing. ``Raster.set_clip`` with only ``min``
-  or only ``max`` raises as well.
-* **Breaking:** ``Raster.set_scaling`` checks ``alpha`` against the range
-  which the frontend uses for the scaling type which will be in use, and
-  refuses ``alpha`` for a scaling type which does not use one, such as
-  ``LINEAR`` or ``GAMMA``. In 1.x a value outside the range was clamped by
-  the frontend, and ``alpha`` with such a scaling type did nothing, or set
-  the gamma value. ``Raster.alpha`` returns the LOG alpha for these scaling
-  types, so do not pass it back to ``set_scaling`` with them. ``gamma`` may
-  be between 0.01 and 10, instead of 0.1 and 2.
 * ``Session.default_timeout`` sets the timeout of frontend requests which
   do not give one (10 seconds by default).
 * Validation errors for enum parameters list the accepted values and suggest
@@ -115,64 +78,12 @@ What's new in 2.0
 * Each frontend call is logged at ``INFO`` level on the
   ``carta_scripting`` logger, with tokens removed. Use
   ``logging.basicConfig(level=logging.INFO)`` to see the calls.
-* **Breaking:** the ``carta_scripting`` logger has no handler and no level of
-  its own, as the Python documentation recommends for a library. Without any
-  logging configuration, warnings and errors are still printed. With
-  ``logging.basicConfig()``, each warning is printed once (in 1.x it was
-  printed twice), and the level given to ``basicConfig`` applies to
-  carta-python as well.
 * ``CartaTimeout`` and ``CartaConnectionError`` are also subclasses of the
   built-in ``TimeoutError`` and ``ConnectionError``, which are subclasses of
   ``OSError``. An ``except OSError:`` around carta-python calls now catches
   them too.
 * Parameters which take a list refuse generators and other iterators, because
   checking them would use them up. Pass a list or a tuple.
-* **Breaking:** parameters which take a list refuse a string, bytes and a
-  dictionary with :obj:`carta.util.CartaValidationFailed`. In 1.x a string
-  was split into its characters, so ``Session.open_images("img.fits")``
-  tried to open a file for each character; pass ``["img.fits"]``. They also
-  refuse a ``set`` or ``frozenset`` where the order of the values matters,
-  such as a point or ``export_channels(channels=)``, because a set has no
-  order. Lists of IDs, ``RegionSet.export_to(region_ids=)``, contour
-  levels and the moments to make still accept a set. numpy arrays and
-  ``range`` objects are still accepted.
-* **Breaking:** some style values are checked against the ranges of the
-  GUI, and values outside them raise :obj:`carta.util.CartaValidationFailed`.
-  In 1.x they were sent to the frontend, which did not check them. If a
-  method sets several values and one of them is refused, nothing changes:
-
-  * ``View.set_zoom_level``: the zoom level must be positive.
-  * Contours: the thickness must be from 0.5 to 10, and the smoothing factor
-    an integer from 1 to 33.
-  * ``VectorOverlay.set_thickness``: from 0.5 to 10.
-    ``VectorOverlay.set_length_range``: the lengths must not be negative, and
-    the minimum must not be greater than the maximum.
-  * ``Region.set_line_style``: a line width from 0.5 to 10 and a dash length
-    from 0 to 50. ``set_font``: a font size from 0.5 to 100.
-    ``set_pointer_style``: a width and length from 0 to 50.
-    ``set_point_style``: a point width from 0.5 to 50.
-  * ``Region.scale``: the factor must be positive. In 1.x a negative factor
-    was used without its sign.
-  * The label offsets of a compass and the text offset of a ruler: from -50 to
-    50. The dash length of the auxiliary lines of a ruler: from 0 to 50.
-  * The font sizes of the WCS overlay and the colorbar: from 7 to 96.
-  * The widths of the WCS overlay: at least 0.001 for the grid and the axes,
-    from 0.001 to 30 for the ticks, and from 0.5 to 30 for the border.
-  * The colorbar: a width from 1 to 100, an offset from 0 to 100, a border
-    and tick width from 0.5 to 30, a tick density from 0.2 to 20, a tick length
-    of at least 0.5, and a precision from 0 to 15. Its label can be rotated by
-    -90 or 90 degrees, but not by 0.
-  * ``Global.set_tolerance``: at least 0.1. ``Grid.set_gap``: at least 0.001.
-    ``set_precision``: a whole number.
-  * ``RegionSet.get`` refuses a region ID which is negative or not a whole
-    number.
-  * ``Session.cd`` and ``Session.resolve_file_path`` refuse a path which is
-    not a string.
-* **Breaking:** world coordinates no longer depend on the session's number
-  format, strings without a unit are refused, and
-  ``Image.to_world_coordinate_points`` returns
-  :obj:`carta.units.WorldValue` objects instead of strings. See
-  :ref:`coordinates-and-units` below.
 * World coordinates and angular sizes accept astropy ``SkyCoord``,
   ``Angle`` and ``Quantity`` objects. Install ``carta-python[astropy]``
   to use them; astropy is not required otherwise.
@@ -180,11 +91,6 @@ What's new in 2.0
   ``"0.5rad"``, and the same angular units as sizes, such as ``"500mas"``. ``carta.set_strict_units()`` makes a unit mandatory for
   them, and for the other parameters with one documented unit, such as
   velocities and frequencies.
-* **Breaking:** in a session attached to the user's browser or the desktop
-  app (``Session.interact`` and ``Session.start_and_interact``),
-  ``open_image`` and the other methods which open images raise
-  :obj:`carta.util.CartaValidationFailed` if images are already open and
-  ``append`` is not given. See :ref:`opening-images` below.
 * ``Session.ls`` takes an optional path, so a script can list another
   directory without changing the current one.
 * ``session.wcs.global_settings`` is another name for ``session.wcs.global_``.
@@ -262,16 +168,139 @@ What's new in 2.0
   ``Session.device_pixel_ratio`` set and read the size of the view.
   With ``width`` or ``height`` the zoom is scaled with the view, so the file
   shows the same field as the screen.
-* **Breaking:** ``Session.rendered_view_data`` raises
+* ``Chrome`` accepts path objects, such as ``pathlib.Path``, for
+  ``browser_path`` and ``driver_path``. ``options`` must be a list or a
+  tuple; a generator is refused.
+* Controllers can be used with every login method, including Google and
+  other single sign-on providers, but not with an external login service. ``carta-python auth login URL`` or
+  :obj:`carta.auth.login` stores your controller login, and
+  ``Session.interact`` and ``Session.create`` use it when no token is given.
+  See :ref:`controller-logins` below.
+* ``Image.set_rest_frequency`` changes the rest frequency of an image, for the
+  velocities which CARTA shows and for the files which it saves.
+* ``Image.add_scale_bar`` draws a scale bar, and ``Image.set_offset_coordinates``
+  labels the axes with offsets from a position. ``Session.set_cursor`` moves the
+  cursor.
+* ``describe()`` of a session, an image and a color blending returns their state
+  as plain data.
+* ``Session.search_vizier_tables`` finds the tables for a query of VizieR.
+* ``Session.alerts`` returns the alerts and notifications of CARTA, and
+  ``Session.set_alerts_shown`` and ``Session.alerts_hidden`` turn the dialogs off.
+  ``Session.list_workspaces`` and ``Session.delete_workspace`` manage the stored
+  workspaces, and ``Session.read_only`` tells whether CARTA can save files.
+* For AI agents: ``carta.agent_guide()`` gives the path of a guide, and
+  ``carta.capabilities()`` a manifest of the public interface. The documentation
+  publishes them as `llms.txt <llms.txt>`_, `llms-full.txt <llms-full.txt>`_ and
+  `capabilities.json <capabilities.json>`_.
+
+Breaking changes
+----------------
+
+These changes can stop a script for 1.x, or change its result.
+
+* 2.0 requires Python 3.11 or later and CARTA 7.0.0 or later.
+* ``apply`` and ``plot`` of ``Contours`` and ``VectorOverlay`` wait
+  until everything is drawn. ``Contours`` then returns the number of vertices of
+  each level. ``wait=False`` returns a job instead.
+* ``VectorOverlay.configure`` and ``VectorOverlay.plot`` take
+  keyword arguments only, and ``pixel_averaging_enabled`` was removed.
+* An invalid session ID or a token of the wrong type passed to
+  the session creation methods raises
+  :obj:`carta.util.CartaValidationFailed` (it was ``CartaBadID`` or
+  ``CartaBadToken``).
+* ``Image.from_list`` was removed. Use ``Session.images``.
+* A parameter which takes a number refuses ``True`` and
+  ``False``, NaN and infinity with :obj:`carta.util.CartaValidationFailed`.
+  This includes a number with a unit, such as a rotation, and timeouts.
+  In 1.x a boolean was accepted as ``1`` or ``0``, and NaN or infinity made
+  the request fail with an unclear error. Numbers from numpy, such as
+  ``numpy.int64`` and ``numpy.float32``, are accepted.
+* A parameter which takes a boolean refuses numbers such as
+  ``1`` and ``0`` with :obj:`carta.util.CartaValidationFailed`, and a
+  parameter which takes a constant, such as a moment mask, refuses ``True``
+  and ``False``. In 1.x these values were sent to the frontend unchanged,
+  and it read them differently from the wrapper. ``numpy.bool_`` is
+  accepted as a boolean.
+* A request which times out raises
+  :obj:`carta.util.CartaTimeout`, and a request which cannot reach the
+  backend or controller raises :obj:`carta.util.CartaConnectionError`. Both
+  were ``CartaBadRequest``.
+* Setters whose parameters are all optional raise
+  :obj:`carta.util.CartaValidationFailed` when they are called without any
+  of them, instead of doing nothing. ``Raster.set_clip`` with only ``min``
+  or only ``max`` raises as well.
+* ``Raster.set_scaling`` checks ``alpha`` against the range
+  which the frontend uses for the scaling type which will be in use, and
+  refuses ``alpha`` for a scaling type which does not use one, such as
+  ``LINEAR`` or ``GAMMA``. In 1.x a value outside the range was clamped by
+  the frontend, and ``alpha`` with such a scaling type did nothing, or set
+  the gamma value. ``Raster.alpha`` returns the LOG alpha for these scaling
+  types, so do not pass it back to ``set_scaling`` with them. ``gamma`` may
+  be between 0.01 and 10, instead of 0.1 and 2.
+* The ``carta_scripting`` logger has no handler and no level of
+  its own, as the Python documentation recommends for a library. Without any
+  logging configuration, warnings and errors are still printed. With
+  ``logging.basicConfig()``, each warning is printed once (in 1.x it was
+  printed twice), and the level given to ``basicConfig`` applies to
+  carta-python as well.
+* Parameters which take a list refuse a string, bytes and a
+  dictionary with :obj:`carta.util.CartaValidationFailed`. In 1.x a string
+  was split into its characters, so ``Session.open_images("img.fits")``
+  tried to open a file for each character; pass ``["img.fits"]``. They also
+  refuse a ``set`` or ``frozenset`` where the order of the values matters,
+  such as a point or ``export_channels(channels=)``, because a set has no
+  order. Lists of IDs, ``RegionSet.export_to(region_ids=)``, contour
+  levels and the moments to make still accept a set. numpy arrays and
+  ``range`` objects are still accepted.
+* Some style values are checked against the ranges of the
+  GUI, and values outside them raise :obj:`carta.util.CartaValidationFailed`.
+  In 1.x they were sent to the frontend, which did not check them. If a
+  method sets several values and one of them is refused, nothing changes:
+
+  * ``View.set_zoom_level``: the zoom level must be positive.
+  * Contours: the thickness must be from 0.5 to 10, and the smoothing factor
+    an integer from 1 to 33.
+  * ``VectorOverlay.set_thickness``: from 0.5 to 10.
+    ``VectorOverlay.set_length_range``: the lengths must not be negative, and
+    the minimum must not be greater than the maximum.
+  * ``Region.set_line_style``: a line width from 0.5 to 10 and a dash length
+    from 0 to 50. ``set_font``: a font size from 0.5 to 100.
+    ``set_pointer_style``: a width and length from 0 to 50.
+    ``set_point_style``: a point width from 0.5 to 50.
+  * ``Region.scale``: the factor must be positive. In 1.x a negative factor
+    was used without its sign.
+  * The label offsets of a compass and the text offset of a ruler: from -50 to
+    50. The dash length of the auxiliary lines of a ruler: from 0 to 50.
+  * The font sizes of the WCS overlay and the colorbar: from 7 to 96.
+  * The widths of the WCS overlay: at least 0.001 for the grid and the axes,
+    from 0.001 to 30 for the ticks, and from 0.5 to 30 for the border.
+  * The colorbar: a width from 1 to 100, an offset from 0 to 100, a border
+    and tick width from 0.5 to 30, a tick density from 0.2 to 20, a tick length
+    of at least 0.5, and a precision from 0 to 15. Its label can be rotated by
+    -90 or 90 degrees, but not by 0.
+  * ``Global.set_tolerance``: at least 0.1. ``Grid.set_gap``: at least 0.001.
+    ``set_precision``: a whole number.
+  * ``RegionSet.get`` refuses a region ID which is negative or not a whole
+    number.
+  * ``Session.cd`` and ``Session.resolve_file_path`` refuse a path which is
+    not a string.
+* World coordinates no longer depend on the session's number
+  format, strings without a unit are refused, and
+  ``Image.to_world_coordinate_points`` returns
+  :obj:`carta.units.WorldValue` objects instead of strings. See
+  :ref:`coordinates-and-units` below.
+* In a session attached to the user's browser or the desktop
+  app (``Session.interact`` and ``Session.start_and_interact``),
+  ``open_image`` and the other methods which open images raise
+  :obj:`carta.util.CartaValidationFailed` if images are already open and
+  ``append`` is not given. See :ref:`opening-images` below.
+* ``Session.rendered_view_data`` raises
   :obj:`carta.util.CartaValidationFailed` if there is no active view or if
   the browser could not create the image because it would be too large, and
   :obj:`carta.util.CartaBadResponse` if the frontend returns image data which
   is not a PNG image. In 1.x it raised ``AttributeError`` without an active
   view, and returned empty bytes for an image which was too large.
-* ``Chrome`` accepts path objects, such as ``pathlib.Path``, for
-  ``browser_path`` and ``driver_path``. ``options`` must be a list or a
-  tuple; a generator is refused.
-* **Breaking:** a headless ``Chrome()`` has a fixed window size
+* A headless ``Chrome()`` has a fixed window size
   (1920 x 1080), a device pixel ratio of 1, hidden scroll bars, the sRGB
   color profile, ANGLE for WebGL and the light color scheme, so that exported
   images have the same size and colors on every computer with the same CARTA
@@ -280,12 +309,7 @@ What's new in 2.0
   a high-resolution screen, exported images are half as wide and high as in
   1.x; use ``device_scale_factor=2`` or ``export_png(..., scale=2)`` for the
   old size. Use ``software_rendering=True`` on a server without a GPU.
-* Controllers can be used with every login method, including Google and
-  other single sign-on providers, but not with an external login service. ``carta-python auth login URL`` or
-  :obj:`carta.auth.login` stores your controller login, and
-  ``Session.interact`` and ``Session.create`` use it when no token is given.
-  See :ref:`controller-logins` below.
-* **Breaking:** :obj:`carta.token.ControllerToken` is an opaque string. Its
+* :obj:`carta.token.ControllerToken` is an opaque string. Its
   ``expires``, ``username``, ``refresh`` and ``scripting`` properties and
   its ``valid()`` method were removed, and ``Protocol.check_refresh_token``
   was removed. ``Protocol.request_refresh_token`` is deprecated.

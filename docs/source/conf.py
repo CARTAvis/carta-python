@@ -89,7 +89,7 @@ COOKBOOK = [
 
 
 def write_llms_txt(app, exception):
-    """Publish the agent guide as llms.txt, and the guide, the quickstart and the cookbook as llms-full.txt."""
+    """Publish the agent guide as llms.txt, and the guide, the tour, the quickstart and the cookbook as llms-full.txt."""
     if exception is not None or app.builder.format != "html":
         return
     source = os.path.dirname(os.path.abspath(__file__))
@@ -99,7 +99,7 @@ def write_llms_txt(app, exception):
             return f.read()
 
     guide = read("..", "..", "carta", "AGENTS.md")
-    parts = [guide, "\n# Quickstart\n\n" + read("quickstart.rst")]
+    parts = [guide, "\n# Tour\n\n" + read("tour.rst"), "\n# Quickstart\n\n" + read("quickstart.rst")]
     parts += [f"\n# Cookbook: {name}.py\n\n```python\n{read('cookbook', name + '.py')}```\n" for name in COOKBOOK]
     with open(os.path.join(app.outdir, "llms.txt"), "w", encoding="utf-8") as f:
         f.write(guide)

@@ -1,4 +1,4 @@
-"""Formatting helpers for user-facing CARTA error messages."""
+"""Formatting helpers for user-facing CARTA error messages. This module is internal: it can change in any release."""
 
 import re
 from urllib.parse import urlsplit, urlunsplit

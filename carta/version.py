@@ -1,4 +1,4 @@
-"""Helpers for validating CARTA version compatibility."""
+"""Helpers for validating CARTA version compatibility. This module is internal: it can change in any release."""
 
 import re
 from dataclasses import dataclass, field

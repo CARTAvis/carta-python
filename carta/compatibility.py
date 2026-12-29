@@ -1,4 +1,4 @@
-"""Compatibility data for CARTA and carta-python releases."""
+"""Compatibility data for CARTA and carta-python releases. This module is internal: it can change in any release."""
 
 COMPATIBILITY_DATA = ({"carta_min": "7.0", "carta_max": None, "wrapper": "2.0"},)
 """The recommended compatibility between CARTA and carta-python versions.

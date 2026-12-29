@@ -1,27 +1,43 @@
 carta-python
 ------------
 
-This is a prototype of a scripting interface which uses a generic HTTP interface in the CARTA backend as a proxy to call actions on the CARTA frontend.
+Control [CARTA](https://cartavis.org), the Cube Analysis and Rendering Tool for Astronomy, from Python: open images, change how they are shown, make moment and position-velocity images, read statistics, spectra and fits, and export figures.
+
+```python
+from carta import Chrome, Session
+from carta.constants import Moment
+
+with Session.start_and_create(Chrome()) as session:
+    cube = session.open_image("cube.fits")
+    mom0 = cube.moments.generate([Moment.INTEGRATED])[Moment.INTEGRATED]
+    mom0.make_active()
+    session.export_png("mom0.png")
+```
+
+Start with [the tour](https://carta-python.readthedocs.io/en/latest/tour.html), from the installation to a first figure.
+
+Installation
+------------
 
 Requires Python 3.11 or later. Required dependencies are installed automatically.
 
-Once `carta-python` 2.0 is published on PyPI, install the latest release with:
+CARTA 7.0 or later is needed. Install the beta release of `carta-python` 2.0 with:
 
-    pip install --upgrade carta-python
+    pip install --pre --upgrade carta-python
 
-Until then, install from a local checkout of this repository:
+or from a local checkout of this repository with:
 
     pip install .
 
 The distribution was previously installed as `carta`. Both distributions provide the `carta` import package, so uninstall the old one first with `pip uninstall carta`.
 
-To create a new frontend session which is controlled by the wrapper instead of connecting to an existing frontend session, install the optional browser dependencies with `pip install --upgrade "carta-python[browser]"`, or `pip install ".[browser]"` from a local checkout.
+To create a new frontend session which is controlled by the wrapper instead of connecting to an existing frontend session, install the optional browser dependencies with `pip install --pre --upgrade "carta-python[browser]"`, or `pip install ".[browser]"` from a local checkout.
 
 You also need to make sure that your desired browser is installed, together with a corresponding web driver.
 
-Some example usage of the client as a module is shown in the [documentation](https://carta-python.readthedocs.io).
+The [documentation](https://carta-python.readthedocs.io) has a tour, a cookbook of complete scripts, and the API reference.
 
-The client is under rapid development and this API should be considered experimental and subject to change depending on feedback. The current overall design principle considers session and image objects to be lightweight conduits to the frontend. They store as little state as possible and are not guaranteed to be unique or valid connections -- it is the caller's responsibility to manage the objects and store retrieved data as required.
+The design considers session and image objects to be lightweight conduits to the frontend. They store as little state as possible and are not guaranteed to be unique or valid connections -- it is the caller's responsibility to manage the objects and store retrieved data as required.
 
 Development
 -----------
