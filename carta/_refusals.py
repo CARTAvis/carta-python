@@ -58,6 +58,8 @@ _BY_ACTION = {
     "setOffsetCoordinates": {"settings.isShown": "enabled", "settings.center": "x"},
     "setClip": {"settings.percentile": "rank"},
     "setMask": {"settings.hides": "hide"},
+    "openImageWithAxes": {"directory": "path", "file": "path"},
+    "getFileAxes": {"directory": "path", "file": "path"},
     "setScaleBar": {
         "settings.isVisible": "length",
         "settings.unit": "length",

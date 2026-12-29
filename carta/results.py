@@ -184,6 +184,8 @@ class RegionStatistics:
         The value of each statistic, by :obj:`carta.constants.Statistic`. A value is ``None`` when it is NaN or cannot be computed, for example the flux density of an image without a beam.
     units : dict
         The unit of each statistic, as a string, by :obj:`carta.constants.Statistic`. It is an empty string when the image has no unit.
+    axis_indices : dict
+        The index on each axis with more than one pixel which the image does not use, such as ``{"time": 3}``, by the name of the axis. It is empty for an image without such axes.
     """
 
     image_id: int
@@ -192,6 +194,7 @@ class RegionStatistics:
     polarization: Polarization | None
     values: dict[Statistic | str, float | None]
     units: dict[Statistic | str, str]
+    axis_indices: dict[str, int] = field(default_factory=dict, hash=False)
 
     @classmethod
     def _from_frontend(cls, result: Any) -> RegionStatistics:
@@ -203,6 +206,7 @@ class RegionStatistics:
                 polarization=_polarization(result["stokes"]),
                 values={_statistic(name): value for name, value in result["values"].items()},
                 units={_statistic(name): unit for name, unit in result["units"].items()},
+                axis_indices=dict(result.get("axisIndices") or {}),
             )
 
         return _read("statistics result", read, result)
@@ -226,6 +230,7 @@ class RegionStatistics:
             "polarization": None if self.polarization is None else self.polarization.name,
             "values": {str(name): value for name, value in self.values.items()},
             "units": {str(name): unit for name, unit in self.units.items()},
+            "axis_indices": self.axis_indices,
         }
 
     def to_astropy(self) -> dict[Statistic | str, Quantity | float]:
@@ -277,6 +282,8 @@ class SpectralProfile:
         The values.
     y_unit : string
         The unit of *y*, such as ``"Jy/beam"``.
+    axis_indices : dict
+        The index on each axis with more than one pixel which the image does not use, such as ``{"time": 3}``, by the name of the axis. It is empty for an image without such axes.
     """
 
     image_id: int
@@ -290,6 +297,7 @@ class SpectralProfile:
     x_system: str | None
     y: Any
     y_unit: str
+    axis_indices: dict[str, int] = field(default_factory=dict, hash=False)
     _session: Session | None = field(default=None, repr=False, compare=False)
 
     @classmethod
@@ -309,6 +317,7 @@ class SpectralProfile:
                 x_system=result.get("xSystem"),
                 y=_array(result["y"]),
                 y_unit=result["yUnit"],
+                axis_indices=dict(result.get("axisIndices") or {}),
                 _session=session,
             )
 
@@ -462,6 +471,7 @@ class SpectralProfile:
             "x_system": self.x_system,
             "y": _plain_values(self.y),
             "y_unit": self.y_unit,
+            "axis_indices": self.axis_indices,
         }
 
     def to_astropy(self) -> QTable:
@@ -512,6 +522,8 @@ class SpatialProfile:
         The unit of *y*, such as ``"Jy/beam"``.
     width : integer
         The width of the line, in pixels, over which the values are averaged.
+    axis_indices : dict
+        The index on each axis with more than one pixel which the image does not use, such as ``{"time": 3}``, by the name of the axis. It is empty for an image without such axes.
     """
 
     image_id: int
@@ -524,6 +536,7 @@ class SpatialProfile:
     y: Any
     y_unit: str
     width: int
+    axis_indices: dict[str, int] = field(default_factory=dict, hash=False)
 
     @classmethod
     def _from_frontend(cls, result: Any) -> SpatialProfile:
@@ -541,6 +554,7 @@ class SpatialProfile:
                 y=_array(result["y"]),
                 y_unit=result["yUnit"],
                 width=result["width"],
+                axis_indices=dict(result.get("axisIndices") or {}),
             )
 
         return _read("spatial profile", read, result)
@@ -568,6 +582,7 @@ class SpatialProfile:
             "y": _plain_values(self.y),
             "y_unit": self.y_unit,
             "width": self.width,
+            "axis_indices": self.axis_indices,
         }
 
     def to_astropy(self) -> QTable:
@@ -616,6 +631,8 @@ class Histogram:
         The standard deviation of the pixel values, or ``None`` if it cannot be computed.
     unit : string
         The unit of the pixel values, such as ``"Jy/beam"``.
+    axis_indices : dict
+        The index on each axis with more than one pixel which the image does not use, such as ``{"time": 3}``, by the name of the axis. It is empty for an image without such axes.
     """
 
     image_id: int
@@ -628,6 +645,7 @@ class Histogram:
     mean: float | None
     std_dev: float | None
     unit: str
+    axis_indices: dict[str, int] = field(default_factory=dict, hash=False)
 
     @classmethod
     def _from_frontend(cls, result: Any) -> Histogram:
@@ -643,6 +661,7 @@ class Histogram:
                 mean=result["mean"],
                 std_dev=result["stdDev"],
                 unit=result["unit"],
+                axis_indices=dict(result.get("axisIndices") or {}),
             )
 
         return _read("histogram", read, result)
@@ -681,6 +700,7 @@ class Histogram:
             "mean": self.mean,
             "std_dev": self.std_dev,
             "unit": self.unit,
+            "axis_indices": self.axis_indices,
         }
 
 
@@ -704,6 +724,8 @@ class PixelValue:
         The value, or ``None`` if the pixel is NaN.
     unit : string
         The unit of the value, such as ``"Jy/beam"``.
+    axis_indices : dict
+        The index on each axis with more than one pixel which the image does not use, such as ``{"time": 3}``, by the name of the axis. It is empty for an image without such axes.
     """
 
     image_id: int
@@ -713,6 +735,7 @@ class PixelValue:
     polarization: Polarization | None
     value: float | None
     unit: str
+    axis_indices: dict[str, int] = field(default_factory=dict, hash=False)
 
     def to_dict(self) -> dict[str, Any]:
         """Return the pixel value as a dictionary of plain values.
@@ -730,4 +753,5 @@ class PixelValue:
             "polarization": None if self.polarization is None else self.polarization.name,
             "value": self.value,
             "unit": self.unit,
+            "axis_indices": self.axis_indices,
         }

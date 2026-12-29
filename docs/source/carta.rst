@@ -136,6 +136,14 @@ carta.animator module
    :undoc-members:
    :show-inheritance:
 
+carta.axes module
+-----------------
+
+.. automodule:: carta.axes
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 carta.auth module
 -----------------
 

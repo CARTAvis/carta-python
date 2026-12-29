@@ -193,6 +193,10 @@ What's new in 2.0
   velocities which CARTA shows and for the files which it saves.
 * ``Image.set_mask`` masks the pixels of an image by their value, also for
   everything which is calculated from the image.
+* Images with more axes than CARTA shows, such as time:
+  ``Image.set_axis_index`` shows another place on such an axis, and
+  ``Session.open_image`` can use the axes in another way, for example time as
+  the channels.
 * ``Image.add_scale_bar`` shows a scale bar, and ``Image.set_offset_coordinates``
   labels the axes with offsets from a position. ``Session.set_cursor`` moves the
   cursor.

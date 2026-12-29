@@ -405,6 +405,29 @@ class _ParameterError(ValueError):
 _MAX_LISTED_VALUES = 30
 
 
+class AxisValue(Parameter):
+    """A value on an axis of an image. The unit of the axis is known only later, so only the type is checked."""
+
+    def validate(self, value, parent):
+        """Check if the value is a number, a string or an astropy quantity.
+
+        See :obj:`carta.validation.Parameter.validate` for general information about this method.
+        """
+        if not (_is_number(value) or isinstance(value, str) or is_quantity(value)):
+            raise TypeError(f"{value!r} is not {self.description}.")
+
+    @property
+    def description(self):
+        """A human-readable description of this parameter descriptor.
+
+        Returns
+        -------
+        string
+            The description.
+        """
+        return "a number, a string with a unit or an astropy quantity"
+
+
 class OneOf(Parameter):
     """A parameter which must be one of several discrete values.
 

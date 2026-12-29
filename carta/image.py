@@ -9,7 +9,8 @@ import copy
 import math
 import os
 import posixpath
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, overload
 
 from .constants import (
@@ -78,7 +79,9 @@ from .validation import (
     SkyCoordParameter,
     Union,
     InstanceOf,
+    AxisValue,
 )
+from .axes import ImageAxis, _axes, _axis_indices, _axis_ranges, _axis_roles, _AxisValues
 from .metadata import parse_header
 from .spectral import SpectralAxis, _frequency_range, _nearest_channel
 from .raster import Raster
@@ -258,6 +261,8 @@ class Image(View, BasePathMixin):
         image_arithmetic: bool,
         make_active: bool = True,
         update_directory: bool = False,
+        axes: Mapping[str, str | None] | None = None,
+        axis_indices: Mapping[str, int] | None = None,
     ) -> Image:
         """Open or append a new image in the session and return an image object associated with it.
 
@@ -281,6 +286,10 @@ class Image(View, BasePathMixin):
             Whether the image should be made active in the frontend. This only applies if an image is being appended. The default is ``True``.
         update_directory : boolean
             Whether the starting directory of the frontend file browser should be updated to the directory provided. The default is ``False``.
+        axes : mapping of strings to strings
+            Which axis of the file is used for what, as in :obj:`carta.session.Session.open_image`.
+        axis_indices : mapping of strings to integers
+            The indices on the axes which are used for nothing.
 
         Returns
         -------
@@ -289,6 +298,19 @@ class Image(View, BasePathMixin):
         """
         command = "appendFile" if append else "openFile"
         directory = session.resolve_file_path(directory)
+
+        if axes or axis_indices:
+            settings = {
+                "append": append,
+                "makeActive": make_active,
+                "updateDirectory": update_directory,
+                "axes": _axis_roles(axes or {}),
+                "axisIndices": _axis_indices(axis_indices or {}),
+            }
+            image_id = session.call_action(
+                "scripting.openImageWithAxes", directory, file_name, hdu, settings, return_path="fileId"
+            )
+            return cls(session, image_id)
 
         params = [directory, file_name, hdu, image_arithmetic]
         if append:
@@ -487,7 +509,7 @@ class Image(View, BasePathMixin):
 
         The keys are the names of the properties of the image, such as ``"channel"``, ``"zoom_level"`` and ``"is_active"``, and of its :obj:`carta.image.Image.raster`, :obj:`carta.image.Image.contours` and :obj:`carta.image.Image.vectors` objects, which are nested under ``"raster"``, ``"contours"`` and ``"vectors"``. The values are those of the properties, converted to plain JSON values: an enum member becomes its name, such as ``"LOG"`` for :obj:`carta.constants.Scaling.LOG`, a named tuple becomes a dictionary, and other tuples become lists.
 
-        Some properties are left out: the header, the lists of polarizations and of supported spectral values, the spectral axis with the value of each channel, and the sizes which ``"shape"`` already gives (``width``, ``height``, ``depth``, ``num_polarizations`` and ``ndim``).
+        Some properties are left out: the header, the lists of polarizations and of supported spectral values, the spectral axis with the value of each channel, the axes of the file, and the sizes which ``"shape"`` already gives (``width``, ``height``, ``depth``, ``num_polarizations`` and ``ndim``).
 
         ``"regions"`` lists the regions and annotations, those which are selected first, and at most 100 of them; ``"num_regions"`` is their number, and ``"selected_regions"`` has the IDs of those which the user or a script has selected. Images which are spatially matched have the same regions, in the pixels of the spatial reference; ``"regions_shared_with"`` has the IDs of the other images.
 
@@ -940,6 +962,115 @@ class Image(View, BasePathMixin):
     def _set_mask(self, polarization: Polarization | None, settings: dict[str, Any] | None) -> None:
         """Replace the mask of a polarization, or remove it."""
         self.session.call_action("scripting.setMask", self.image_id, polarization, settings, response_expected=True)
+
+    # AXES
+
+    @property
+    def axes(self) -> tuple[ImageAxis, ...]:
+        """The axes of the image file, in the order of the file, with what each is used for and the index which is shown.
+
+        :obj:`carta.image.Image.shape` has only the axes which are used, and not the others.
+
+        Returns
+        -------
+        tuple of :obj:`carta.axes.ImageAxis`
+            The axes.
+        """
+        return _axes(self.session.call_action("scripting.getImageAxes", self.image_id, response_expected=True))
+
+    @validate(
+        String(),
+        NoneOr(Number(min=0, interval=Number.INCLUDE, step=1)),
+        NoneOr(InstanceOf((datetime, str))),
+        NoneOr(AxisValue()),
+    )
+    def set_axis_index(
+        self,
+        axis: str,
+        index: int | None = None,
+        *,
+        time: datetime | str | None = None,
+        value: PhysicalValue | None = None,
+    ) -> int:
+        """Show another place on an axis which is used for nothing, such as another time.
+
+        Everything which is calculated afterwards is of the new place. A moment or another job which is running keeps the place with which it started. Images which are matched to this one keep their places.
+
+        Give the index, a time or a value. A time or a value selects the nearest index.
+
+        Parameters
+        ----------
+        axis : {0}
+            The name of the axis, as :obj:`carta.image.Image.axes` gives it.
+        index : {1}
+            The index on the axis, from 0.
+        time : {2}
+            A time, instead of *index*, only for a time axis: a ``datetime`` or an ISO string, such as ``"2026-11-09T11:58"``. It is in UTC if it has no time zone.
+        value : {3}
+            A value on the axis, instead of *index*: a number in the unit of the axis, a string with a unit, such as ``"3.5 keV"``, or an astropy quantity.
+
+        Returns
+        -------
+        integer
+            The index which is shown now.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If not exactly one of *index*, *time* and *value* is given. If the image has no such axis, or if it is a shown axis, the channel axis or the polarization axis, for which there are :obj:`carta.image.Image.set_channel` and :obj:`carta.image.Image.set_polarization`. Also if the index, the time or the value is outside of the axis, or if a time is given and the file does not say when its times begin.
+        """
+        if sum(given is not None for given in (index, time, value)) != 1:
+            raise CartaValidationFailed("Give one of index, time and value.")
+        if time is not None:
+            index = self._axis_values(axis).nearest_to_time(time)
+        elif value is not None:
+            index = self._axis_values(axis).nearest_to_value(value)
+        return self.session.call_action(
+            "scripting.setAxisIndex", self.image_id, axis, int(index or 0), response_expected=True
+        )
+
+    @validate(String())
+    def axis_values(self, axis: str) -> tuple[float | None, ...]:
+        """The value of each pixel of an axis, in the unit which :obj:`carta.image.Image.axes` gives.
+
+        They are the values of the file. For the channels in the spectral coordinate which the image uses, see :obj:`carta.image.Image.spectral_axis`, and for the times of a time axis, see :obj:`carta.image.Image.times`.
+
+        Parameters
+        ----------
+        axis : {0}
+            The name of the axis.
+
+        Returns
+        -------
+        tuple of floats
+            The values. A pixel without a value has ``None``.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the image has no such axis, or if it is a sky or polarization axis. Sky coordinates depend on both axes: use :obj:`carta.image.Image.to_world_coordinate_points`. For the polarizations, use :obj:`carta.image.Image.polarizations`.
+        """
+        return self._axis_values(axis).values
+
+    def times(self) -> tuple[datetime | None, ...]:
+        """The time of each pixel of the time axis, in UTC.
+
+        Returns
+        -------
+        tuple of ``datetime``
+            The times, with their time zone (UTC), to the microsecond. A pixel without a time has ``None``. :obj:`carta.image.Image.axis_values` gives the values of the file.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the image has no time axis, or if the file does not say when its times begin.
+        """
+        return self._axis_values("time").times()
+
+    def _axis_values(self, axis: str) -> _AxisValues:
+        return _AxisValues.read(
+            axis, self.session.call_action("scripting.getAxisValues", self.image_id, axis, response_expected=True)
+        )
 
     # NAVIGATION
 
@@ -1780,6 +1911,7 @@ class Image(View, BasePathMixin):
         drop_degenerate_axes: bool = False,
         overwrite: bool = False,
         ignore_mask: bool = False,
+        axis_ranges: Mapping[str, range | Sequence[int] | int | Literal["current"]] | None = None,
         wait: Literal[True] = True,
         timeout: float | None = None,
     ) -> str: ...
@@ -1796,6 +1928,7 @@ class Image(View, BasePathMixin):
         drop_degenerate_axes: bool = False,
         overwrite: bool = False,
         ignore_mask: bool = False,
+        axis_ranges: Mapping[str, range | Sequence[int] | int | Literal["current"]] | None = None,
         wait: Literal[False],
         timeout: float | None = None,
     ) -> ScriptingJob: ...
@@ -1812,6 +1945,7 @@ class Image(View, BasePathMixin):
         drop_degenerate_axes: bool = False,
         overwrite: bool = False,
         ignore_mask: bool = False,
+        axis_ranges: Mapping[str, range | Sequence[int] | int | Literal["current"]] | None = None,
         wait: bool = True,
         timeout: float | None = None,
     ) -> str | ScriptingJob: ...
@@ -1830,6 +1964,7 @@ class Image(View, BasePathMixin):
         Boolean(),
         Boolean(),
         Boolean(),
+        NoneOr(InstanceOf(Mapping)),
         Boolean(),
         NoneOr(Number.POSITIVE),
     )
@@ -1845,6 +1980,7 @@ class Image(View, BasePathMixin):
         drop_degenerate_axes: bool = False,
         overwrite: bool = False,
         ignore_mask: bool = False,
+        axis_ranges: Mapping[str, range | Sequence[int] | int | Literal["current"]] | None = None,
         wait: bool = True,
         timeout: float | None = None,
     ) -> str | ScriptingJob:
@@ -1872,9 +2008,11 @@ class Image(View, BasePathMixin):
             Whether to replace an existing file. The default is ``False``.
         ignore_mask : {8}
             Whether to save the pixels which a mask of the image hides with their values. By default, they are NaN in the file. See :obj:`carta.image.Image.set_mask`.
-        wait : {9}
+        axis_ranges : {9}
+            The places to save of the axes which are used for nothing, by the name of the axis: a ``range``, or ``(first, last)``, in which *last* is included, as for *channels*, one index, or ``"current"`` for the index which is shown. For example, ``{{"time": (0, 4)}}``. An axis which is left out is saved whole. An axis of which one place is saved stays in the file, unless *drop_degenerate_axes* is ``True``.
+        wait : {10}
             Whether to wait until the file is written. The default is ``True``.
-        timeout : {10}
+        timeout : {11}
             The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
 
         Returns
@@ -1914,6 +2052,8 @@ class Image(View, BasePathMixin):
             settings["overwrite"] = True
         if ignore_mask:
             settings["ignoreMask"] = True
+        if axis_ranges:
+            settings["axisRanges"] = _axis_ranges(axis_ranges)
         state = self.session.call_action("scripting.startSaveFile", self.image_id, settings, response_expected=True)
 
         def path_of(result: Any) -> str:
@@ -2460,6 +2600,7 @@ class Image(View, BasePathMixin):
             polarization=stats.polarization,
             value=stats[Statistic.MEAN],
             unit=stats.units.get(Statistic.MEAN, ""),
+            axis_indices=stats.axis_indices,
         )
 
     # LINE SEARCH

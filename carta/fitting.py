@@ -310,6 +310,8 @@ class ImageFit:
         The log of the backend, as the Image Fitting dialog shows it.
     message : string or None
         The notes of the frontend and the backend on the fit, or ``None``.
+    axis_indices : dict
+        The index on each axis with more than one pixel which the image does not use, such as ``{"time": 3}``, by the name of the axis. It is empty for an image without such axes.
     """
 
     image_id: int
@@ -326,6 +328,7 @@ class ImageFit:
     residual_image: Image | None
     log: str
     message: str | None
+    axis_indices: dict[str, int] = field(default_factory=dict)
     _image: Image | None = field(default=None, repr=False)
 
     @classmethod
@@ -354,6 +357,7 @@ class ImageFit:
                 residual_image=None if residual is None else image_of(residual),
                 log=result["log"],
                 message=result["message"],
+                axis_indices=dict(result.get("axisIndices") or {}),
                 _image=image_of(result["fileId"]),
             )
 
@@ -439,4 +443,5 @@ class ImageFit:
             "residual_image": None if self.residual_image is None else self.residual_image.image_id,
             "log": self.log,
             "message": self.message,
+            "axis_indices": self.axis_indices,
         }

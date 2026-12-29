@@ -36,7 +36,7 @@ class AnimatorState:
     playing : boolean
         Whether an animation is playing.
     mode : string or None
-        What an animation changes: ``"channel"``, ``"polarization"``, ``"image"`` or ``"time series"``. It is ``None`` if the open images have nothing to animate.
+        What an animation changes: ``"channel"``, ``"polarization"``, ``"image"`` or ``"time series"``. ``"time series"`` changes the image of a time series, or the time of an active image with a time axis which is not in the series. It is ``None`` if the open images have nothing to animate.
     play_mode : string
         The order: ``"forward"``, ``"backward"``, ``"bouncing"`` or ``"blink"``.
     step : integer

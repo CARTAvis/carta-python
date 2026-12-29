@@ -18,6 +18,7 @@ from typing import Any, ForwardRef
 _MODULES = (
     "session",
     "image",
+    "axes",
     "generation",
     "view",
     "region",

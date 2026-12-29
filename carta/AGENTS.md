@@ -96,6 +96,8 @@ When you attach to a window that a person is using, the images, regions and sett
 | PV diagram | `line = image.regions.add_line(start, end)`, `image.pv.generate(line, width=3)` |
 | Statistics of a channel or polarization | `image.statistics(channel=10, polarization=Polarization.Q)`; `quantiles=True` adds the median and quartiles |
 | Hide faint pixels, also in all calculations | `image.set_mask(3 * rms)` for the current polarization; `image.clear_mask()` removes it. `image.masks` says which masks the image has |
+| Another time, or place on another axis, of an image with more axes | `image.axes` lists the axes; `image.set_axis_index("time", 3)` or `image.set_axis_index("time", time="2026-11-09T11:58")`; `image.times()` |
+| Light curve, or frequency against time | `session.file_axes(path)` gives the names; `session.open_image(path, axes={"channel": "time"})` makes the spectral profile a light curve; `axes={"x": "frequency", "y": "time"}` shows a waterfall plot |
 | Noise level | `image.regions.add_rectangle(center, size).statistics()[Statistic.RMS]` on a region without emission |
 | Contours at n sigma | `image.contours.plot(levels=[3 * rms, 5 * rms, 10 * rms], color="white")` returns the number of vertices of each level |
 | Polarization vectors | `image.vectors.plot(pixel_averaging=4, threshold=0.5)` |

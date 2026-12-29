@@ -8,7 +8,7 @@ from __future__ import annotations
 import numbers
 import time
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from .constants import (
@@ -169,6 +169,8 @@ class MomentSettings:
         The polarization, or ``None`` if the image has no polarization axis.
     rest_frequency : float or None
         The rest frequency of the velocities, in Hz, or ``None`` if the image has none.
+    axis_indices : dict
+        The index on each axis with more than one pixel which the image does not use, such as ``{"time": 3}``, by the name of the axis. It is empty for an image without such axes.
     """
 
     region_id: int | None
@@ -179,6 +181,7 @@ class MomentSettings:
     keep: bool
     polarization: Polarization | None = None
     rest_frequency: float | None = None
+    axis_indices: dict[str, int] = field(default_factory=dict, hash=False)
 
     @classmethod
     def _from_frontend(cls, request: dict[str, Any]) -> MomentSettings:
@@ -192,6 +195,7 @@ class MomentSettings:
             keep=bool(request["keep"]),
             polarization=_polarization(request["stokes"]),
             rest_frequency=request["restFreq"],
+            axis_indices=dict(request.get("axisIndices") or {}),
         )
 
 
@@ -215,6 +219,8 @@ class PvSettings:
         Whether the PV images made from the image before are kept.
     polarization : :obj:`carta.constants.Polarization` or None
         The polarization, or ``None`` if the image has no polarization axis.
+    axis_indices : dict
+        The index on each axis with more than one pixel which the image does not use, such as ``{"time": 3}``, by the name of the axis. It is empty for an image without such axes.
     """
 
     region_id: int
@@ -223,6 +229,7 @@ class PvSettings:
     reverse: bool
     keep: bool
     polarization: Polarization | None = None
+    axis_indices: dict[str, int] = field(default_factory=dict, hash=False)
 
     @classmethod
     def _from_frontend(cls, request: dict[str, Any]) -> PvSettings:
@@ -234,6 +241,7 @@ class PvSettings:
             reverse=bool(request["reverse"]),
             keep=bool(request["keep"]),
             polarization=_polarization(request["stokes"]),
+            axis_indices=dict(request.get("axisIndices") or {}),
         )
 
 

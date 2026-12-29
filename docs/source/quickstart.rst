@@ -516,6 +516,44 @@ Masking pixels by their value
 
 Both limits belong to the range, and a limit which is left out is no limit. The limits are compared with the pixels with all digits which the file has, not with the rounded numbers on the screen. For an image with 32-bit pixels, they are first rounded to 32 bits, so that the limit 0.3 includes the pixels which the file stores as 0.3.
 
+Images with a time axis, or with axes in another order
+-------------------------------------------------------
+
+CARTA shows two axes of an image and steps through a third one, the channels. An image file can have more axes, such as time. The image then shows one place on each of them, the first one at the beginning.
+
+.. code-block:: python
+
+    img = session.open_image("data/fits/time_cube.fits")
+    img.axes          # the name, length and use of each axis
+
+    # show another time
+    img.set_axis_index("time", 3)
+    img.set_axis_index("time", time="2026-11-09T11:58")
+    img.times()       # the times of the axis, in UTC
+
+    # save only some of the times, or only the one which is shown
+    img.save("first_five.fits", axis_ranges={"time": (0, 4)})
+    img.save("now.fits", axis_ranges={"time": "current"})
+
+Everything which is calculated afterwards is of the new time. The results say which one it was, for example ``img.statistics().axis_indices``.
+
+The axes can also be used in another way when the image is opened. :obj:`carta.session.Session.file_axes` lists the axes of a file without opening it.
+
+.. code-block:: python
+
+    session.file_axes("data/fits/time_cube.fits")
+
+    # step through the times: the spectral profile is now a light curve
+    img = session.open_image("data/fits/time_cube.fits", axes={"channel": "time"})
+    light_curve = img.spectral_profile(region)
+
+    # frequency against time, at one pixel of the sky
+    img = session.open_image(
+        "data/fits/time_cube.fits",
+        axes={"x": "frequency", "y": "time"},
+        axis_indices={"ra": 256, "dec": 256},
+    )
+
 Changing session properties
 ---------------------------
 

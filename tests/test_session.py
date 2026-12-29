@@ -1304,7 +1304,7 @@ def test_set_cursor(session, call_action):
 def test_open_image(mocker, session, headless, args, kwargs, expected_args, expected_kwargs):
     mock_image_new = mocker.patch.object(Image, "new")
     session.open_image(*args, **kwargs)
-    mock_image_new.assert_called_with(session, *expected_args, **expected_kwargs)
+    mock_image_new.assert_called_with(session, *expected_args, **expected_kwargs, axes=None, axis_indices=None)
 
 
 @pytest.mark.parametrize(
@@ -1969,7 +1969,16 @@ def test_open_without_append_in_attached_session_without_images(mocker, session,
     mock_image_new = mocker.patch.object(Image, "new")
     session.open_image("image.fits")
     mock_image_new.assert_called_with(
-        session, "", "image.fits", "", False, False, make_active=True, update_directory=False
+        session,
+        "",
+        "image.fits",
+        "",
+        False,
+        False,
+        make_active=True,
+        update_directory=False,
+        axes=None,
+        axis_indices=None,
     )
 
 
@@ -1979,7 +1988,16 @@ def test_open_with_explicit_append_in_attached_session(mocker, session, get_valu
     session.open_image("image.fits", append=append)
     get_value.assert_not_called()
     mock_image_new.assert_called_with(
-        session, "", "image.fits", "", append, False, make_active=True, update_directory=False
+        session,
+        "",
+        "image.fits",
+        "",
+        append,
+        False,
+        make_active=True,
+        update_directory=False,
+        axes=None,
+        axis_indices=None,
     )
 
 
@@ -1988,7 +2006,16 @@ def test_open_without_append_in_headless_session_closes_images(mocker, session, 
     session.open_image("image.fits")
     get_value.assert_not_called()
     mock_image_new.assert_called_with(
-        session, "", "image.fits", "", False, False, make_active=True, update_directory=False
+        session,
+        "",
+        "image.fits",
+        "",
+        False,
+        False,
+        make_active=True,
+        update_directory=False,
+        axes=None,
+        axis_indices=None,
     )
 
 

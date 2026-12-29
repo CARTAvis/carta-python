@@ -316,6 +316,7 @@ def test_json_value_converts_enums_named_tuples_and_tuples():
 
 EXCLUDED = {
     Image: {
+        "axes",
         "header",
         "polarizations",
         "spectral_systems_supported",

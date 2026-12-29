@@ -15,10 +15,11 @@ import os
 import posixpath
 import sys
 import warnings
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Literal, Self, overload
 
+from .axes import ImageAxis, _axes
 from .image import Image
 from .view import View
 from .color_blending import ColorBlending
@@ -847,7 +848,15 @@ class Session:
             )
         return False
 
-    @validate(String(), String(r"\d*"), NoneOr(Boolean()), Boolean(), Boolean())
+    @validate(
+        String(),
+        String(r"\d*"),
+        NoneOr(Boolean()),
+        Boolean(),
+        Boolean(),
+        NoneOr(InstanceOf(Mapping)),
+        NoneOr(InstanceOf(Mapping)),
+    )
     def open_image(
         self,
         path: str,
@@ -855,8 +864,13 @@ class Session:
         append: bool | None = None,
         make_active: bool = True,
         update_directory: bool = False,
+        *,
+        axes: Mapping[Literal["x", "y", "channel", "polarization"], str | None] | None = None,
+        axis_indices: Mapping[str, int] | None = None,
     ) -> Image:
         """Open or append a new image.
+
+        Most images need neither *axes* nor *axis_indices*. With them, a file with more axes, or with axes in another order, can be shown in another way, for example frequency against time.
 
         Parameters
         ----------
@@ -870,16 +884,59 @@ class Session:
             Whether the image should be made active in the frontend. This only applies if an image is being appended. The default is ``True``.
         update_directory : {4}
             Whether the starting directory of the frontend file browser should be updated to the parent directory of the image. The default is ``False``.
+        axes : {5}
+            Which axis of the file is used for what, for example ``{{"x": "frequency", "y": "time"}}``. The keys are ``"x"`` and ``"y"`` for the two shown axes, ``"channel"`` for the axis which :obj:`carta.image.Image.set_channel` steps through and along which spectra and moments are calculated, and ``"polarization"``. The values are names of axes, as :obj:`carta.session.Session.file_axes` gives them. The name in the file, such as ``"FREQ"``, and ``"spectral"`` for the spectral axis are accepted too. ``None`` uses no axis. A key which is left out keeps its usual axis, or has none if that axis is used for something else. By default, CARTA shows the first two axes and steps through the spectral axis.
+        axis_indices : {6}
+            The indices on the axes which are used for nothing, from 0, for example ``{{"time": 3}}``. An axis which is left out is at 0. :obj:`carta.image.Image.set_axis_index` changes them later.
 
         Returns
         -------
         :obj:`carta.image.Image`
             The opened image.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the file has no axis with one of the names, if an axis is used twice or has both a use and an index, if an index is outside of its axis, or if ``"polarization"`` is not the polarization axis.
         """
         append = self._resolve_append(append, "open_image")
         directory, file_name = posixpath.split(path)
         return Image.new(
-            self, directory, file_name, hdu, append, False, make_active=make_active, update_directory=update_directory
+            self,
+            directory,
+            file_name,
+            hdu,
+            append,
+            False,
+            make_active=make_active,
+            update_directory=update_directory,
+            axes=axes,
+            axis_indices=axis_indices,
+        )
+
+    @validate(String(), String(r"\d*"))
+    def file_axes(self, path: str, hdu: str = "") -> tuple[ImageAxis, ...]:
+        """The axes of an image file, without opening it.
+
+        This gives the names for the *axes* and *axis_indices* of :obj:`carta.session.Session.open_image`.
+
+        Parameters
+        ----------
+        path : {0}
+            The path to the image file, either relative to the session's current directory or an absolute path relative to the CARTA backend's root directory.
+        hdu : {1}
+            The HDU to select inside the file.
+
+        Returns
+        -------
+        tuple of :obj:`carta.axes.ImageAxis`
+            The axes, in the order of the file, with the uses which they have if the image is opened without *axes*.
+        """
+        directory, file_name = posixpath.split(path)
+        return _axes(
+            self.call_action(
+                "scripting.getFileAxes", self.resolve_file_path(directory), file_name, hdu, response_expected=True
+            )
         )
 
     @validate(String(), Constant(ComplexComponent), NoneOr(Boolean()), Boolean(), Boolean())
