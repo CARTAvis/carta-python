@@ -227,7 +227,7 @@ class Animator:
         CartaActionFailed
             If no image is open, if an animation is already playing, or if the channel map is shown.
         CartaJobCancelled
-            If the user or another script stopped the animation before its end.
+            If the animation was stopped before its end: by the user, by another script, or by CARTA, which stops every animation after the minutes of the preference ``stopAnimationPlaybackMinutes`` (5 by default).
         CartaJobTimeout
             If the animation still plays after *timeout* seconds.
         """
@@ -251,7 +251,7 @@ class Animator:
     ) -> ScriptingJob:
         """Start an animation which plays again and again, for example for an audience, and return at once.
 
-        It goes on until :obj:`carta.animator.Animator.stop` or the user stops it, or for as long as the CARTA preferences allow an animation to play. It also goes on after the script has ended.
+        It goes on until :obj:`carta.animator.Animator.stop` or the user stops it, or until the minutes of the preference ``stopAnimationPlaybackMinutes`` are over (5 by default). It also goes on after the script has ended.
 
         Parameters
         ----------
