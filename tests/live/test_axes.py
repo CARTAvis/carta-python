@@ -325,3 +325,51 @@ def test_each_time_has_its_own_beam(session, xradio_image):
         image.set_axis_index("time", index)
         sizes.append(image.restoring_beam.major)
     assert sizes == pytest.approx([3, 4, 5])
+
+
+# ANIMATIONS
+
+
+@pytest.fixture
+def quick(session):
+    """Play with the highest frame rate, and keep the settings of the animator."""
+    state = session.animator.state
+    yield {"frame_rate": 15}
+    settings = {"step": state.step, "frame_rate": state.frame_rate, "play_mode": state.play_mode}
+    session.open_image("cube.fits")
+    session.animator.start("channel", **settings)
+    session.animator.stop()
+
+
+def test_play_an_axis_with_a_slider(session, cube, quick):
+    axes = {"x": "ra", "y": "dec", "channel": None}
+    image = session.open_image(cube, axes=axes, axis_indices={"frequency": 4, "time": 1})
+    state = session.animator.play("frequency", timeout=30, **quick)
+    assert (state.playing, state.mode, state.axis_indices) == (False, "frequency", {"frequency": 4, "time": 1})
+    assert image.pixel_value(3, 2).value == 10423
+    state = session.animator.play("FREQ", play_mode="backward", timeout=30, **quick)
+    assert state.axis_indices["frequency"] == 0
+    assert image.pixel_value(3, 2).value == 10023
+    state = session.animator.play("frequency", play_mode="bouncing", step=2, timeout=30, **quick)
+    assert state.axis_indices["frequency"] == 0
+
+
+def test_play_the_times_of_an_image(session, cube, quick):
+    image = session.open_image(cube)
+    state = session.animator.play("time", timeout=30, **quick)
+    assert (state.mode, state.axis_indices) == ("time series", {"time": 2})
+    assert image.pixel_value(3, 2).value == 20023
+    job = session.animator.start("time", **quick)
+    assert session.animator.playing
+    session.animator.stop()
+    job.wait(timeout=10)
+
+
+@pytest.mark.parametrize(
+    "mode, hint", [("ra", "it is shown"), ("spectral", "the channels"), ("energy", "There is no axis")]
+)
+def test_play_an_axis_without_a_slider(session, cube, mode, hint):
+    session.open_image(cube)
+    with pytest.raises(CartaValidationFailed, match=hint) as error:
+        session.animator.play(mode)
+    assert error.value.parameter == "mode"
