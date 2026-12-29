@@ -12,12 +12,12 @@ def search(target, *args, **kwargs):
     try:
         return target.search_lines(*args, **kwargs)
     except CartaJobFailed as e:
-        if e.code in ("offline", "request_failed"):
+        if e.reason in ("offline", "request_failed"):
             pytest.skip(f"Splatalogue cannot be reached: {e}")
         raise
     except CartaActionFailed as e:
         # The frontend refuses to start a search while the browser is offline.
-        if "browser is offline" in str(e):
+        if e.reason == "offline":
             pytest.skip(f"Splatalogue cannot be reached: {e}")
         raise
 

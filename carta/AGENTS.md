@@ -157,8 +157,8 @@ move to it.
 - `CartaActionFailed`: the frontend refused the request, but not because of a parameter. Its `reason` attribute says why,
   such as `image_busy`, `animation_running` or `workspace_loading`; then try again later. Its `code` is more general,
   such as `ERROR_NOT_FOUND` or `ERROR_UNSUPPORTED`.
-- `CartaJobFailed`: a job failed; its `code` attribute says why, such as `image_closed`, `connection_lost` or
-  `file_exists`. With `request_failed`, the backend could not do the work, and `error_code` says why, such as
+- `CartaJobFailed`: a job failed; its `reason` attribute says why, such as `image_closed`, `connection_lost` or
+  `file_exists`. With `request_failed`, the backend could not do the work, and `code` says why, such as
   `ERROR_OUT_OF_MEMORY`.
 - Warnings in the log, such as `The moment images job 3: ...`: the work was done, but not all of it, or not exactly as
   asked. `job.notes` has them too.

@@ -421,7 +421,7 @@ class Catalog:
         CartaActionFailed
             If the frontend cannot start, for example if the catalog is reading rows or was removed.
         CartaJobFailed
-            If the rows cannot be drawn, for example because the image or the catalog was closed. The exception's ``code`` says why.
+            If the rows cannot be drawn, for example because the image or the catalog was closed. The exception's ``reason`` says why.
         CartaJobTimeout
             If the rows are not drawn after *timeout* seconds.
         """
@@ -757,7 +757,7 @@ class ImageCatalogs:
         CartaActionFailed
             If the frontend cannot start the query, for example if the browser is offline, or if a workspace is loading.
         CartaJobFailed
-            If the query fails. The exception's ``code`` is ``"offline"`` if the browser is offline, and ``"request_failed"`` if the mirror cannot be reached; then choose another mirror in the preferences.
+            If the query fails. The exception's ``reason`` is ``"offline"`` if the browser is offline, and ``"request_failed"`` if the mirror cannot be reached; then choose another mirror in the preferences.
         CartaJobTimeout
             If the catalogs are not loaded after *timeout* seconds.
         """

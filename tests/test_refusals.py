@@ -107,7 +107,12 @@ def failed_job(session, mocker, **state):
 
 def test_a_job_which_fails_because_of_a_parameter(session, mocker):
     job = failed_job(
-        session, mocker, error="SIMBAD does not know the object", code="not_found", parameter="settings.objectName"
+        session,
+        mocker,
+        error="SIMBAD does not know the object",
+        code="ERROR_NOT_FOUND",
+        reason="not_found",
+        parameter="settings.objectName",
     )
     with pytest.raises(CartaValidationFailed, match="object_name: SIMBAD does not know the object") as e:
         job.wait()
@@ -115,7 +120,7 @@ def test_a_job_which_fails_because_of_a_parameter(session, mocker):
 
 
 def test_a_job_which_fails_for_another_reason(session, mocker):
-    job = failed_job(session, mocker, error="closed", code="image_closed", parameter=None)
+    job = failed_job(session, mocker, error="closed", code="ERROR_CANCELLED", reason="image_closed", parameter=None)
     with pytest.raises(CartaJobFailed) as e:
         job.wait()
-    assert e.value.reason == e.value.code == "image_closed"
+    assert (e.value.code, e.value.reason) == ("ERROR_CANCELLED", "image_closed")

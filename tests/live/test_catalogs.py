@@ -85,4 +85,4 @@ def test_load_a_missing_catalog(session):
     image = session.open_image("image.fits")
     with pytest.raises(CartaJobFailed) as e:
         image.catalogs.load("missing.vot")
-    assert e.value.code == "request_failed"
+    assert e.value.reason == "request_failed"

@@ -321,7 +321,7 @@ class Contours(BasePathMixin):
         CartaActionFailed
             If the frontend cannot start, for example because an animation is playing.
         CartaJobFailed
-            If the lines cannot be drawn, for example because the image was closed or set to another channel. The exception's ``code`` says why.
+            If the lines cannot be drawn, for example because the image was closed or set to another channel. The exception's ``reason`` says why.
         CartaJobTimeout
             If the lines are not drawn after *timeout* seconds.
         """
@@ -448,7 +448,7 @@ class Contours(BasePathMixin):
         CartaActionFailed
             If the frontend cannot start, for example because an animation is playing.
         CartaJobFailed
-            If the lines cannot be drawn, for example because the image was closed or set to another channel. The exception's ``code`` says why.
+            If the lines cannot be drawn, for example because the image was closed or set to another channel. The exception's ``reason`` says why.
         CartaJobTimeout
             If the lines are not drawn after *timeout* seconds.
         """

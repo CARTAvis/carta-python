@@ -44,11 +44,17 @@ def test_execute_js(session, call_action):
 
 
 def test_execute_js_which_fails(session, call_action):
-    failed = {"id": 4, "status": "failed", "error": "TypeError: x is undefined", "code": "code_failed", "result": None}
+    failed = {
+        "id": 4,
+        "status": "failed",
+        "error": "TypeError: x is undefined",
+        "reason": "code_failed",
+        "result": None,
+    }
     call_action.side_effect = [{"id": 4, "status": "running"}, failed, None]
     with pytest.raises(CartaJobFailed, match="x is undefined") as e:
         session.execute_js("x.y")
-    assert e.value.code == "code_failed"
+    assert e.value.reason == "code_failed"
 
 
 def test_execute_js_without_waiting(session, call_action):

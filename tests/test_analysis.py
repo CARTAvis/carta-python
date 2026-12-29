@@ -71,7 +71,7 @@ PROFILE_RESULT = {
 
 
 def done(result):
-    return {"id": 7, "status": "done", "progress": 1, "error": None, "code": None, "result": result}
+    return {"id": 7, "status": "done", "progress": 1, "error": None, "reason": None, "result": result}
 
 
 # STATISTICS
@@ -141,14 +141,14 @@ def test_statistics_job_failure_has_the_code(image, session_call_action, no_slee
         "status": "failed",
         "progress": 0,
         "error": "the image was closed",
-        "code": "image_closed",
-        "errorCode": "ERROR_CANCELLED",
+        "reason": "image_closed",
+        "code": "ERROR_CANCELLED",
         "result": None,
     }
     session_call_action.side_effect = [{"id": 7, "status": "running"}, failed, None]
     with pytest.raises(CartaJobFailed) as e:
         image.statistics()
-    assert e.value.code == "image_closed" and e.value.error_code == "ERROR_CANCELLED"
+    assert e.value.reason == "image_closed" and e.value.code == "ERROR_CANCELLED"
     assert e.value.frontend_message == "the image was closed"
     # The failed job is removed from the frontend, once.
     assert session_call_action.call_args_list[-1].args == ("scripting.deleteJob", 7)

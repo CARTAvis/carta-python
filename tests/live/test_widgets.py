@@ -61,7 +61,7 @@ def test_execute_js(session, snippets):
         session.execute_js("return (")
     with pytest.raises(CartaJobFailed, match="RangeError: no") as e:
         session.execute_js("throw new RangeError('no');")
-    assert e.value.code == "code_failed"
+    assert e.value.reason == "code_failed"
     with pytest.raises(CartaJobFailed) as e:
         session.execute_js("return app.activeFrame;")
-    assert e.value.code == "invalid_result"
+    assert e.value.reason == "invalid_result"

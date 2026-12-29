@@ -781,7 +781,7 @@ def test_channels_which_are_not_a_range_of_the_image(moments, pv, session_call_a
 
 
 def test_failed_moments(session, session_call_action):
-    failed = [{"moment": 1, "error": "The image has no rest frequency.", "errorCode": "ERROR_UNSUPPORTED"}]
+    failed = [{"moment": 1, "error": "The image has no rest frequency.", "code": "ERROR_UNSUPPORTED"}]
     session_call_action.return_value = {**ended("done"), "result": {"images": [], "failedMoments": failed}}
     assert moment_job(session).failed_moments == {M.INTEGRATED: "The image has no rest frequency."}
     session_call_action.return_value = ended("done")

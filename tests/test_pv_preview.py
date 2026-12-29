@@ -55,7 +55,7 @@ DESCRIPTION = {
 
 
 def done(result):
-    return {"id": 7, "status": "done", "progress": 1, "error": None, "code": None, "result": result}
+    return {"id": 7, "status": "done", "progress": 1, "error": None, "reason": None, "result": result}
 
 
 def test_preview(image, session_call_action, mocker, no_sleep):

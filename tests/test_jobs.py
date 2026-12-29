@@ -107,11 +107,11 @@ def test_wait_on_failed_job():
 
 def test_wait_on_failed_job_gives_the_codes():
     frontend = FakeFrontend(
-        {"status": "failed", "error": "No memory", "code": "request_failed", "errorCode": "ERROR_OUT_OF_MEMORY"}
+        {"status": "failed", "error": "No memory", "reason": "request_failed", "code": "ERROR_OUT_OF_MEMORY"}
     )
     with pytest.raises(CartaJobFailed) as e:
         make_job(frontend).wait()
-    assert (e.value.code, e.value.error_code) == ("request_failed", "ERROR_OUT_OF_MEMORY")
+    assert (e.value.reason, e.value.code) == ("request_failed", "ERROR_OUT_OF_MEMORY")
 
 
 def test_notes_are_logged_once(caplog):

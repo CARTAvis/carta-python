@@ -2123,7 +2123,7 @@ class Session:
         CartaActionFailed
             If the frontend cannot start the search, for example if the browser is offline.
         CartaJobFailed
-            If the search fails. The exception's ``code`` is ``"offline"`` if the browser goes offline during the search, and ``"request_failed"`` if Splatalogue cannot be reached or refuses the query.
+            If the search fails. The exception's ``reason`` is ``"offline"`` if the browser goes offline during the search, and ``"request_failed"`` if Splatalogue cannot be reached or refuses the query.
         CartaJobTimeout
             If the lines are not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
@@ -2210,7 +2210,7 @@ class Session:
         CartaActionFailed
             If code snippets are not enabled.
         CartaJobFailed
-            If the code throws an error (the exception's ``code`` is ``"code_failed"``), or if it returns something which is not data, such as a store or a function (``"invalid_result"``).
+            If the code throws an error (the exception's ``reason`` is ``"code_failed"``), or if it returns something which is not data, such as a store or a function (``"invalid_result"``).
         CartaJobTimeout
             If the code has not finished after *timeout* seconds. It goes on running.
         """

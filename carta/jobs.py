@@ -258,7 +258,7 @@ class Job:
                 job=self,
                 frontend_message=state["error"],
                 code=state.get("code"),
-                error_code=state.get("errorCode"),
+                reason=state.get("reason"),
             )
         if state["status"] == JobStatus.FAILED:
             reason = state["error"]
@@ -267,7 +267,7 @@ class Job:
                 raise CartaValidationFailed(
                     f"The {self._name} failed, because CARTA refused the parameter {name}: {reason or 'no reason was given'}.",
                     parameter=name,
-                    reason=state.get("code"),
+                    reason=state.get("reason"),
                     frontend_message=reason,
                     job=self,
                 )
@@ -276,7 +276,7 @@ class Job:
                 job=self,
                 frontend_message=reason,
                 code=state.get("code"),
-                error_code=state.get("errorCode"),
+                reason=state.get("reason"),
             )
         if not self._notes_logged:
             for note in state.get("notes") or ():

@@ -63,7 +63,7 @@ FIT_RESULT = {
 
 
 def done(result):
-    return {"id": 7, "status": "done", "progress": 1, "error": None, "code": None, "result": result}
+    return {"id": 7, "status": "done", "progress": 1, "error": None, "reason": None, "result": result}
 
 
 # STARTING A FIT
@@ -249,11 +249,17 @@ def test_fit_with_every_parameter_fixed(image, session_call_action):
 
 
 def test_fit_failure_has_the_code(image, session_call_action, no_sleep):
-    failed = {"id": 7, "status": "failed", "progress": 0, "error": "the fit did not converge", "code": "request_failed"}
+    failed = {
+        "id": 7,
+        "status": "failed",
+        "progress": 0,
+        "error": "the fit did not converge",
+        "reason": "request_failed",
+    }
     session_call_action.side_effect = [{"id": 7, "status": "running"}, failed, None]
     with pytest.raises(CartaJobFailed) as e:
         image.fit_gaussians()
-    assert e.value.code == "request_failed"
+    assert e.value.reason == "request_failed"
     assert "fit job" in str(e.value)
 
 

@@ -38,7 +38,7 @@ def cube(image, mock_property):
 
 
 def done(result):
-    return {"id": 5, "status": "done", "progress": 1, "error": None, "code": None, "result": result}
+    return {"id": 5, "status": "done", "progress": 1, "error": None, "reason": None, "result": result}
 
 
 def started(call_action):
@@ -188,13 +188,13 @@ def test_save_file_exists(image, call_action, pwd, no_sleep):
         "status": "failed",
         "progress": 0,
         "error": "a.fits exists",
-        "code": "file_exists",
+        "reason": "file_exists",
         "result": None,
     }
     call_action.side_effect = [{"id": 5, "status": "running"}, failed, None]
     with pytest.raises(CartaJobFailed) as e:
         image.save("a.fits")
-    assert e.value.code == "file_exists"
+    assert e.value.reason == "file_exists"
     assert call_action.call_args_list[-1].args == ("scripting.deleteJob", 5)
 
 

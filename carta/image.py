@@ -1804,7 +1804,7 @@ class Image(View, BasePathMixin):
         CartaActionFailed
             If the save cannot start, for example in read-only mode, or for an image with a non-linear spectral axis.
         CartaJobFailed
-            If the backend cannot write the file. The exception's ``code`` is ``"file_exists"`` if the file exists and *overwrite* is ``False``. Otherwise it is ``"request_failed"``, and its ``error_code`` says why, such as ``"ERROR_NO_PERMISSION"`` for a path which the backend may not write.
+            If the backend cannot write the file. The exception's ``reason`` is ``"file_exists"`` if the file exists and *overwrite* is ``False``. Otherwise it is ``"request_failed"``, and its ``code`` says why, such as ``"ERROR_NO_PERMISSION"`` for a path which the backend may not write.
         CartaJobTimeout
             If the file is not written after *timeout* seconds; the backend still writes it.
         """
@@ -1954,7 +1954,7 @@ class Image(View, BasePathMixin):
         CartaActionFailed
             If the frontend cannot start the job, for example if the image or the region was closed.
         CartaJobFailed
-            If the job fails, for example because the image was closed. The exception's ``code`` says why, such as ``"image_closed"``.
+            If the job fails, for example because the image was closed. The exception's ``reason`` says why, such as ``"image_closed"``.
         CartaJobTimeout
             If the statistics are not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
@@ -2058,7 +2058,7 @@ class Image(View, BasePathMixin):
         CartaActionFailed
             If the frontend cannot start the job, for example if the image is not a cube.
         CartaJobFailed
-            If the job fails, for example because the image was closed. The exception's ``code`` says why, such as ``"image_closed"``.
+            If the job fails, for example because the image was closed. The exception's ``reason`` says why, such as ``"image_closed"``.
         CartaJobTimeout
             If the profile is not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
@@ -2163,7 +2163,7 @@ class Image(View, BasePathMixin):
         CartaActionFailed
             If the frontend cannot start the job, for example if the image or the region was closed.
         CartaJobFailed
-            If the job fails, for example because the image was closed. The exception's ``code`` says why, such as ``"image_closed"``.
+            If the job fails, for example because the image was closed. The exception's ``reason`` says why, such as ``"image_closed"``.
         CartaJobTimeout
             If the profile is not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
@@ -2272,7 +2272,7 @@ class Image(View, BasePathMixin):
         CartaActionFailed
             If the frontend cannot start the job, for example if the image or the region was closed.
         CartaJobFailed
-            If the job fails, for example because the image was closed. The exception's ``code`` says why, such as ``"image_closed"``.
+            If the job fails, for example because the image was closed. The exception's ``reason`` says why, such as ``"image_closed"``.
         CartaJobTimeout
             If the histogram is not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
@@ -2455,7 +2455,7 @@ class Image(View, BasePathMixin):
         CartaActionFailed
             If the frontend cannot start the search, for example if the browser is offline.
         CartaJobFailed
-            If the search fails. The exception's ``code`` is ``"offline"`` if the browser goes offline during the search, and ``"request_failed"`` if Splatalogue cannot be reached or refuses the query.
+            If the search fails. The exception's ``reason`` is ``"offline"`` if the browser goes offline during the search, and ``"request_failed"`` if Splatalogue cannot be reached or refuses the query.
         CartaJobTimeout
             If the lines are not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
@@ -2590,7 +2590,7 @@ class Image(View, BasePathMixin):
         CartaActionFailed
             If the frontend cannot start the fit, for example if the image is already being fitted.
         CartaJobFailed
-            If the fit fails, for example if it does not converge. The exception's ``code`` says why, such as ``"request_failed"``.
+            If the fit fails, for example if it does not converge. The exception's ``reason`` says why, such as ``"request_failed"``.
         CartaJobTimeout
             If the fit is not done after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """

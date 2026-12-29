@@ -261,22 +261,22 @@ class CartaJobFailed(CartaScriptingException):
     job : :obj:`carta.jobs.Job`, optional
         The job which failed.
     frontend_message : str, optional
-        The reason given by the frontend, if any.
+        The error message given by the frontend, if any.
     code : str, optional
-        A machine-readable code for the reason, if the frontend gives one, such as ``"image_closed"``.
-    error_code : str, optional
-        The error code, if the frontend gives one, such as ``"ERROR_OUT_OF_MEMORY"``.
+        The error code given by the frontend, if any.
+    reason : str, optional
+        The reason given by the frontend, if any.
 
     Attributes
     ----------
     job : :obj:`carta.jobs.Job` or None
         The job which failed.
     frontend_message : str or None
-        The reason given by the frontend.
+        The error message given by the frontend.
     code : str or None
-        A machine-readable code for the reason, such as ``"image_closed"``, ``"connection_lost"`` or ``"file_exists"``. It is ``"request_failed"`` if the backend refused or could not do the work; *error_code* then says more. It is ``None`` if the frontend gives none.
-    error_code : str or None
         The error code, as in :obj:`carta.util.CartaActionFailed`, such as ``"ERROR_OUT_OF_MEMORY"``, or ``None`` if the frontend gives none.
+    reason : str or None
+        The reason, as a word which does not change, such as ``"image_closed"``, ``"connection_lost"`` or ``"file_exists"``. It is ``"request_failed"`` if the backend refused or could not do the work; *code* then says more. It is ``None`` if the frontend gives none.
     """
 
     def __init__(
@@ -285,24 +285,13 @@ class CartaJobFailed(CartaScriptingException):
         job: Job | None = None,
         frontend_message: str | None = None,
         code: str | None = None,
-        error_code: str | None = None,
+        reason: str | None = None,
     ) -> None:
         super().__init__(*args)
         self.job = job
         self.frontend_message = frontend_message
         self.code = code
-        self.error_code = error_code
-
-    @property
-    def reason(self) -> str | None:
-        """The reason, as in :obj:`carta.util.CartaActionFailed`. This is another name of ``code``.
-
-        Returns
-        -------
-        string or None
-            The reason, such as ``"image_closed"``.
-        """
-        return self.code
+        self.reason = reason
 
 
 class CartaJobCancelled(CartaJobFailed):

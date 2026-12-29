@@ -42,12 +42,12 @@ def online(call):
     try:
         return call()
     except CartaJobFailed as e:
-        if e.code in ("offline", "request_failed"):
+        if e.reason in ("offline", "request_failed"):
             pytest.skip(f"The catalog service cannot be reached: {e}")
         raise
     except CartaActionFailed as e:
         # The frontend refuses to start a query while the browser is offline.
-        if "browser is offline" in str(e):
+        if e.reason == "offline":
             pytest.skip(f"The catalog service cannot be reached: {e}")
         raise
 

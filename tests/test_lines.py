@@ -36,7 +36,7 @@ RESULT = {
 
 
 def done(result):
-    return {"id": 7, "status": "done", "progress": 1, "error": None, "code": None, "result": result}
+    return {"id": 7, "status": "done", "progress": 1, "error": None, "reason": None, "result": result}
 
 
 def test_session_search_lines(session, session_call_action, no_sleep):
@@ -86,11 +86,11 @@ def test_search_lines_invalid(session, session_call_action, frequency_range, kwa
 
 
 def test_search_lines_offline(session, session_call_action, no_sleep):
-    failed = {"id": 7, "status": "failed", "progress": 0, "error": "the browser is offline", "code": "offline"}
+    failed = {"id": 7, "status": "failed", "progress": 0, "error": "the browser is offline", "reason": "offline"}
     session_call_action.side_effect = [{"id": 7, "status": "running"}, failed, None]
     with pytest.raises(CartaJobFailed) as e:
         session.search_lines((1e9, 2e9))
-    assert e.value.code == "offline"
+    assert e.value.reason == "offline"
     assert "line search job" in str(e.value)
 
 

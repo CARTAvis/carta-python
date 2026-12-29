@@ -46,7 +46,7 @@ def test_save_refuses_an_existing_file_unless_overwrite(session):
     cube.save("saved_twice.fits", channels=(0, 0), timeout=60)
     with pytest.raises(CartaJobFailed) as e:
         cube.save("saved_twice.fits", channels=(0, 0), timeout=60)
-    assert e.value.code == "file_exists" and e.value.error_code == "ERROR_FILE_EXISTS"
+    assert e.value.reason == "file_exists" and e.value.code == "ERROR_FILE_EXISTS"
     assert cube.save("saved_twice.fits", channels=(1, 1), overwrite=True, timeout=60) == "/saved_twice.fits"
 
 
