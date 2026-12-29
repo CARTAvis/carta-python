@@ -82,8 +82,6 @@ What's new in 2.0
   built-in ``TimeoutError`` and ``ConnectionError``, which are subclasses of
   ``OSError``. An ``except OSError:`` around carta-python calls now catches
   them too.
-* Parameters which take a list refuse generators and other iterators, because
-  checking them would use them up. Pass a list or a tuple.
 * World coordinates and angular sizes accept astropy ``SkyCoord``,
   ``Angle`` and ``Quantity`` objects. Install ``carta-python[astropy]``
   to use them; astropy is not required otherwise.
@@ -217,7 +215,7 @@ These changes can stop a script for 1.x, or change its result.
   ``numpy.int64`` and ``numpy.float32``, are accepted.
 * A parameter which takes a boolean refuses numbers such as
   ``1`` and ``0`` with :obj:`carta.util.CartaValidationFailed`, and a
-  parameter which takes a constant, such as a moment mask, refuses ``True``
+  parameter which takes a constant, such as a scaling type, refuses ``True``
   and ``False``. In 1.x these values were sent to the frontend unchanged,
   and it read them differently from the wrapper. ``numpy.bool_`` is
   accepted as a boolean.
@@ -248,9 +246,9 @@ These changes can stop a script for 1.x, or change its result.
   was split into its characters, so ``Session.open_images("img.fits")``
   tried to open a file for each character; pass ``["img.fits"]``. They also
   refuse a ``set`` or ``frozenset`` where the order of the values matters,
-  such as a point or ``export_channels(channels=)``, because a set has no
-  order. Lists of IDs, ``RegionSet.export_to(region_ids=)``, contour
-  levels and the moments to make still accept a set. numpy arrays and
+  such as ``Session.open_images``, because a set has no order. Lists of IDs
+  and contour levels still accept a set. Generators and other iterators are
+  refused too, because checking them would use them up. numpy arrays and
   ``range`` objects are still accepted.
 * Some style values are checked against the ranges of the
   GUI, and values outside them raise :obj:`carta.util.CartaValidationFailed`.
@@ -263,14 +261,6 @@ These changes can stop a script for 1.x, or change its result.
   * ``VectorOverlay.set_thickness``: from 0.5 to 10.
     ``VectorOverlay.set_length_range``: the lengths must not be negative, and
     the minimum must not be greater than the maximum.
-  * ``Region.set_line_style``: a line width from 0.5 to 10 and a dash length
-    from 0 to 50. ``set_font``: a font size from 0.5 to 100.
-    ``set_pointer_style``: a width and length from 0 to 50.
-    ``set_point_style``: a point width from 0.5 to 50.
-  * ``Region.scale``: the factor must be positive. In 1.x a negative factor
-    was used without its sign.
-  * The label offsets of a compass and the text offset of a ruler: from -50 to
-    50. The dash length of the auxiliary lines of a ruler: from 0 to 50.
   * The font sizes of the WCS overlay and the colorbar: from 7 to 96.
   * The widths of the WCS overlay: at least 0.001 for the grid and the axes,
     from 0.001 to 30 for the ticks, and from 0.5 to 30 for the border.
@@ -280,15 +270,12 @@ These changes can stop a script for 1.x, or change its result.
     -90 or 90 degrees, but not by 0.
   * ``Global.set_tolerance``: at least 0.1. ``Grid.set_gap``: at least 0.001.
     ``set_precision``: a whole number.
-  * ``RegionSet.get`` refuses a region ID which is negative or not a whole
-    number.
   * ``Session.cd`` and ``Session.resolve_file_path`` refuse a path which is
     not a string.
-* World coordinates no longer depend on the session's number
-  format, strings without a unit are refused, and
-  ``Image.to_world_coordinate_points`` returns
-  :obj:`carta.units.WorldValue` objects instead of strings. See
-  :ref:`coordinates-and-units` below.
+* World coordinates and angular sizes: strings without a unit are refused, and
+  the strings no longer depend on the session's number format.
+  ``Image.set_center`` and ``Image.zoom_to_size`` raise an exception when CARTA
+  cannot use the position or the size. See :ref:`coordinates-and-units` below.
 * In a session attached to the user's browser or the desktop
   app (``Session.interact`` and ``Session.start_and_interact``),
   ``open_image`` and the other methods which open images raise
@@ -313,6 +300,56 @@ These changes can stop a script for 1.x, or change its result.
   ``expires``, ``username``, ``refresh`` and ``scripting`` properties and
   its ``valid()`` method were removed, and ``Protocol.check_refresh_token``
   was removed. ``Protocol.request_refresh_token`` is deprecated.
+* ``Session.start_and_interact`` raises :obj:`carta.util.CartaBadSession` when it
+  cannot read the frontend URL or the session ID from the backend output, instead
+  of ``CartaBadUrl`` or ``CartaBadID``.
+* An action which CARTA refuses because of one of its parameters raises
+  :obj:`carta.util.CartaValidationFailed` instead of ``CartaActionFailed``.
+* ``Session.image_by_id``, and the WCS overlay methods which take ``image_ids``,
+  raise :obj:`carta.util.CartaBadID` for an image which is not open.
+  ``Session.active_frame`` raises ``TypeError`` if the active view is a color
+  blending image.
+* ``Image.shape`` and ``Image.polarizations`` return tuples,
+  and ``Image.spectral_systems_supported`` and
+  ``Image.spectral_coordinate_types_supported`` return frozensets (they were
+  lists and sets in 1.x). These values are cached, so they can no longer be
+  changed by mistake. ``Image.header`` returns a new copy each time.
+* ``Backend.output`` and ``Backend.errors`` are ``collections.deque`` objects which
+  keep only the most recent lines. They were lists.
+* ``Browser.exit`` was removed. Use ``Session.close``.
+* ``ContourDashMode.NEGATIVE_ONLY`` has the value ``"Negative only"``, which
+  the current frontend uses (it was ``"NegativeOnly"``). Use the enum member
+  instead of the string. The string ``"auto-cobalt"`` is refused as well; use
+  ``PaletteColor.CERULEAN``.
+* ``VectorOverlaySource`` is an ``IntEnum``, so ``str()`` of its members is
+  the number, for example ``"-1"`` for ``VectorOverlaySource.NONE``. It was
+  ``"VectorOverlaySource.NONE"``.
+* The text representation of an image changed from ``123:0:image.fits`` to
+  ``Image(image_id=0, file_name='image.fits')``. It sends no request to the
+  frontend, so it shows only the values which are already known.
+* ``Session.pwd`` returns ``"/"`` in the top-level folder. It returned an empty
+  string.
+* On macOS, ``Session.start_and_interact`` and ``Session.start_and_create`` start the
+  CARTA desktop app if it is installed, and not the ``carta`` on ``PATH``, unless you
+  give ``executable_path``.
+
+If you used the development version
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Regions and annotations, and the methods which convert coordinates, are not in
+1.2.0. If you used them from a checkout of the repository after 1.2.0, these
+changes matter too:
+
+* ``Image.to_world_coordinate_points`` and the region properties in world
+  coordinates return :obj:`carta.units.WorldValue` objects instead of strings.
+* Angular sizes are refused for an image without valid WCS information.
+* ``WorldCoordinate`` can be imported from ``carta.units``, but not from ``carta.util``.
+* Styles outside the ranges of the GUI are refused: a line width from 0.5 to 10, a
+  dash length from 0 to 50, a font size from 0.5 to 100, a pointer width and
+  length from 0 to 50, a point width from 0.5 to 50, and the label offsets of a
+  compass and the text offset of a ruler from -50 to 50.
+* ``Region.scale`` refuses a factor which is not positive, and ``RegionSet.get`` a
+  region ID which is negative or not a whole number.
 
 The sections below explain how to update a 1.x script.
 
@@ -596,7 +633,7 @@ An index which is out of range, such as a ``view_index`` of
 :obj:`carta.util.CartaBadID` and ``IndexError``, so code which catches
 ``IndexError`` still works.
 
-**Breaking:** :obj:`carta.session.Session.start_and_interact` raises
+:obj:`carta.session.Session.start_and_interact` raises
 :obj:`carta.util.CartaBadSession` when it cannot read the frontend URL or the
 session ID from the backend output, as
 :obj:`carta.session.Session.start_and_create` does. In 1.x it raised
@@ -679,7 +716,7 @@ Setters called without arguments
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Setters whose parameters are all optional, such as
-``Raster.set_scaling``, ``Contours.plot`` and ``Region.set_line_style``,
+``Raster.set_scaling`` and ``Contours.plot``,
 did nothing in 1.x when they were called without any of them. They now raise
 :obj:`carta.util.CartaValidationFailed`, so that a mistake in a script is
 reported. ``Raster.set_clip`` also raises when only ``min`` or only ``max``
@@ -690,8 +727,7 @@ is given without ``rank``; give both to set a custom range.
 Coordinates and units
 ---------------------
 
-**World coordinates.** In 1.x, ``View.set_center``,
-``Image.from_world_coordinate_points`` and the region methods read world
+**World coordinates.** In 1.x, ``Image.set_center`` read world
 coordinate strings in the session's number format, so the same script
 worked or failed depending on ``session.wcs.numbers.set_format`` or on the
 format a user had chosen in the GUI. In 2.0 the input does not depend on the
@@ -737,10 +773,7 @@ Other changes to the accepted values:
   frame;
 * the strings returned with ``output="strings"`` have no unit when the number
   format is degrees, so pass the default ``WorldValue`` objects to other
-  methods instead;
-* ``carta.util.WorldCoordinate`` can no longer be imported from
-  ``carta.util``. It was only an import of ``carta.units.WorldCoordinate``,
-  which still exists.
+  methods instead.
 
 ``set_center`` raises ``CartaValidationFailed`` for a world position which has
 no position in the image, for example one on the far side of the sky in a SIN
@@ -770,11 +803,11 @@ of :obj:`carta.units.WorldValue` objects, which hold the value in degrees,
 the axis and the coordinate system. They can be passed to any method which
 accepts world coordinates. They are not numbers, so they cannot be mistaken
 for pixel positions. Use ``output="strings"`` for the strings formatted by
-the frontend, as in 1.x, or ``output="skycoord"`` for astropy ``SkyCoord``
+the frontend, or ``output="skycoord"`` for astropy ``SkyCoord``
 objects. The region properties which return world coordinates, such as
 ``Region.wcs_center``, return :obj:`carta.units.WorldValue` objects too.
 
-Before:
+Before, in the development version after 1.2.0:
 
 .. code-block:: python
 
@@ -915,28 +948,8 @@ After:
 Other changes
 -------------
 
-* ``ContourDashMode.NEGATIVE_ONLY`` has the value ``"Negative only"``, which
-  the current frontend uses (it was ``"NegativeOnly"``). Use the enum member
-  instead of the string.
-* ``VectorOverlaySource`` is an ``IntEnum``, so ``str()`` of its members is
-  the number, for example ``"-1"`` for ``VectorOverlaySource.NONE``. It was
-  ``"VectorOverlaySource.NONE"``.
-* ``Image.from_list`` was removed. Use ``session.images()``.
-* **Breaking:** ``Browser.exit`` was removed.
-* **Breaking:** ``Image.shape`` and ``Image.polarizations`` return tuples,
-  and ``Image.spectral_systems_supported`` and
-  ``Image.spectral_coordinate_types_supported`` return frozensets (they were
-  lists and sets in 1.x). These values are cached, so they can no longer be
-  changed by mistake. ``Image.header`` returns a new copy each time.
-* The text representation of image and session objects changed. For example,
-  an image is shown as ``Image(image_id=0, file_name='image.fits')``. It sends
-  no request to the frontend, so it shows only the IDs and values which are
-  already known, and no longer the view index or whether the view is closed;
-  read ``view_index`` to know whether a view is still open.
-* ``Backend.output`` and ``Backend.errors`` are
-  ``collections.deque`` objects which keep only the most recent lines.
-  The backend output is read in a background thread for as long as the
-  process runs.
+* The backend output is read in a background thread for as long as the process
+  runs.
 * ``Backend.stop`` no longer waits forever. It sends ``SIGINT`` and waits up
   to ``timeout`` seconds (default 10), and then sends ``SIGTERM`` and
   ``SIGKILL`` if the process is still running. ``Session.close`` uses it, so
