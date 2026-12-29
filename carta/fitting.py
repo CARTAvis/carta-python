@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 SOLVERS = ("Cholesky", "QR", "SVD")
 """The solvers which a fit can use, as the Image Fitting dialog names them."""
 
-PARAMETERS = ("center_x", "center_y", "amplitude", "fwhm_x", "fwhm_y", "pa")
+PARAMETERS = ("center_x", "center_y", "amplitude", "fwhm_x", "fwhm_y", "angle")
 """The parameters of a Gaussian, in the order of the backend. ``"center"`` and ``"fwhm"`` in :obj:`carta.fitting.Gaussian.fixed` stand for both of their parameters."""
 
 _GROUPS = {"center": ("center_x", "center_y"), "fwhm": ("fwhm_x", "fwhm_y")}
@@ -59,9 +59,9 @@ class Gaussian:
     amplitude : number
         The amplitude, in the unit of the image.
     fwhm : pair of numbers
-        The FWHM along the position angle and across it, in pixels. Both must be positive.
-    pa : number, string or quantity
-        The position angle, in degrees, counter-clockwise from the y axis of the image. A string with a unit, such as ``"30deg"``, or an astropy quantity is accepted too.
+        The FWHM along *angle* and across it, in pixels. Both must be positive.
+    angle : number, string or quantity
+        The angle in the image, in degrees, counter-clockwise from the y axis. It is not a position angle on the sky if the image is rotated. A string with a unit, such as ``"30deg"``, or an astropy quantity is accepted too.
     fixed : collection of strings
         The parameters which keep their initial values, from :obj:`carta.fitting.PARAMETERS`. ``"center"`` and ``"fwhm"`` fix both coordinates. By default every parameter is fitted. They are stored as a sorted tuple, and the center and the FWHM as tuples, so components with the same values are equal whatever collections are given, and can be hashed.
     """
@@ -69,7 +69,7 @@ class Gaussian:
     center: tuple[float, float]
     amplitude: float
     fwhm: tuple[float, float]
-    pa: PhysicalValue = 0
+    angle: PhysicalValue = 0
     fixed: Collection[str] = field(default=())
 
     def __post_init__(self):
@@ -100,16 +100,16 @@ class Gaussian:
             problems.append("the amplitude must be a number")
         if fwhm is None or min(fwhm) <= 0:
             problems.append("the FWHM must be a pair of positive numbers")
-        pa = None
-        if _is_number(self.pa) and not _is_finite(self.pa):
-            problems.append("the P.A. must be finite")
+        angle = None
+        if _is_number(self.angle) and not _is_finite(self.angle):
+            problems.append("the angle must be finite")
         else:
             try:
-                pa = ANGLE.value_in_unit(self.pa)
+                angle = ANGLE.value_in_unit(self.angle)
             except (TypeError, ValueError) as e:
                 # The message says what is wrong, for example that strict units need a unit.
                 message = re.sub(r"``(.*?)``", r"\1", str(e)).rstrip(".")
-                problems.append(f"the P.A. is not valid: {message}")
+                problems.append(f"the angle is not valid: {message}")
         if isinstance(self.fixed, str) or not isinstance(self.fixed, Collection):
             problems.append("the fixed parameters must be a collection of names, such as {'center'}")
             fixed = set()
@@ -131,16 +131,16 @@ class Gaussian:
             "center": {"x": float(x), "y": float(y)},
             "amplitude": float(self.amplitude),
             "fwhm": {"x": float(major), "y": float(minor)},
-            "pa": pa,
+            "angle": angle,
             "fixed": [p in fixed for p in PARAMETERS],
         }
 
 
 def _ellipse_points(
-    center: tuple[float, float], semi_axes: tuple[float, float], pa: float
+    center: tuple[float, float], semi_axes: tuple[float, float], angle: float
 ) -> list[tuple[float, float]]:
-    """Points on an ellipse whose first axis is at *pa* degrees, counter-clockwise from the y axis."""
-    (x, y), (along, across), angle = center, semi_axes, math.radians(pa)
+    """Points on an ellipse whose first axis is at *angle* degrees, counter-clockwise from the y axis."""
+    (x, y), (along, across), angle = center, semi_axes, math.radians(angle)
     points = []
     for i in range(48):
         t = 2 * math.pi * i / 48
@@ -168,13 +168,13 @@ class GaussianErrors:
     amplitude : float or None
         The error of the amplitude.
     fwhm : pair of floats
-        The error of the FWHM along the position angle and across it, in pixels.
+        The errors of the FWHM along the angle and across it, in pixels.
     fwhm_arcsec : pair of floats or None
         The error of the FWHM in arcsec, or ``None`` if the image has no celestial coordinates. It follows from the errors of the values in pixels, as if these were independent.
+    angle : float or None
+        The error of the angle in the image, in degrees.
     pa : float or None
-        The error of the angle in pixels, in degrees.
-    pa_sky : float or None
-        The error of :obj:`carta.fitting.FittedGaussian.pa_sky`, in degrees.
+        The error of the position angle on the sky, in degrees, or ``None`` if the image has no celestial coordinates. It is at most 90, which means that the angle is not known, as for a circle.
     integrated_flux : float or None
         The error of the integrated flux, or ``None`` if the backend does not compute the flux.
     """
@@ -183,8 +183,8 @@ class GaussianErrors:
     amplitude: float | None
     fwhm: tuple[float | None, float | None]
     fwhm_arcsec: tuple[float | None, float | None] | None
+    angle: float | None
     pa: float | None
-    pa_sky: float | None
     integrated_flux: float | None
 
     def to_dict(self) -> dict[str, Any]:
@@ -194,8 +194,8 @@ class GaussianErrors:
             "amplitude": self.amplitude,
             "fwhm": list(self.fwhm),
             "fwhm_arcsec": None if self.fwhm_arcsec is None else list(self.fwhm_arcsec),
+            "angle": self.angle,
             "pa": self.pa,
-            "pa_sky": self.pa_sky,
             "integrated_flux": self.integrated_flux,
         }
 
@@ -213,13 +213,13 @@ class FittedGaussian:
     amplitude : float or None
         The amplitude, in the unit of the image (:obj:`carta.fitting.ImageFit.unit`).
     fwhm : pair of floats
-        The FWHM along the position angle and across it, in pixels.
+        The FWHM along *angle* and across it, in pixels. The first value can be the smaller one.
+    angle : float or None
+        The angle of the first axis of *fwhm* in the image, in degrees, counter-clockwise from the y axis, as CARTA uses it for regions.
     fwhm_arcsec : pair of floats or None
-        The FWHM on the sky along *pa_sky* and across it, in arcsec, or ``None`` if the image has no celestial coordinates.
+        The FWHM along the major and the minor axis on the sky, at the center of the component, in arcsec, or ``None`` if the image has no celestial coordinates.
     pa : float or None
-        The angle of the first axis of *fwhm*, in degrees, counter-clockwise from the y axis of the image, in pixels.
-    pa_sky : float or None
-        The angle of the first axis of *fwhm_arcsec*, in degrees, counter-clockwise from the y axis of the image, with x and y drawn at the same scale, as CARTA shows the image. It is *pa* unless the pixels are not square, and ``None`` if the image has no celestial coordinates.
+        The position angle of the major axis on the sky, at the center of the component, in degrees from north to east, from 0 to below 180. North is the one of the coordinate system of *center_world*. It is ``None`` if the image has no celestial coordinates.
     integrated_flux : float or None
         The integrated flux, in :obj:`carta.fitting.ImageFit.flux_unit`, or ``None`` if the backend does not compute it. It computes it for images in Jy/beam and Jy/pixel.
     errors : :obj:`carta.fitting.GaussianErrors`
@@ -231,8 +231,8 @@ class FittedGaussian:
     amplitude: float | None
     fwhm: tuple[float | None, float | None]
     fwhm_arcsec: tuple[float | None, float | None] | None
+    angle: float | None
     pa: float | None
-    pa_sky: float | None
     integrated_flux: float | None
     errors: GaussianErrors
 
@@ -244,8 +244,8 @@ class FittedGaussian:
             "amplitude": self.amplitude,
             "fwhm": list(self.fwhm),
             "fwhm_arcsec": None if self.fwhm_arcsec is None else list(self.fwhm_arcsec),
+            "angle": self.angle,
             "pa": self.pa,
-            "pa_sky": self.pa_sky,
             "integrated_flux": self.integrated_flux,
             "errors": self.errors.to_dict(),
         }
@@ -259,16 +259,16 @@ def _component(component: Any, flux: Any) -> FittedGaussian:
         amplitude=values["amplitude"],
         fwhm=_xy(values["fwhm"]),
         fwhm_arcsec=_point(values["fwhmArcsec"]),
+        angle=values["angle"],
         pa=values["pa"],
-        pa_sky=values["paSky"],
         integrated_flux=None if flux is None else flux["value"],
         errors=GaussianErrors(
             center=_xy(errors["center"]),
             amplitude=errors["amplitude"],
             fwhm=_xy(errors["fwhm"]),
             fwhm_arcsec=_point(errors["fwhmArcsec"]),
+            angle=errors["angle"],
             pa=errors["pa"],
-            pa_sky=errors["paSky"],
             integrated_flux=None if flux is None else flux["error"],
         ),
     )
@@ -347,7 +347,7 @@ class ImageFit:
                 unit=result["units"]["amplitude"],
                 flux_unit=fluxes[0]["unit"] if fluxes else None,
                 initial_values=[
-                    Gaussian(_xy(value["center"]), value["amplitude"], _xy(value["fwhm"]), value["pa"])
+                    Gaussian(_xy(value["center"]), value["amplitude"], _xy(value["fwhm"]), value["angle"])
                     for value in result["initialValues"]
                 ],
                 model_image=None if model is None else image_of(model),
@@ -385,18 +385,18 @@ class ImageFit:
             raise CartaValidationFailed("This fit has no image.")
         ellipses = []
         for i, component in enumerate(self.components, 1):
-            values = [*component.center, *component.fwhm, component.pa]
+            values = [*component.center, *component.fwhm, component.angle]
             if any(value is None for value in values):
                 continue
-            x, y, along, across, pa = values
+            x, y, along, across, angle = values
             regions = self._image.regions
-            if abs((pa + 90) % 180 - 90) < 0.01 or self._image._has_square_pixels():
+            if abs((angle + 90) % 180 - 90) < 0.01 or self._image._has_square_pixels():
                 ellipse = regions.add_ellipse(
-                    (x, y), (along / 2, across / 2), rotation=pa, annotation=True, name=f"{name} {i}"
+                    (x, y), (along / 2, across / 2), rotation=angle, annotation=True, name=f"{name} {i}"
                 )
             else:
                 ellipse = regions.add_polygon(
-                    _ellipse_points((x, y), (along / 2, across / 2), pa), annotation=True, name=f"{name} {i}"
+                    _ellipse_points((x, y), (along / 2, across / 2), angle), annotation=True, name=f"{name} {i}"
                 )
             ellipses.append(ellipse)
         return ellipses
@@ -432,7 +432,7 @@ class ImageFit:
             "unit": self.unit,
             "flux_unit": self.flux_unit,
             "initial_values": [
-                {"center": list(g.center), "amplitude": g.amplitude, "fwhm": list(g.fwhm), "pa": g.pa}
+                {"center": list(g.center), "amplitude": g.amplitude, "fwhm": list(g.fwhm), "angle": g.angle}
                 for g in self.initial_values
             ],
             "model_image": None if self.model_image is None else self.model_image.image_id,

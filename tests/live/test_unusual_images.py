@@ -44,18 +44,68 @@ def test_ellipse_of_pixels_that_are_not_square(session, write):
     assert region.semi_axes == pytest.approx((3, 5))
 
 
-def test_fit_of_pixels_that_are_not_square(session, write):
-    # A Gaussian with the FWHM 12" and 6" at 30 degrees on the sky
+def rotated(degrees, east_step=-1.0, north_step=1.0):
+    """The CD matrix of an image whose north is *degrees* to the left of the y axis, with these steps in arcsec for a pixel."""
+    sin, cos = np.sin(np.radians(degrees)), np.cos(np.radians(degrees))
+    return {
+        "CD1_1": east_step * cos * ARCSEC,
+        "CD1_2": east_step * sin * ARCSEC,
+        "CD2_1": -north_step * sin * ARCSEC,
+        "CD2_2": north_step * cos * ARCSEC,
+    }
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        pytest.param({}, id="usual"),
+        pytest.param(rotated(30), id="rotated"),
+        pytest.param(rotated(30, east_step=1), id="rotated, with east on the right"),
+        pytest.param(rotated(0, north_step=2), id="pixels of 1:2"),
+        pytest.param({"CRPIX1": 20000, "CRPIX2": -15000, "CRVAL2": 60}, id="far from the reference point"),
+        pytest.param({"CRVAL2": 90 - 20 * ARCSEC}, id="near a pole"),
+        pytest.param({"CTYPE1": "GLON-TAN", "CTYPE2": "GLAT-TAN"}, id="galactic"),
+        pytest.param(
+            {"CTYPE1": "DEC--TAN", "CTYPE2": "RA---TAN", "CRVAL1": 2, "CRVAL2": 150}, id="declination along x"
+        ),
+    ],
+)
+def test_position_angle_of_a_fit(session, write, live_data, header):
+    from astropy import units as u
+    from astropy.coordinates import SkyCoord
+    from astropy.wcs import WCS
+
+    # A Gaussian with the FWHM 12 and 6 pixels, at 50 degrees counter-clockwise from the y axis
+    center, fwhm, angle = np.array([48.0, 33.0]), (12, 6), np.radians(50)
+    first, second = np.array([-np.sin(angle), np.cos(angle)]), np.array([np.cos(angle), np.sin(angle)])
     y, x = np.mgrid[:60, :100]
-    east, north = (50 - x) * 1.0, (y - 30) * 2.0
-    angle = np.radians(30)
-    along, across = np.sin(angle) * east + np.cos(angle) * north, np.cos(angle) * east - np.sin(angle) * north
-    data = np.exp(-4 * np.log(2) * ((along / 12) ** 2 + (across / 6) ** 2))
-    [component] = session.open_image(write("saved_tilted.fits", data, (1, 2))).fit_gaussians(1)
-    axes = sorted(component.fwhm_arcsec)
-    assert axes == pytest.approx([6, 12], rel=1e-3)
-    assert component.pa_sky % 90 == pytest.approx(30, abs=0.1)
-    assert component.pa % 90 != pytest.approx(30, abs=5)
+    along, across = ((x - center[0]) * v[0] + (y - center[1]) * v[1] for v in (first, second))
+    data = np.exp(-4 * np.log(2) * ((along / fwhm[0]) ** 2 + (across / fwhm[1]) ** 2))
+    name = write("saved_tilted.fits", data)
+    with fits.open(live_data / name, mode="update") as hdus:
+        if "CD1_1" in header:
+            hdus[0].header.remove("CDELT1")
+            hdus[0].header.remove("CDELT2")
+        hdus[0].header.update(header)
+
+    [component] = session.open_image(name).fit_gaussians(1)
+
+    # The point of the ellipse that is farthest from the center on the sky, and the nearest one
+    wcs = WCS(fits.getheader(live_data / name))
+    turn = np.linspace(0, np.pi, 100001)
+    # Small steps, because the pixels are not the same everywhere
+    points = center + 1e-3 * (np.outer(np.cos(turn), first * fwhm[0]) + np.outer(np.sin(turn), second * fwhm[1]))
+    # pixel_to_world orders the axes of the sky, whatever the order in the file is.
+    sky = wcs.pixel_to_world(points[:, 0], points[:, 1])
+    middle = wcs.pixel_to_world(*center)
+    assert isinstance(sky, SkyCoord)
+    distance = middle.separation(sky).to_value(u.arcsec) * 1e3
+    pa = middle.position_angle(sky[np.argmax(distance)]).to_value(u.deg) % 180
+
+    assert component.angle % 180 == pytest.approx(50, abs=1e-3)
+    assert component.fwhm_arcsec == pytest.approx((distance.max(), distance.min()), rel=1e-4)
+    assert 0 <= component.pa < 180
+    assert component.pa == pytest.approx(pa, abs=0.02)
 
 
 def test_frequency_after_a_time_axis(session, write):

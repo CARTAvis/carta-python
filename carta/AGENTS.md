@@ -104,7 +104,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Cut along a line | `line.spatial_profile()` |
 | Histogram | `image.histogram(bins=100)` |
 | One pixel value | `image.pixel_value(x, y)` (slow: use astropy for many pixels) |
-| Fit Gaussians to sources | `fit = image.fit_gaussians(2)` or `region.fit_gaussians([Gaussian(center, amplitude, fwhm, pa)])`; `fit[0].center_world`, `fit[0].fwhm_arcsec`, `fit[0].integrated_flux`, `fit[0].errors`. Its `show()` draws an ellipse for each component |
+| Fit Gaussians to sources | `fit = image.fit_gaussians(2)` or `region.fit_gaussians([Gaussian(center, amplitude, fwhm, angle)])`; `fit[0].center_world`, `fit[0].fwhm_arcsec`, `fit[0].pa` (on the sky; `angle` is the one in the image), `fit[0].integrated_flux`, `fit[0].errors`. Its `show()` draws an ellipse for each component |
 | Identify spectral lines | `cube.search_lines(intensity_limit=-5)` (the range of the channels) or `session.search_lines(("230.5 GHz", "230.6 GHz"))`; each line is a dict with `species`, `restFrequency` (in Hz, not the MHz of the GUI), `resolvedQNs` and more |
 | Mark sources from a catalog | `catalog = image.catalogs.load("sources.vot")`, `catalog.plot("RA", "DEC", filters={"Jmag": "<12"})` (without columns, CARTA chooses them; the range `"11..13"` leaves out both ends, and `"11...13"` has them), `catalog.set_style(color="yellow", shape="cross")` |
 | Show a table to the user, who can sort, filter and select it | `table = image.catalogs.add({"ID": ids, "Flux": fluxes}, "My sources", units={"Flux": "Jy"})` (also an astropy table or a pandas data frame; positions are not needed), `table.show_table()`, `table.show_scatter_plot("ID", "Flux")`, `table.show_histogram("Flux")` |

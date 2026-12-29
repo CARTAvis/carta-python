@@ -50,7 +50,7 @@ def test_draw_the_fitted_components(session):
     assert ellipse.region_type == RegionType.ANNELLIPSE and ellipse.name == "Fit 1"
     assert ellipse.center == pytest.approx(fit[0].center)
     assert ellipse.semi_axes == pytest.approx((fit[0].fwhm[0] / 2, fit[0].fwhm[1] / 2))
-    assert ellipse.rotation % 360 == pytest.approx(fit[0].pa % 360, abs=1e-3)
+    assert ellipse.rotation % 360 == pytest.approx(fit[0].angle % 360, abs=1e-3)
     assert ellipse.region_id in {a.id for a in session.added()}
 
 

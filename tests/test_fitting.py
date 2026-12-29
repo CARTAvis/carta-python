@@ -33,11 +33,11 @@ def component(x, error=0.1, world=True):
         "amplitude": 2.0,
         "fwhm": {"x": 4.0, "y": 3.0},
         "fwhmArcsec": {"x": 8.0, "y": 6.0} if world else None,
-        "pa": 30.0,
-        "paSky": 40.0 if world else None,
+        "angle": 30.0,
+        "pa": 40.0 if world else None,
     }
     errors = {k: v for k, v in values.items()}
-    errors.update(center={"x": error, "y": error}, amplitude=None, pa=0, paSky=0.5 if world else None)
+    errors.update(center={"x": error, "y": error}, amplitude=None, angle=0, pa=0.5 if world else None)
     if world:
         values["centerWorld"] = {"x": "17:59:59.9", "y": "-22:00:01"}
     else:
@@ -52,12 +52,12 @@ FIT_RESULT = {
     "stokes": "I",
     "components": [component(10.0), component(30.0)],
     "initialValues": [
-        {"center": {"x": 9.0, "y": 21.0}, "amplitude": 1.0, "fwhm": {"x": 5.0, "y": 5.0}, "pa": 0.0},
-        {"center": {"x": 31.0, "y": 19.0}, "amplitude": 1.0, "fwhm": {"x": 5.0, "y": 5.0}, "pa": 0.0},
+        {"center": {"x": 9.0, "y": 21.0}, "amplitude": 1.0, "fwhm": {"x": 5.0, "y": 5.0}, "angle": 0.0},
+        {"center": {"x": 31.0, "y": 19.0}, "amplitude": 1.0, "fwhm": {"x": 5.0, "y": 5.0}, "angle": 0.0},
     ],
     "integratedFlux": [{"value": 1.5, "error": 0.2, "unit": "Jy"}, {"value": None, "error": None, "unit": "Jy"}],
     "offset": {"value": 0.0, "error": 0},
-    "units": {"amplitude": "Jy/beam", "offset": "Jy/beam", "center": "px", "fwhm": "px", "pa": "deg"},
+    "units": {"amplitude": "Jy/beam", "offset": "Jy/beam", "center": "px", "fwhm": "px", "angle": "deg", "pa": "deg"},
     "modelImage": 4,
     "residualImage": None,
     "log": "Gaussian fitting with 2 component(s)",
@@ -104,7 +104,7 @@ def test_fit_with_initial_values(image, session_call_action):
     session_call_action.return_value = {"id": 7, "status": "running"}
     gaussians = [
         Gaussian((10, 20), 2, (4, 3), "30deg", fixed={"center"}),
-        Gaussian((30.5, 20), 1.5, (5, 5), fixed=["fwhm_y", "pa"]),
+        Gaussian((30.5, 20), 1.5, (5, 5), fixed=["fwhm_y", "angle"]),
     ]
     job = image.fit_gaussians(gaussians, offset=0.1, fit_offset=True, solver="SVD", residual_image=True, wait=False)
     assert isinstance(job, ScriptingJob)
@@ -123,14 +123,14 @@ def test_fit_with_initial_values(image, session_call_action):
                     "center": {"x": 10, "y": 20},
                     "amplitude": 2,
                     "fwhm": {"x": 4, "y": 3},
-                    "pa": 30.0,
+                    "angle": 30.0,
                     "fixed": [True, True, False, False, False, False],
                 },
                 {
                     "center": {"x": 30.5, "y": 20},
                     "amplitude": 1.5,
                     "fwhm": {"x": 5, "y": 5},
-                    "pa": 0.0,
+                    "angle": 0.0,
                     "fixed": [False, False, False, False, True, True],
                 },
             ],
@@ -195,11 +195,11 @@ def test_fit_invalid_parameters(image, session_call_action, args, kwargs):
         (Gaussian((1, 1), 1, {1, 2}), "the FWHM must be a pair of positive numbers"),
         (Gaussian((1, 1), 1, iter((1, 2, 3))), "the FWHM must be a pair of positive numbers"),
         (Gaussian((1, 1), True, (1, 1)), "the amplitude must be a number"),
-        (Gaussian((1, 1), 1, (1, 1), "north"), "the P.A. is not valid: 'north' is not a number in degrees"),
-        (Gaussian((1, 1), 1, (1, 1), float("nan")), "the P.A. must be finite"),
-        (Gaussian((1, 1), 1, (1, 1), float("inf")), "the P.A. must be finite"),
-        (with_numpy(lambda np: Gaussian((1, 1), 1, (1, 1), np.float32("nan"))), "the P.A. must be finite"),
-        (Gaussian((1, 1), 1, (1, 1), 10**400), "the P.A. must be finite"),
+        (Gaussian((1, 1), 1, (1, 1), "north"), "the angle is not valid: 'north' is not a number in degrees"),
+        (Gaussian((1, 1), 1, (1, 1), float("nan")), "the angle must be finite"),
+        (Gaussian((1, 1), 1, (1, 1), float("inf")), "the angle must be finite"),
+        (with_numpy(lambda np: Gaussian((1, 1), 1, (1, 1), np.float32("nan"))), "the angle must be finite"),
+        (Gaussian((1, 1), 1, (1, 1), 10**400), "the angle must be finite"),
         (Gaussian((1, 1), 10**400, (1, 1)), "the amplitude must be a number"),
         (Gaussian((1, 1), 1, (1, 1), fixed="center"), "the fixed parameters must be a collection"),
         (Gaussian((1, 1), 1, (1, 1), fixed={"size"}), "'size' is not a parameter"),
@@ -219,9 +219,9 @@ def test_fit_gaussian_with_numpy_numbers(image, session_call_action):
     image.fit_gaussians([gaussian], wait=False)
     sent = session_call_action.call_args.args[3]["components"][0]
     assert sent["center"] == {"x": 10.0, "y": 20.5} and sent["amplitude"] == 2.0
-    assert sent["fwhm"] == {"x": 4.0, "y": 3.0} and sent["pa"] == 30.0
+    assert sent["fwhm"] == {"x": 4.0, "y": 3.0} and sent["angle"] == 30.0
     assert all(
-        type(v) is float for v in (*sent["center"].values(), sent["amplitude"], *sent["fwhm"].values(), sent["pa"])
+        type(v) is float for v in (*sent["center"].values(), sent["amplitude"], *sent["fwhm"].values(), sent["angle"])
     )
 
 
@@ -243,7 +243,7 @@ def test_fit_gaussian_with_iterators(image, session_call_action):
 
 
 def test_fit_with_every_parameter_fixed(image, session_call_action):
-    everything = {"center", "amplitude", "fwhm", "pa"}
+    everything = {"center", "amplitude", "fwhm", "angle"}
     with pytest.raises(CartaValidationFailed, match="nothing to fit"):
         image.fit_gaussians([Gaussian((1, 1), 1, (1, 1), fixed=everything)])
     session_call_action.return_value = {"id": 7, "status": "running"}
@@ -274,9 +274,9 @@ def test_fit_result_values_and_errors():
     first, second = fit
     assert first.center_world == ("17:59:59.9", "-22:00:01")
     assert first.amplitude == 2.0 and first.fwhm == (4.0, 3.0) and first.fwhm_arcsec == (8.0, 6.0)
-    assert first.pa == 30.0 and first.pa_sky == 40.0 and first.integrated_flux == 1.5
-    assert first.errors.center == (0.1, 0.1) and first.errors.amplitude is None and first.errors.pa == 0
-    assert first.errors.pa_sky == 0.5
+    assert first.angle == 30.0 and first.pa == 40.0 and first.integrated_flux == 1.5
+    assert first.errors.center == (0.1, 0.1) and first.errors.amplitude is None and first.errors.angle == 0
+    assert first.errors.pa == 0.5
     assert first.errors.integrated_flux == 0.2
     assert second.integrated_flux is None and second.errors.integrated_flux is None
     assert fit.offset == 0.0 and fit.offset_error == 0
@@ -292,7 +292,7 @@ def test_fit_result_polarization(stokes, polarization):
 def test_fit_result_without_wcs_or_flux():
     result = dict(FIT_RESULT, components=[component(10.0, world=False)], integratedFlux=[], modelImage=None)
     fit = ImageFit._from_frontend(result, lambda file_id: file_id)
-    assert fit[0].pa_sky is None and fit[0].errors.pa_sky is None
+    assert fit[0].pa is None and fit[0].errors.pa is None
     assert fit[0].center_world is None and fit[0].fwhm_arcsec is None and fit[0].errors.fwhm_arcsec is None
     assert fit[0].integrated_flux is None
     assert fit.model_image is None
@@ -334,10 +334,10 @@ def test_fit_result_that_cannot_be_read(result):
 
 
 def test_gaussians_with_the_same_values_are_equal_and_hashable():
-    a = Gaussian((1, 2), 1, (2, 3), fixed={"center", "pa"})
-    b = Gaussian([1, 2], 1, [2, 3], fixed=["pa", "center"])
+    a = Gaussian((1, 2), 1, (2, 3), fixed={"center", "angle"})
+    b = Gaussian([1, 2], 1, [2, 3], fixed=["angle", "center"])
     assert a == b and hash(a) == hash(b)
-    assert a.fixed == ("center", "pa") and a.center == (1, 2) and a.fwhm == (2, 3)
+    assert a.fixed == ("angle", "center") and a.center == (1, 2) and a.fwhm == (2, 3)
     assert len({a, b, Gaussian((1, 2), 1, (2, 3))}) == 2
 
 
@@ -356,11 +356,13 @@ def test_gaussian_pa_without_unit_in_strict_mode(image, session_call_action, str
     session_call_action.assert_not_called()
 
 
-@pytest.mark.parametrize("square_pixels, pa, is_polygon", [(True, 30, False), (False, 30, True), (False, 180, False)])
-def test_show_the_components(mocker, image, square_pixels, pa, is_polygon):
+@pytest.mark.parametrize(
+    "square_pixels, angle, is_polygon", [(True, 30, False), (False, 30, True), (False, 180, False)]
+)
+def test_show_the_components(mocker, image, square_pixels, angle, is_polygon):
     first, second = component(10.0), component(30.0)
-    first["values"] = dict(first["values"], pa=pa)
-    second["values"] = dict(second["values"], pa=None)
+    first["values"] = dict(first["values"], angle=angle)
+    second["values"] = dict(second["values"], angle=None)
     fit = ImageFit._from_frontend(
         dict(FIT_RESULT, components=[first, second]), lambda file_id: Image(image.session, file_id)
     )
@@ -377,7 +379,7 @@ def test_show_the_components(mocker, image, square_pixels, pa, is_polygon):
         assert points[0] == pytest.approx((x - 2 * math.sin(math.radians(30)), y + 2 * math.cos(math.radians(30))))
         assert points[12] == pytest.approx((x + 1.5 * math.cos(math.radians(30)), y + 1.5 * math.sin(math.radians(30))))
     else:
-        ellipse.assert_called_once_with((x, y), (2.0, 1.5), rotation=pa, annotation=True, name="Source 1")
+        ellipse.assert_called_once_with((x, y), (2.0, 1.5), rotation=angle, annotation=True, name="Source 1")
 
 
 def test_show_needs_an_image():
