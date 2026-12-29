@@ -506,3 +506,55 @@ def test_select_and_show(catalog, session_call_action):
         {"type": "histogram", "xColumn": "a", "numBins": 5, "isLogScale": False, "isFloating": True},
         response_expected=True,
     )
+
+
+def test_save_a_catalog(mocker, session, catalog, session_call_action):
+    mocker.patch.object(session, "resolve_file_path", side_effect=lambda path: path)
+    session_call_action.side_effect = [{"numRows": 2}, {"numRows": 1}]
+    assert catalog.save("/results/a.vot", "selected", overwrite=True) == 2
+    action, catalog_id, settings = session_call_action.call_args.args
+    assert (action, catalog_id) == ("scripting.saveCatalog", 2)
+    assert settings == {"directory": "/results", "filename": "a.vot", "rows": "selected", "canOverwrite": True}
+    assert catalog.save("/a.vot", rows=[4]) == 1
+    assert session_call_action.call_args.args[2] == {
+        "directory": "/",
+        "filename": "a.vot",
+        "rows": [4],
+        "canOverwrite": False,
+    }
+    for rows in ("some", [-1], 3):
+        with pytest.raises(CartaValidationFailed, match="list of row numbers"):
+            catalog.save("/a.vot", rows)
+
+
+def test_catalog_to_astropy(catalog, session_call_action):
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("astropy")
+    headers = [
+        {"name": "ID", "type": "Int64", "unit": "", "description": "the ID"},
+        {"name": "Big", "type": "Uint64", "unit": "", "description": ""},
+        {"name": "Flux", "type": "Double", "unit": "mJy/beam", "description": ""},
+        {"name": "Odd", "type": "Float", "unit": "H:M:S", "description": "time"},
+        {"name": "Name", "type": "String", "unit": "", "description": ""},
+        {"name": "Hidden", "type": "Double", "unit": "", "description": ""},
+    ]
+    rows = {
+        "rows": [0, 3],
+        "numRows": 2,
+        "columns": [
+            {"name": "ID", "type": "Int64", "values": [str(2**60 + 1), None]},
+            {"name": "Big", "type": "Uint64", "values": [str(2**64 - 1), 1]},
+            {"name": "Flux", "type": "Double", "values": [1.5, None]},
+            {"name": "Odd", "type": "Float", "values": [0.5, 1]},
+            {"name": "Name", "type": "String", "values": ["a", None]},
+        ],
+    }
+    session_call_action.side_effect = [{**DESCRIPTION, "columns": headers}, rows]
+    table = catalog.to_astropy(selected=True)
+    assert session_call_action.call_args.args[2] == {"isSelectedOnly": True, "start": 0}
+    assert table.colnames == ["ID", "Big", "Flux", "Odd", "Name"] and table.meta == {"name": "catalog.vot"}
+    assert table["ID"].tolist() == [2**60 + 1, None] and table["ID"].dtype == np.int64
+    assert table["Big"].tolist() == [2**64 - 1, 1] and table["Big"].dtype == np.uint64
+    assert table["Flux"].tolist() == [1.5, None] and str(table["Flux"].unit) == "mJy / beam"
+    assert table["Odd"].unit is None and table["Odd"].description == "time [H:M:S]"
+    assert table["Odd"].dtype == np.float32 and table["Name"].tolist() == ["a", None]

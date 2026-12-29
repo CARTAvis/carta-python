@@ -3,6 +3,7 @@
 import pytest
 
 from carta.units import AngularSize
+from carta.util import CartaValidationFailed
 
 pytestmark = pytest.mark.live
 
@@ -39,3 +40,21 @@ def test_handles_are_equal_and_repr_sends_no_request(session, mocker):
     call_action = mocker.spy(session, "call_action")
     assert repr(image).startswith(f"Image(image_id={image.image_id}")
     call_action.assert_not_called()
+
+
+def test_a_rotation_which_carta_cannot_keep_is_refused(session):
+    # The axes of this image are RA and frequency, so its pixels are not square.
+    image = session.open_image("swapped.fits")
+    with pytest.raises(CartaValidationFailed, match="not square") as e:
+        image.regions.add_ellipse((20, 8), (4, 2), rotation=30)
+    assert (e.value.reason, e.value.parameter) == ("rotation_unsupported", "rotation")
+    ellipse = image.regions.add_ellipse((20, 8), (4, 2))
+    with pytest.raises(CartaValidationFailed, match="not square"):
+        ellipse.set_rotation(30)
+    with pytest.raises(CartaValidationFailed, match="not square"):
+        ellipse.rotate(10)
+    ellipse.set_rotation(0)
+    assert ellipse.rotation == 0
+
+    plain = session.open_image("no-wcs.fits").regions.add_ellipse((20, 20), (4, 2), rotation=30)
+    assert plain.rotation == 30

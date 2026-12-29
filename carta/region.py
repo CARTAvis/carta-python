@@ -350,6 +350,11 @@ class RegionSet(BasePathMixin):
             The rotation of the region, in degrees. Defaults to zero.
         name : {3}
             The name of the region. Defaults to the empty string.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If a rotation is given and the pixels of the image are not square, because CARTA cannot rotate a region then. The ``reason`` is ``"rotation_unsupported"``.
         """
         return Region._new(self, region_type, points, ANGLE.value_in_unit(rotation), name)
 
@@ -1647,6 +1652,10 @@ class HasRotationMixin:
 
     # SET PROPERTIES
 
+    def _set_rotation(self, rotation: float) -> None:
+        image_id = self.region_set.image.image_id
+        self.session.call_action("scripting.setRegionRotation", image_id, self.region_id, rotation)
+
     @validate(PhysicalQuantity(ANGLE))
     def set_rotation(self, angle: PhysicalValue) -> None:
         """Set the rotation.
@@ -1655,8 +1664,13 @@ class HasRotationMixin:
         ----------
         angle : {0}
             The new rotation, in degrees.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the pixels of the image are not square, because CARTA cannot rotate a region then. The ``reason`` is ``"rotation_unsupported"``.
         """
-        self.call_action("setRotation", ANGLE.value_in_unit(angle))
+        self._set_rotation(ANGLE.value_in_unit(angle))
 
     @validate(PhysicalQuantity(ANGLE))
     def rotate(self, rotation: PhysicalValue) -> None:
@@ -1668,8 +1682,13 @@ class HasRotationMixin:
         ----------
         rotation : {0}
             The rotation to apply, in degrees.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the pixels of the image are not square, because CARTA cannot rotate a region then.
         """
-        self.call_action("setRotation", self.rotation + ANGLE.value_in_unit(rotation))
+        self._set_rotation(self.rotation + ANGLE.value_in_unit(rotation))
 
 
 class HasVerticesMixin:

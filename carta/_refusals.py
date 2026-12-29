@@ -34,6 +34,7 @@ _BY_ACTION = {
     "startLoadCatalog": {"settings.directory": "path", "settings.filename": "path"},
     "addCatalogTable": {"settings.columns": "table"},
     "showCatalogPlot": {"settings.numBins": "bins"},
+    "saveCatalog": {"settings.filename": "path", "settings.directory": "path"},
     "startQueryCatalog": {"settings.radiusUnit": "radius"},
     "startSearchVizierTables": {"settings.radiusUnit": "radius"},
     "setCatalogStyle": {

@@ -859,6 +859,8 @@ Catalog overlays
     session.export_png("sources.png")
     catalog.remove()
 
+A filter of a number can be ``"<12"``, ``">=3"``, ``"==2"`` or ``"!=2"``, or a range. Two dots leave out both ends of the range, and three dots include them: ``"11..13"`` is more than 11 and less than 13, and ``"11...13"`` is from 11 to 13. A filter of a text column is a text which the values contain.
+
 Without columns, ``catalog.plot()`` uses the position columns which CARTA chooses from their names and units. If it cannot choose, the error lists the columns.
 
 ``image.catalogs.add`` makes a catalog from a table in Python: a dictionary of columns, an astropy table, a pandas data frame or a numpy structured array. No file is needed, and a workspace saves the rows. The user can then filter, sort and select the rows, and make plots of them. The rows do not need to have positions.
@@ -884,6 +886,14 @@ A row which is selected in the table, in a plot or on the image is selected in a
     for change in session.changes(start, source="user", timeout=60):  # wait until the user does something
         if change.event == "catalogSelectionChanged":
             print(table.read_rows(selected=True, columns=["ID", "Flux"]).columns)
+
+``save`` writes a table from Python, or the result of an online query, to a VOTable on the server, and ``to_astropy`` gives it as an astropy table.
+
+.. code-block:: python
+
+    table.save("results/my-sources.vot")
+    table.save("results/selected.vot", "selected", overwrite=True)
+    print(table.to_astropy())
 
 ``image.catalogs.query`` queries SIMBAD or VizieR for the sources in a circle, as the Online Catalog Query dialog does, and loads them as catalogs. The browser which runs CARTA sends the query to the mirror chosen in the Online Catalog Query preferences.
 

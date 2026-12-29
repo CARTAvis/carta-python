@@ -1308,9 +1308,9 @@ def test_rotation(region, get_value, region_type):
 )
 def test_set_rotation(region, call_action, region_type):
     reg = region(region_type)
-    mock_call = call_action(reg)
+    mock_call = call_action(reg.session)
     reg.set_rotation(45)
-    mock_call.assert_called_with("setRotation", 45)
+    mock_call.assert_called_with("scripting.setRegionRotation", 0, 0, 45)
 
 
 @pytest.mark.parametrize(
@@ -1331,12 +1331,12 @@ def test_set_rotation(region, call_action, region_type):
 def test_rotate(region, call_action, property_, region_type, rotation):
     reg = region(region_type)
     property_(reg)("rotation", 45)
-    mock_call_action = call_action(reg)
+    mock_call_action = call_action(reg.session)
 
     reg.rotate(rotation)
 
-    (action, angle) = mock_call_action.call_args.args
-    assert action == "setRotation"
+    (action, _, _, angle) = mock_call_action.call_args.args
+    assert action == "scripting.setRegionRotation"
     assert angle == pytest.approx(55)
 
 
@@ -1709,17 +1709,17 @@ def test_ruler_properties(region, get_value, method_name, value_name, mocked_val
 )
 def test_set_rotation_units(region, call_action, angle, expected):
     reg = region(RT.RECTANGLE)
-    mock_call_action = call_action(reg)
+    mock_call_action = call_action(reg.session)
     reg.set_rotation(angle)
-    (action, value) = mock_call_action.call_args.args
-    assert action == "setRotation"
+    (action, _, _, value) = mock_call_action.call_args.args
+    assert action == "scripting.setRegionRotation"
     assert value == pytest.approx(expected)
 
 
 @pytest.mark.parametrize("angle", ["30", "30px", with_units(lambda u: 30 * u.Jy)])
 def test_set_rotation_rejects_values_without_an_angle_unit(region, call_action, angle):
     reg = region(RT.RECTANGLE)
-    mock_call_action = call_action(reg)
+    mock_call_action = call_action(reg.session)
     with pytest.raises(CartaValidationFailed):
         reg.set_rotation(angle)
     mock_call_action.assert_not_called()
@@ -1727,12 +1727,12 @@ def test_set_rotation_rejects_values_without_an_angle_unit(region, call_action, 
 
 def test_set_rotation_in_strict_mode(region, call_action, strict_mode):
     reg = region(RT.RECTANGLE)
-    mock_call_action = call_action(reg)
+    mock_call_action = call_action(reg.session)
     with pytest.raises(CartaValidationFailed, match="Strict units are enabled"):
         reg.set_rotation(30)
     reg.set_rotation("30deg")
     reg.set_rotation(0)
-    assert [c.args for c in mock_call_action.call_args_list] == [("setRotation", 30.0), ("setRotation", 0.0)]
+    assert [c.args[-1] for c in mock_call_action.call_args_list] == [30.0, 0.0]
 
 
 def test_add_region_converts_rotation(mocker, image):

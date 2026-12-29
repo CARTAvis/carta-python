@@ -25,6 +25,7 @@ METHODS = {
     "startLoadCatalog": ImageCatalogs.load,
     "addCatalogTable": ImageCatalogs.add,
     "showCatalogPlot": Catalog.show_histogram,
+    "saveCatalog": Catalog.save,
     "startQueryCatalog": ImageCatalogs.query,
     "startSearchVizierTables": Session.search_vizier_tables,
     "setCatalogStyle": Catalog.set_style,

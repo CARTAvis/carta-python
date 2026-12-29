@@ -153,7 +153,7 @@ What's new in 2.0
   part of it, to a file.
 * ``Image.catalogs`` loads catalogs from files, SIMBAD and VizieR, or makes them
   from tables in Python, and draws them. ``Catalog.read_rows`` and ``select`` use
-  the selection of the user. ``Image.search_lines`` and ``Session.search_lines`` search Splatalogue.
+  the selection of the user, and ``Catalog.save`` writes a VOTable on the server. ``Image.search_lines`` and ``Session.search_lines`` search Splatalogue.
 * ``Session.save_workspace``, ``load_workspace``, ``export_workspace`` and
   ``import_workspace`` keep and restore a session.
 * ``Session.screenshot`` takes a picture of the viewer or of the whole window,
@@ -223,6 +223,10 @@ These changes can stop a script for 1.x, or change its result.
   :obj:`carta.util.CartaValidationFailed` (it was ``CartaBadID`` or
   ``CartaBadToken``).
 * ``Image.from_list`` was removed. Use ``Session.images``.
+* ``rotation``, ``set_rotation`` and ``rotate`` of regions raise
+  :obj:`carta.util.CartaValidationFailed` on an image whose pixels are not
+  square, because CARTA cannot rotate a region on it. In 1.x the region stayed
+  upright without an error.
 * A parameter which takes a number refuses ``True`` and
   ``False``, NaN and infinity with :obj:`carta.util.CartaValidationFailed`.
   This includes a number with a unit, such as a rotation, and timeouts.

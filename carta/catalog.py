@@ -11,7 +11,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, overload
 
-from ._tables import read_values, table_columns
+from ._tables import read_values, table_columns, to_astropy
 from .constants import Colormap
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .results import _read
@@ -36,6 +36,8 @@ from .validation import (
 from .widgets import Widget
 
 if TYPE_CHECKING:
+    from astropy.table import Table
+
     from ._typing import PhysicalValue
     from .image import Image
     from .session import Session
@@ -645,6 +647,86 @@ class Catalog:
             ),
             raw,
         )
+
+    def to_astropy(self, selected: bool = False) -> Table:
+        """The rows of the catalog as an astropy table, with the units and the descriptions of the columns.
+
+        These are the rows and columns of :obj:`carta.catalog.Catalog.read_rows`: those which match the filters, and of a file only those which CARTA has read.
+
+        Parameters
+        ----------
+        selected : bool
+            Whether to give only the selected rows.
+
+        Returns
+        -------
+        :obj:`astropy.table.Table`
+            The table. A column with missing values is masked. Integers are exact. The name of the catalog is in ``meta["name"]``.
+
+        Raises
+        ------
+        ImportError
+            If astropy is not installed.
+        CartaActionFailed
+            If the catalog is reading rows, or was removed.
+        """
+        description = self.describe()
+        rows = self.read_rows(selected)
+        return to_astropy(description["name"], description["columns"], rows.columns)
+
+    @validate(
+        String(),
+        Union(
+            OneOf("all", "filtered", "selected"),
+            IterableOf(Number(min=0, step=1)),
+            description='"all", "filtered", "selected" or a list of row numbers',
+        ),
+        Boolean(),
+    )
+    def save(self, path: str, rows: str | Sequence[int] = "all", *, overwrite: bool = False) -> int:
+        """Save the catalog to a VOTable on the server.
+
+        The file has every column, also those which the table hides, with their units and descriptions, and the coordinate system. Integers are exact. CARTA can open the file with :obj:`carta.catalog.ImageCatalogs.load`, and astropy with :obj:`astropy.table.Table.read`.
+
+        This works for the results of online queries and for tables from Python. A catalog from a file is a file already.
+
+        Parameters
+        ----------
+        path : {0}
+            The new file, which ends with ``.vot`` or ``.xml``. It is relative to the current folder of the session, or absolute from the top-level folder of the backend.
+        rows : {1}
+            Which rows to save: all, those which match the filters, those which are selected, or the rows with these numbers (see :obj:`carta.catalog.CatalogRows.rows`). They are saved in the first order of the catalog.
+        overwrite : {2}
+            Whether to replace a file which exists. The default is ``False``.
+
+        Returns
+        -------
+        integer
+            The number of rows which were saved.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the file exists and *overwrite* is not set (the ``reason`` is ``"file_exists"``), if the path does not end with ``.vot`` or ``.xml``, or if there are no such rows.
+        CartaActionFailed
+            If the catalog is from a file, if the server is read-only, or if the file cannot be written.
+        """
+        directory, file_name = posixpath.split(path)
+        settings = {
+            "directory": self.session.resolve_file_path(directory),
+            "filename": file_name,
+            "rows": rows if isinstance(rows, str) else [int(row) for row in rows],
+            "canOverwrite": bool(overwrite),
+        }
+        # The browser sends the whole file to the server.
+        raw = self.session.call_action(
+            "scripting.saveCatalog",
+            self.catalog_id,
+            settings,
+            response_expected=True,
+            timeout=self.session.DRAW_TIMEOUT + self.session._default_timeout,
+        )
+        return _read("saved catalog", lambda raw: int(raw["numRows"]), raw)
 
     @property
     def selected_rows(self) -> list[int]:

@@ -33,6 +33,11 @@ def test_plot_and_filter_a_catalog(session, catalog, tmp_path):
     assert catalog.num_drawn == data.CATALOG_ROWS
     catalog.plot("RA", "DEC", filters={"Jmag": "<13"})
     assert catalog.filters == {"Jmag": "<13"} and catalog.num_drawn == 3
+    # The magnitudes are 10, 11, 12 and so on. Two dots leave out both ends.
+    catalog.plot("RA", "DEC", filters={"Jmag": "11..13"})
+    assert catalog.num_drawn == 1
+    catalog.plot("RA", "DEC", filters={"Jmag": "11...13"})
+    assert catalog.num_drawn == 3
     catalog.plot("RA", "DEC", filters={}, max_rows=4)
     assert catalog.filters == {} and catalog.num_drawn == 4
     session.export_png(tmp_path / "catalog.png")  # waits until the markers are drawn
@@ -193,3 +198,34 @@ def test_an_exported_workspace_has_the_table(session, table, tmp_path):
     # Another person, who has only the file
     assert session.import_workspace(tmp_path / "table.json", timeout=60).issues == []
     check_restored(session)
+
+
+def test_save_a_catalog_on_the_server(session, table, tmp_path):
+    image = session.images()[0]
+    table.select([2])
+    assert table.save("saved.vot", overwrite=True) == data.CATALOG_ROWS
+    with pytest.raises(CartaValidationFailed) as e:
+        table.save("saved.vot")
+    assert (e.value.reason, e.value.parameter) == ("file_exists", "path")
+    with pytest.raises(CartaValidationFailed, match="must end in .vot"):
+        table.save("saved.fits")
+
+    opened = image.catalogs.load("saved.vot")
+    assert opened.read_rows().columns == table.read_rows().columns
+    assert [c.unit for c in opened.columns] == [c.unit for c in table.columns]
+    with pytest.raises(CartaActionFailed) as refused:
+        opened.save("again.vot")
+    assert refused.value.reason == "unsupported_catalog"
+    opened.remove()
+
+    assert table.save("saved.vot", "selected", overwrite=True) == 1
+    opened = image.catalogs.load("saved.vot")
+    assert opened.read_rows().columns["ID"] == [BIG_ID + 2]
+    opened.remove()
+
+
+def test_a_catalog_as_an_astropy_table(table):
+    pytest.importorskip("astropy")
+    values = table.to_astropy()
+    assert values["ID"].tolist() == [BIG_ID + i for i in range(data.CATALOG_ROWS)]
+    assert str(values["RA"].unit) == "deg" and values.meta["name"] == "My sources"

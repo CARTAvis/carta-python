@@ -100,3 +100,41 @@ def read_values(column: Any) -> list[Any]:
     if column["type"].startswith(("Int", "Uint")):
         return [None if value is None else int(value) for value in values]
     return list(values)
+
+
+# The type of a column in numpy, by its type in the frontend
+_DTYPES = {
+    "Double": "f8",
+    "Float": "f4",
+    "Bool": "?",
+    **{f"Int{bits}": f"i{bits // 8}" for bits in (8, 16, 32, 64)},
+    **{f"Uint{bits}": f"u{bits // 8}" for bits in (8, 16, 32, 64)},
+}
+
+
+def to_astropy(name: str, headers: list[dict[str, Any]], columns: dict[str, list[Any]]) -> Any:
+    """An astropy table of the columns of a catalog, with the units and descriptions in *headers*."""
+    import numpy as np
+    from astropy.table import Column, MaskedColumn, Table
+
+    from .results import _astropy_unit
+
+    table = Table(meta={"name": name})
+    for header in headers:
+        values = columns.get(header["name"])
+        if values is None:
+            continue
+        dtype = _DTYPES.get(header["type"])
+        missing = [value is None for value in values]
+        unit = _astropy_unit(header["unit"]) if header["unit"] else None
+        description = header["description"]
+        if header["unit"] and unit is None:
+            description = f"{description} [{header['unit']}]".strip()
+        filled = [("" if dtype is None else 0) if value is None else value for value in values]
+        options = {"unit": unit, "description": description or None}
+        data = np.array(filled, dtype=dtype or str)
+        if any(missing):
+            table[header["name"]] = MaskedColumn(data, mask=missing, **options)
+        else:
+            table[header["name"]] = Column(data, **options)
+    return table
