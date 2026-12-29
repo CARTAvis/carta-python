@@ -198,6 +198,9 @@ _CONTRACT_FAILURE_PATTERN = re.compile(
 )
 """Frontend scripting errors that indicate a missing action, target or response path."""
 
+_OBJECT_PATTERN = re.compile(r"\b(?:frameMap|regionMap|colorBlendingImageMap)\[")
+"""The path of an image, a region or a color blending image, which is also missing after the user or a script has closed it."""
+
 
 def is_contract_failure(message):
     """Return whether a frontend error message indicates a missing API target."""
@@ -232,6 +235,14 @@ def action_failure_compatibility_suggestions(version, message):
 
     if not is_contract_failure(message):
         return []
+
+    if _OBJECT_PATTERN.search(message):
+        return [
+            "The image, region or color blending image was probably closed or deleted. `session.images()`, "
+            "`session.color_blendings()` and `image.regions.list()` return those which are open.",
+            "If it is still open, upgrade carta-python, and check the path of a direct `call_action()` or "
+            "`get_value()` call.",
+        ]
 
     return [
         "For direct scripting calls, verify that the frontend action, attribute, or response path exists.",

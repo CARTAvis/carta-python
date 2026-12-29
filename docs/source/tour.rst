@@ -166,7 +166,7 @@ Two images side by side, matched on the sky, and the same two as one image in re
     mom0.make_spatial_reference()
     continuum.set_spatial_matching(True)
     session.set_viewer_mode(PanelMode.MULTIPLE)
-    session.set_viewer_grid(2, 1)
+    session.set_viewer_grid(rows=1, columns=2)
 
     blending = session.create_color_blending([mom0, continuum])
     blending.make_active()

@@ -1580,8 +1580,9 @@ class Session:
 
     @validate(Number(1, 10, step=1), Number(1, 10, step=1), Constant(GridMode, exclude=(GridMode.NONE,)))
     def set_viewer_grid(self, rows: int, columns: int, grid_mode: GridMode = GridMode.FIXED) -> None:
-        """
-        Set number of columns and rows in viewer grid.
+        """Set the number of rows and columns in the viewer grid.
+
+        ``set_viewer_grid(rows=1, columns=2)`` shows two images side by side.
 
         Parameters
         ----------

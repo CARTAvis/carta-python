@@ -293,12 +293,15 @@ def _member_entry(member: Any, path: str) -> dict[str, Any] | None:
         signature = inspect.signature(func)
     except (TypeError, ValueError):
         return None
-    return {
+    entry = {
         "kind": kind,
         "summary": _summary(func.__doc__),
         "parameters": _parameters(func, signature, _doc_section(func.__doc__, "Parameters"), path),
         "returns": _annotation(signature.return_annotation),
     }
+    if hasattr(func, "__deprecated__"):
+        entry["deprecated"] = func.__deprecated__
+    return entry
 
 
 def _annotation(annotation: Any) -> str | None:

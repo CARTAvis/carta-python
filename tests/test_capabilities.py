@@ -482,3 +482,10 @@ def test_annotation(annotation, expected):
 def test_function_returning_none(by_name):
     assert by_name[("carta", "set_strict_units")]["returns"] == "None"
     assert by_name[("carta.metadata", "parse_header")]["returns"] is None
+
+
+def test_deprecated_methods_are_marked(by_name):
+    deprecated = {name for (_, name), entry in by_name.items() if "deprecated" in entry}
+    assert {"image_by_id", "image_list", "active_frame", "open_LEL_image", "save_rendered_view"} <= deprecated
+    assert "view_by_id(image_id=image_id)" in by_name[("carta.session.Session", "image_by_id")]["deprecated"]
+    assert "view_by_id" not in deprecated

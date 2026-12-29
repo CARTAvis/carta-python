@@ -414,6 +414,8 @@ def deprecated(message: str) -> Callable[[_F], _F]:
             warnings.warn(message, DeprecationWarning, stacklevel=2)
             return func(*args, **kwargs)
 
+        # The name which PEP 702 gives it. The capability manifest reads it.
+        newfunc.__deprecated__ = message  # type: ignore[attr-defined]
         return cast(_F, newfunc)
 
     return decorator

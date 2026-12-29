@@ -134,7 +134,7 @@ SUPPORTED_CARTA_SUGGESTIONS = [
     "message",
     [
         "Error: Missing action function: newAction",
-        "Error: Missing target object: frameMap[3]",
+        "Error: Missing target object: animatorStore",
         "Error: Missing macro target: activeFrame.missing",
         "Error: Response path not found: frameInfo.bogus",
         "Error: Cannot read response path from a non-object response: id",
@@ -142,6 +142,20 @@ SUPPORTED_CARTA_SUGGESTIONS = [
 )
 def test_action_failure_suggests_api_fixes_for_missing_targets(version, message):
     assert action_failure_compatibility_suggestions(version, message) == SUPPORTED_CARTA_SUGGESTIONS
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Error: Missing target object: frameMap[3]",
+        "Error: Missing macro target: frameMap[0].regionSet.regionMap[1].center",
+        "Error: Missing macro target: imageViewConfigStore.colorBlendingImageMap[2].alpha",
+    ],
+)
+def test_action_failure_of_a_closed_object(message):
+    closed, other = action_failure_compatibility_suggestions("7.0.0", message)
+    assert "closed or deleted" in closed and "`image.regions.list()`" in closed
+    assert "pip install" not in closed + other
 
 
 @pytest.mark.parametrize("version", ["7.0.0", "8.0.0"])
