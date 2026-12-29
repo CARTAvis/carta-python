@@ -163,6 +163,13 @@ class Mask(NamedTuple):
     """The polarization which is masked, or ``None`` for an image without a polarization axis."""
 
 
+def _shape_of(width: int, height: int, depth: int, num_polarizations: int, ndim: int) -> tuple[int, ...]:
+    """The shape of an image, with the width last. The third axis can be that of the polarizations."""
+    if ndim == 3 and depth == 1 and num_polarizations > 1:
+        return (num_polarizations, height, width)
+    return tuple(reversed([width, height, depth, num_polarizations][:ndim]))
+
+
 def _masks_of(masks: list[dict[str, Any]], numbers: list[int], polarizations: list[int]) -> tuple[Mask, ...]:
     """Convert the masks of the frontend, which name a polarization by its number in the list of *numbers*."""
     names = dict(zip(numbers, polarizations))
@@ -353,7 +360,7 @@ class Image(View, BasePathMixin):
             The shape of the image; dimensions ordered with width last.
 
         """
-        return tuple(reversed([self.width, self.height, self.depth, self.num_polarizations][: self.ndim]))
+        return _shape_of(self.width, self.height, self.depth, self.num_polarizations, self.ndim)
 
     @property
     @cached
@@ -521,7 +528,7 @@ class Image(View, BasePathMixin):
             "view_index": app["view_indices"].get((ImageType.FRAME, image_id)),
             "file_name": frame["frameInfo.fileInfo.name"],
             "directory": frame["frameInfo.directory"],
-            "shape": list(reversed(sizes[:ndim])),
+            "shape": list(_shape_of(*sizes, ndim)),
             "unit": frame["requiredUnit"] or None,
             "restoring_beam": None
             if beam is None

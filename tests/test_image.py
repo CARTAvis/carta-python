@@ -1,6 +1,6 @@
 import pytest
 
-from carta.image import Image, RestoringBeam
+from carta.image import Image, RestoringBeam, _shape_of
 from carta.session import Session
 from carta.view import View
 from carta.units import WorldValue
@@ -1493,3 +1493,18 @@ def test_cached_values_cannot_be_changed_through_the_returned_objects(image, moc
     calls = get_value.call_count
     image.shape, image.polarizations, image.header
     assert get_value.call_count == calls
+
+
+@pytest.mark.parametrize(
+    "sizes, ndim, shape",
+    [
+        ((4, 3, 1, 1), 2, (3, 4)),
+        ((4, 3, 2, 1), 3, (2, 3, 4)),
+        # The third axis is that of the polarizations.
+        ((4, 3, 1, 5), 3, (5, 3, 4)),
+        ((4, 3, 2, 5), 4, (5, 2, 3, 4)),
+        ((4, 3, 1, 5), 4, (5, 1, 3, 4)),
+    ],
+)
+def test_shape_of_every_order_of_axes(sizes, ndim, shape):
+    assert _shape_of(*sizes, ndim) == shape
