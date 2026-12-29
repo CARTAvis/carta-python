@@ -39,8 +39,14 @@ def test_plot_and_filter_a_catalog(session, catalog, tmp_path):
     assert (tmp_path / "catalog.png").stat().st_size > 0
 
 
+def test_plot_with_the_columns_that_carta_chooses(catalog):
+    catalog.plot()
+    overlay = catalog.describe()["overlay"]
+    assert (overlay["xAxis"], overlay["yAxis"]) == ("RA", "DEC") and catalog.num_drawn == data.CATALOG_ROWS
+
+
 def test_plot_with_an_unknown_column(catalog):
-    with pytest.raises(CartaActionFailed, match="invalid_settings"):
+    with pytest.raises(CartaActionFailed, match="Its columns are: .*RA, DEC"):
         catalog.plot("RA", "Dec")
 
 
@@ -62,7 +68,7 @@ def test_catalog_style(catalog):
     catalog.set_style(size_column="")
     style = catalog.style
     assert style["sizeAxis"]["mapColumn"] == "None" and style["displayMode"] == "Custom"
-    with pytest.raises(CartaActionFailed, match="invalid_settings"):
+    with pytest.raises(CartaActionFailed, match="Name"):
         catalog.set_style(size_column="Name")
 
 
@@ -70,7 +76,7 @@ def test_remove_a_catalog(session, catalog):
     image = session.images()[0]
     catalog.remove()
     assert image.catalogs.list() == []
-    with pytest.raises(CartaActionFailed, match="unknown_catalog"):
+    with pytest.raises(CartaActionFailed, match="There is no catalog"):
         catalog.describe()
 
 

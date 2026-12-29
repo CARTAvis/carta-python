@@ -233,7 +233,7 @@ def _search_vizier_tables(
 def _description_reader(session: Session) -> Any:
     def read(result: Any) -> Catalog:
         try:
-            return Catalog(session, int(result["catalogFileId"]))
+            return Catalog(session, int(result["catalogId"]))
         except (KeyError, TypeError, ValueError) as e:
             raise CartaBadResponse(f"The frontend returned a catalog which cannot be read: {result!r}.") from e
 
@@ -282,7 +282,7 @@ class Catalog:
         Returns
         -------
         dict
-            The keys are ``catalogFileId``, ``imageFileId``, ``type`` (``"file"``, ``"simbad"`` or ``"vizier"``), ``name``, ``directory``, ``numRows``, ``columns``, ``coordinateSystem``, ``maxRows``, ``filters``, ``numMatchingRows``, ``overlay`` (the drawn columns, system, row limit and ``numDrawn``, or ``None`` before :obj:`carta.catalog.Catalog.plot`), ``style`` and ``isLoading``.
+            The keys are ``catalogId``, ``imageFileId``, ``type`` (``"file"``, ``"simbad"`` or ``"vizier"``), ``name``, ``directory``, ``numRows``, ``columns``, ``coordinateSystem``, ``maxRows``, ``filters``, ``numMatchingRows``, ``overlay`` (the drawn columns, system, row limit and ``numDrawn``, or ``None`` before :obj:`carta.catalog.Catalog.plot`), ``style`` and ``isLoading``.
         """
         return self.session.call_action("scripting.getCatalog", self.catalog_id, response_expected=True)
 
@@ -334,8 +334,8 @@ class Catalog:
     @overload
     def plot(
         self,
-        x_column: str,
-        y_column: str,
+        x_column: str | None = None,
+        y_column: str | None = None,
         *,
         system: str | None = None,
         max_rows: int | None = None,
@@ -346,8 +346,8 @@ class Catalog:
     @overload
     def plot(
         self,
-        x_column: str,
-        y_column: str,
+        x_column: str | None = None,
+        y_column: str | None = None,
         *,
         system: str | None = None,
         max_rows: int | None = None,
@@ -358,8 +358,8 @@ class Catalog:
     @overload
     def plot(
         self,
-        x_column: str,
-        y_column: str,
+        x_column: str | None = None,
+        y_column: str | None = None,
         *,
         system: str | None = None,
         max_rows: int | None = None,
@@ -369,8 +369,8 @@ class Catalog:
     ) -> Catalog | ScriptingJob: ...
 
     @validate(
-        String(),
-        String(),
+        NoneOr(String()),
+        NoneOr(String()),
         NoneOr(OneOf(*SYSTEMS)),
         NoneOr(Number(min=1, step=1)),
         NoneOr(MapOf(String(), String())),
@@ -379,8 +379,8 @@ class Catalog:
     )
     def plot(
         self,
-        x_column: str,
-        y_column: str,
+        x_column: str | None = None,
+        y_column: str | None = None,
         *,
         system: str | None = None,
         max_rows: int | None = None,
@@ -395,9 +395,9 @@ class Catalog:
         Parameters
         ----------
         x_column : {0}
-            The column of the x coordinate, such as the right ascension.
+            The column of the x coordinate, such as the right ascension. By default CARTA chooses it from the names and the units of the columns.
         y_column : {1}
-            The column of the y coordinate, such as the declination.
+            The column of the y coordinate, such as the declination. By default CARTA chooses it.
         system : {2}
             The coordinate system of the columns. The default is the system of the catalog file. It also becomes the system of the catalog.
         max_rows : {3}
@@ -412,18 +412,22 @@ class Catalog:
         Returns
         -------
         :obj:`carta.catalog.Catalog` or :obj:`carta.jobs.ScriptingJob`
-            This catalog if *wait* is ``True``, otherwise the job. The job cannot be cancelled; cancelling it only stops waiting.
+            This catalog if *wait* is ``True``, otherwise the job. Cancelling the job only stops waiting for the rows.
 
         Raises
         ------
         CartaActionFailed
-            If the frontend cannot start, for example for an unknown column, a column which cannot hold coordinates or a filter which is not valid, or if the catalog is reading rows or was removed.
+            If the frontend cannot start, for example if CARTA cannot choose the columns (the message lists them), for an unknown column, a column which cannot hold coordinates or a filter which is not valid, or if the catalog is reading rows or was removed.
         CartaJobFailed
             If the rows cannot be drawn, for example because the image or the catalog was closed. The exception's ``code`` says why.
         CartaJobTimeout
             If the rows are not drawn after *timeout* seconds.
         """
-        settings: dict[str, Any] = {"xColumn": x_column, "yColumn": y_column}
+        settings: dict[str, Any] = {}
+        if x_column is not None:
+            settings["xColumn"] = x_column
+        if y_column is not None:
+            settings["yColumn"] = y_column
         if system is not None:
             settings["system"] = system
         if max_rows is not None:
@@ -431,7 +435,7 @@ class Catalog:
         if filters is not None:
             settings["filters"] = dict(filters)
         state = self.session.call_action(
-            "scripting.startPlotCatalog", self.catalog_id, settings, response_expected=True
+            "scripting.startCatalogOverlay", self.catalog_id, settings, response_expected=True
         )
         job = ScriptingJob(
             self.session,

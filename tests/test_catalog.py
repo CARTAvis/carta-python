@@ -23,7 +23,7 @@ def catalog(session):
 
 
 DESCRIPTION = {
-    "catalogFileId": 2,
+    "catalogId": 2,
     "imageFileId": 0,
     "type": "file",
     "name": "catalog.vot",
@@ -79,7 +79,7 @@ def test_load_without_waiting(image, session_call_action, mocker):
 
 
 def test_list_catalogs(image, session_call_action):
-    session_call_action.return_value = [DESCRIPTION, dict(DESCRIPTION, catalogFileId=3)]
+    session_call_action.return_value = [DESCRIPTION, dict(DESCRIPTION, catalogId=3)]
     assert [c.catalog_id for c in image.catalogs.list()] == [2, 3]
     assert session_call_action.call_args.args == ("scripting.listCatalogs", 0)
     for result in ([{}], None, 3):
@@ -103,7 +103,7 @@ def test_plot(catalog, session_call_action, no_sleep):
     session_call_action.side_effect = [{"id": 7, "status": "running"}, done(DESCRIPTION), None]
     assert catalog.plot("RA", "DEC", system="FK5", max_rows=50, filters={"Jmag": "<12"}) is catalog
     assert session_call_action.call_args_list[0].args == (
-        "scripting.startPlotCatalog",
+        "scripting.startCatalogOverlay",
         2,
         {"xColumn": "RA", "yColumn": "DEC", "system": "FK5", "maxRows": 50, "filters": {"Jmag": "<12"}},
     )
