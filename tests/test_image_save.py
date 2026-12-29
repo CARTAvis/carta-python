@@ -135,6 +135,8 @@ def test_save_polarizations_which_cannot_be_saved(iquv, call_action, pwd, polari
         {"channels": range(0)},
         {"channels": range(5, 0, -1)},
         {"file_type": FileType.HDF5},
+        {"file_type": FileType.ZARR},
+        {"file_type": FileType.ASDF},
         {"rest_frequency": 0},
         {"rest_frequency": "-1 GHz"},
         {"rest_frequency": "230 km/s"},

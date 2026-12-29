@@ -535,6 +535,8 @@ class FileType(ProtobufEnum, IntEnum):
     HDF5 = 4
     MIRIAD = 5
     UNKNOWN = 6
+    ZARR = 7
+    ASDF = 8
 
 
 class RegionType(ProtobufEnum, IntEnum):

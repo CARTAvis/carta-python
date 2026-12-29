@@ -1956,7 +1956,16 @@ class Image(View, BasePathMixin):
         String(),
         NoneOr(
             Constant(
-                FileType, exclude=(FileType.CRTF, FileType.DS9_REG, FileType.HDF5, FileType.MIRIAD, FileType.UNKNOWN)
+                FileType,
+                exclude=(
+                    FileType.CRTF,
+                    FileType.DS9_REG,
+                    FileType.HDF5,
+                    FileType.MIRIAD,
+                    FileType.UNKNOWN,
+                    FileType.ZARR,
+                    FileType.ASDF,
+                ),
             )
         ),
         NoneOr(InstanceOf(Region)),
