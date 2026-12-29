@@ -1,21 +1,21 @@
-"""This module provides the animator, which plays the channels or the polarizations of an image, or the open images. The class in this module should not be instantiated directly. When a session object is created, an animator object is automatically created as a property."""
+"""This module provides the animator, which plays the channels, the polarizations or another axis of an image, or the open images. The class in this module should not be instantiated directly. When a session object is created, an animator object is automatically created as a property."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from .constants import Polarization
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .results import _polarization, _read
-from .validation import Boolean, IterableOf, NoneOr, Number, OneOf, validate
+from .validation import Boolean, IterableOf, NoneOr, Number, OneOf, String, validate
 
 if TYPE_CHECKING:
     from .session import Session
 
 MODES = {"channel": "channel", "polarization": "stokes", "image": "image", "time series": "timeSeries"}
-"""What an animation can change, with the name in the frontend."""
+"""What an animation can change besides the axes with a slider, with the name in the frontend."""
 
 PLAY_MODES = ("forward", "backward", "bouncing", "blink")
 """The orders in which an animation can show its range. ``"bouncing"`` goes forward and back, and ``"blink"`` shows only the first and the last position."""
@@ -36,7 +36,7 @@ class AnimatorState:
     playing : boolean
         Whether an animation is playing.
     mode : string or None
-        What an animation changes: ``"channel"``, ``"polarization"``, ``"image"`` or ``"time series"``. ``"time series"`` changes the image of a time series, or the time of an active image with a time axis which is not in the series. It is ``None`` if the open images have nothing to animate.
+        What an animation changes: ``"channel"``, ``"polarization"``, ``"image"``, ``"time series"`` or the name of an axis with a slider, such as ``"energy"``. ``"time series"`` changes the image of a time series, or the time of an active image with a time axis which is not in the series. It is ``None`` if the open images have nothing to animate.
     play_mode : string
         The order: ``"forward"``, ``"backward"``, ``"bouncing"`` or ``"blink"``.
     step : integer
@@ -51,6 +51,8 @@ class AnimatorState:
         The channel which is shown now.
     polarization : :obj:`carta.constants.Polarization` or None
         The polarization which is shown now, or ``None`` if the image has none.
+    axis_indices : dict
+        The index which is shown now on each axis with a slider, such as ``{"energy": 3}``, by the name of the axis.
     """
 
     playing: bool
@@ -62,6 +64,7 @@ class AnimatorState:
     channels: tuple[int, int] | None
     channel: int | None
     polarization: Polarization | None
+    axis_indices: dict[str, int] = field(default_factory=dict, hash=False)
 
     @classmethod
     def _from_frontend(cls, state: Any) -> AnimatorState:
@@ -70,7 +73,7 @@ class AnimatorState:
             "animator state",
             lambda state: cls(
                 playing=state["isPlaying"],
-                mode=None if state["mode"] is None else modes[state["mode"]],
+                mode=state["axis"] if state["mode"] == "axis" else modes[state["mode"]] if state["mode"] else None,
                 play_mode=state["playMode"],
                 step=state["step"],
                 frame_rate=state["frameRate"],
@@ -78,6 +81,7 @@ class AnimatorState:
                 channels=None if state["channels"] is None else tuple(state["channels"]),
                 channel=state["channel"],
                 polarization=_polarization(state["stokes"]),
+                axis_indices=dict(state.get("axisIndices") or {}),
             ),
             state,
         )
@@ -86,7 +90,7 @@ class AnimatorState:
 class Animator:
     """The animator of a session, as the Animator widget shows it.
 
-    An animation of the mode ``"channel"`` or ``"polarization"`` moves the active image and the images which are spectrally matched to it.
+    An animation of the mode ``"channel"`` or ``"polarization"`` moves the active image and the images which are spectrally matched to it. One of another axis moves only the active image.
 
     While an animation plays:
 
@@ -175,7 +179,7 @@ class Animator:
     ) -> AnimatorState | ScriptingJob: ...
 
     @validate(
-        NoneOr(OneOf(*MODES)),
+        NoneOr(String()),
         NoneOr(IterableOf(Number(0, step=1, enforced=False), min_size=2, max_size=2)),
         NoneOr(Number(*STEP_RANGE, step=1, enforced=False)),
         NoneOr(Number(*FRAME_RATE_RANGE, step=1, enforced=False)),
@@ -201,7 +205,7 @@ class Animator:
         Parameters
         ----------
         mode : {0}
-            What changes: the channel or the polarization of the active image, or the active image itself. The polarizations include the computed ones, as in the GUI.
+            What changes: ``"channel"`` or ``"polarization"`` of the active image, another axis of it by its name, such as ``"energy"`` or ``"time"``, the active ``"image"`` itself, or ``"time series"``. The polarizations include the computed ones, as in the GUI. Another axis must be one with a slider: see :obj:`carta.image.Image.set_axis_index`. The names are those of :obj:`carta.image.Image.axes`. For an image which belongs to a time series, use ``"time series"`` rather than ``"time"``, because all images of the series are played.
         channels : {1}
             The first and the last channel. For the mode ``"channel"`` only.
         step : {2}
@@ -234,7 +238,7 @@ class Animator:
         return finish(self._start(False, mode, channels, step, frame_rate, play_mode), wait, timeout)
 
     @validate(
-        NoneOr(OneOf(*MODES)),
+        NoneOr(String()),
         NoneOr(IterableOf(Number(0, step=1, enforced=False), min_size=2, max_size=2)),
         NoneOr(Number(*STEP_RANGE, step=1, enforced=False)),
         NoneOr(Number(*FRAME_RATE_RANGE, step=1, enforced=False)),
@@ -283,7 +287,7 @@ class Animator:
     def _start(self, loop, mode, channels, step, frame_rate, play_mode):
         settings: dict[str, Any] = {"loop": loop}
         if mode is not None:
-            settings["mode"] = MODES[mode]
+            settings.update({"mode": MODES[mode]} if mode in MODES else {"mode": "axis", "axis": mode})
         if channels is not None:
             settings["channels"] = [int(channel) for channel in channels]
         if step is not None:

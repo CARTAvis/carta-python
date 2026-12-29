@@ -887,7 +887,7 @@ class Session:
         axes : {5}
             Which axis of the file is used for what, for example ``{{"x": "frequency", "y": "time"}}``. The keys are ``"x"`` and ``"y"`` for the two shown axes, ``"channel"`` for the axis which :obj:`carta.image.Image.set_channel` steps through and along which spectra and moments are calculated, and ``"polarization"``. The values are names of axes, as :obj:`carta.session.Session.file_axes` gives them. The name in the file, such as ``"FREQ"``, and ``"spectral"`` for the spectral axis are accepted too. ``None`` uses no axis. A key which is left out keeps its usual axis, or has none if that axis is used for something else. By default, CARTA shows the first two axes and steps through the spectral axis.
         axis_indices : {6}
-            The indices on the axes which are used for nothing, from 0, for example ``{{"time": 3}}``. An axis which is left out is at 0. :obj:`carta.image.Image.set_axis_index` changes them later.
+            The indices on the axes which are neither shown nor used for the channels or the polarizations, from 0. These have a slider in the GUI, for example ``{{"time": 3}}``. An axis which is left out is at 0. :obj:`carta.image.Image.set_axis_index` changes them later.
 
         Returns
         -------

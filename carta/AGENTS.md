@@ -117,7 +117,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Channel map | `session.channel_map.enable()`, then `set_grid(columns=4, rows=3)` and `set_start_channel(...)` (enabling first keeps the start channel) |
 | Another layout, or the dark theme | `session.apply_layout("Cube View")`, `session.set_theme("dark")` (stored for the user) |
 | An image of a sky survey | `session.open_hips_image("CDS/P/DSS2/red", object_name="M 51", width=600, height=600, fov="15arcmin")` |
-| Play the channels | `session.animator.play(channels=(10, 40), frame_rate=10)` plays once and waits; `session.animator.start()` goes on until `session.animator.stop()` |
+| Play the channels | `session.animator.play(channels=(10, 40), frame_rate=10)` plays once and waits; `session.animator.start()` goes on until `session.animator.stop()`. `session.animator.play("time")` plays another axis of `image.axes` |
 | Several images side by side | `session.set_viewer_mode(PanelMode.MULTIPLE)`, `session.set_viewer_grid(rows=1, columns=2)` |
 | Match images on the sky | `first.make_spatial_reference()`, `other.set_spatial_matching(True)` |
 | RGB image | `blending = session.create_color_blending([r, g, b])`, `blending.set_colormap_set(ColormapSet.RGB)` |

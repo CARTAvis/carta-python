@@ -757,7 +757,7 @@ The channel map shows channels of the first visible image in a grid. ``session.c
 Playing an animation
 --------------------
 
-``session.animator`` plays the channels or the polarizations of the active image, or the open images. :obj:`carta.animator.Animator.play` plays the range once and waits for its end, and :obj:`carta.animator.Animator.start` goes on until something stops it:
+``session.animator`` plays the channels, the polarizations or another axis of the active image, such as time, or the open images. :obj:`carta.animator.Animator.play` plays the range once and waits for its end, and :obj:`carta.animator.Animator.start` goes on until something stops it:
 
 .. code-block:: python
 
@@ -768,6 +768,8 @@ Playing an animation
     session.animator.start("polarization", play_mode="bouncing")  # for an audience
     print(session.animator.state.polarization)
     session.animator.stop()
+
+    session.animator.play("energy")  # an axis with a slider, by its name in image.axes
 
 Contours, vector overlays, moment and PV images and workspaces are refused while an animation plays, so stop it first, also before an export. :obj:`carta.animator.Animator` lists what works. To save a file for each channel instead, use :obj:`carta.image.Image.export_channels`.
 

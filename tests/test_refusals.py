@@ -2,6 +2,7 @@ import inspect
 
 import pytest
 
+from carta.animator import Animator
 from carta import _refusals
 from carta._refusals import python_parameter
 from carta.catalog import Catalog, ImageCatalogs
@@ -41,6 +42,7 @@ METHODS = {
     "setMask": Image.set_mask,
     "openImageWithAxes": Session.open_image,
     "getFileAxes": Session.file_axes,
+    "startAnimation": (Animator.play, Animator.start),
     "setScaleBar": Image.add_scale_bar,
     "setSpectralSystem": Image.set_spectral_system,
     "setSpectralCoordinate": Image.set_spectral_coordinate,

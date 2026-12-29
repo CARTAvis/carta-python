@@ -289,7 +289,7 @@ class Image(View, BasePathMixin):
         axes : mapping of strings to strings
             Which axis of the file is used for what, as in :obj:`carta.session.Session.open_image`.
         axis_indices : mapping of strings to integers
-            The indices on the axes which are used for nothing.
+            The indices on the axes with a slider, as in :obj:`carta.session.Session.open_image`.
 
         Returns
         -------
@@ -992,7 +992,9 @@ class Image(View, BasePathMixin):
         time: datetime | str | None = None,
         value: PhysicalValue | None = None,
     ) -> int:
-        """Show another place on an axis which is used for nothing, such as another time.
+        """Show another place on an axis with a slider, such as another time.
+
+        These are the axes of the file which are neither shown nor used for the channels or the polarizations.
 
         Everything which is calculated afterwards is of the new place. A moment or another job which is running keeps the place with which it started. Images which are matched to this one keep their places.
 
@@ -2009,7 +2011,7 @@ class Image(View, BasePathMixin):
         ignore_mask : {8}
             Whether to save the pixels which a mask of the image hides with their values. By default, they are NaN in the file. See :obj:`carta.image.Image.set_mask`.
         axis_ranges : {9}
-            The places to save of the axes which are used for nothing, by the name of the axis: a ``range``, or ``(first, last)``, in which *last* is included, as for *channels*, one index, or ``"current"`` for the index which is shown. For example, ``{{"time": (0, 4)}}``. An axis which is left out is saved whole. An axis of which one place is saved stays in the file, unless *drop_degenerate_axes* is ``True``.
+            The places to save of the axes with a slider, such as time, by the name of the axis: a ``range``, or ``(first, last)``, in which *last* is included, as for *channels*, one index, or ``"current"`` for the index which is shown. For example, ``{{"time": (0, 4)}}``. An axis which is left out is saved whole. An axis of which one place is saved stays in the file, unless *drop_degenerate_axes* is ``True``.
         wait : {10}
             Whether to wait until the file is written. The default is ``True``.
         timeout : {11}
