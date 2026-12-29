@@ -64,11 +64,7 @@ they fail instead of being skipped.
 
 The live tests share one backend and one browser, and each test starts with no
 open images. A test which changes other state, such as color blendings, the
-viewer grid, the channel map or the preferences, must restore it. The channel
-map and export tests need a frontend and a backend with the channel map
-changes of CARTAvis/carta-frontend#2863 and CARTAvis/carta-backend#1613: with
-older versions the backend can hang after a channel map, and an export can wait
-for an image tile which never arrives (CARTAvis/carta-frontend#3125).
+viewer grid, the channel map or the preferences, must restore it.
 
 Development topics
 ------------------

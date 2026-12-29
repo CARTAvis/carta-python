@@ -133,9 +133,9 @@ def test_direct_session_construction_does_not_validate_session(mocker):
 
 @pytest.mark.parametrize("timeout", [0.1, 3])
 def test_validate_session_fetches_frontend_version_with_timeout(session, call_action, timeout):
-    call_action.return_value = "6.1.0-dev"
+    call_action.return_value = "7.0.0-dev"
 
-    assert session._validate_session(timeout=timeout) == "6.1.0-dev"
+    assert session._validate_session(timeout=timeout) == "7.0.0-dev"
 
     call_action.assert_called_once_with(
         "fetchParameter",
@@ -143,7 +143,7 @@ def test_validate_session_fetches_frontend_version_with_timeout(session, call_ac
         response_expected=True,
         timeout=timeout,
     )
-    assert session.carta_version == "6.1.0-dev"
+    assert session.carta_version == "7.0.0-dev"
 
 
 @pytest.mark.parametrize("timeout", [-1, 0])
@@ -162,7 +162,7 @@ def test_validate_session_warns_for_unsupported_version_when_requested(session, 
     assert "older than the minimum" in caplog.text
     assert "complete functionality with carta-python 2.0.x" in caplog.text
     assert "\n\nSuggested actions:\n" in caplog.text
-    assert "Upgrade CARTA to at least '6.1.0'." in caplog.text
+    assert "Upgrade CARTA to at least '7.0.0'." in caplog.text
     assert "version_mismatch_action=VersionMismatchAction.WARN" not in caplog.text
 
 
@@ -224,9 +224,9 @@ def test_validate_session_reports_unavailable_frontend_version_in_error_mode(ses
     message = str(e.value)
     assert "Could not retrieve `frontendVersion`" in message
     assert "earlier than '6.0.0'" in message
-    assert "carta-python 2.0.x requires CARTA '6.1.0' or later" in message
+    assert "carta-python 2.0.x requires CARTA '7.0.0' or later" in message
     assert "\n\nSuggested actions:\n" in message
-    assert "Upgrade CARTA to at least '6.1.0'." in message
+    assert "Upgrade CARTA to at least '7.0.0'." in message
     assert "CARTA is already '6.0.0' or newer" in message
     assert "version_mismatch_action=VersionMismatchAction.WARN" in message
     assert "Original error" not in message

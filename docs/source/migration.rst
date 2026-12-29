@@ -9,7 +9,7 @@ What's new in 2.0
 
 * The package is published on PyPI as ``carta-python``. Install it with
   ``pip install carta-python``.
-* **Breaking:** 2.0 requires Python 3.11 or later and CARTA 6.1.0 or later.
+* **Breaking:** 2.0 requires Python 3.11 or later and CARTA 7.0.0 or later.
 * Every session creation method checks the CARTA version. An unsupported
   version raises :obj:`carta.util.CartaUnsupportedVersion`; use
   ``version_mismatch_action=VersionMismatchAction.WARN`` to continue with a
@@ -284,11 +284,11 @@ Supported versions
      - 3.11 or later
    * - CARTA
      - 4.0 or later
-     - 6.1.0 or later
+     - 7.0.0 or later
 
 CARTA 6 renamed frontend properties which the wrapper uses, so some 1.x
 features, such as the WCS overlay settings, do not work with current CARTA
-versions. If you cannot upgrade CARTA to 6.1.0 or later, keep using 1.2.0.
+versions. If you cannot upgrade CARTA to 7.0.0 or later, keep using 1.2.0.
 
 Imports and version
 -------------------
@@ -323,7 +323,7 @@ reached. In 2.0, every session creation method (``interact``,
 ``start_and_interact``, ``create`` and ``start_and_create``) asks the frontend
 for its CARTA version when the session is created:
 
-* If the version is older than 6.1.0, or cannot be read, the method raises
+* If the version is older than 7.0.0, or cannot be read, the method raises
   :obj:`carta.util.CartaUnsupportedVersion`.
 * If the request fails, for example because the session ID is wrong, the
   method raises :obj:`carta.util.CartaBadSession`.

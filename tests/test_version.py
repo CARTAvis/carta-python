@@ -81,12 +81,12 @@ def test_parse_carta_version_rejects_invalid_versions(version):
 
 
 def test_version_mismatch_details_reports_old_frontend_version():
-    assert version_mismatch_details("5.9.0") == (
+    assert version_mismatch_details("6.9.0") == (
         [
-            "CARTA version '5.9.0' is older than the minimum '6.1.0' required "
+            "CARTA version '6.9.0' is older than the minimum '7.0.0' required "
             "for complete functionality with carta-python 2.0.x."
         ],
-        ["Upgrade CARTA to at least '6.1.0'."],
+        ["Upgrade CARTA to at least '7.0.0'."],
     )
 
 
@@ -102,7 +102,7 @@ def test_version_mismatch_details_uses_table_for_downgrade_suggestion(mocker):
     )
 
 
-@pytest.mark.parametrize("version", ["6.1.0", "6.9.9", "7.0.0", "8.1.0"])
+@pytest.mark.parametrize("version", ["7.0.0", "7.9.9", "8.1.0"])
 def test_version_mismatch_details_accepts_current_and_newer_carta(version):
     assert version_mismatch_details(version) == ([], [])
 
@@ -129,7 +129,7 @@ SUPPORTED_CARTA_SUGGESTIONS = [
 ]
 
 
-@pytest.mark.parametrize("version", ["6.1.0", "7.0.0"])
+@pytest.mark.parametrize("version", ["7.0.0", "8.0.0"])
 @pytest.mark.parametrize(
     "message",
     [
@@ -144,7 +144,7 @@ def test_action_failure_suggests_api_fixes_for_missing_targets(version, message)
     assert action_failure_compatibility_suggestions(version, message) == SUPPORTED_CARTA_SUGGESTIONS
 
 
-@pytest.mark.parametrize("version", ["6.1.0", "7.0.0"])
+@pytest.mark.parametrize("version", ["7.0.0", "8.0.0"])
 def test_action_failure_has_no_suggestions_for_ordinary_failures(version):
     assert action_failure_compatibility_suggestions(version, "Error: File not found") == []
 
@@ -246,12 +246,12 @@ def test_package_version_matches_latest_compatibility():
     assert package_version[:2] == recommended_series
 
 
-@pytest.mark.parametrize("version", ["6.1.0", "6.1.0-dev", "6.9.9", "7.0.0", "8.1.0"])
+@pytest.mark.parametrize("version", ["7.0.0", "7.0.0-dev", "7.9.9", "8.1.0"])
 def test_compatibility_for_carta_finds_supported_versions(version):
     assert compatibility_for_carta(version) is latest_compatibility()
 
 
-@pytest.mark.parametrize("version", ["6.0.0", "5.9.0", "bad.version"])
+@pytest.mark.parametrize("version", ["6.1.0", "5.9.0", "bad.version"])
 def test_compatibility_for_carta_rejects_unsupported_versions(version):
     assert compatibility_for_carta(version) is None
 
@@ -259,7 +259,7 @@ def test_compatibility_for_carta_rejects_unsupported_versions(version):
 def test_compatibility_labels():
     entry = latest_compatibility()
 
-    assert entry.carta_label == "6.1+"
+    assert entry.carta_label == "7.0+"
     assert entry.wrapper_label == "2.0.x"
 
 
