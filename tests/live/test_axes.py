@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from carta.constants import Moment, Polarization, SpectralType
+from carta.constants import Moment, PanelMode, Polarization, SpectralType
 from carta.util import CartaActionFailed, CartaValidationFailed
 
 fits = pytest.importorskip("astropy.io.fits")
@@ -373,3 +373,51 @@ def test_play_an_axis_without_a_slider(session, cube, mode, hint):
     with pytest.raises(CartaValidationFailed, match=hint) as error:
         session.animator.play(mode)
     assert error.value.parameter == "mode"
+
+
+@pytest.mark.parametrize("mode", [PanelMode.SINGLE, PanelMode.MULTIPLE])
+def test_play_a_time_series_of_images_and_a_cube(session, write, live_data, request, quick, mode):
+    # The times of the cube lie around that of the second image: first, cube 0, cube 1, second, cube 2.
+    images = {}
+    for name, value, minutes in (("first", 7001, -60), ("second", 7002, 90)):
+        path = live_data / f"saved_{name}.fits"
+        request.addfinalizer(lambda path=path: path.unlink(missing_ok=True))
+        header = fits.Header({"MJD-OBS": MJD + minutes / 1440, "TIMESYS": "UTC"})
+        fits.writeto(path, np.full((6, 7), value, "f4"), header, overwrite=True)
+        images[name] = session.open_image(path.name, append=True)
+    images["cube"] = session.open_image(
+        write("saved_times.fits", ("RA", "DEC", "FREQ", "TIME"), MJDREFI=MJD), append=True
+    )
+    names = {image.image_id: name for name, image in images.items()}
+    for image in images.values():
+        # carta-python has no method for this yet.
+        assert session.call_action("setTimeSeriesMember", image._frame, True, response_expected=True)
+    session.set_viewer_mode(mode)
+    request.addfinalizer(lambda: session.set_viewer_mode(PanelMode.MULTIPLE))
+    with pytest.raises(CartaValidationFailed, match="belongs to a time series"):
+        session.animator.play("time")
+
+    def end(**settings):
+        state = session.animator.play("time series", timeout=30, **quick, **settings)
+        image = images[names[state.image_id]]
+        return names[image.image_id], state.axis_indices, image.pixel_value(0, 0).value
+
+    assert end() == ("cube", {"time": 2}, 20000)
+    assert end(play_mode="backward") == ("first", {}, 7001)
+
+    if mode == PanelMode.MULTIPLE:
+        # The cube has its own panel, which still shows the time before for a moment when it becomes active.
+        return
+    # One round, as they are shown from the first image on
+    order = [("first", None), ("cube", 0), ("cube", 1), ("second", None), ("cube", 2)]
+    job = session.animator.start("time series", step=1, frame_rate=2, play_mode="forward")
+    shown = []
+    while shown.count(order[0]) < 2 or shown[-1] != order[0]:
+        state = session.animator.state
+        place = (names[state.image_id], state.axis_indices.get("time"))
+        if not shown or shown[-1] != place:
+            shown.append(place)
+    session.animator.stop()
+    job.wait(timeout=10)
+    shown = shown[shown.index(order[0]) : -1]
+    assert shown == order
