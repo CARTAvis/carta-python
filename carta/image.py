@@ -721,9 +721,9 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the image has no valid WCS information, or is a PV, UV or swapped-axis image (the GUI also disables offset coordinates for these); if a center is given with *enabled* set to ``False``; or if the center is invalid as for :obj:`carta.view.View.set_center`.
+            If the image has no valid WCS information, or is a PV, UV or swapped-axis image (the GUI also disables offset coordinates for these); if a center is given with *enabled* set to ``False``; or if the center is not on the sky, or invalid as for :obj:`carta.view.View.set_center`.
         CartaActionFailed
-            If the center is not on the sky.
+            If no center is given, and the previous center or the center of the view is not on the sky. Then move the view, or give a center.
         """
         if not enabled and (x is not None or y is not None):
             raise CartaValidationFailed("A center can only be given when offset coordinates are enabled.")
