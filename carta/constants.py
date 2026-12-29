@@ -229,6 +229,39 @@ class Scaling(FrontendEnum, IntEnum, external_name="FrameScaling"):
     ASINH = 9
 
 
+class HipsProjection(FrontendEnum, StrEnum):
+    """The projections of the images of sky surveys (HiPS), by their FITS codes."""
+
+    AZP = "AZP"
+    SZP = "SZP"
+    TAN = "TAN"
+    STG = "STG"
+    SIN = "SIN"
+    ARC = "ARC"
+    ZPN = "ZPN"
+    ZEA = "ZEA"
+    AIR = "AIR"
+    CYP = "CYP"
+    CEA = "CEA"
+    CAR = "CAR"
+    MER = "MER"
+    COP = "COP"
+    COE = "COE"
+    COD = "COD"
+    COO = "COO"
+    SFL = "SFL"
+    PAR = "PAR"
+    MOL = "MOL"
+    AIT = "AIT"
+    BON = "BON"
+    PCO = "PCO"
+    TSC = "TSC"
+    CSC = "CSC"
+    QSC = "QSC"
+    HPX = "HPX"
+    XPH = "XPH"
+
+
 class Theme(FrontendEnum, StrEnum):
     """The themes of the CARTA window. ``AUTO`` follows the browser or the operating system."""
 

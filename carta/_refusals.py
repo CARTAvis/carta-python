@@ -55,6 +55,7 @@ _BY_ACTION = {
     "setSpectralSystem": {"system": "spectral_system"},
     "setSpectralCoordinate": {"type": "spectral_type", "unit": "spectral_unit"},
     "setChannelMap": {"settings.startChannel": "channel"},
+    "startHipsImage": {"settings.rotationAngle": "rotation"},
     "showWidget": {"type": "widget_type"},
     "smoothProfile": {
         "profile.x": "x",

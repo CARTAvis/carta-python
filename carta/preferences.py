@@ -45,6 +45,8 @@ class Preferences:
 
         :obj:`carta.preferences.Preferences.set` and :obj:`carta.preferences.Preferences.reset` change what is stored for the user. The change stays after the session, and applies to every later session of the user, also in their own browser if they are logged in to the same CARTA. Use ``session_only=True`` for a script which should not leave anything behind. Most preferences for new images, contours, regions and the overlay allow it. The theme, the layout and the performance preferences do not.
 
+    A few preferences are a permission or a consent of the user, such as the one for code snippets. A script can read them but not set them. This prevents a mistake; it does not protect against a script which wants to do harm, because a script can already do what the user can do in the window.
+
     A preference mostly sets how CARTA starts, or what it does with the next image or region. Use the methods of the session, the image or the region to change what is open now.
 
     Parameters

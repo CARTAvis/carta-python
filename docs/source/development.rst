@@ -52,6 +52,9 @@ The environment variables are:
   Manager finds or downloads one.
 * ``CARTA_LIVE_PORT``: the port of the backend. By default it uses the first
   free port from 3002.
+* ``CARTA_LIVE_HIPS_SERVICE``: set it to ``1`` for a backend with the option
+  ``--hips-service``. The tests of the survey images then use a service of
+  their own; without it they are skipped.
 
 The backend only listens on ``127.0.0.1``, only reads the folder of the test
 images, and ignores the user's and the system's CARTA configuration files. It

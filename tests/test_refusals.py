@@ -34,6 +34,7 @@ METHODS = {
     "setSpectralSystem": Image.set_spectral_system,
     "setSpectralCoordinate": Image.set_spectral_coordinate,
     "setChannelMap": ChannelMap.set_start_channel,
+    "startHipsImage": Session.open_hips_image,
     "showWidget": Session.show_widget,
     "smoothProfile": Session.smooth_profile,
     "fitProfile": Session.fit_profile,

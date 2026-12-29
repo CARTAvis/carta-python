@@ -975,6 +975,18 @@ A workspace can also be kept in a file, for example to reproduce a figure from v
 
 The paths of the images are relative to the top-level folder of the backend, so the same files must be there when the workspace is opened. A workspace keeps the size of the browser window, and a headless browser may have another size, so its views can look a little different from the saved ones.
 
+Images of sky surveys
+---------------------
+
+:obj:`carta.session.Session.open_hips_image` gets an image of a sky survey (HiPS) from the CDS and adds it to the open images, for example to draw your contours on an optical image:
+
+.. code-block:: python
+
+    optical = session.open_hips_image("CDS/P/DSS2/red", object_name="M 51", width=600, height=600, fov="15arcmin")
+    optical = session.open_hips_image("CDS/P/DSS2/red", center=(202.47, 47.2), width=600, height=600, fov=0.25)
+
+The backend sends the query, so it must be able to reach the internet.
+
 Layouts, theme and preferences
 ------------------------------
 

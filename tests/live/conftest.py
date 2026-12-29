@@ -19,9 +19,10 @@ BACKEND = _absolute(os.environ.get("CARTA_LIVE_BACKEND"))
 FRONTEND = os.path.abspath(os.environ["CARTA_LIVE_FRONTEND"]) if os.environ.get("CARTA_LIVE_FRONTEND") else None
 CHROMEDRIVER = os.environ.get("CARTA_LIVE_CHROMEDRIVER")
 PORT = os.environ.get("CARTA_LIVE_PORT")
+HAS_SURVEY_OPTION = os.environ.get("CARTA_LIVE_HIPS_SERVICE") == "1"
 
 
-def backend_params(data_folder):
+def backend_params(data_folder, survey_service=None):
     """The backend parameters, apart from those which carta-python adds.
 
     The backend only listens on this computer and only reads the test images, and it ignores the user's and the
@@ -33,6 +34,8 @@ def backend_params(data_folder):
         params += ["--frontend_folder", FRONTEND]
     if PORT:
         params += ["--port", PORT]
+    if survey_service:
+        params += ["--hips-service", survey_service]
     return [*params, str(data_folder)]
 
 
@@ -66,7 +69,7 @@ def _home(folder):
             os.environ["HOME"] = home
 
 
-def _start_session(data_folder, home_folder):
+def _start_session(data_folder, home_folder, survey_service=None):
     """A session with a new backend and a new headless Chrome.
 
     The backend gets an empty home folder, so that it uses the default CARTA preferences rather than those of the user
@@ -79,14 +82,30 @@ def _start_session(data_folder, home_folder):
     browser = Chrome(driver_path=CHROMEDRIVER) if CHROMEDRIVER else Chrome()
     with _home(home_folder):
         return Session.start_and_create(
-            browser, executable_path=BACKEND, params=backend_params(data_folder), version_mismatch_action="warn"
+            browser,
+            executable_path=BACKEND,
+            params=backend_params(data_folder, survey_service),
+            version_mismatch_action="warn",
         )
 
 
 @pytest.fixture(scope="session")
-def live_session(live_data, tmp_path_factory):
+def survey_service(live_data):
+    """A service for images of sky surveys in this test run, or ``None`` if the backend cannot use another one than the real one."""
+    if not HAS_SURVEY_OPTION:
+        yield None
+        return
+    from tests.live.surveys import SurveyService
+
+    with SurveyService(live_data / "image.fits") as service:
+        yield service
+
+
+@pytest.fixture(scope="session")
+def live_session(live_data, survey_service, tmp_path_factory):
     """A session shared by all live tests."""
-    session = _start_session(live_data, tmp_path_factory.mktemp("carta-live-home"))
+    address = survey_service and survey_service.address
+    session = _start_session(live_data, tmp_path_factory.mktemp("carta-live-home"), address)
     yield session
     session.close()
 

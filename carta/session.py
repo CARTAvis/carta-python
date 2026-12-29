@@ -22,6 +22,7 @@ from .image import Image
 from .view import View
 from .color_blending import ColorBlending
 from .constants import (
+    HipsProjection,
     Theme,
     PanelMode,
     GridMode,
@@ -88,7 +89,7 @@ from .version import (
 from .wcs_overlay import SessionWCSOverlay
 from .alerts import Alert
 from .lines import LineList, _search
-from .catalog import CENTER, RADIUS, VizierTable, _search_vizier_tables
+from .catalog import CENTER, RADIUS, VizierTable, _place, _search_vizier_tables
 from .profiles import (
     CONTINUA,
     FIT_FUNCTIONS,
@@ -99,7 +100,8 @@ from .profiles import (
     _fit_settings,
     _smooth,
 )
-from .units import FREQUENCY
+from .results import _read
+from .units import ANGLE, FREQUENCY
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .widgets import Layout, Widget
 from .workspace import WorkspaceInfo, WorkspaceIssue, WorkspaceLoadResult, _issues
@@ -2178,6 +2180,150 @@ class Session:
         """
         raw = self.call_action("scripting.showWidget", widget_type, {"isNew": bool(new)}, response_expected=True)
         return Widget._from_frontend(self, raw)
+
+    # SKY SURVEYS
+
+    @overload
+    def open_hips_image(
+        self,
+        survey: str,
+        *,
+        width: int,
+        height: int,
+        fov: PhysicalValue,
+        object_name: str | None = None,
+        center: Any = None,
+        projection: HipsProjection = HipsProjection.TAN,
+        coordinate_system: str = "icrs",
+        rotation: PhysicalValue = 0,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> Image: ...
+
+    @overload
+    def open_hips_image(
+        self,
+        survey: str,
+        *,
+        width: int,
+        height: int,
+        fov: PhysicalValue,
+        object_name: str | None = None,
+        center: Any = None,
+        projection: HipsProjection = HipsProjection.TAN,
+        coordinate_system: str = "icrs",
+        rotation: PhysicalValue = 0,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+
+    @overload
+    def open_hips_image(
+        self,
+        survey: str,
+        *,
+        width: int,
+        height: int,
+        fov: PhysicalValue,
+        object_name: str | None = None,
+        center: Any = None,
+        projection: HipsProjection = HipsProjection.TAN,
+        coordinate_system: str = "icrs",
+        rotation: PhysicalValue = 0,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> Image | ScriptingJob: ...
+
+    @validate(
+        String(),
+        Number(1, step=1, enforced=False),
+        Number(1, step=1, enforced=False),
+        PhysicalQuantity(ANGLE),
+        NoneOr(String()),
+        NoneOr(CENTER),
+        Constant(HipsProjection),
+        OneOf("icrs", "galactic"),
+        PhysicalQuantity(ANGLE),
+        Boolean(),
+        NoneOr(Number.POSITIVE),
+    )
+    def open_hips_image(
+        self,
+        survey: str,
+        *,
+        width: int,
+        height: int,
+        fov: PhysicalValue,
+        object_name: str | None = None,
+        center: Any = None,
+        projection: HipsProjection = HipsProjection.TAN,
+        coordinate_system: str = "icrs",
+        rotation: PhysicalValue = 0,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> Image | ScriptingJob:
+        """Open an image of a sky survey (HiPS), and add it to the open images.
+
+        This is the HiPS query of the Online Data Query dialog. The CARTA backend gets the image from the service hips2fits of the CDS, so it must be able to reach the internet. The new image becomes the active one.
+
+        Parameters
+        ----------
+        survey : {0}
+            The ID of the survey, such as ``"CDS/P/DSS2/red"``. The dialog and https://aladin.cds.unistra.fr/hips/list list the surveys. Only those with FITS files work.
+        width : {1}
+            The width in pixels, at least 5. The image can have 50 million pixels.
+        height : {2}
+            The height in pixels, at least 5.
+        fov : {3}
+            The size of the longer side on the sky, in degrees, or as a string with a unit such as ``"30arcmin"``, or an astropy quantity. At most 360 degrees.
+        object_name : {4}
+            The name of an object at the center, such as ``"M 51"``. The service looks up its position.
+        center : {5}
+            The center, instead of *object_name*.
+        projection : {6}
+            The projection. The default is :obj:`carta.constants.HipsProjection.TAN`.
+        coordinate_system : {7}
+            The system of the coordinates of the image. The default is ``"icrs"``. The *center* is in ICRS in both cases.
+        rotation : {8}
+            The rotation of the image, from 0 to 360 degrees. The default is 0.
+        wait : {9}
+            Whether to wait for the image. The default is ``True``.
+        timeout : {10}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.image.Image` or :obj:`carta.jobs.ScriptingJob`
+            The image if *wait* is ``True``, otherwise the job. Cancelling the job ends the download.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If neither or both of *object_name* and *center* are given, or if a value is outside its limits.
+        CartaActionFailed
+            If a workspace is loading.
+        CartaJobFailed
+            If the service does not know the survey or the object, or cannot be reached. The message is that of the service.
+        CartaJobTimeout
+            If the image is not open after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
+        """
+        settings = {
+            "survey": survey,
+            "width": int(width),
+            "height": int(height),
+            "fov": ANGLE.value_in_unit(fov),
+            "projection": projection,
+            "coordinateSystem": coordinate_system,
+            "rotationAngle": ANGLE.value_in_unit(rotation),
+            **_place(center, object_name),
+        }
+        state = self.call_action("scripting.startHipsImage", settings, response_expected=True)
+
+        def convert(result: Any) -> Image:
+            return _read("HiPS image", lambda result: Image(self, result["fileId"]), result)
+
+        job = ScriptingJob(self, _scripting_job_id(state), "HiPS image", convert_result=convert, delete_when_done=True)
+        return finish(job, wait, timeout)
 
     # LAYOUTS AND THEME
 

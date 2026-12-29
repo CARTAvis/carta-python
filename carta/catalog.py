@@ -118,28 +118,31 @@ RADIUS = PhysicalQuantity(ANGLE)
 """The validator of the radius of an online query."""
 
 
-def _area(center: Any, object_name: str | None, radius: PhysicalValue) -> dict[str, Any]:
-    """The area of an online query, as the scripting store of the frontend reads it."""
+def _place(center: Any, object_name: str | None) -> dict[str, Any]:
+    """The center of an online query, as the scripting store of the frontend reads it."""
     if object_name is not None and not object_name.strip():
         raise CartaValidationFailed("The object name must not be blank.")
     if (center is None) == (object_name is None):
         raise CartaValidationFailed("Give either the center or the object name.")
-    area: dict[str, Any] = {"radius": ANGLE.value_in_unit(radius), "radiusUnit": "deg"}
-    if not area["radius"] > 0:
-        raise CartaValidationFailed(f"The radius must be a positive angle, not {radius}.")
     if object_name is not None:
-        area["objectName"] = object_name.strip()
-    elif hasattr(center, "icrs"):
+        return {"objectName": object_name.strip()}
+    if hasattr(center, "icrs"):
         icrs = center.icrs
         ra, dec = float(icrs.ra.deg), float(icrs.dec.deg)
         if not (math.isfinite(ra) and math.isfinite(dec)):
             raise CartaValidationFailed(f"The center must have a finite right ascension and declination, not {center}.")
-        area["center"] = {"ra": ra, "dec": dec}
     else:
         ra, dec = (float(v) for v in center)
         if abs(dec) > 90:
             raise CartaValidationFailed(f"The declination must be from -90 to 90 degrees, not {dec}.")
-        area["center"] = {"ra": ra, "dec": dec}
+    return {"center": {"ra": ra, "dec": dec}}
+
+
+def _area(center: Any, object_name: str | None, radius: PhysicalValue) -> dict[str, Any]:
+    """The area of an online query, as the scripting store of the frontend reads it."""
+    area = {"radius": ANGLE.value_in_unit(radius), "radiusUnit": "deg", **_place(center, object_name)}
+    if not area["radius"] > 0:
+        raise CartaValidationFailed(f"The radius must be a positive angle, not {radius}.")
     return area
 
 
