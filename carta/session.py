@@ -765,11 +765,11 @@ class Session:
         Returns
         -------
         string
-            The session's current directory.
+            The session's current directory, as an absolute path relative to the CARTA backend's root directory, which is ``"/"``.
         """
         self.call_action("fileBrowserStore.getFileList", Macro("fileBrowserStore", "startingDirectory"))
         directory = self.get_value("fileBrowserStore.fileList.directory")
-        return f"/{directory}".rstrip("/")
+        return "/" + directory.strip("/")
 
     @validate(NoneOr(String()))
     def ls(self, path: str | None = None) -> list[str]:

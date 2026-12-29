@@ -587,12 +587,15 @@ def test_resolve_file_path(session, method, path, expected_path):
     assert session.resolve_file_path(path) == expected_path
 
 
-def test_pwd(session, call_action, get_value):
-    get_value.side_effect = ["current/dir/"]
+@pytest.mark.parametrize(
+    "directory, expected", [("current/dir/", "/current/dir"), ("/current/dir", "/current/dir"), ("", "/"), ("/", "/")]
+)
+def test_pwd(session, call_action, get_value, directory, expected):
+    get_value.side_effect = [directory]
     pwd = session.pwd()
     call_action.assert_called_with("fileBrowserStore.getFileList", Macro("fileBrowserStore", "startingDirectory"))
     get_value.assert_called_with("fileBrowserStore.fileList.directory")
-    assert pwd == "/current/dir"
+    assert pwd == expected
 
 
 def test_ls(session, method, call_action):
