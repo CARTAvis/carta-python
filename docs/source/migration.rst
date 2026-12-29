@@ -191,6 +191,8 @@ What's new in 2.0
   See :ref:`controller-logins` below.
 * ``Image.set_rest_frequency`` changes the rest frequency of an image, for the
   velocities which CARTA shows and for the files which it saves.
+* ``Image.set_mask`` masks the pixels of an image by their value, also for
+  everything which is calculated from the image.
 * ``Image.add_scale_bar`` shows a scale bar, and ``Image.set_offset_coordinates``
   labels the axes with offsets from a position. ``Session.set_cursor`` moves the
   cursor.

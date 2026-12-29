@@ -150,6 +150,33 @@ class RestoringBeam(NamedTuple):
     """The position angle of the major axis, in degrees."""
 
 
+class Mask(NamedTuple):
+    """Which pixels of an image are masked. See :obj:`carta.image.Image.set_mask`."""
+
+    min: float | None
+    """The lower limit, in the unit of the image, or ``None`` for no limit. It belongs to the range."""
+    max: float | None
+    """The upper limit, in the unit of the image, or ``None`` for no limit. It belongs to the range."""
+    hide: Literal["outside", "inside"]
+    """Whether the pixels outside or inside the range are masked."""
+    polarization: Polarization | None
+    """The polarization which is masked, or ``None`` for an image without a polarization axis."""
+
+
+def _masks_of(masks: list[dict[str, Any]], numbers: list[int], polarizations: list[int]) -> tuple[Mask, ...]:
+    """Convert the masks of the frontend, which name a polarization by its number in the list of *numbers*."""
+    names = dict(zip(numbers, polarizations))
+    return tuple(
+        Mask(
+            mask.get("min"),
+            mask.get("max"),
+            "inside" if mask["isInsideHidden"] else "outside",
+            Polarization(names[mask["stokes"]]) if mask["stokes"] in names else None,
+        )
+        for mask in masks
+    )
+
+
 class Image(View, BasePathMixin):
     """This object corresponds to an image open in a CARTA frontend session.
 
@@ -511,6 +538,7 @@ class Image(View, BasePathMixin):
             ),
             "valid_wcs": frame["isValidWcs"],
             "is_pv": frame["isPVImage"],
+            "masks": _masks_of(frame["masks"], frame["stokesNumbers"], frame["polarizations"]),
             "center": (frame["center"]["x"], frame["center"]["y"]),
             "zoom_level": frame["zoomLevel"] if reference_zoom is None else reference_zoom,
             "view_bounds": ViewBounds(bounds["xMin"], bounds["xMax"], bounds["yMin"], bounds["yMax"]),
@@ -818,6 +846,91 @@ class Image(View, BasePathMixin):
     def _set_scale_bar(self, settings: dict[str, Any]) -> dict[str, Any]:
         """Change settings of the scale bar. This returns the new state."""
         return self.session.call_action("scripting.setScaleBar", self.image_id, settings, response_expected=True)
+
+    # MASK
+
+    @validate(
+        NoneOr(Number()),
+        NoneOr(Number()),
+        OneOf("outside", "inside"),
+        NoneOr(Constant(Polarization)),
+    )
+    def set_mask(
+        self,
+        min: float | None = None,
+        max: float | None = None,
+        *,
+        hide: Literal["outside", "inside"] = "outside",
+        polarization: Polarization | None = None,
+    ) -> None:
+        """Mask pixels of this image by their value.
+
+        A masked pixel counts as NaN in the image and in everything which is calculated from it afterwards, such as statistics, histograms, spectra, contours, moment images, PV images and fits. The file does not change, and images which are made already do not change either.
+
+        Each polarization has its own mask, and another call replaces it. This function returns when the backend uses the mask.
+
+        Parameters
+        ----------
+        min : {0}
+            The lower limit, in the unit of the image. It belongs to the range. By default, there is no lower limit.
+        max : {1}
+            The upper limit, in the unit of the image. It belongs to the range. By default, there is no upper limit.
+        hide : {2}
+            Which pixels to mask: those outside the range, or those inside it. The default is ``"outside"``, so that ``set_mask(0.01)`` keeps the pixels from 0.01 up.
+        polarization : {3}
+            The polarization to mask. The default is the current one. The values of a computed polarization, such as the polarized intensity, are compared after the calculation, which uses the other polarizations without their masks.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If no limit is given, if a limit is not finite, if *min* is larger than *max*, or if the image does not have the polarization.
+        """
+        if min is None and max is None:
+            raise CartaValidationFailed("Image.set_mask() needs min or max. Image.clear_mask() removes a mask.")
+        self._set_mask(polarization, {"min": min, "max": max, "hides": hide})
+
+    @validate(NoneOr(Constant(Polarization)))
+    def clear_mask(self, polarization: Polarization | None = None) -> None:
+        """Remove the mask of a polarization. This does nothing if there is none.
+
+        Parameters
+        ----------
+        polarization : {0}
+            The polarization. The default is the current one.
+        """
+        self._set_mask(polarization, None)
+
+    @property
+    def mask(self) -> Mask | None:
+        """The mask of the current polarization.
+
+        :obj:`carta.image.Image.masks` gives those of all polarizations.
+
+        Returns
+        -------
+        :obj:`carta.image.Mask` or None
+            The mask, or ``None`` if there is none.
+        """
+        current = self.polarization
+        return next((mask for mask in self.masks if mask.polarization == current), None)
+
+    @property
+    def masks(self) -> tuple[Mask, ...]:
+        """The masks of this image, at most one for each polarization.
+
+        Returns
+        -------
+        tuple of :obj:`carta.image.Mask`
+            The masks.
+        """
+        masks = self.get_value("masks")
+        if not masks:
+            return ()
+        return _masks_of(masks, self.get_value("stokesNumbers"), self.get_value("polarizations"))
+
+    def _set_mask(self, polarization: Polarization | None, settings: dict[str, Any] | None) -> None:
+        """Replace the mask of a polarization, or remove it."""
+        self.session.call_action("scripting.setMask", self.image_id, polarization, settings, response_expected=True)
 
     # NAVIGATION
 
@@ -1657,6 +1770,7 @@ class Image(View, BasePathMixin):
         rest_frequency: PhysicalValue | None = None,
         drop_degenerate_axes: bool = False,
         overwrite: bool = False,
+        ignore_mask: bool = False,
         wait: Literal[True] = True,
         timeout: float | None = None,
     ) -> str: ...
@@ -1672,6 +1786,7 @@ class Image(View, BasePathMixin):
         rest_frequency: PhysicalValue | None = None,
         drop_degenerate_axes: bool = False,
         overwrite: bool = False,
+        ignore_mask: bool = False,
         wait: Literal[False],
         timeout: float | None = None,
     ) -> ScriptingJob: ...
@@ -1687,6 +1802,7 @@ class Image(View, BasePathMixin):
         rest_frequency: PhysicalValue | None = None,
         drop_degenerate_axes: bool = False,
         overwrite: bool = False,
+        ignore_mask: bool = False,
         wait: bool = True,
         timeout: float | None = None,
     ) -> str | ScriptingJob: ...
@@ -1705,6 +1821,7 @@ class Image(View, BasePathMixin):
         Boolean(),
         Boolean(),
         Boolean(),
+        Boolean(),
         NoneOr(Number.POSITIVE),
     )
     def save(
@@ -1718,6 +1835,7 @@ class Image(View, BasePathMixin):
         rest_frequency: PhysicalValue | None = None,
         drop_degenerate_axes: bool = False,
         overwrite: bool = False,
+        ignore_mask: bool = False,
         wait: bool = True,
         timeout: float | None = None,
     ) -> str | ScriptingJob:
@@ -1743,9 +1861,11 @@ class Image(View, BasePathMixin):
             Whether to leave out the axes with one pixel, such as a single channel. The default is ``False``.
         overwrite : {7}
             Whether to replace an existing file. The default is ``False``.
-        wait : {8}
+        ignore_mask : {8}
+            Whether to save the pixels which a mask of the image hides with their values. By default, they are NaN in the file. See :obj:`carta.image.Image.set_mask`.
+        wait : {9}
             Whether to wait until the file is written. The default is ``True``.
-        timeout : {9}
+        timeout : {10}
             The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
 
         Returns
@@ -1783,6 +1903,8 @@ class Image(View, BasePathMixin):
             settings["dropDegenerateAxes"] = True
         if overwrite:
             settings["overwrite"] = True
+        if ignore_mask:
+            settings["ignoreMask"] = True
         state = self.session.call_action("scripting.startSaveFile", self.image_id, settings, response_expected=True)
 
         def path_of(result: Any) -> str:

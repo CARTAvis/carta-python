@@ -455,6 +455,10 @@ Properties specific to individual images can be accessed through image objects:
     img.add_scale_bar()
     img.add_scale_bar("100 au", distance="101 pc", corner="top-right")
 
+    # keep only the pixels from 3 mJy/beam up, also in statistics, spectra and moment images
+    img.set_mask(0.003)
+    img.clear_mask()
+
     # change colormap
     img.raster.set_colormap(Colormap.VIRIDIS)
     # more advanced options

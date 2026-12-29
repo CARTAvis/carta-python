@@ -95,6 +95,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Moment 0 map | `image.moments.generate([Moment.INTEGRATED], channels=(10, 40))` returns `{Moment.INTEGRATED: Image}` |
 | PV diagram | `line = image.regions.add_line(start, end)`, `image.pv.generate(line, width=3)` |
 | Statistics of a channel or polarization | `image.statistics(channel=10, polarization=Polarization.Q)`; `quantiles=True` adds the median and quartiles |
+| Hide faint pixels, also in all calculations | `image.set_mask(3 * rms)` for the current polarization; `image.clear_mask()` removes it. `image.masks` says which masks the image has |
 | Noise level | `image.regions.add_rectangle(center, size).statistics()[Statistic.RMS]` on a region without emission |
 | Contours at n sigma | `image.contours.plot(levels=[3 * rms, 5 * rms, 10 * rms], color="white")` returns the number of vertices of each level |
 | Polarization vectors | `image.vectors.plot(pixel_averaging=4, threshold=0.5)` |

@@ -110,6 +110,9 @@ def frame(image_id, **values):
         "restFreqStore": {"restFreqInHz": 230.538e9},
         "requiredChannel": 2,
         "requiredPolarization": 1,
+        "polarizations": [1],
+        "stokesNumbers": [0],
+        "masks": [{"stokes": 0, "min": 0.5, "isInsideHidden": False}],
         "spectralSystem": "LSRK",
         "spectralType": "VRAD",
         "spectralUnit": "km/s",
@@ -326,6 +329,7 @@ EXCLUDED = {
         "num_polarizations",
         "ndim",
         # An object with its own requests.
+        "mask",
         "scale_bar",
     },
     # "clip_region_id" gives the ID.

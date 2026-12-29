@@ -73,6 +73,7 @@ def test_save_options(iquv, call_action, pwd, mock_property):
         polarizations=[Pol.Q, Pol.V],
         rest_frequency=230.538e9,
         drop_degenerate_axes=True,
+        ignore_mask=True,
         overwrite=True,
         wait=False,
     )
@@ -86,6 +87,7 @@ def test_save_options(iquv, call_action, pwd, mock_property):
         "stokes": [1, 3, 2],
         "restFreq": 230.538e9,
         "dropDegenerateAxes": True,
+        "ignoreMask": True,
         "overwrite": True,
     }
 

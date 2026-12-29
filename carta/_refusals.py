@@ -57,6 +57,7 @@ _BY_ACTION = {
     },
     "setOffsetCoordinates": {"settings.isShown": "enabled", "settings.center": "x"},
     "setClip": {"settings.percentile": "rank"},
+    "setMask": {"settings.hides": "hide"},
     "setScaleBar": {
         "settings.isVisible": "length",
         "settings.unit": "length",

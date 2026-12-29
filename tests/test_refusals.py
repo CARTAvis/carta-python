@@ -38,6 +38,7 @@ METHODS = {
         RulerAnnotation.set_text_offset,
     ),
     "setClip": Raster.set_clip,
+    "setMask": Image.set_mask,
     "setScaleBar": Image.add_scale_bar,
     "setSpectralSystem": Image.set_spectral_system,
     "setSpectralCoordinate": Image.set_spectral_coordinate,
