@@ -455,10 +455,6 @@ Properties specific to individual images can be accessed through image objects:
     img.add_scale_bar()
     img.add_scale_bar("100 au", distance="101 pc", corner="top-right")
 
-    # keep only the pixels from 3 mJy/beam up, also in statistics, spectra and moment images
-    img.set_mask(0.003)
-    img.clear_mask()
-
     # change colormap
     img.raster.set_colormap(Colormap.VIRIDIS)
     # more advanced options
@@ -491,6 +487,34 @@ Properties specific to individual images can be accessed through image objects:
     job = img.contours.plot(levels=[3, 5, 10], wait=False)
     print(job.progress)
     job.wait()
+
+Masking pixels by their value
+-----------------------------
+
+:obj:`carta.image.Image.set_mask` masks the pixels outside or inside a range of values. A masked pixel counts as NaN in the image and in everything which is calculated from it afterwards, such as statistics, spectra and moment images. The file does not change.
+
+.. code-block:: python
+
+    # keep only the pixels from 3 mJy/beam up
+    img.set_mask(0.003)
+
+    # keep the pixels from 0.5 to 2, also those of exactly 0.5 and 2
+    img.set_mask(0.5, 2)
+
+    # mask these pixels instead, also those of exactly 0.5 and 2
+    img.set_mask(0.5, 2, hide="inside")
+
+    # mask another polarization than the shown one
+    img.set_mask(-0.005, 0.005, hide="inside", polarization=Polarization.V)
+
+    img.masks         # the masks of all polarizations
+    img.clear_mask()  # removes the mask of the current polarization
+
+    # moment images made now use the mask; a saved file has NaN for the masked pixels
+    img.save("masked.fits")
+    img.save("all_pixels.fits", ignore_mask=True)
+
+Both limits belong to the range, and a limit which is left out is no limit. The limits are compared with the pixels with all digits which the file has, not with the rounded numbers on the screen.
 
 Changing session properties
 ---------------------------

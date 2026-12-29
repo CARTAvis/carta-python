@@ -867,14 +867,16 @@ class Image(View, BasePathMixin):
 
         A masked pixel counts as NaN in the image and in everything which is calculated from it afterwards, such as statistics, histograms, spectra, contours, moment images, PV images and fits. The file does not change, and images which are made already do not change either.
 
+        Both limits belong to the range. A pixel of exactly 0.5 is kept by ``set_mask(0.5, 2)``, and is masked by ``set_mask(0.5, 2, hide="inside")``. The limits are compared with the pixels with all digits which the file has, not with the rounded numbers on the screen.
+
         Each polarization has its own mask, and another call replaces it. This function returns when the backend uses the mask.
 
         Parameters
         ----------
         min : {0}
-            The lower limit, in the unit of the image. It belongs to the range. By default, there is no lower limit.
+            The lower limit, in the unit of the image. A pixel of exactly this value is in the range. By default, there is no lower limit.
         max : {1}
-            The upper limit, in the unit of the image. It belongs to the range. By default, there is no upper limit.
+            The upper limit, in the unit of the image. A pixel of exactly this value is in the range. By default, there is no upper limit.
         hide : {2}
             Which pixels to mask: those outside the range, or those inside it. The default is ``"outside"``, so that ``set_mask(0.01)`` keeps the pixels from 0.01 up.
         polarization : {3}
