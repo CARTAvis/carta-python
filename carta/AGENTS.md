@@ -60,7 +60,7 @@ When you attach to a window that a person is using, the images, regions and sett
 - `Region`: a region or annotation of an image, from `image.regions.add_rectangle(...)`, `add_ellipse`,
   `add_polygon`, `add_line`, `add_point` and others.
 - `ColorBlending`: a blended view of several images, from `session.create_color_blending(images)`.
-- Long work (moment and PV images, statistics, profiles, histograms, fits, line searches, catalogs, saving, opening workspaces) runs as a job. The
+- Long work (moment and PV images, statistics, profiles, histograms, fits, line searches, catalogs, contours, vector overlays, saving, opening workspaces) runs as a job. The
   methods wait by default and return the result; with `wait=False` they return a `carta.jobs.Job` with `wait()`,
   `cancel()`, `status` and `progress`. `timeout=` limits the wait.
 
@@ -76,7 +76,8 @@ When you attach to a window that a person is using, the images, regions and sett
 | PV diagram | `line = image.regions.add_line(start, end)`, `image.pv.generate(line, width=3)` |
 | Statistics of a channel or polarization | `image.statistics(channel=10, polarization=Polarization.Q)`; `quantiles=True` adds the median and quartiles |
 | Noise level | `image.regions.add_rectangle(center, size).statistics()[Statistic.RMS]` on a region without emission |
-| Contours at n sigma | `image.contours.plot(levels=[3 * rms, 5 * rms, 10 * rms], color="white")` |
+| Contours at n sigma | `image.contours.plot(levels=[3 * rms, 5 * rms, 10 * rms], color="white")` returns the number of vertices of each level |
+| Polarization vectors | `image.vectors.plot(pixel_averaging=4, threshold=0.5)` |
 | Spectrum of a source | `region.spectral_profile(Statistic.FLUX_DENSITY)`, or `image.spectral_profile()` for the whole image, returns a `SpectralProfile` with `x`, `y` and units |
 | Smooth or fit a spectrum | `spectrum.smooth("hanning", width=5)`, `spectrum.fit(continuum="constant")` (detects the lines) or `spectrum.fit([Line(center, amplitude, fwhm)])`; `fit[0].integral`, `fit.residual`, `fit.log` |
 | Cut along a line | `line.spatial_profile()` |
@@ -84,7 +85,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | One pixel value | `image.pixel_value(x, y)` (slow: use astropy for many pixels) |
 | Fit Gaussians to sources | `fit = image.fit_gaussians(2)` or `region.fit_gaussians([Gaussian(center, amplitude, fwhm, pa)])`; `fit[0].center_world`, `fit[0].fwhm_arcsec`, `fit[0].integrated_flux`, `fit[0].errors` |
 | Identify spectral lines | `cube.search_lines(intensity_limit=-5)` (the range of the channels) or `session.search_lines(("230.5 GHz", "230.6 GHz"))`; each line is a dict with `species`, `restFrequency` (in Hz, not the MHz of the GUI), `resolvedQNs` and more |
-| Mark sources from a catalog | `catalog = image.catalogs.load("sources.vot")`, `catalog.plot("RA", "DEC", filters={"Jmag": "<12"})`, `catalog.set_style(color="yellow", shape="cross")` |
+| Mark sources from a catalog | `catalog = image.catalogs.load("sources.vot")`, `catalog.plot("RA", "DEC", filters={"Jmag": "<12"})` (without columns, CARTA chooses them), `catalog.set_style(color="yellow", shape="cross")` |
 | Sources from SIMBAD or VizieR | `[cat] = image.catalogs.query("simbad", object_name="M17", radius="3arcmin")`, `session.search_vizier_tables(...)`, then `cat.plot(...)` |
 | Try PV cuts quickly | `with image.pv.preview(line) as preview:` `count = preview.update_count`, move the line, `preview.wait_for_update(timeout=30, after=count)`, `session.screenshot(whole_window=True)`; then `image.pv.generate(line)` |
 | Channel map | `session.channel_map.enable()`, then `set_grid(columns=4, rows=3)` and `set_start_channel(...)` (enabling first keeps the start channel) |
@@ -144,6 +145,8 @@ move to it.
   `image.save(...)` first. `image.pixel_value(x, y)` reads single pixels.
 - A feature which this guide does not list may not be available from scripts. Do not invent methods, such as
   `image.get_spectrum`; search `carta.capabilities()`, or tell the user.
+- `session.execute_js(code)` runs JavaScript in the CARTA window, but only if the user has enabled code snippets in the
+  preferences. Do not enable them yourself. The objects of the frontend are not documented and can change.
 
 ## Common errors
 

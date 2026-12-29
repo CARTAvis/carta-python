@@ -2266,7 +2266,7 @@ class Session:
         Raises
         ------
         CartaActionFailed
-            If the workspace cannot be saved. The message starts with a code: ``read_only`` if the server keeps the user data of CARTA, such as workspaces, but does not accept changes to it, ``save_blocked`` if the GUI would not save now (for example while an animation runs or a file is still loading; the message says why), ``storage_failed`` if the storage refuses the workspace, or ``invalid_workspace`` if the workspace does not pass the schema check of the storage. The ``read_only`` code does not depend on :obj:`carta.session.Session.read_only`, which is about the files of the backend.
+            If the workspace cannot be saved. The ``code`` of the exception is ``"ERROR_NO_PERMISSION"`` if the server keeps the user data of CARTA, such as workspaces, but does not accept changes to it, ``"ERROR_INVALID_REQUEST"`` if the GUI would not save now (for example while an animation runs or a file is still loading) or if the workspace does not pass the schema check of the storage, or ``"ERROR_INTERNAL"`` if the storage refuses the workspace. The message says more. Whether the server accepts changes does not depend on :obj:`carta.session.Session.read_only`, which is about the files of the backend.
         """
         result = self.call_action(
             "scripting.saveWorkspace", name, response_expected=True, timeout=self.DRAW_TIMEOUT + self._default_timeout
@@ -2337,7 +2337,7 @@ class Session:
         Raises
         ------
         CartaActionFailed
-            If the workspace cannot be deleted. The message starts with a code: ``workspace_not_found`` if there is no workspace with this name, ``read_only`` if the server keeps the user data of CARTA but does not accept changes to it (see :obj:`carta.session.Session.save_workspace`), or ``storage_failed``.
+            If the workspace cannot be deleted. The ``code`` of the exception is ``"ERROR_NOT_FOUND"`` if there is no workspace with this name, ``"ERROR_NO_PERMISSION"`` if the server keeps the user data of CARTA but does not accept changes to it (see :obj:`carta.session.Session.save_workspace`), or ``"ERROR_INTERNAL"`` if the storage refuses it.
         """
         self.call_action("scripting.deleteWorkspace", name)
 
@@ -2390,7 +2390,7 @@ class Session:
         Raises
         ------
         CartaActionFailed
-            If the load cannot start. The message starts with a code: ``workspace_not_found``, ``invalid_workspace``, ``newer_workspace`` if a newer version of CARTA saved it in a form which this version cannot read, or ``workspace_loading`` if another workspace is loading.
+            If the load cannot start. The ``code`` of the exception is ``"ERROR_NOT_FOUND"`` if there is no workspace with this name, ``"ERROR_UNSUPPORTED"`` if a newer version of CARTA saved it in a form which this version cannot read, or ``"ERROR_INVALID_REQUEST"`` if the workspace is not valid or if another workspace is loading.
         CartaJobFailed
             If the load fails, or another workspace load starts.
         CartaJobTimeout

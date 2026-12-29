@@ -470,7 +470,22 @@ Properties specific to individual images can be accessed through image objects:
     img.contours.set_color("red")
     # or use a colourmap
     img.contours.set_colormap(Colormap.REDS)
-    
+
+``apply`` waits until everything is drawn, and returns the number of vertices of each level, which is 0 for a level which no pixel reaches. ``plot`` sets the levels and the style and applies them in one step. ``image.vectors`` draws the vector overlay in the same way:
+
+.. code-block:: python
+
+    vertices = img.contours.plot(levels=[3, 5, 10], color="white", timeout=60)
+    print([level for level, count in vertices.items() if count == 0])
+
+    # polarization vectors, for an image with Stokes Q and U
+    img.vectors.plot(pixel_averaging=4, threshold=0.5, color="red")
+
+    # do other work while the contours of a large image are drawn
+    job = img.contours.plot(levels=[3, 5, 10], wait=False)
+    print(job.progress)
+    job.wait()
+
 Changing session properties
 ---------------------------
 
@@ -660,7 +675,7 @@ The channel map shows channels of the first visible image in a grid. ``session.c
     cm.set_grid(columns=4, rows=3)
     # start at a channel index, or at the channel nearest to a velocity or frequency
     cm.set_start_channel(velocity="-2 km/s")
-    cm.set_channel_step(2)  # show every second channel
+    cm.set_channel_step(2)  # show every second channel; the animator has its own step
     print(cm.channels)  # the channels which are shown
 
     # label each channel with its velocity, in white
@@ -678,7 +693,7 @@ Statistics, spectra and histograms
 
 .. code-block:: python
 
-    from carta.constants import SpectralType, SpectralUnit, Statistic
+    from carta.constants import Polarization, SpectralType, SpectralUnit, Statistic
 
     cube = session.open_image("data/fits/cube.fits")
 
@@ -704,6 +719,10 @@ Statistics, spectra and histograms
     # another channel, with the median and the quartiles
     stats = cube.statistics(channel=20, quantiles=True)
     print(stats[Statistic.MEDIAN])
+
+    # another polarization than the image shows, also a computed one
+    polarized = session.open_image("data/fits/iquv.fits", append=True)
+    print(polarized.statistics(polarization=Polarization.PLINEAR)[Statistic.MAX])
 
     # one pixel
     print(cube.pixel_value(128, 128).value)
@@ -808,6 +827,8 @@ Catalog overlays
     catalog.set_style(size_column="Jmag")  # sizes scaled from a column
     session.export_png("sources.png")
     catalog.remove()
+
+Without columns, ``catalog.plot()`` uses the position columns which CARTA chooses from their names and units. If it cannot choose, the error lists the columns.
 
 ``image.catalogs.query`` queries SIMBAD or VizieR for the sources in a circle, as the Online Catalog Query dialog does, and loads them as catalogs. The browser which runs CARTA sends the query to the mirror chosen in the Online Catalog Query preferences.
 
@@ -926,6 +947,8 @@ A workspace keeps the images, regions, contours, overlays, layout and other sett
 
     session.delete_workspace("figure 1")
 
+If a workspace cannot be saved, opened or deleted, the ``code`` of the :obj:`carta.util.CartaActionFailed` says why, such as ``"ERROR_NOT_FOUND"`` or ``"ERROR_NO_PERMISSION"``.
+
 A workspace can also be kept in a file, for example to reproduce a figure from version control, or to open it on another server. This also works if the server does not accept changes to stored workspaces:
 
 .. code-block:: python
@@ -934,6 +957,17 @@ A workspace can also be kept in a file, for example to reproduce a figure from v
     session.import_workspace("figure1.json")
 
 The paths of the images are relative to the top-level folder of the backend, so the same files must be there when the workspace is opened. A workspace keeps the size of the browser window, and a headless browser may have another size, so its views can look a little different from the saved ones.
+
+Running JavaScript
+------------------
+
+:obj:`carta.session.Session.execute_js` runs JavaScript in the CARTA window, as the Code Snippet dialog does, for a feature which carta-python does not have. The user must first enable code snippets in the preferences of CARTA. The code can use ``await``, and what it returns comes back as JSON data:
+
+.. code-block:: python
+
+    name = session.execute_js("return app.activeFrame.filename;")
+
+The objects of the frontend, such as ``app``, can change in any version of CARTA, so use the methods of carta-python where there are any.
 
 Alerts
 ------

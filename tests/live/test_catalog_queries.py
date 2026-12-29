@@ -47,7 +47,7 @@ def online(call):
         raise
     except CartaActionFailed as e:
         # The frontend refuses to start a query while the browser is offline.
-        if "[offline]" in str(e):
+        if "browser is offline" in str(e):
             pytest.skip(f"The catalog service cannot be reached: {e}")
         raise
 

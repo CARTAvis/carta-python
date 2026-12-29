@@ -17,7 +17,7 @@ def search(target, *args, **kwargs):
         raise
     except CartaActionFailed as e:
         # The frontend refuses to start a search while the browser is offline.
-        if "[offline]" in str(e):
+        if "browser is offline" in str(e):
             pytest.skip(f"Splatalogue cannot be reached: {e}")
         raise
 

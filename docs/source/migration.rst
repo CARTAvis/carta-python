@@ -80,8 +80,9 @@ What's new in 2.0
 * When a frontend action fails, the error message can include suggestions
   for fixing a version mismatch. :obj:`carta.util.CartaActionFailed` has
   the action ``path``, its ``parameters``, the ``frontend_message`` and the
-  error ``code`` as attributes. The code is read from the code in brackets
-  at the start of the frontend message, such as ``unknown_job``.
+  error ``code`` as attributes. The code is a name such as
+  ``"ERROR_NOT_FOUND"`` or ``"ERROR_INVALID_REQUEST"``. What CARTA says about a
+  request which worked, such as a value which it changed, is logged as a warning.
 * **Breaking:** a request which times out raises
   :obj:`carta.util.CartaTimeout`, and a request which cannot reach the
   backend or controller raises :obj:`carta.util.CartaConnectionError`. Both
@@ -210,7 +211,25 @@ What's new in 2.0
   :obj:`carta.util.CartaJobFailed`, a cancelled job
   :obj:`carta.util.CartaJobCancelled`, and a wait which runs out of time
   :obj:`carta.util.CartaJobTimeout`, which has the job as ``job``. The job
-  keeps running after a timeout or an interrupted wait.
+  keeps running after a timeout or an interrupted wait. ``Job.notes`` says what
+  was not done exactly as asked, although the job is done.
+* Analysis results come back as Python data: ``Image.statistics``,
+  ``Image.spectral_profile``, ``Image.spatial_profile``, ``Image.histogram``,
+  ``Image.pixel_value`` and ``Image.fit_gaussians``, and the same methods of a
+  region where they make sense. They can use another channel or polarization
+  than the image shows. ``SpectralProfile.smooth`` and ``SpectralProfile.fit``
+  smooth and fit spectra as the GUI does.
+* ``Image.moments`` and ``Image.pv`` make moment and PV images, and
+  ``Image.pv.preview`` shows PV previews. ``Image.save`` writes an image, or a
+  part of it, to a file.
+* ``Image.catalogs`` loads catalogs from files, SIMBAD and VizieR, and draws
+  them. ``Image.search_lines`` and ``Session.search_lines`` search Splatalogue.
+* ``Session.save_workspace``, ``load_workspace``, ``export_workspace`` and
+  ``import_workspace`` keep and restore a session.
+* ``Session.screenshot`` takes a picture of the viewer or of the whole window,
+  and ``Session.show_widget`` and ``Session.widgets`` open and list widgets.
+* ``Session.execute_js`` runs JavaScript in the CARTA window, if the user has
+  enabled code snippets.
 * ``Session.export_png`` exports the active view with a resolution scale
   (as the GUI's 2x and 4x export), a size in pixels or centimetres, and a
   DPI written into the file. ``Image.export_channels`` exports one file per
