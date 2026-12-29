@@ -38,6 +38,7 @@ def render_config(**values):
         "scaleMaxVal": 2.5,
         "selectedPercentileVal": 99.5,
         "clipRule": None,
+        "clipRegionId": None,
         "bias": 0,
         "contrast": 1,
         "isVisible": True,
@@ -327,6 +328,8 @@ EXCLUDED = {
         # An object with its own requests.
         "scale_bar",
     },
+    # "clip_region_id" gives the ID.
+    Raster: {"clip_region"},
     # "layers" gives these.
     ColorBlending: {"alphas", "depth"},
     # The view index of the layer's image, which is in the description of the image.
@@ -369,7 +372,7 @@ def test_image_describe_matches_the_properties(session, frontend, image_id):
         ("contours", image.contours, CONTOUR_PROPERTIES),
         ("vectors", image.vectors, VECTOR_OVERLAY_PROPERTIES),
     ):
-        assert set(described[key]) == set(names), key
+        assert set(described[key]) - {"clip_region_id"} == set(names), key
         for name in names:
             assert described[key][name] == json_value(getattr(obj, name)), f"{key}.{name}"
     json.dumps(described)

@@ -793,7 +793,9 @@ def test_export_png_reports_image_data_which_is_not_a_png(mocker, session, front
 def test_rendered_view_data(session, frontend):
     fake = frontend(make_png(3, 2))
     assert session.rendered_view_data("white") == fake.png
-    assert fake.calls[-1] == ("getImageDataUrl", "white")
+    # The frontend leaves out what is not in a picture.
+    assert fake.calls[0] == ("setIsExportingImage", True)
+    assert fake.calls[-2:] == [("getImageDataUrl", "white"), ("setIsExportingImage", False)]
 
 
 @pytest.mark.parametrize(

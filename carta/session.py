@@ -1742,6 +1742,7 @@ class Session:
                     "renderConfig.scaleMaxVal",
                     "renderConfig.selectedPercentileVal",
                     "renderConfig.clipRule",
+                    "renderConfig.clipRegionId",
                     "renderConfig.bias",
                     "renderConfig.contrast",
                     "renderConfig.isVisible",
@@ -3116,11 +3117,16 @@ class Session:
             A data URL for the rendered image in PNG format, base64-encoded.
 
         """
-        self._wait_for_drawn()
         args = ["getImageDataUrl"]
         if background_color:
             args.append(background_color)
-        return self.call_action(*args, response_expected=True)
+        # The overlays leave no room for the cursor information, which is not in the picture.
+        self.call_action("setIsExportingImage", True)
+        try:
+            self._wait_for_drawn()
+            return self.call_action(*args, response_expected=True)
+        finally:
+            self.call_action("setIsExportingImage", False)
 
     @validate(NoneOr(Color()))
     def rendered_view_data(self, background_color: str | None = None) -> bytes:

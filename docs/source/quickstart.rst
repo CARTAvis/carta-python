@@ -461,6 +461,8 @@ Properties specific to individual images can be accessed through image objects:
     img.raster.set_colormap(Colormap.VIRIDIS, invert=True)
     img.raster.set_scaling(Scaling.LOG, alpha=100)
     img.raster.set_clip(min=-0.5, max=30)
+    # or use only the pixels of a region, such as one with faint emission
+    img.raster.set_clip(rank=99.9, region=img.regions.add_rectangle((x/2, y/2), (50, 50)))
 
     # add contours
     levels = np.arange(5, 5 * 5, 4)

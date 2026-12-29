@@ -8,6 +8,7 @@ from carta.catalog import Catalog, ImageCatalogs
 from carta.channel_map import ChannelMap
 from carta.generation import MomentImages, PvImages
 from carta.image import Image
+from carta.raster import Raster
 from carta.region import AnnularRegion, RegionSet, CompassAnnotation, RulerAnnotation
 from carta.session import Session
 from carta.token import BackendToken
@@ -36,6 +37,7 @@ METHODS = {
         RulerAnnotation.set_auxiliary_lines_style,
         RulerAnnotation.set_text_offset,
     ),
+    "setClip": Raster.set_clip,
     "setScaleBar": Image.add_scale_bar,
     "setSpectralSystem": Image.set_spectral_system,
     "setSpectralCoordinate": Image.set_spectral_coordinate,

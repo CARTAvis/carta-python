@@ -4,7 +4,9 @@ import numpy as np
 import pytest
 
 from carta.constants import ClipRule, Colormap, Scaling
-from carta.util import CartaActionFailed
+from carta.util import CartaActionFailed, CartaValidationFailed
+
+from tests.live.test_channel_map import wait_for
 
 pytestmark = pytest.mark.live
 
@@ -56,6 +58,36 @@ def test_clip_rules(noise):
     assert (raster.clip_rule, raster.clip_rank, raster.clip) == (None, None, clip)
     raster.set_clip(rank=99.9)
     assert (raster.clip_rule, raster.clip_rank) == (None, 99.9)
+
+
+def test_clip_range_from_a_region(noise):
+    raster = noise.raster
+    noise.set_channel(1)
+    region = noise.regions.add_rectangle((40, 40), (40, 40))
+    raster.set_clip(rank=100, region=region)
+    assert raster.clip == pytest.approx((6.4, 13.6), abs=0.8)
+    assert (raster.clip_region.region_id, raster.clip_rank) == (region.region_id, 100)
+    assert noise.describe()["raster"]["clip_region_id"] == region.region_id
+    # The range follows the region and the channel.
+    region.set_center((100, 100))
+    raster.set_clip(rank=100, region=region)
+    assert raster.clip[1] == pytest.approx(1000)
+    raster.set_clip(rule=ClipRule.AUTO, region=region)
+    assert raster.scaling is Scaling.ASINH
+    region.set_center((40, 40))
+    assert wait_for(lambda: raster.clip[1] < 20, True)
+    assert raster.scaling is Scaling.LINEAR
+    region.set_center((1000, 1000))
+    with pytest.raises(CartaValidationFailed, match="no pixels"):
+        raster.set_clip(rank=99, region=region)
+    raster.set_clip(rank=100)
+    assert (raster.clip_region, raster.clip[1]) == (None, pytest.approx(1000))
+    region.set_center((40, 40))
+    raster.set_clip(rank=95, region=region)
+    clip = raster.clip
+    region.delete()
+    assert wait_for(lambda: raster.clip_region is None, True)
+    assert (raster.clip, raster.clip_rank) == (clip, None)
 
 
 def test_clip_rule_without_noise(noise):

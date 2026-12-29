@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .util import BasePathMixin, CartaValidationFailed
 from .constants import ClipRule, Colormap, Scaling, Auto, PaletteColor
-from .validation import validate, Number, Constant, Boolean, NoneOr, all_optional, requires_any_argument, Union
+from .region import Region
+from .validation import (
+    InstanceOf,
+    validate,
+    Number,
+    Constant,
+    Boolean,
+    NoneOr,
+    all_optional,
+    requires_any_argument,
+    Union,
+)
 from .wcs_overlay import _color
 
 if TYPE_CHECKING:
@@ -69,6 +80,7 @@ class Raster(BasePathMixin):
             "clip": (values["scaleMinVal"], values["scaleMaxVal"]),
             "clip_rank": None if rule or rank is None or rank < 0 else rank,
             "clip_rule": ClipRule(rule) if rule else None,
+            "clip_region_id": values["clipRegionId"],
             "bias": values["bias"],
             "contrast": values["contrast"],
             "visible": values["isVisible"],
@@ -183,6 +195,20 @@ class Raster(BasePathMixin):
         return ClipRule(rule) if rule else None
 
     @property
+    def clip_region(self) -> Region | None:
+        """The region whose pixels the clip range is chosen from.
+
+        A custom range stays as it is when the region moves.
+
+        Returns
+        -------
+        :obj:`carta.region.Region` object or None
+            The region, or ``None`` if the range is chosen from the whole image.
+        """
+        region_id = self.get_value("clipRegionId")
+        return None if region_id is None else self.image.regions.get(region_id)
+
+    @property
     def bias(self) -> float:
         """The bias.
 
@@ -266,17 +292,18 @@ class Raster(BasePathMixin):
         self.session.call_action("scripting.setRasterScaling", self.image.image_id, settings)
 
     @requires_any_argument()
-    @validate(*all_optional(Number(0, 100), Number(), Number(), Constant(ClipRule)))
+    @validate(*all_optional(Number(0, 100), Number(), Number(), Constant(ClipRule), InstanceOf(Region)))
     def set_clip(
         self,
         rank: float | None = None,
         min: float | None = None,
         max: float | None = None,
         rule: ClipRule | None = None,
+        region: Region | None = None,
     ) -> None:
         """Set the raster clip options.
 
-        Give a percentile rank, a custom range or a rule.
+        Give a percentile rank, a custom range or a rule. For a rank or a rule, this function returns after the range has been applied to the image, except during an animation or if the image is not shown yet.
 
         Parameters
         ----------
@@ -287,35 +314,33 @@ class Raster(BasePathMixin):
         max : {2}
             Custom clip maximum. Must be given together with *min*. Ignored if *rank* is set.
         rule : {3}
-            A rule which chooses the scaling type as well as the clip range, also for the channels which are shown later. This function returns after the rule has been applied to the image, except during an animation or if the image is not shown yet.
+            A rule which chooses the scaling type as well as the clip range, also for the channels which are shown later.
+        region : {4}
+            A rectangle, ellipse, annulus or polygon region of this image, or of the image which it is spatially matched to. The rank or the rule uses only the pixels of this region, also after it has moved, such as to make faint emission visible beside a bright source. By default, they use the whole image.
 
         Raises
         ------
         CartaValidationFailed
-            If no parameter is given, if only one of *min* and *max* is given without *rank*, or if *rule* is given together with another parameter.
+            If no parameter is given, if only one of *min* and *max* is given without *rank*, if *rule* is given together with another range, if *region* is given without *rank* or *rule*, or if the region is not closed or has no pixels with a value.
         """
-        if rule is not None:
-            if (rank, min, max) != (None, None, None):
-                raise CartaValidationFailed(
-                    "Raster.set_clip() takes a rule alone, because the rule chooses the clip range."
-                )
-            self.session.call_action("scripting.setClipRule", self.image.image_id, rule)
+        if rule is not None and (rank, min, max) != (None, None, None):
+            raise CartaValidationFailed(
+                "Raster.set_clip() takes a rule alone, because the rule chooses the clip range."
+            )
+        if rule is not None or rank is not None:
+            settings: dict[str, Any] = {"rule": rule} if rule is not None else {"percentile": rank}
+            if region is not None:
+                settings["regionId"] = self.image._region_id(region)
+            self.session.call_action("scripting.setClip", self.image.image_id, settings)
             return
 
-        if rank is None and (min is None) != (max is None):
+        if region is not None:
+            raise CartaValidationFailed("Raster.set_clip() needs a rank or a rule for a region.")
+        if min is None or max is None:
             raise CartaValidationFailed(
                 "Raster.set_clip() needs both min and max for a custom clip range; only one of them was given."
             )
-
-        preset_ranks = [90, 95, 99, 99.5, 99.9, 99.95, 99.99, 100]
-
-        if rank is not None:
-            self.call_action("setPercentileRank", rank)
-            if rank not in preset_ranks:
-                self.call_action("setPercentileRank", -1)  # select 'custom' rank button
-
-        elif min is not None and max is not None:
-            self.call_action("setCustomScale", min, max)
+        self.call_action("setCustomScale", min, max)
 
     @requires_any_argument()
     @validate(*all_optional(Union(Number(-1, 1), Constant(Auto)), Union(Number(0, 2), Constant(Auto))))

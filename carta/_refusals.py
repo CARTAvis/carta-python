@@ -56,6 +56,7 @@ _BY_ACTION = {
         "settings.textOffset.y": "offset_y",
     },
     "setOffsetCoordinates": {"settings.isShown": "enabled", "settings.center": "x"},
+    "setClip": {"settings.percentile": "rank"},
     "setScaleBar": {
         "settings.isVisible": "length",
         "settings.unit": "length",

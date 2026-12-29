@@ -2,6 +2,7 @@ import pytest
 
 from carta.raster import ALPHA_RANGES, Raster, SessionRaster
 from carta.constants import ClipRule, Colormap as CM, Scaling as SC, Auto, PaletteColor as PC
+from carta.region import Region
 from carta.util import CartaValidationFailed
 
 # FIXTURES
@@ -106,8 +107,6 @@ def test_set_scaling_rejects_unsupported_scaling(raster, session_call_action, sc
 @pytest.mark.parametrize(
     "args,kwargs,expected_calls",
     [
-        ((99, 10, 1000), {}, [("setPercentileRank", 99)]),
-        ([], {"rank": 98}, [("setPercentileRank", 98), ("setPercentileRank", -1)]),
         ([], {"min": 10, "max": 1000}, [("setCustomScale", 10, 1000)]),
     ],
 )
@@ -116,9 +115,28 @@ def test_set_clip_valid(mocker, raster, call_action, args, kwargs, expected_call
     call_action.assert_has_calls([mocker.call(*call) for call in expected_calls])
 
 
-def test_set_clip_rule(raster, session_call_action):
-    raster.set_clip(rule=ClipRule.AUTO)
-    session_call_action.assert_called_once_with("scripting.setClipRule", raster.image.image_id, ClipRule.AUTO)
+@pytest.mark.parametrize(
+    "kwargs,settings",
+    [
+        ({"rule": ClipRule.AUTO}, {"rule": ClipRule.AUTO}),
+        ({"rank": 98}, {"percentile": 98}),
+        ({"rank": 99, "min": 10, "max": 1000}, {"percentile": 99}),
+        ({"rank": 99.9, "region": 5}, {"percentile": 99.9, "regionId": 5}),
+        ({"rule": ClipRule.ZSCALE, "region": 5}, {"rule": ClipRule.ZSCALE, "regionId": 5}),
+    ],
+)
+def test_set_clip_from_the_pixels(raster, session_call_action, kwargs, settings):
+    if "region" in kwargs:
+        kwargs = {**kwargs, "region": Region(raster.image.regions, kwargs["region"])}
+    raster.set_clip(**kwargs)
+    session_call_action.assert_called_once_with("scripting.setClip", raster.image.image_id, settings)
+
+
+def test_set_clip_region_without_a_rank_or_a_rule(raster):
+    region = Region(raster.image.regions, 5)
+    for kwargs in ({}, {"min": 0, "max": 1}):
+        with pytest.raises(CartaValidationFailed, match="rank or a rule"):
+            raster.set_clip(region=region, **kwargs)
 
 
 @pytest.mark.parametrize(
@@ -252,11 +270,6 @@ def test_set_clip_with_only_one_bound_raises(raster, call_action, kwargs):
     call_action.assert_not_called()
 
 
-def test_set_clip_with_rank_ignores_a_single_bound(mocker, raster, call_action):
-    raster.set_clip(rank=99, min=10)
-    call_action.assert_has_calls([mocker.call("setPercentileRank", 99)])
-
-
 def test_raster_getters(raster, mocker):
     values = {
         "colorMap": "viridis",
@@ -269,6 +282,7 @@ def test_raster_getters(raster, mocker):
         "scaleMaxVal": 2.5,
         "selectedPercentileVal": 99.5,
         "clipRule": None,
+        "clipRegionId": None,
         "bias": 0.2,
         "contrast": 1.3,
         "isVisible": False,
