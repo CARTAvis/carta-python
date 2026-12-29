@@ -1119,14 +1119,7 @@ class Image(View, BasePathMixin):
         CartaValidationFailed
             If the image has no spectral axis which CARTA can convert, or the system is not supported.
         """
-        if not self.spectral_systems_supported:
-            raise CartaValidationFailed(
-                "Cannot set spectral system. This image has no spectral system which CARTA can convert."
-            )
-        spectral_system = SpectralSystem(spectral_system)
-        if spectral_system not in self.spectral_systems_supported:
-            raise CartaValidationFailed(f"Cannot set spectral system. Unsupported system: {spectral_system}.")
-        self.call_action("setSpectralSystem", spectral_system)
+        self.session.call_action("scripting.setSpectralSystem", self.image_id, SpectralSystem(spectral_system))
 
     @validate(
         Constant(SpectralType, exclude=UNSUPPORTED_SPECTRAL_TYPES),
@@ -1149,25 +1142,8 @@ class Image(View, BasePathMixin):
         CartaValidationFailed
             If the image has no spectral axis which CARTA can convert, or the type or the unit is not supported.
         """
-        if not self.spectral_coordinate_types_supported:
-            raise CartaValidationFailed(
-                "Cannot set spectral coordinate. This image has no spectral axis which CARTA can convert."
-            )
-
-        spectral_type = SpectralType(spectral_type)
-        description = spectral_type.description
-        if spectral_type not in self.spectral_coordinate_types_supported:
-            raise CartaValidationFailed(f"Cannot set spectral coordinate. Unsupported type: {description}.")
-
-        if spectral_unit is not None:
-            spectral_unit = SpectralUnit(spectral_unit)
-            if spectral_unit not in spectral_type.units:
-                raise CartaValidationFailed(f"Cannot set spectral coordinate. Unsupported unit: {spectral_unit}.")
-        else:
-            spectral_unit = spectral_type.default_unit
-
-        spectral_coordinate_string = description if spectral_unit is None else f"{description} ({spectral_unit})"
-        self.call_action("setSpectralCoordinate", spectral_coordinate_string)
+        arguments = [SpectralType(spectral_type)] + ([] if spectral_unit is None else [SpectralUnit(spectral_unit)])
+        self.session.call_action("scripting.setSpectralCoordinate", self.image_id, *arguments)
 
     @validate(PhysicalQuantity(FREQUENCY))
     def set_rest_frequency(self, value: PhysicalValue) -> None:

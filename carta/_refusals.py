@@ -44,6 +44,8 @@ _BY_ACTION = {
         "style.displayMode": "raw",
         "style.sourceRadiusType": "raw",
     },
+    "setSpectralSystem": {"system": "spectral_system"},
+    "setSpectralCoordinate": {"type": "spectral_type", "unit": "spectral_unit"},
     "setChannelMap": {"settings.startChannel": "channel"},
     "showWidget": {"type": "widget_type"},
     "smoothProfile": {

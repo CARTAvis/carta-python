@@ -835,21 +835,10 @@ def test_spectral_coordinate_types_supported_ignores_unsupported_types(image, ge
     assert image.spectral_coordinate_types_supported == {ST.FREQ}
 
 
-@pytest.mark.parametrize("is_pv", [True, False])
-def test_set_spectral_system(image, property_, call_action, is_pv):
-    # Cubes use the spectral system too, for their channel values.
-    property_("is_pv", is_pv)
-    property_("spectral_systems_supported", {SS.LSRK, SS.LSRD})
-    image.set_spectral_system(SS.LSRK)
-    call_action.assert_called_with("setSpectralSystem", SS.LSRK)
-
-
-def test_set_spectral_system_without_spectral_axis(image, property_, call_action):
-    property_("spectral_systems_supported", set())
-    with pytest.raises(CartaValidationFailed) as e:
-        image.set_spectral_system(SS.LSRK)
-    assert "no spectral system which CARTA can convert" in str(e.value)
-    call_action.assert_not_called()
+def test_set_spectral_system(image, session, mocker):
+    call_action = mocker.patch.object(session, "call_action")
+    image.set_spectral_system("LSRK")
+    call_action.assert_called_once_with("scripting.setSpectralSystem", image.image_id, SS.LSRK)
 
 
 @pytest.mark.parametrize("supported", [None, []])
@@ -863,47 +852,12 @@ def test_spectral_coordinate_types_supported_without_spectral_axis(image, get_va
     assert image.spectral_coordinate_types_supported == set()
 
 
-def test_set_spectral_system_bad_system(image, property_):
-    property_("spectral_systems_supported", {SS.LSRK, SS.LSRD})
-    with pytest.raises(CartaValidationFailed) as e:
-        image.set_spectral_system(SS.BARY)
-    assert "Unsupported system: BARYCENT" in str(e.value)
-
-
-@pytest.mark.parametrize("is_pv", [True, False])
-def test_set_spectral_coordinate(image, property_, call_action, is_pv):
-    property_("is_pv", is_pv)
-    property_("spectral_coordinate_types_supported", {ST.VRAD, ST.VOPT})
-    image.set_spectral_coordinate(ST.VRAD, SU.MS)
-    call_action.assert_called_with("setSpectralCoordinate", "Radio velocity (m/s)")
-
-
-def test_set_spectral_coordinate_default_unit(image, property_, call_action):
-    property_("spectral_coordinate_types_supported", {ST.VRAD, ST.VOPT})
-    image.set_spectral_coordinate(ST.VRAD)
-    call_action.assert_called_with("setSpectralCoordinate", "Radio velocity (km/s)")
-
-
-def test_set_spectral_coordinate_without_spectral_axis(image, property_, call_action):
-    property_("spectral_coordinate_types_supported", set())
-    with pytest.raises(CartaValidationFailed) as e:
-        image.set_spectral_coordinate(ST.VRAD)
-    assert "no spectral axis which CARTA can convert" in str(e.value)
-    call_action.assert_not_called()
-
-
-def test_set_spectral_coordinate_bad_type(image, property_):
-    property_("spectral_coordinate_types_supported", {ST.VRAD, ST.VOPT})
-    with pytest.raises(CartaValidationFailed) as e:
-        image.set_spectral_coordinate(ST.FREQ)
-    assert "Unsupported type: Frequency" in str(e.value)
-
-
-def test_set_spectral_coordinate_bad_unit(image, property_):
-    property_("spectral_coordinate_types_supported", {ST.VRAD, ST.VOPT})
-    with pytest.raises(CartaValidationFailed) as e:
-        image.set_spectral_coordinate(ST.VRAD, SU.HZ)
-    assert "Unsupported unit: Hz" in str(e.value)
+@pytest.mark.parametrize("args", [(ST.VRAD, SU.MS), (ST.VRAD,), (ST.VRAD, SU.HZ)])
+def test_set_spectral_coordinate(image, session, mocker, args):
+    # CARTA checks what the image can use, and chooses the default unit.
+    call_action = mocker.patch.object(session, "call_action")
+    image.set_spectral_coordinate(*args)
+    call_action.assert_called_once_with("scripting.setSpectralCoordinate", image.image_id, *args)
 
 
 @pytest.mark.parametrize("spectral_type", [ST.CHANNEL, ST.NATIVE])
