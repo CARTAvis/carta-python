@@ -46,7 +46,7 @@ Start Python or a Jupyter notebook in the folder of the sample files. This start
 
 ``params=[os.getcwd()]`` tells CARTA to look for files in the present folder. If CARTA is not found, give its path, for example ``executable_path="/path/to/carta"``.
 
-Is CARTA already open in your browser? Then connect to that window instead. The URL has the token which CARTA printed when it started, and the menu *File > Server > Copy session ID to clipboard* gives the session ID:
+Is CARTA already open in your browser? Then connect to that window instead. The menu *File > Server > Copy Python connection* copies this line with the right values. Anyone who has it can control the session:
 
 .. startup
 

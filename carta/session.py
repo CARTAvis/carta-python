@@ -2208,6 +2208,19 @@ class Session:
 
     # CHANGES
 
+    @validate(String())
+    def introduce(self, name: str) -> None:
+        """Tell the user who uses the session, for example the name of an agent.
+
+        While a script uses a session, the CARTA window shows a sign at the top right. A click on it shows this name and the last actions, and a button with which the user can stop the script. Then every request raises :obj:`carta.util.CartaStoppedByUser`.
+
+        Parameters
+        ----------
+        name : {0}
+            The name, such as ``"Claude"``. At most 40 characters are shown.
+        """
+        self.call_action("scripting.introduce", name)
+
     @validate(Number(0, step=1), NoneOr(OneOf(*SOURCES)), NoneOr(Number.POSITIVE))
     def changes(self, since: int = 0, *, source: str | None = None, timeout: float | None = None) -> SessionChanges:
         """Return what changed in the session, for example to find a region which the user has just drawn.

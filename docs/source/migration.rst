@@ -185,6 +185,10 @@ What's new in 2.0
   ``RegionSet.select`` selects some. ``describe()`` lists the regions, the open
   widgets and the state of the animator too.
 * ``zoom_to_fit`` of an image shows the whole image.
+* The CARTA window shows when a script uses the session, and the user can stop it. Then
+  requests raise :obj:`carta.util.CartaStoppedByUser`. ``Session.introduce`` gives the
+  name which the window shows. The menu item *File > Server > Copy Python connection*
+  copies the code which connects to the window.
 * ``Session.changes`` tells what the user or a script changed, and can wait for the
   user. ``Session.added`` and ``Session.remove_added`` list and remove what scripts
   have added.

@@ -8,14 +8,18 @@ Read the state before you change it, change as little as the task needs, and che
 
 ## Connect
 
+Ask the user for *File > Server > Copy Python connection* in the CARTA window. It copies the two lines which connect to it.
+The text can contain an access token: do not repeat it, and do not write it to a file.
+
 Prefer attaching to a CARTA window that is already open. Starting a new CARTA for each short script is slow with
 large cubes, and a script that fails before it closes the session can leave processes behind.
 
 ```python
 from carta import Session
 
-# Attach to an open CARTA window. The session ID is under File > Server > Copy session ID to clipboard.
+# Attach to an open CARTA window, with the text of File > Server > Copy Python connection.
 session = Session.interact("http://localhost:3002/?token=SECURITY_TOKEN", 123456)
+session.introduce("NAME OF THE AGENT")  # the CARTA window shows it to the user
 ```
 
 For a script that runs on its own, start a backend and a headless browser, and close them at the end:
@@ -195,6 +199,8 @@ preference of one script, use `session.preferences.set(name, value, session_only
 
 ## Common errors
 
+- `CartaStoppedByUser`: the user pressed Stop in the CARTA window. Do not try again and do not connect again. Say what is
+  done and what is not, and ask how to go on.
 - `CartaValidationFailed`: a parameter is wrong. The message says which values are allowed. If CARTA refused it, the
   `parameter` attribute has its name. Correct it; the same call fails again. In an attached session, `open_image` without `append` raises it when images are open. A parameter which
   takes several values needs a list or a tuple, even for one value: `session.open_images(["a.fits"])`. A string is

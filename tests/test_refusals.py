@@ -12,7 +12,7 @@ from carta.region import RegionSet, CompassAnnotation, RulerAnnotation
 from carta.session import Session
 from carta.token import BackendToken
 from carta.protocol import Protocol
-from carta.util import CartaActionFailed, CartaJobFailed, CartaValidationFailed
+from carta.util import CartaActionFailed, CartaJobFailed, CartaStoppedByUser, CartaValidationFailed
 
 # The method of carta-python which calls each action of the table
 METHODS = {
@@ -143,3 +143,15 @@ def test_a_job_which_fails_for_another_reason(session, mocker):
     with pytest.raises(CartaJobFailed) as e:
         job.wait()
     assert (e.value.code, e.value.reason) == ("ERROR_CANCELLED", "image_closed")
+
+
+def test_a_stop_of_the_user_is_no_failed_action(mocker):
+    with pytest.raises(CartaStoppedByUser, match="Do not try again") as e:
+        refuse(
+            mocker,
+            "scripting.startMoments",
+            message="The user stopped scripts in CARTA",
+            code="ERROR_NO_PERMISSION",
+            reason="stopped_by_user",
+        )
+    assert not isinstance(e.value, CartaActionFailed)

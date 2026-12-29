@@ -80,3 +80,8 @@ def test_wrong_values(session, call_action):
         with pytest.raises(CartaValidationFailed):
             call()
     call_action.assert_not_called()
+
+
+def test_introduce(session, call_action):
+    session.introduce("Claude")
+    call_action.assert_called_once_with("scripting.introduce", "Claude")

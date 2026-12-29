@@ -237,7 +237,7 @@ Use the ``interact`` method if you want to use scripting to control a CARTA sess
 
             session = Session.interact("http://HOSTNAME:PORT?token=SECURITY_TOKEN", 123456)
 
-        The second parameter is the session ID, which must match the running frontend session: it's visible when you hover over the status indicator at the top right of the CARTA window in your browser. You can copy it by navigating to ``File > Server > Copy session ID to clipboard``, or find it in the backend executable output.
+        The second parameter is the session ID, which must match the running frontend session. The easiest way is ``File > Server > Copy Python connection`` in the CARTA window, which copies this code with the URL and the session ID. Anyone who has this text can control the session.
 
     .. tab:: Controller access
 
@@ -980,10 +980,13 @@ The paths of the images are relative to the top-level folder of the backend, so 
 Working in the user's window
 ----------------------------
 
-A script or an agent can work in a window which a person uses at the same time. :obj:`carta.session.Session.changes` tells what changed, and whether the user or a script did it. It can also wait, for example until the user has drawn a region:
+A script or an agent can work in a window which a person uses at the same time. The window then shows a sign at the top right, with the name which :obj:`carta.session.Session.introduce` gives, the last actions, and a button with which the user can stop the script. After that, every request raises :obj:`carta.util.CartaStoppedByUser`.
+
+:obj:`carta.session.Session.changes` tells what changed, and whether the user or a script did it. It can also wait, for example until the user has drawn a region:
 
 .. code-block:: python
 
+    session.introduce("My script")
     start = session.changes().latest
     print("Please draw a region around the source.")
     for change in session.changes(start, source="user", timeout=60):

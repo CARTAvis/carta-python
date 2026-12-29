@@ -33,6 +33,7 @@ TOP_LEVEL_EXCEPTIONS = [
     "CartaMissingResponse",
     "CartaRequestFailed",
     "CartaScriptingException",
+    "CartaStoppedByUser",
     "CartaTimeout",
     "CartaUnsupportedVersion",
     "CartaValidationFailed",

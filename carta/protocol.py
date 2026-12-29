@@ -17,6 +17,7 @@ from .util import (
     CartaBadRequest,
     CartaConnectionError,
     CartaRequestFailed,
+    CartaStoppedByUser,
     CartaTimeout,
     CartaActionFailed,
     _CartaScriptingRefused,
@@ -449,6 +450,10 @@ class Protocol:
             frontend_message = response_data.get("message")
             if frontend_message is not None and not isinstance(frontend_message, str):
                 frontend_message = str(frontend_message)
+            if response_data.get("reason") == "stopped_by_user":
+                raise CartaStoppedByUser(
+                    "The user stopped scripts in CARTA. Do not try again until the user has allowed scripts again."
+                )
             if response_data.get("parameter"):
                 name = python_parameter(response_data["parameter"], action_path)
                 message = (

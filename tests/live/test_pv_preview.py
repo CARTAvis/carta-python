@@ -82,9 +82,14 @@ def test_two_previews_of_one_image(session):
             assert a.size[0] == pytest.approx(41, abs=1) and b.size[0] == pytest.approx(36, abs=1)
             a.stop()
             assert b.is_running and cube.pv.previews() == [b]
-        with pytest.raises(CartaActionFailed, match="is making a PV image or a PV preview"):
-            cube.pv.preview(first, wait=False)
-            cube.pv.preview(second, wait=False)
+        # The preview of a small cube can be ready before the next request comes, so send both in one request.
+        start = "app.scripting.startPvPreview(app.frames[0].frameInfo.fileId, {regionId: arguments[0]})"
+        error = session._browser.driver.execute_script(
+            f"{start}; try {{ {start.replace('[0]})', '[1]})')}; }} catch (e) {{ return e.message; }}",
+            first.region_id,
+            second.region_id,
+        )
+        assert "is making a PV image or a PV preview" in error
     finally:
         stop_previews(cube)
 

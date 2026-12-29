@@ -98,6 +98,8 @@ catches those two:
   * :obj:`carta.util.CartaRequestFailed`: the backend returned an HTTP error.
   * :obj:`carta.util.CartaActionFailed`: the frontend reported that an action
     failed.
+  * :obj:`carta.util.CartaStoppedByUser`: the user has stopped scripts in the CARTA
+    window. Do not try again without asking the user.
   * :obj:`carta.util.CartaBadResponse`: the frontend returned an unexpected
     response.
 

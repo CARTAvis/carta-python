@@ -168,6 +168,15 @@ class _CartaScriptingRefused(CartaRequestFailed):
     """The controller does not allow scripting for the user. *backend_message* says what the user can do."""
 
 
+class CartaStoppedByUser(CartaScriptingException):
+    """The user has stopped scripts with the Stop button in the CARTA window.
+
+    CARTA has cancelled the jobs of scripts, and refuses every request until the user allows scripts again. What was made is still there. Do not try again: end the script, or ask the user first.
+
+    This is not a :obj:`carta.util.CartaActionFailed`, so that code which tries a failed action again does not catch it.
+    """
+
+
 class CartaActionFailed(CartaScriptingException):
     """An action request received a failure response from the CARTA frontend.
 
