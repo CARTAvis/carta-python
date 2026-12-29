@@ -11,6 +11,9 @@ from tests.live import data
 
 pytestmark = pytest.mark.live
 
+NO_CHANNEL_STEP = "the frontend has no channel step yet, see CARTAvis/carta-frontend#2877"
+"""Why the tests of the channel step are skipped."""
+
 
 @pytest.fixture
 def channel_map(session):
@@ -21,7 +24,6 @@ def channel_map(session):
     # Each setting is restored even if restoring another one fails.
     for restore in (
         channel_map.disable,
-        lambda: channel_map.set_channel_step(1),
         lambda: channel_map.set_grid(columns=2, rows=2),
         lambda: channel_map.set_labels(
             channel=False, frequency=False, velocity=False, frequency_unit=True, velocity_unit=True
@@ -73,6 +75,7 @@ def test_start_channel_by_frequency_and_velocity(session, channel_map):
     assert channel_map.start_channel == 3
 
 
+@pytest.mark.skip(reason="the start channel does not move the image yet, see CARTAvis/carta-frontend#2863")
 def test_image_and_channel_map_follow_each_other(session, channel_map):
     cube = session.open_image("cube.fits")
     channel_map.enable()
@@ -90,6 +93,7 @@ def test_image_and_channel_map_follow_each_other(session, channel_map):
     assert wait_for(lambda: cube.channel, 5) == 5
 
 
+@pytest.mark.skip(reason=NO_CHANNEL_STEP)
 def test_channel_step(session, channel_map):
     cube = session.open_image("cube.fits")
     channel_map.enable()
