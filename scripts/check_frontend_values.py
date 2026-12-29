@@ -8,18 +8,22 @@ Usage: uv run scripts/check_frontend_values.py <carta-frontend>
 
 - palette members: the members of PaletteColor are the frontend's SUPPORTED_COLORS with an "auto-" prefix;
 - palette colours: LIGHT_THEME and DARK_THEME are Blueprint's colours for them (see update_palette_colours.py);
-- fonts: the frontend's font list has the font of FontFamily f and FontStyle s at index 4 * f + s.
+- fonts: the frontend's font list has the font of FontFamily f and FontStyle s at index 4 * f + s;
+- ranges: the ranges in the documentation of carta-python are those which the frontend checks.
 
 It prints one line for each difference and exits with status 1 if there is any.
 """
 
 import importlib.util
+import json
 import pathlib
 import re
 import sys
 
 try:
+    from carta.channel_map import MAX_GRID_SIZE
     from carta.constants import DARK_THEME, LIGHT_THEME, FontFamily, FontStyle, PaletteColor
+    from carta.raster import ALPHA_RANGES, GAMMA_RANGE
 except ImportError:
     sys.exit("Cannot import carta. Run this script from the carta-python repository with uv run.")
 
@@ -37,7 +41,11 @@ update_palette_colours = _load_update_palette_colours()
 
 SELECTABLE_COLOR_ENUM = "src/enums/color.ts"
 COLOR_CONSTANTS = "src/utilities/color/constants.ts"
-FONT_LIST = "wasm_src/ast_wrapper/post.ts"
+FONT_LIST = "src/ast_wrapper/canvasGrf.ts"
+CHANNEL_MAP = "src/stores/ChannelMapStore/ChannelMapStore.ts"
+SCALING = "src/utilities/scaling/scaling.ts"
+PREFERENCE_KEYS = "src/enums/preference.ts"
+PREFERENCES_SCHEMA = "schemas/preferences_schema_2.json"
 
 FONT_FAMILIES = {
     FontFamily.SANS_SERIF: "sans-serif",
@@ -89,9 +97,14 @@ def supported_colors(frontend):
 
 
 def font_list(frontend):
-    """The frontend's font list."""
+    """The frontend's font list, which it makes from the font families and one template for each style."""
     text = (pathlib.Path(frontend) / FONT_LIST).read_text()
-    return re.findall(r'"([^"]+)"', _block(text, r"Module\.fonts\s*=\s*\[(.*?)\]", "Module.fonts"))
+    pattern = r"const FONTS: string\[\] = \[(.*?)\]\.flatMap\(family => \[(.*?)\]\)"
+    match = re.search(pattern, text, re.DOTALL)
+    if match is None:
+        raise ValueError(f"Cannot find FONTS in {FONT_LIST}.")
+    families, templates = re.findall(r'"([^"]+)"', match[1]), re.findall(r"`([^`]+)`", match[2])
+    return [template.replace("${family}", family) for family in families for template in templates]
 
 
 def check_palette_members(frontend):
@@ -138,7 +151,35 @@ def check_fonts(frontend):
     return problems
 
 
-CHECKS = (check_palette_members, check_palette_colours, check_fonts)
+def scaling_ranges(frontend):
+    """The range of the parameter of each scaling type in the frontend, by name. The schema of the preferences has them, or else the code."""
+    frontend = pathlib.Path(frontend)
+    keys = dict(re.findall(r'(\w+) = "(\w+)"', (frontend / PREFERENCE_KEYS).read_text()))
+    schema = json.loads((frontend / PREFERENCES_SCHEMA).read_text())["properties"]
+    pattern = r"\[FrameScaling\.(\w+), createScalingParameterConfig\(PreferenceKeys\.(\w+), ([\d_.]+), ([\d_.]+),"
+    ranges = {}
+    for name, key, low, high in re.findall(pattern, (frontend / SCALING).read_text()):
+        entry = schema.get(keys[key], {})
+        ranges[name] = (entry.get("minimum", float(low)), entry.get("maximum", float(high)))
+    return ranges
+
+
+def check_ranges(frontend):
+    """Differences between the ranges of carta-python and those which the frontend checks."""
+    text = (pathlib.Path(frontend) / CHANNEL_MAP).read_text()
+    size = int(_block(text, r"MAX_GRID_SIZE = (\d+);", "MAX_GRID_SIZE"))
+    problems = [f"MAX_GRID_SIZE is {MAX_GRID_SIZE}, but {size} in the frontend."] if size != MAX_GRID_SIZE else []
+    ours = {scaling.name: limits for scaling, limits in ALPHA_RANGES.items()} | {"GAMMA": GAMMA_RANGE}
+    theirs = scaling_ranges(frontend)
+    for name in sorted(set(ours) | set(theirs)):
+        if ours.get(name) != theirs.get(name):
+            problems.append(
+                f"The range of the {name} scaling is {ours.get(name)}, but {theirs.get(name)} in the frontend."
+            )
+    return problems
+
+
+CHECKS = (check_palette_members, check_palette_colours, check_fonts, check_ranges)
 
 
 def main():
@@ -155,7 +196,7 @@ def main():
         print(problem)
     if problems:
         sys.exit(1)
-    print(f"The palette colours and the fonts match the frontend in {sys.argv[1]}.")
+    print(f"The palette colours, the fonts and the ranges match the frontend in {sys.argv[1]}.")
 
 
 if __name__ == "__main__":

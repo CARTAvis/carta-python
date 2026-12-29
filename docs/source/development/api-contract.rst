@@ -92,8 +92,14 @@ project's environment:
      uv run scripts/update_palette_colours.py ../carta-frontend
 
 * :obj:`carta.constants.FontFamily` and :obj:`carta.constants.FontStyle`: the
-  frontend's font list, ``Module.fonts`` in ``wasm_src/ast_wrapper/post.ts``,
+  frontend's font list, ``FONTS`` in ``src/ast_wrapper/canvasGrf.ts``,
   must have the font of family ``f`` and style ``s`` at index ``4 * f + s``.
+
+* Ranges which the frontend checks, and which carta-python has only for the
+  documentation: ``MAX_GRID_SIZE`` in :obj:`carta.channel_map`, and
+  ``ALPHA_RANGES`` and ``GAMMA_RANGE`` in :obj:`carta.raster`. A validator
+  such as ``Number(1, 10, enforced=False)`` describes such a range, but leaves
+  the check to the frontend.
 
 Response projections
 --------------------

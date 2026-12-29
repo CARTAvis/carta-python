@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from carta.constants import DARK_THEME, LIGHT_THEME, FontFamily, FontStyle, PaletteColor
@@ -12,11 +14,30 @@ NAMES = sorted({color.value.removeprefix("auto-") for color in PaletteColor})
 SELECTABLE = [name for name in NAMES if name not in ("white", "black")]
 
 
+SCALING_RANGES = {
+    "LOG": (0.1, 1000000),
+    "GAMMA": (0.01, 10),
+    "POWER": ("0.000001", 1000000),
+    "SINH": (0.05, 3),
+    "ASINH": ("0.000001", 3),
+}
+
+
 def enum_name(color):
     return "".join(part.title() for part in color.split("_"))
 
 
-def write_frontend(root, colors=SELECTABLE, extra=("white", "black"), fonts=None, light=LIGHT_THEME, dark=DARK_THEME):
+def write_frontend(
+    root,
+    colors=SELECTABLE,
+    extra=("white", "black"),
+    families=FAMILIES,
+    styles=STYLES,
+    light=LIGHT_THEME,
+    dark=DARK_THEME,
+    grid_size=10,
+    schema={},
+):
     """A minimal carta-frontend checkout with the files which the checks read."""
     (root / "src/enums").mkdir(parents=True)
     members = "\n".join(f'    {enum_name(c)} = "{c}",' for c in colors)
@@ -30,13 +51,28 @@ def write_frontend(root, colors=SELECTABLE, extra=("white", "black"), fonts=None
         f"export const SELECTABLE_COLORS: string[] = [\n{listed}\n];\n\n"
         f"export const SUPPORTED_COLORS: string[] = [...SELECTABLE_COLORS{extras}];\n"
     )
-    if fonts is None:
-        fonts = [f"{style}{{size}} {family}" for family in FAMILIES for style in STYLES]
-    (root / "wasm_src/ast_wrapper").mkdir(parents=True)
-    font_lines = ",\n".join(f'    "{font}"' for font in fonts)
-    (root / "wasm_src/ast_wrapper/post.ts").write_text(
-        f'Module.fonts = [\n{font_lines}\n];\n\nModule.colors = [\n    "blue"\n];\n'
+    (root / "src/ast_wrapper").mkdir(parents=True)
+    family_list = ", ".join(f'"{family}"' for family in families)
+    templates = ", ".join(f"`{style}{{size}} ${{family}}`" for style in styles)
+    (root / "src/ast_wrapper/canvasGrf.ts").write_text(
+        f"const FONTS: string[] = [{family_list}].flatMap(family => [{templates}]);\n"
     )
+    (root / "src/stores/ChannelMapStore").mkdir(parents=True)
+    (root / "src/stores/ChannelMapStore/ChannelMapStore.ts").write_text(
+        f"    public static readonly MAX_GRID_SIZE = {grid_size};\n"
+    )
+    (root / "src/enums/preference.ts").write_text(
+        "".join(f'    KEY_{name} = "scaling{name}",\n' for name in SCALING_RANGES)
+    )
+    (root / "src/utilities/scaling").mkdir()
+    (root / "src/utilities/scaling/scaling.ts").write_text(
+        "".join(
+            f"    [FrameScaling.{name}, createScalingParameterConfig(PreferenceKeys.KEY_{name}, {low}, {high:_}, 1)],\n"
+            for name, (low, high) in SCALING_RANGES.items()
+        )
+    )
+    (root / "schemas").mkdir()
+    (root / "schemas/preferences_schema_2.json").write_text(json.dumps({"properties": schema}))
     blueprint = root / "node_modules/@blueprintjs/colors/src"
     blueprint.mkdir(parents=True)
     lines = []
@@ -81,28 +117,31 @@ def test_palette_colours_of_another_blueprint_version(tmp_path):
     assert "update_palette_colours.py" in problems[-1]
 
 
-@pytest.mark.parametrize("fonts_swapped", [(9, 10)])
-def test_fonts_in_another_order(tmp_path, fonts_swapped):
+def test_fonts_in_another_order(tmp_path):
     # The order of the frontend before CARTA 5.0.
-    fonts = [f"{style}{{size}} {family}" for family in FAMILIES for style in STYLES]
-    i, j = fonts_swapped
-    fonts[i], fonts[j] = fonts[j], fonts[i]
-    frontend = write_frontend(tmp_path, fonts=fonts)
-    assert check.check_fonts(frontend) == [
-        "Font 9 (ARIAL, ITALIC) is 'bold {size} arial' in the frontend, not 'italic {size} arial'.",
-        "Font 10 (ARIAL, BOLD) is 'italic {size} arial' in the frontend, not 'bold {size} arial'.",
-    ]
+    frontend = write_frontend(tmp_path, styles=["", "bold ", "italic ", "bold italic "])
+    problems = check.check_fonts(frontend)
+    assert len(problems) == 2 * len(FAMILIES)
+    assert "Font 9 (ARIAL, ITALIC) is 'bold {size} arial' in the frontend, not 'italic {size} arial'." in problems
+    assert "Font 10 (ARIAL, BOLD) is 'italic {size} arial' in the frontend, not 'bold {size} arial'." in problems
 
 
 def test_fonts_of_another_length(tmp_path):
-    fonts = [f"{style}{{size}} {family}" for family in FAMILIES for style in STYLES][:-1]
-    frontend = write_frontend(tmp_path, fonts=fonts)
-    problems = check.check_fonts(frontend)
+    problems = check.check_fonts(write_frontend(tmp_path, families=FAMILIES[:-1]))
     assert (
         problems[0]
-        == f"The frontend has 19 fonts, but FontFamily and FontStyle give {len(FontFamily) * len(FontStyle)}."
+        == f"The frontend has 16 fonts, but FontFamily and FontStyle give {len(FontFamily) * len(FontStyle)}."
     )
-    assert "Font 19 (COURIER_NEW, BOLD_ITALIC) is None" in problems[1]
+    assert "Font 19 (COURIER_NEW, BOLD_ITALIC) is None" in problems[-1]
+
+
+def test_ranges(tmp_path):
+    # The schema of the preferences comes before the values in the code.
+    problems = check.check_ranges(write_frontend(tmp_path, grid_size=12, schema={"scalingSINH": {"maximum": 5}}))
+    assert problems == [
+        "MAX_GRID_SIZE is 10, but 12 in the frontend.",
+        "The range of the SINH scaling is (0.05, 3), but (0.05, 5) in the frontend.",
+    ]
 
 
 def test_main_reports_a_missing_file(tmp_path, monkeypatch, capsys):

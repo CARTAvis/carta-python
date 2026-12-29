@@ -1,6 +1,6 @@
 import pytest
 
-from carta.raster import Raster, SessionRaster
+from carta.raster import ALPHA_RANGES, Raster, SessionRaster
 from carta.constants import Colormap as CM, Scaling as SC, Auto, PaletteColor as PC
 from carta.util import CartaValidationFailed
 
@@ -58,78 +58,40 @@ def test_set_colormap(mocker, raster, call_action, colormap, invert):
     )
 
 
-@pytest.fixture
-def current_scaling(mocker):
-    """Mock the current scaling type."""
-
-    def func(scaling):
-        return mocker.patch.object(Raster, "scaling", new_callable=mocker.PropertyMock, return_value=scaling)
-
-    return func
-
-
 @pytest.mark.parametrize(
-    "args,kwargs,expected_calls",
+    "args,kwargs,settings",
     [
-        (
-            (SC.LOG, 5, 0.5),
-            {},
-            [
-                ("setScaling", SC.LOG),
-                ("setAlpha", 5),
-                ("setGamma", 0.5),
-            ],
-        ),
-        ([], {"scaling": SC.LINEAR}, [("setScaling", SC.LINEAR)]),
-        ([], {"alpha": 5}, [("setAlpha", 5)]),
-        ([], {"gamma": 0.05}, [("setGamma", 0.05)]),
-        ([], {"gamma": 10}, [("setGamma", 10)]),
-        ([], {"scaling": SC.POWER, "alpha": 0.01}, [("setScaling", SC.POWER), ("setAlpha", 0.01)]),
-        ([], {"scaling": SC.ASINH, "alpha": 0.000001}, [("setScaling", SC.ASINH), ("setAlpha", 0.000001)]),
-        ([], {"scaling": SC.SINH, "alpha": 3}, [("setScaling", SC.SINH), ("setAlpha", 3)]),
+        ((SC.LOG, 5, 0.5), {}, {"scaling": SC.LOG, "alpha": 5, "gamma": 0.5}),
+        ((), {"scaling": SC.LINEAR}, {"scaling": SC.LINEAR}),
+        ((), {"alpha": 0.05}, {"alpha": 0.05}),
+        # CARTA refuses the values which are not in the range of the scaling.
+        ((), {"scaling": SC.LINEAR, "gamma": 20}, {"scaling": SC.LINEAR, "gamma": 20}),
     ],
 )
-def test_set_scaling_valid(mocker, raster, call_action, current_scaling, args, kwargs, expected_calls):
-    current_scaling(SC.LOG)
+def test_set_scaling(raster, session_call_action, args, kwargs, settings):
     raster.set_scaling(*args, **kwargs)
-    assert call_action.call_args_list == [mocker.call(*call) for call in expected_calls]
+    session_call_action.assert_called_once_with("scripting.setRasterScaling", raster.image.image_id, settings)
 
 
-@pytest.mark.parametrize(
-    "kwargs,error",
-    [
-        ({"alpha": 0}, "lower bound 1e-06"),
-        ({"gamma": 0}, "lower bound 0.01"),
-        ({"gamma": 20}, "upper bound 10"),
-        ({"alpha": 2000000}, "upper bound 1000000"),
-        ({"alpha": 0.05}, "LOG scaling type must be between 0.1 and 1e\\+06, not 0.05"),
-        ({"scaling": SC.SINH, "alpha": 5}, "SINH scaling type must be between 0.05 and 3, not 5"),
-        ({"scaling": SC.ASINH, "alpha": 3.5}, "ASINH scaling type must be between"),
-        ({"scaling": SC.LINEAR, "alpha": 5}, "LINEAR scaling type does not use an alpha value"),
-        ({"scaling": SC.GAMMA, "alpha": 1}, "GAMMA scaling type does not use an alpha value"),
-    ],
-)
-def test_set_scaling_invalid(raster, call_action, current_scaling, kwargs, error):
-    current_scaling(SC.LOG)
-    with pytest.raises(CartaValidationFailed, match=error):
+@pytest.mark.parametrize("kwargs", [{}, {"alpha": "5"}, {"gamma": float("nan")}, {"alpha": True}])
+def test_set_scaling_invalid(raster, session_call_action, kwargs):
+    with pytest.raises(CartaValidationFailed):
         raster.set_scaling(**kwargs)
-    call_action.assert_not_called()
+    session_call_action.assert_not_called()
 
 
-def test_set_alpha_of_the_current_scaling(raster, call_action, current_scaling):
-    current_scaling(SC.SQRT)
-    with pytest.raises(CartaValidationFailed, match="SQRT scaling type does not use an alpha value"):
-        raster.set_scaling(alpha=5)
-    current_scaling(SC.POWER)
-    raster.set_scaling(alpha=0.001)
-    call_action.assert_called_once_with("setAlpha", 0.001)
+def test_set_scaling_documents_every_range():
+    doc = Raster.set_scaling.__doc__
+    for scaling, (low, high) in ALPHA_RANGES.items():
+        assert f"``{scaling.name}`` ({format(low, 'f').rstrip('0').rstrip('.')} to {high})" in doc
+    assert "``0.01``" in doc and "``10``" in doc
 
 
 @pytest.mark.parametrize("scaling", [SC.EXP, SC.CUSTOM])
-def test_set_scaling_rejects_unsupported_scaling(raster, call_action, scaling):
+def test_set_scaling_rejects_unsupported_scaling(raster, session_call_action, scaling):
     with pytest.raises(CartaValidationFailed):
         raster.set_scaling(scaling)
-    call_action.assert_not_called()
+    session_call_action.assert_not_called()
 
 
 @pytest.mark.parametrize(

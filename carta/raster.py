@@ -18,16 +18,16 @@ if TYPE_CHECKING:
 UNSUPPORTED_SCALINGS = (Scaling.EXP, Scaling.CUSTOM)
 
 
-_ALPHA_RANGES = {
+ALPHA_RANGES = {
     Scaling.LOG: (0.1, 1000000),
     Scaling.POWER: (0.000001, 1000000),
     Scaling.SINH: (0.05, 3),
     Scaling.ASINH: (0.000001, 3),
 }
-"""The ranges of the alpha values of the scaling types which use one, as in the frontend."""
+"""The ranges of the alpha values of the scaling types which use one. CARTA checks them; ``scripts/check_frontend_values.py`` compares this copy, which is for the documentation."""
 
-_GAMMA_RANGE = (0.01, 10)
-"""The range of the gamma value, as in the frontend."""
+GAMMA_RANGE = (0.01, 10)
+"""The range of the gamma value, as for :obj:`carta.raster.ALPHA_RANGES`."""
 
 
 class Raster(BasePathMixin):
@@ -200,12 +200,18 @@ class Raster(BasePathMixin):
 
     @requires_any_argument()
     @validate(
-        *all_optional(Constant(Scaling, exclude=UNSUPPORTED_SCALINGS), Number(0.000001, 1000000), Number(*_GAMMA_RANGE))
+        *all_optional(
+            Constant(Scaling, exclude=UNSUPPORTED_SCALINGS),
+            Number(0.000001, 1000000, enforced=False),
+            Number(*GAMMA_RANGE, enforced=False),
+        )
     )
     def set_scaling(
         self, scaling: Scaling | None = None, alpha: float | None = None, gamma: float | None = None
     ) -> None:
         """Set the raster colormap scaling options.
+
+        If one of the values is refused, nothing changes.
 
         Parameters
         ----------
@@ -219,30 +225,11 @@ class Raster(BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If *alpha* is given for a scaling type which does not use an alpha value, or is outside the range of the scaling type.
+            If *alpha* is given for a scaling type which does not use an alpha value, or if *alpha* or *gamma* is outside its range.
         """
-        if alpha is not None:
-            in_use = Scaling(scaling) if scaling is not None else self.scaling
-            if in_use not in _ALPHA_RANGES:
-                users = ", ".join(s.name for s in _ALPHA_RANGES)
-                raise CartaValidationFailed(
-                    f"The {in_use.name} scaling type does not use an alpha value; only {users} do. "
-                    "Set the gamma of the GAMMA scaling type with gamma."
-                )
-            low, high = _ALPHA_RANGES[in_use]
-            if not low <= alpha <= high:
-                raise CartaValidationFailed(
-                    f"The alpha value of the {in_use.name} scaling type must be between {low:g} and {high:g}, not {alpha!r}."
-                )
-
-        if scaling is not None:
-            self.call_action("setScaling", scaling)
-
-        if alpha is not None:
-            self.call_action("setAlpha", alpha)
-
-        if gamma is not None:
-            self.call_action("setGamma", gamma)
+        given = {"scaling": scaling, "alpha": alpha, "gamma": gamma}
+        settings = {name: value for name, value in given.items() if value is not None}
+        self.session.call_action("scripting.setRasterScaling", self.image.image_id, settings)
 
     @requires_any_argument()
     @validate(*all_optional(Number(0, 100), Number(), Number()))
