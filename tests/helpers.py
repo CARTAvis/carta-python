@@ -22,6 +22,9 @@ class Later:
 
     ``make`` gets the imported modules as arguments. Without one of them, the test with this parameter is skipped and
     the other parameters still run. ``conftest.py`` makes the value.
+
+    A ``Later`` must be the whole value of a parameter of the test function. Inside a tuple or a list, or as the
+    parameter of a fixture, it is not made, and the code gets the ``Later`` object itself.
     """
 
     def __init__(self, make, *modules):

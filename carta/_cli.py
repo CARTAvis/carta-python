@@ -94,19 +94,6 @@ def _clear_browser(args):
     return 1
 
 
-def _export(args):
-    line = auth.export_login(args.url)
-    if sys.stdout.isatty():
-        print("This line gives the same access as your controller login. Treat it like a password.", file=sys.stderr)
-    print(line)
-
-
-def _import(args):
-    # The login is read from a pipe or asked for, not given as an argument, so that it is not kept in the shell history.
-    line = None if sys.stdin.isatty() else sys.stdin.readline()
-    print(_describe(auth.import_login(line, check=not args.no_check)))
-
-
 def _parser():
     parser = argparse.ArgumentParser(prog="carta-python", description="Tools for carta-python.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -152,19 +139,6 @@ def _parser():
         help="delete the Chrome profile which keeps your Google or other sign-in between logins",
     )
     clear_browser.set_defaults(func=_clear_browser)
-
-    export = actions.add_parser("export", help="print the stored login as one line, to import it on another computer")
-    export.add_argument("url", help="the URL of the controller")
-    export.set_defaults(func=_export)
-
-    import_ = actions.add_parser(
-        "import",
-        help="store a login exported on another computer",
-        description="Store a login exported on another computer. Paste it when asked (it is not shown), or pipe it "
-        "in, for example from a file which only you can read.",
-    )
-    import_.add_argument("--no-check", action="store_true", help="store the login without asking the controller")
-    import_.set_defaults(func=_import)
 
     return parser
 

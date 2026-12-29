@@ -22,7 +22,7 @@ made with ``with_numpy``, ``with_units`` or ``with_astropy`` from
 ``tests/helpers.py``, for example ``with_units(lambda u: 2 * u.arcsec)``. The
 CI runs the unit tests on Linux with each supported Python version, and on one
 Python version on Linux without extras, on Linux with all extras, on macOS and
-on Windows. The Windows job may fail until Windows is supported.
+on Windows.
 
 Live tests
 ----------

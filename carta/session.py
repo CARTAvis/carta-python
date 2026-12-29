@@ -1531,7 +1531,7 @@ class Session:
     def viewer_grid(self) -> tuple[int, int, GridMode]:
         """The grid of the image viewer in multiple-panel mode.
 
-        The frontend keeps the grid and the panel mode as preferences, so :obj:`carta.session.Session.set_viewer_grid` and :obj:`carta.session.Session.set_viewer_mode` change the user's saved preferences.
+        The grid and the panel mode belong to the session, and a workspace saves them. A setting that the session has not set follows the user's preference. :obj:`carta.session.Session.set_viewer_grid` and :obj:`carta.session.Session.set_viewer_mode` set the session, and also keep the values as the user's preferences.
 
         Returns
         -------

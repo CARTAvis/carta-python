@@ -182,7 +182,7 @@ On your own computer, run this in a shell or in a Python session or Jupyter note
 
 Chrome opens the controller with a separate profile, which carta-python keeps in its configuration directory. It is started as an ordinary browser, not under automation, because Google and other identity providers refuse to sign in in a browser which a program controls. Sign in as you usually do, with a username and password, Google or your institution's single sign-on. carta-python asks Chrome for its cookies through Chrome's DevTools protocol, and Chrome closes by itself as soon as you are logged in, usually when you see CARTA. No key press is needed. You can also quit Chrome yourself once you see CARTA (on macOS with Chrome ▸ Quit, because closing the window leaves Chrome running); if you quit it before you have signed in, nothing is stored. On macOS and Linux this connection is a pipe which only carta-python holds; on Windows, Chrome accepts it on a port of ``127.0.0.1`` until the login ends.
 
-The profile keeps your sign-in with Google or your single sign-on provider, so the next time you log in you only have to choose your account. The controller login itself is removed from the profile and kept only in the store described below. The sign-in in the profile is protected by the permissions of your configuration directory, not by the system keyring, even if the ``keyring`` package is installed. On a shared computer, or if you do not want it kept on disk, use ``carta-python auth login --temporary-profile URL`` (``temporary_profile=True`` in Python), which deletes the profile afterwards, or delete the kept profile with ``carta-python auth clear-browser`` (:obj:`carta.auth.clear_browser_profile`).
+The profile keeps your sign-in with Google or your single sign-on provider, so the next time you log in you only have to choose your account. The controller login itself is removed from the profile and kept only in the store described below. On macOS and Windows, Chrome encrypts the cookies in the profile with a key which the system keeps for Chrome (in the Keychain on macOS). On Linux, and on macOS when ``HOME`` is set to another directory, Chrome uses a fixed key, so the sign-in in the profile is protected only by the permissions of your configuration directory, even if the ``keyring`` package is installed. On a shared computer, or if you do not want it kept on disk, use ``carta-python auth login --temporary-profile URL`` (``temporary_profile=True`` in Python), which deletes the profile afterwards, or delete the kept profile with ``carta-python auth clear-browser`` (:obj:`carta.auth.clear_browser_profile`).
 
 If Chrome is not installed, Selenium Manager downloads Chrome for Testing into ``~/.cache/selenium`` and the login uses it; signing in with Google works there too. Use ``--browser-path`` (``browser_path`` in Python) to choose another Chrome or Chromium. The login does not use chromedriver, so it also works where Selenium Manager and chromedriver cannot run, for example on Windows with Smart App Control, as long as Chrome is installed in the usual place or given with ``--browser-path``. :obj:`carta.session.Session.create` still needs chromedriver; on such a computer, install chromedriver yourself and give its path with ``driver_path`` (see :obj:`carta.browser.Chrome`).
 
@@ -203,42 +203,18 @@ To see or remove stored logins:
 
 The same is available as :obj:`carta.auth.status` and :obj:`carta.auth.logout`. Logging out removes the stored login only; to also forget your Google or single sign-on sign-in on this computer, run ``carta-python auth clear-browser``. If the ``carta-python`` command is not on your ``PATH``, use ``python -m carta`` instead, for example ``python -m carta auth status``.
 
-Notebooks on a server
-^^^^^^^^^^^^^^^^^^^^^
+Computers without a display
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-In a Jupyter notebook on your own computer, ``carta.auth.login`` opens Chrome as above. Where the notebook runs on a server without a display, such as JupyterHub or a cluster, Chrome cannot be shown to you, and ``carta.auth.login`` raises :obj:`carta.util.CartaLoginFailed` with these alternatives:
+``carta.auth.login`` needs a display to show Chrome, so log in on the computer where you use CARTA, which is usually your own computer. Where Python runs without a display, such as on JupyterHub, a cluster or in an SSH session, ``carta.auth.login`` raises :obj:`carta.util.CartaLoginFailed`. If the controller uses local (PAM or LDAP) authentication, you can log in there with a username and password instead; a login with Google or another single sign-on provider needs a display. You are asked for the password:
 
-* Log in on your own computer, export the login, and import it on the server:
+.. code-block:: python
 
-  .. code-block:: shell
+    import carta.auth
 
-      # On your own computer
-      carta-python auth login https://carta.example.org/
-      carta-python auth export https://carta.example.org/
+    carta.auth.login_with_password("https://carta.example.org/", "USERNAME")
 
-  Copy the line that ``export`` prints. In a notebook cell on the server, run
-
-  .. code-block:: python
-
-      import carta.auth
-
-      carta.auth.import_login()
-
-  and paste the line when you are asked for it; it is not shown while you type. ``carta-python auth import`` in a terminal on the server does the same. Do not paste the line into a notebook cell or save it in a file which other people can read.
-
-  The imported login and the one on your own computer can be used at the same time. With single sign-on (OIDC), each copy has its own expiry time, which is extended only when that copy is used, so a copy which is not used for a while can end even if the other one is still in use; then export it again.
-
-* Set the ``CARTA_REFRESH_TOKEN`` environment variable to the exported line, for example in a batch job. It is used only for the controller from which it was exported, and takes precedence over a stored login there. With single sign-on (OIDC), the controller replaces the login when it renews it, and carta-python cannot update an environment variable, so such a login works only until it would have to be renewed; import it instead. The variable can also hold the bare login cookie, which is then sent to every controller URL used without a token, so prefer the exported line.
-
-* If the controller uses local (PAM or LDAP) authentication, log in with a username and password. You are asked for the password:
-
-  .. code-block:: python
-
-      import carta.auth
-
-      carta.auth.login_with_password("https://carta.example.org/", "USERNAME")
-
-  On the command line this is ``carta-python auth login https://carta.example.org/ --password``.
+On the command line this is ``carta-python auth login https://carta.example.org/ --password``.
 
 Connecting to an existing interactive session
 ---------------------------------------------
