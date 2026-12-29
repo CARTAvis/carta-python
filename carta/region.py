@@ -83,6 +83,31 @@ def _is_number_pair(point):
     return _is_number(x) and _is_number(y)
 
 
+STYLE_RANGES = {
+    "lineWidth": (0.5, 10),
+    "dashLength": (0, 50),
+    "fontSize": (0.5, 100),
+    "pointWidth": (0.5, 50),
+    "pointerWidth": (0, 50),
+    "pointerLength": (0, 50),
+    "northTextOffset": (-50, 50),
+    "eastTextOffset": (-50, 50),
+    "auxiliaryLineDashLength": (0, 50),
+    "textOffset": (-50, 50),
+}
+"""The ranges of the styles which the methods of the regions set, by the name in the frontend. CARTA checks them; ``scripts/check_frontend_values.py`` compares this copy, which is for the documentation."""
+
+
+def _range(name):
+    """A number with the range of a style, which CARTA checks."""
+    return Number(*STYLE_RANGES[name], enforced=False)
+
+
+def _offset(point):
+    """An offset as the frontend takes it."""
+    return None if point is None else {"x": point[0], "y": point[1]}
+
+
 class RegionSet(BasePathMixin):
     """Utility object for collecting region-related image functions.
 
@@ -999,6 +1024,11 @@ class Region(BasePathMixin):
         """
         self.call_action("setName", name)
 
+    def _set_style(self, **styles: Any) -> None:
+        """Change styles of this region in one call. Styles which are ``None`` keep their value. CARTA refuses all of them if one is not valid."""
+        settings = {name: value for name, value in styles.items() if value is not None}
+        self.session.call_action("scripting.setRegionStyle", self.region_set.image.image_id, self.region_id, settings)
+
     @validate(Color())
     def set_color(self, color: str) -> None:
         """Set the color.
@@ -1455,7 +1485,7 @@ class HasSizeMixin:
         self.call_action("setDashLength", dash_length)
 
     @requires_any_argument()
-    @validate(*all_optional(Number(0.5, 10), Number(0, 50)))
+    @validate(*all_optional(_range("lineWidth"), _range("dashLength")))
     def set_line_style(self, line_width: float | None = None, dash_length: float | None = None) -> None:
         """Set the line style.
 
@@ -1470,10 +1500,7 @@ class HasSizeMixin:
         dash_length : {1}
             The new dash length, in pixels.
         """
-        if line_width is not None:
-            self.call_action("setLineWidth", line_width)
-        if dash_length is not None:
-            self.call_action("setDashLength", dash_length)
+        self._set_style(lineWidth=line_width, dashLength=dash_length)
 
 
 class HasRotationMixin:
@@ -1802,7 +1829,7 @@ class HasFontMixin:
     # SET PROPERTIES
 
     @requires_any_argument()
-    @validate(*all_optional(Constant(AnnotationFont), Number(0.5, 100), Constant(AnnotationFontStyle)))
+    @validate(*all_optional(Constant(AnnotationFont), _range("fontSize"), Constant(AnnotationFontStyle)))
     def set_font(
         self,
         font: AnnotationFont | None = None,
@@ -1822,12 +1849,7 @@ class HasFontMixin:
         font_style : {2}
             The font style.
         """
-        if font is not None:
-            self.call_action("setFont", font)
-        if font_size is not None:
-            self.call_action("setFontSize", font_size)
-        if font_style is not None:
-            self.call_action("setFontStyle", font_style)
+        self._set_style(font=font, fontSize=font_size, fontStyle=font_style)
 
 
 class HasPointerMixin:
@@ -1860,7 +1882,7 @@ class HasPointerMixin:
     # SET PROPERTIES
 
     @requires_any_argument()
-    @validate(*all_optional(Number(0, 50), Number(0, 50)))
+    @validate(*all_optional(_range("pointerWidth"), _range("pointerLength")))
     def set_pointer_style(self, pointer_width: float | None = None, pointer_length: float | None = None) -> None:
         """Set the pointer style.
 
@@ -1873,11 +1895,7 @@ class HasPointerMixin:
         pointer_length : {1}
             The pointer length, in pixels.
         """
-
-        if pointer_width is not None:
-            self.call_action("setPointerWidth", pointer_width)
-        if pointer_length is not None:
-            self.call_action("setPointerLength", pointer_length)
+        self._set_style(pointerWidth=pointer_width, pointerLength=pointer_length)
 
 
 class LineRegion(HasEndpointsMixin, HasRotationMixin, HasSizeMixin, Region):
@@ -2398,7 +2416,7 @@ class PointAnnotation(Region):
     # SET PROPERTIES
 
     @requires_any_argument()
-    @validate(*all_optional(Constant(PointShape), Number(0.5, 50)))
+    @validate(*all_optional(Constant(PointShape), _range("pointWidth")))
     def set_point_style(self, point_shape: PointShape | None = None, point_width: float | None = None) -> None:
         """Set the point style.
 
@@ -2411,10 +2429,7 @@ class PointAnnotation(Region):
         point_width : {1}
             The point width, in pixels.
         """
-        if point_shape is not None:
-            self.call_action("setPointShape", point_shape)
-        if point_width is not None:
-            self.call_action("setPointWidth", point_width)
+        self._set_style(pointShape=point_shape, pointWidth=point_width)
 
 
 class TextAnnotation(HasFontMixin, HasRotationMixin, HasSizeMixin, Region):
@@ -2574,10 +2589,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
         east_label : {1}
             The east label.
         """
-        if north_label is not None:
-            self.call_action("setLabel", north_label, True)
-        if east_label is not None:
-            self.call_action("setLabel", east_label, False)
+        self._set_style(northLabel=north_label, eastLabel=east_label)
 
     @validate(Size(), NoneOr(Constant(SpatialAxis)))
     def set_point_length(self, length: PixelOrAngleValue, spatial_axis: SpatialAxis | None = None) -> None:
@@ -2617,18 +2629,11 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
         Parameters
         ----------
         north_offset : {0}
-            The north label offset, in pixels.
+            The north label offset, in pixels. Each coordinate can be from -50 to 50.
         east_offset : {1}
-            The east label offset, in pixels.
+            The east label offset, in pixels. Each coordinate can be from -50 to 50.
         """
-        if north_offset is not None:
-            north_offset = Pt(*north_offset)
-            self.call_action("setNorthTextOffset", north_offset.x, True)
-            self.call_action("setNorthTextOffset", north_offset.y, False)
-        if east_offset is not None:
-            east_offset = Pt(*east_offset)
-            self.call_action("setEastTextOffset", east_offset.x, True)
-            self.call_action("setEastTextOffset", east_offset.y, False)
+        self._set_style(northTextOffset=_offset(north_offset), eastTextOffset=_offset(east_offset))
 
     @requires_any_argument()
     @validate(*all_optional(Boolean(), Boolean()))
@@ -2644,10 +2649,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
         east : {1}
             Whether the east arrowhead should be visible.
         """
-        if north is not None:
-            self.call_action("setNorthArrowhead", north)
-        if east is not None:
-            self.call_action("setEastArrowhead", east)
+        self._set_style(hasNorthArrowhead=north, hasEastArrowhead=east)
 
 
 class RulerAnnotation(HasFontMixin, HasEndpointsMixin, HasRotationMixin, HasSizeMixin, Region):
@@ -2697,7 +2699,7 @@ class RulerAnnotation(HasFontMixin, HasEndpointsMixin, HasRotationMixin, HasSize
     # SET PROPERTIES
 
     @requires_any_argument()
-    @validate(*all_optional(Boolean(), Number()))
+    @validate(*all_optional(Boolean(), _range("auxiliaryLineDashLength")))
     def set_auxiliary_lines_style(self, visible: bool | None = None, dash_length: float | None = None) -> None:
         """Set the auxiliary line style.
 
@@ -2710,13 +2712,10 @@ class RulerAnnotation(HasFontMixin, HasEndpointsMixin, HasRotationMixin, HasSize
         dash_length : {1}
             The dash length of the auxiliary lines, in pixels.
         """
-        if visible is not None:
-            self.call_action("setAuxiliaryLineVisible", visible)
-        if dash_length is not None:
-            self.call_action("setAuxiliaryLineDashLength", dash_length)
+        self._set_style(isAuxiliaryLineVisible=visible, auxiliaryLineDashLength=dash_length)
 
     @requires_any_argument()
-    @validate(*all_optional(Number(), Number()))
+    @validate(*all_optional(_range("textOffset"), _range("textOffset")))
     def set_text_offset(self, offset_x: float | None = None, offset_y: float | None = None) -> None:
         """Set the text offset.
 
@@ -2729,7 +2728,5 @@ class RulerAnnotation(HasFontMixin, HasEndpointsMixin, HasRotationMixin, HasSize
         offset_y : {1}
             The Y offset of the text, in pixels.
         """
-        if offset_x is not None:
-            self.call_action("setTextOffset", offset_x, True)
-        if offset_y is not None:
-            self.call_action("setTextOffset", offset_y, False)
+        offset = {axis: value for axis, value in (("x", offset_x), ("y", offset_y)) if value is not None}
+        self._set_style(textOffset=offset)

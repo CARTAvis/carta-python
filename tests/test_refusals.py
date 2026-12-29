@@ -8,6 +8,7 @@ from carta.catalog import Catalog, ImageCatalogs
 from carta.channel_map import ChannelMap
 from carta.generation import MomentImages, PvImages
 from carta.image import Image
+from carta.region import CompassAnnotation, RulerAnnotation
 from carta.session import Session
 from carta.token import BackendToken
 from carta.protocol import Protocol
@@ -25,6 +26,11 @@ METHODS = {
     "startSearchVizierTables": Session.search_vizier_tables,
     "setCatalogStyle": Catalog.set_style,
     "setOffsetCoordinates": Image.set_offset_coordinates,
+    "setRegionStyle": (
+        CompassAnnotation.set_label_offsets,
+        RulerAnnotation.set_auxiliary_lines_style,
+        RulerAnnotation.set_text_offset,
+    ),
     "setSpectralSystem": Image.set_spectral_system,
     "setSpectralCoordinate": Image.set_spectral_coordinate,
     "setChannelMap": ChannelMap.set_start_channel,
@@ -37,7 +43,9 @@ METHODS = {
 def test_every_name_in_the_table_is_a_parameter():
     assert set(METHODS) == set(_refusals._BY_ACTION)
     for action, names in _refusals._BY_ACTION.items():
-        assert set(names.values()) <= set(inspect.signature(METHODS[action]).parameters), action
+        methods = METHODS[action] if isinstance(METHODS[action], tuple) else (METHODS[action],)
+        parameters = {name for method in methods for name in inspect.signature(method).parameters}
+        assert set(names.values()) <= parameters, action
     assert set(_refusals._COMMON.values()) <= set(inspect.signature(MomentImages.generate).parameters)
 
 
@@ -55,6 +63,9 @@ def test_every_name_in_the_table_is_a_parameter():
         ("scripting.fitProfile", "settings.continuum.slope", "slope"),
         ("scripting.setCatalogStyle", "style.sizeAxis", "size_column"),
         ("scripting.startCode", "code", "code"),
+        ("scripting.setRegionStyle", "settings.lineWidth", "line_width"),
+        ("scripting.setRegionStyle", "settings.northTextOffset.x", "north_offset"),
+        ("scripting.setRegionStyle", "settings.textOffset.y", "offset_y"),
         ("", "settings.objectName", "object_name"),
     ],
 )

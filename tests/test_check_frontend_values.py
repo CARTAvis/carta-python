@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from carta.region import STYLE_RANGES
 from carta.wcs_overlay import RANGES
 from carta.constants import DARK_THEME, LIGHT_THEME, FontFamily, FontStyle, PaletteColor
 from tests.helpers import load_script
@@ -22,6 +23,16 @@ SCALING_RANGES = {
     "SINH": (0.05, 3),
     "ASINH": ("0.000001", 3),
 }
+
+
+def region_table(ranges):
+    """The rules of the region styles as the frontend writes them, with a name for the range of the lengths and the offsets."""
+    text = 'const LENGTH = {kind: "number", min: 0, max: 50} as const;\nconst OFFSET = {kind: "offset", min: -50, max: 50};\n'
+    named = {(0, 50): "LENGTH", (-50, 50): "OFFSET"}
+    for name, (low, high) in ranges.items():
+        rule = f'{{kind: "number", min: {low}, max: {high}}}'
+        text += f"{name}: {named.get((low, high), rule)},\n"
+    return text
 
 
 def overlay_table(ranges):
@@ -55,6 +66,7 @@ def write_frontend(
     grid_size=10,
     schema={},
     overlay_rules=None,
+    region_ranges=STYLE_RANGES,
 ):
     """A minimal carta-frontend checkout with the files which the checks read."""
     (root / "src/enums").mkdir(parents=True)
@@ -91,6 +103,8 @@ def write_frontend(
     )
     (root / "src/stores/OverlayStore").mkdir()
     (root / "src/stores/OverlayStore/overlaySettingRules.ts").write_text(overlay_rules or overlay_table(RANGES))
+    (root / "src/stores/Frame/Region").mkdir(parents=True)
+    (root / "src/stores/Frame/Region/regionStyleRules.ts").write_text(region_table(region_ranges))
     (root / "schemas").mkdir()
     (root / "schemas/preferences_schema_2.json").write_text(json.dumps({"properties": schema}))
     blueprint = root / "node_modules/@blueprintjs/colors/src"
@@ -216,4 +230,11 @@ def test_overlay_ranges(tmp_path):
     assert check.check_overlay_ranges(write_frontend(tmp_path, overlay_rules=rules)) == [
         "The range of border.radius is None, but (0.0, None) in the frontend.",
         "The range of grid.width is (0.001, None), but (0.001, 40.0) in the frontend.",
+    ]
+
+
+def test_region_ranges(tmp_path):
+    frontend = write_frontend(tmp_path, region_ranges={**STYLE_RANGES, "lineWidth": (0.5, 20)})
+    assert check.check_region_ranges(frontend) == [
+        "The range of lineWidth is (0.5, 10), but (0.5, 20.0) in the frontend."
     ]

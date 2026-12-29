@@ -1104,48 +1104,68 @@ def test_scale_refuses_factors_which_are_not_positive(region, method, property_,
 
 
 @pytest.mark.parametrize(
-    "region_type,method_name,kwargs",
+    "region_type,method_name,args,kwargs,settings",
     [
-        (RT.RECTANGLE, "set_line_style", {"line_width": 0.4}),
-        (RT.RECTANGLE, "set_line_style", {"line_width": 10.5}),
-        (RT.RECTANGLE, "set_line_style", {"dash_length": -1}),
-        (RT.RECTANGLE, "set_line_style", {"dash_length": 51}),
-        (RT.ANNTEXT, "set_font", {"font_size": 0.4}),
-        (RT.ANNTEXT, "set_font", {"font_size": 101}),
-        (RT.ANNVECTOR, "set_pointer_style", {"pointer_width": -1}),
-        (RT.ANNVECTOR, "set_pointer_style", {"pointer_length": 51}),
-        (RT.ANNPOINT, "set_point_style", {"point_width": 0.4}),
-        (RT.ANNPOINT, "set_point_style", {"point_width": 51}),
+        (RT.RECTANGLE, "set_line_style", [2, 3], {}, {"lineWidth": 2, "dashLength": 3}),
+        (RT.LINE, "set_line_style", [], {"dash_length": 0}, {"dashLength": 0}),
+        (RT.ANNRULER, "set_line_style", [2], {}, {"lineWidth": 2}),
+        (
+            RT.ANNTEXT,
+            "set_font",
+            [AF.COURIER, 20, AFS.BOLD],
+            {},
+            {"font": "Courier", "fontSize": 20, "fontStyle": "Bold"},
+        ),
+        (RT.ANNCOMPASS, "set_font", [], {"font_size": 20}, {"fontSize": 20}),
+        (RT.ANNVECTOR, "set_pointer_style", [2, 3], {}, {"pointerWidth": 2, "pointerLength": 3}),
+        (RT.ANNCOMPASS, "set_pointer_style", [], {"pointer_length": 3}, {"pointerLength": 3}),
+        (RT.ANNPOINT, "set_point_style", [PS.CIRCLE, 5], {}, {"pointShape": 2, "pointWidth": 5}),
+        (RT.ANNCOMPASS, "set_labels", ["N", ""], {}, {"northLabel": "N", "eastLabel": ""}),
+        (RT.ANNCOMPASS, "set_label_offsets", [(1, 2)], {}, {"northTextOffset": {"x": 1, "y": 2}}),
+        (RT.ANNCOMPASS, "set_label_offsets", [], {"east_offset": (3, 4)}, {"eastTextOffset": {"x": 3, "y": 4}}),
+        (
+            RT.ANNCOMPASS,
+            "set_arrowheads_visible",
+            [True, False],
+            {},
+            {"hasNorthArrowhead": True, "hasEastArrowhead": False},
+        ),
+        (
+            RT.ANNRULER,
+            "set_auxiliary_lines_style",
+            [False, 3],
+            {},
+            {"isAuxiliaryLineVisible": False, "auxiliaryLineDashLength": 3},
+        ),
+        (RT.ANNRULER, "set_text_offset", [1, 2], {}, {"textOffset": {"x": 1, "y": 2}}),
+        (RT.ANNRULER, "set_text_offset", [], {"offset_y": 0}, {"textOffset": {"y": 0}}),
+        # CARTA refuses the values which are not in the range of the style.
+        (RT.RECTANGLE, "set_line_style", [50], {}, {"lineWidth": 50}),
     ],
 )
-def test_style_values_outside_the_range_of_the_gui_are_refused(region, call_action, region_type, method_name, kwargs):
+def test_styles_are_sent_in_one_call(mocker, region, region_type, method_name, args, kwargs, settings):
     reg = region(region_type)
-    mock_call = call_action(reg)
-    with pytest.raises(CartaValidationFailed):
-        getattr(reg, method_name)(**kwargs)
-    mock_call.assert_not_called()
+    call = mocker.patch.object(reg.session, "call_action")
+    getattr(reg, method_name)(*args, **kwargs)
+    call.assert_called_once_with("scripting.setRegionStyle", reg.region_set.image.image_id, reg.region_id, settings)
 
 
 @pytest.mark.parametrize(
-    "region_type,method_name,kwargs,expected_call",
+    "region_type,method_name,kwargs",
     [
-        (RT.RECTANGLE, "set_line_style", {"line_width": 0.5}, ("setLineWidth", 0.5)),
-        (RT.RECTANGLE, "set_line_style", {"line_width": 10}, ("setLineWidth", 10)),
-        (RT.RECTANGLE, "set_line_style", {"dash_length": 0}, ("setDashLength", 0)),
-        (RT.RECTANGLE, "set_line_style", {"dash_length": 50}, ("setDashLength", 50)),
-        (RT.ANNTEXT, "set_font", {"font_size": 100}, ("setFontSize", 100)),
-        (RT.ANNVECTOR, "set_pointer_style", {"pointer_width": 0}, ("setPointerWidth", 0)),
-        (RT.ANNCOMPASS, "set_pointer_style", {"pointer_length": 50}, ("setPointerLength", 50)),
-        (RT.ANNPOINT, "set_point_style", {"point_width": 0.5}, ("setPointWidth", 0.5)),
+        (RT.RECTANGLE, "set_line_style", {"line_width": "2"}),
+        (RT.ANNTEXT, "set_font", {"font_size": float("nan")}),
+        (RT.ANNTEXT, "set_font", {"font": "Arial"}),
+        (RT.ANNCOMPASS, "set_label_offsets", {"north_offset": (1,)}),
+        (RT.ANNCOMPASS, "set_arrowheads_visible", {"north": 1}),
     ],
 )
-def test_style_values_at_the_ends_of_the_range_of_the_gui_are_accepted(
-    region, call_action, region_type, method_name, kwargs, expected_call
-):
+def test_styles_of_the_wrong_type(mocker, region, region_type, method_name, kwargs):
     reg = region(region_type)
-    mock_call = call_action(reg)
-    getattr(reg, method_name)(**kwargs)
-    mock_call.assert_called_with(*expected_call)
+    call = mocker.patch.object(reg.session, "call_action")
+    with pytest.raises(CartaValidationFailed):
+        getattr(reg, method_name)(**kwargs)
+    call.assert_not_called()
 
 
 def test_set_control_point(region, call_action):
@@ -1174,22 +1194,6 @@ def test_set_color(region, call_action):
     mock_call = call_action(reg)
     reg.set_color("blue")
     mock_call.assert_called_with("setColor", "blue")
-
-
-@pytest.mark.parametrize("region_type", {t for t in RT} - {RT.POINT, RT.ANNPOINT, RT.ANNULUS})
-@pytest.mark.parametrize(
-    "args,kwargs,expected_calls",
-    [
-        ([2, 3], {}, [("setLineWidth", 2), ("setDashLength", 3)]),
-        ([2], {"dash_length": 3}, [("setLineWidth", 2), ("setDashLength", 3)]),
-        ([], {"line_width": 2}, [("setLineWidth", 2)]),
-    ],
-)
-def test_set_line_style(mocker, region, call_action, region_type, args, kwargs, expected_calls):
-    reg = region(region_type)
-    mock_call = call_action(reg)
-    reg.set_line_style(*args, **kwargs)
-    mock_call.assert_has_calls([mocker.call(*c) for c in expected_calls])
 
 
 def test_lock(region, call_action):
@@ -1472,27 +1476,6 @@ def test_font_properties(region, get_value, region_type, method_name, value_name
     assert value == expected_value
 
 
-@pytest.mark.parametrize("region_type", {RT.ANNTEXT, RT.ANNCOMPASS, RT.ANNRULER})
-@pytest.mark.parametrize(
-    "args,kwargs,expected_calls",
-    [
-        ([AF.COURIER, 20, AFS.BOLD], {}, [("setFont", AF.COURIER), ("setFontSize", 20), ("setFontStyle", AFS.BOLD)]),
-        (
-            [],
-            {"font": AF.COURIER, "font_size": 20, "font_style": AFS.BOLD},
-            [("setFont", AF.COURIER), ("setFontSize", 20), ("setFontStyle", AFS.BOLD)],
-        ),
-        ([AF.COURIER], {"font_style": AFS.BOLD}, [("setFont", AF.COURIER), ("setFontStyle", AFS.BOLD)]),
-        ([], {"font_size": 20}, [("setFontSize", 20)]),
-    ],
-)
-def test_set_font(mocker, region, call_action, region_type, args, kwargs, expected_calls):
-    reg = region(region_type)
-    mock_action_caller = call_action(reg)
-    reg.set_font(*args, **kwargs)
-    mock_action_caller.assert_has_calls([mocker.call(*c) for c in expected_calls])
-
-
 @pytest.mark.parametrize("region_type", {RT.ANNVECTOR, RT.ANNCOMPASS})
 @pytest.mark.parametrize(
     "method_name,value_name",
@@ -1507,21 +1490,6 @@ def test_pointer_properties(region, get_value, region_type, method_name, value_n
     value = getattr(reg, method_name)
     mock_value_getter.assert_called_with(value_name)
     assert value == "dummy"
-
-
-@pytest.mark.parametrize("region_type", {RT.ANNVECTOR, RT.ANNCOMPASS})
-@pytest.mark.parametrize(
-    "args,kwargs,expected_calls",
-    [
-        ([2, 20], {}, [("setPointerWidth", 2), ("setPointerLength", 20)]),
-        ([], {"pointer_length": 20}, [("setPointerLength", 20)]),
-    ],
-)
-def test_set_pointer_style(mocker, region, call_action, region_type, args, kwargs, expected_calls):
-    reg = region(region_type)
-    mock_action_caller = call_action(reg)
-    reg.set_pointer_style(*args, **kwargs)
-    mock_action_caller.assert_has_calls([mocker.call(*c) for c in expected_calls])
 
 
 @pytest.mark.parametrize("region_type", {RT.RECTANGLE, RT.ANNRECTANGLE})
@@ -1618,21 +1586,6 @@ def test_point_properties(region, get_value, method_name, value_name, mocked_val
 
 
 @pytest.mark.parametrize(
-    "args,kwargs,expected_calls",
-    [
-        ([PS.CIRCLE, 5], {}, [("setPointShape", PS.CIRCLE), ("setPointWidth", 5)]),
-        ([], {"point_shape": PS.CIRCLE}, [("setPointShape", PS.CIRCLE)]),
-        ([], {"point_width": 5}, [("setPointWidth", 5)]),
-    ],
-)
-def test_set_point_style(mocker, region, call_action, args, kwargs, expected_calls):
-    reg = region(RT.ANNPOINT)
-    mock_action_caller = call_action(reg)
-    reg.set_point_style(*args, **kwargs)
-    mock_action_caller.assert_has_calls([mocker.call(*c) for c in expected_calls])
-
-
-@pytest.mark.parametrize(
     "method_name,value_name,mocked_value,expected_value",
     [
         ("text", "text", "my text", "my text"),
@@ -1684,28 +1637,6 @@ def test_compass_properties(region, mocker, method_name, value_names, mocked_val
 
 
 @pytest.mark.parametrize(
-    "args,kwargs,expected_calls",
-    [
-        (
-            ["N", "E"],
-            {},
-            [
-                ("setLabel", "N", True),
-                ("setLabel", "E", False),
-            ],
-        ),
-        (["N"], {}, [("setLabel", "N", True)]),
-        ([], {"east_label": "E"}, [("setLabel", "E", False)]),
-    ],
-)
-def test_set_labels(mocker, region, call_action, args, kwargs, expected_calls):
-    reg = region(RT.ANNCOMPASS)
-    mock_action_caller = call_action(reg)
-    reg.set_labels(*args, **kwargs)
-    mock_action_caller.assert_has_calls([mocker.call(*c) for c in expected_calls])
-
-
-@pytest.mark.parametrize(
     "args,kwargs,expected_calls,error_contains",
     [
         ([100], {}, [("setLength", 100)], None),
@@ -1731,45 +1662,6 @@ def test_set_point_length(mocker, region, call_action, image_method, args, kwarg
 
 
 @pytest.mark.parametrize(
-    "args,kwargs,expected_calls",
-    [
-        (
-            [(1, 2), (3, 4)],
-            {},
-            [
-                ("setNorthTextOffset", 1, True),
-                ("setNorthTextOffset", 2, False),
-                ("setEastTextOffset", 3, True),
-                ("setEastTextOffset", 4, False),
-            ],
-        ),
-        ([(1, 2)], {}, [("setNorthTextOffset", 1, True), ("setNorthTextOffset", 2, False)]),
-        ([], {"east_offset": (3, 4)}, [("setEastTextOffset", 3, True), ("setEastTextOffset", 4, False)]),
-    ],
-)
-def test_set_label_offsets(mocker, region, call_action, args, kwargs, expected_calls):
-    reg = region(RT.ANNCOMPASS)
-    mock_action_caller = call_action(reg)
-    reg.set_label_offsets(*args, **kwargs)
-    mock_action_caller.assert_has_calls([mocker.call(*c) for c in expected_calls])
-
-
-@pytest.mark.parametrize(
-    "args,kwargs,expected_calls",
-    [
-        ([True, False], {}, [("setNorthArrowhead", True), ("setEastArrowhead", False)]),
-        ([True], {}, [("setNorthArrowhead", True)]),
-        ([], {"east": False}, [("setEastArrowhead", False)]),
-    ],
-)
-def test_set_arrowheads_visible(mocker, region, call_action, args, kwargs, expected_calls):
-    reg = region(RT.ANNCOMPASS)
-    mock_action_caller = call_action(reg)
-    reg.set_arrowheads_visible(*args, **kwargs)
-    mock_action_caller.assert_has_calls([mocker.call(*c) for c in expected_calls])
-
-
-@pytest.mark.parametrize(
     "method_name,value_name,mocked_value,expected_value",
     [
         ("auxiliary_lines_visible", "isAuxiliaryLineVisible", True, True),
@@ -1783,36 +1675,6 @@ def test_ruler_properties(region, get_value, method_name, value_name, mocked_val
     value = getattr(reg, method_name)
     mock_value_getter.assert_called_with(value_name)
     assert value == expected_value
-
-
-@pytest.mark.parametrize(
-    "args,kwargs,expected_calls",
-    [
-        ([True, 5], {}, [("setAuxiliaryLineVisible", True), ("setAuxiliaryLineDashLength", 5)]),
-        ([True], {}, [("setAuxiliaryLineVisible", True)]),
-        ([], {"dash_length": 5}, [("setAuxiliaryLineDashLength", 5)]),
-    ],
-)
-def test_set_auxiliary_lines_style(mocker, region, call_action, args, kwargs, expected_calls):
-    reg = region(RT.ANNRULER)
-    mock_action_caller = call_action(reg)
-    reg.set_auxiliary_lines_style(*args, **kwargs)
-    mock_action_caller.assert_has_calls([mocker.call(*c) for c in expected_calls])
-
-
-@pytest.mark.parametrize(
-    "args,kwargs,expected_calls",
-    [
-        ([1, 2], {}, [("setTextOffset", 1, True), ("setTextOffset", 2, False)]),
-        ([1], {}, [("setTextOffset", 1, True)]),
-        ([], {"offset_y": 2}, [("setTextOffset", 2, False)]),
-    ],
-)
-def test_set_text_offset(mocker, region, call_action, args, kwargs, expected_calls):
-    reg = region(RT.ANNRULER)
-    mock_action_caller = call_action(reg)
-    reg.set_text_offset(*args, **kwargs)
-    mock_action_caller.assert_has_calls([mocker.call(*c) for c in expected_calls])
 
 
 @pytest.mark.parametrize(

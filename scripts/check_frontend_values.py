@@ -24,6 +24,7 @@ try:
     from carta.channel_map import MAX_GRID_SIZE
     from carta.constants import DARK_THEME, LIGHT_THEME, FontFamily, FontStyle, PaletteColor
     from carta.raster import ALPHA_RANGES, GAMMA_RANGE
+    from carta.region import STYLE_RANGES
     from carta.wcs_overlay import RANGES
 except ImportError:
     sys.exit("Cannot import carta. Run this script from the carta-python repository with uv run.")
@@ -46,6 +47,7 @@ FONT_LIST = "src/ast_wrapper/canvasGrf.ts"
 CHANNEL_MAP = "src/stores/ChannelMapStore/ChannelMapStore.ts"
 SCALING = "src/utilities/scaling/scaling.ts"
 OVERLAY_RULES = "src/stores/OverlayStore/overlaySettingRules.ts"
+REGION_RULES = "src/stores/Frame/Region/regionStyleRules.ts"
 PREFERENCE_KEYS = "src/enums/preference.ts"
 PREFERENCES_SCHEMA = "schemas/preferences_schema_2.json"
 
@@ -210,7 +212,28 @@ def check_ranges(frontend):
     return problems
 
 
-CHECKS = (check_palette_members, check_palette_colours, check_fonts, check_ranges, check_overlay_ranges)
+def check_region_ranges(frontend):
+    """Differences between the ranges of the region styles in carta-python and those which the frontend checks."""
+    text = (pathlib.Path(frontend) / REGION_RULES).read_text()
+    limits = r'\{kind: "(?:number|offset)", min: (-?[\d.]+), max: ([\d.]+)'
+    named = {name: (float(low), float(high)) for name, low, high in re.findall(rf"const (\w+) = {limits}", text)}
+    theirs = {name: (float(low), float(high)) for name, low, high in re.findall(rf"(\w+): {limits}", text)}
+    theirs |= {name: named[value] for name, value in re.findall(r"(\w+): (\w+)", text) if value in named}
+    return [
+        f"The range of {name} is {ours}, but {theirs.get(name)} in the frontend."
+        for name, ours in STYLE_RANGES.items()
+        if ours != theirs.get(name)
+    ]
+
+
+CHECKS = (
+    check_palette_members,
+    check_palette_colours,
+    check_fonts,
+    check_ranges,
+    check_overlay_ranges,
+    check_region_ranges,
+)
 
 
 def main():

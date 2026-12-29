@@ -44,6 +44,13 @@ _BY_ACTION = {
         "style.displayMode": "raw",
         "style.sourceRadiusType": "raw",
     },
+    "setRegionStyle": {
+        "settings.auxiliaryLineDashLength": "dash_length",
+        "settings.eastTextOffset": "east_offset",
+        "settings.northTextOffset": "north_offset",
+        "settings.textOffset.x": "offset_x",
+        "settings.textOffset.y": "offset_y",
+    },
     "setOffsetCoordinates": {"settings.isShown": "enabled", "settings.center": "x"},
     "setSpectralSystem": {"system": "spectral_system"},
     "setSpectralCoordinate": {"type": "spectral_type", "unit": "spectral_unit"},
