@@ -39,6 +39,15 @@ def test_open_by_object_and_by_center(session, service):
     assert [by_center[name] for name in names] == ["10.5", "-20", "SIN", "galactic", "30"]
 
 
+def test_a_center_keeps_its_precision(session, service):
+    # With 32 bits, a right ascension near 360 degrees is up to 0.05 arcsec off.
+    ra, dec = 359.123456789, -21.987654321
+    session.open_hips_image("CDS/P/DSS2/red", center=(ra, dec), **{**QUERY, "fov": "1arcsec"})
+    [request] = service.requests
+    sent = [float(request[name]) for name in ("ra", "dec", "fov")]
+    assert sent == pytest.approx([ra, dec, 1 / 3600], rel=1e-12)
+
+
 def test_an_unknown_survey(session, service):
     with pytest.raises(CartaJobFailed, match="No such survey") as e:
         session.open_hips_image("unknown", object_name="M 51", timeout=20, **QUERY)
