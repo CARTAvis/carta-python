@@ -96,8 +96,9 @@ project's environment:
   must have the font of family ``f`` and style ``s`` at index ``4 * f + s``.
 
 * Ranges which the frontend checks, and which carta-python has only for the
-  documentation: ``MAX_GRID_SIZE`` in :obj:`carta.channel_map`, and
-  ``ALPHA_RANGES`` and ``GAMMA_RANGE`` in :obj:`carta.raster`. A validator
+  documentation: ``MAX_GRID_SIZE`` in :obj:`carta.channel_map`,
+  ``ALPHA_RANGES`` and ``GAMMA_RANGE`` in :obj:`carta.raster`, ``RANGES`` in
+  :obj:`carta.wcs_overlay` and ``STYLE_RANGES`` in :obj:`carta.region`. A validator
   such as ``Number(1, 10, enforced=False)`` describes such a range, but leaves
   the check to the frontend.
 

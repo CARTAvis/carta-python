@@ -138,7 +138,8 @@ What's new in 2.0
   ``range`` objects are still accepted.
 * **Breaking:** some style values are checked against the ranges of the
   GUI, and values outside them raise :obj:`carta.util.CartaValidationFailed`.
-  In 1.x they were sent to the frontend, which does not check them:
+  In 1.x they were sent to the frontend, which did not check them. If a
+  method sets several values and one of them is refused, nothing changes:
 
   * ``View.set_zoom_level``: the zoom level must be positive.
   * Contours: the thickness must be from 0.5 to 10, and the smoothing factor
@@ -152,7 +153,17 @@ What's new in 2.0
     ``set_point_style``: a point width from 0.5 to 50.
   * ``Region.scale``: the factor must be positive. In 1.x a negative factor
     was used without its sign.
+  * The label offsets of a compass and the text offset of a ruler: from -50 to
+    50. The dash length of the auxiliary lines of a ruler: from 0 to 50.
   * The font sizes of the WCS overlay and the colorbar: from 7 to 96.
+  * The widths of the WCS overlay: at least 0.001 for the grid and the axes,
+    from 0.001 to 30 for the ticks, and from 0.5 to 30 for the border.
+  * The colorbar: a width from 1 to 100, an offset from 0 to 100, a border
+    and tick width from 0.5 to 30, a tick density from 0.2 to 20, a tick length
+    of at least 0.5, and a precision from 0 to 15. Its label can be rotated by
+    -90 or 90 degrees, but not by 0.
+  * ``Global.set_tolerance``: at least 0.1. ``Grid.set_gap``: at least 0.001.
+    ``set_precision``: a whole number.
   * ``RegionSet.get`` refuses a region ID which is negative or not a whole
     number.
   * ``Session.cd`` and ``Session.resolve_file_path`` refuse a path which is
