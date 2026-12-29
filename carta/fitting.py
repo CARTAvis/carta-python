@@ -352,7 +352,7 @@ class ImageFit:
     def show(self, name: str = "Fit") -> list[Region]:
         """Draw the fitted components on the image, each as an ellipse with the size of its FWHM.
 
-        CARTA cannot rotate an ellipse on an image whose pixels are not square, or which has no coordinates. There, a tilted ellipse is drawn as a polygon.
+        CARTA cannot rotate an ellipse on an image whose pixels are not square. There, a tilted ellipse is drawn as a polygon.
 
         The ellipses are annotations, so the user can hide, change or delete them, and :obj:`carta.session.Session.remove_added` removes them. A component with a value which the backend could not compute is left out.
 
