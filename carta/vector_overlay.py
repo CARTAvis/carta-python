@@ -524,8 +524,10 @@ class VectorOverlay(BasePathMixin):
 
         Raises
         ------
+        CartaValidationFailed
+            If the configuration is not valid.
         CartaActionFailed
-            If the frontend cannot start, for example because an animation is playing or the configuration is not valid.
+            If the frontend cannot start, for example because an animation is playing.
         CartaJobFailed
             If the lines cannot be drawn, for example because the image was closed or set to another channel. The exception's ``code`` says why.
         CartaJobTimeout
@@ -728,8 +730,10 @@ class VectorOverlay(BasePathMixin):
 
         Raises
         ------
+        CartaValidationFailed
+            If the configuration is not valid.
         CartaActionFailed
-            If the frontend cannot start, for example because an animation is playing or the configuration is not valid.
+            If the frontend cannot start, for example because an animation is playing.
         CartaJobFailed
             If the lines cannot be drawn, for example because the image was closed or set to another channel. The exception's ``code`` says why.
         CartaJobTimeout

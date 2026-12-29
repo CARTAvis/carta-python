@@ -83,6 +83,15 @@ What's new in 2.0
   error ``code`` as attributes. The code is a name such as
   ``"ERROR_NOT_FOUND"`` or ``"ERROR_INVALID_REQUEST"``. What CARTA says about a
   request which worked, such as a value which it changed, is logged as a warning.
+* When CARTA refuses one of the parameters, the exception is
+  :obj:`carta.util.CartaValidationFailed`, as when carta-python refuses it
+  itself. Its ``parameter`` has the name of the parameter. This also holds for a
+  job which fails because of a parameter, such as an object name which SIMBAD
+  does not know. A request which is refused for another reason, for example
+  because an image is busy or was closed, raises
+  :obj:`carta.util.CartaActionFailed`, or :obj:`carta.util.CartaJobFailed` for a
+  job, so that a script can try it again. All of them have a ``reason``, such as
+  ``"image_busy"``.
 * **Breaking:** a request which times out raises
   :obj:`carta.util.CartaTimeout`, and a request which cannot reach the
   backend or controller raises :obj:`carta.util.CartaConnectionError`. Both

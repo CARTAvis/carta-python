@@ -74,10 +74,48 @@ class CartaLoginFailed(CartaScriptingException):
 class CartaValidationFailed(CartaScriptingException, ValueError):
     """A user-supplied parameter or requirement is invalid.
 
+    Either carta-python refused it before anything was sent, or CARTA refused it. CARTA can also find out later that a parameter is wrong, while a job runs. If it refuses a request for another reason, for example because an image is busy, the exception is :obj:`carta.util.CartaActionFailed` or :obj:`carta.util.CartaJobFailed` instead.
+
     This is also a subclass of :obj:`ValueError`, so code which catches :obj:`ValueError` also catches it.
+
+    Parameters
+    ----------
+    *args
+        Positional arguments passed to :class:`Exception`.
+    parameter : str, optional
+        The name of the parameter which CARTA refused.
+    reason : str, optional
+        The reason, as a word which does not change.
+    frontend_message : str, optional
+        The error message returned by the frontend.
+    job : :obj:`carta.jobs.Job`, optional
+        The job which failed.
+
+    Attributes
+    ----------
+    parameter : str or None
+        The name of the parameter which CARTA refused, such as ``"x_column"``. It is ``None`` if carta-python refused it; then the message says more.
+    reason : str or None
+        The reason why CARTA refused it, such as ``"invalid_settings"``, or ``None`` if carta-python refused it.
+    frontend_message : str or None
+        The error message returned by the frontend, or ``None`` if carta-python refused it.
+    job : :obj:`carta.jobs.Job` or None
+        The job which failed, if CARTA found out while a job ran.
     """
 
-    pass
+    def __init__(
+        self,
+        *args: object,
+        parameter: str | None = None,
+        reason: str | None = None,
+        frontend_message: str | None = None,
+        job: Job | None = None,
+    ) -> None:
+        super().__init__(*args)
+        self.parameter = parameter
+        self.reason = reason
+        self.frontend_message = frontend_message
+        self.job = job
 
 
 class CartaBadRequest(CartaScriptingException):
@@ -145,6 +183,8 @@ class CartaActionFailed(CartaScriptingException):
         The error message returned by the frontend, if any.
     code : str, optional
         The error code returned by the frontend, if any.
+    reason : str, optional
+        The reason returned by the frontend, if any.
 
     Attributes
     ----------
@@ -156,6 +196,8 @@ class CartaActionFailed(CartaScriptingException):
         The error message returned by the frontend.
     code : str or None
         The error code returned by the frontend: ``"ERROR_INVALID_REQUEST"``, ``"ERROR_NOT_FOUND"``, ``"ERROR_NO_PERMISSION"``, ``"ERROR_FILE_EXISTS"``, ``"ERROR_UNSUPPORTED"``, ``"ERROR_READ_FAILED"``, ``"ERROR_WRITE_FAILED"``, ``"ERROR_OUT_OF_MEMORY"``, ``"ERROR_CANCELLED"`` or ``"ERROR_INTERNAL"``.
+    reason : str or None
+        The reason, as a word which does not change, such as ``"image_busy"`` or ``"workspace_loading"``. It says more than the code. It is ``None`` if the frontend gives none, for example for a path which does not exist.
     """
 
     def __init__(
@@ -165,12 +207,14 @@ class CartaActionFailed(CartaScriptingException):
         parameters: Any = None,
         frontend_message: str | None = None,
         code: str | None = None,
+        reason: str | None = None,
     ) -> None:
         super().__init__(*args)
         self.path = path
         self.parameters = parameters
         self.frontend_message = frontend_message
         self.code = code
+        self.reason = reason
         self._compatibility_suggestions = None
 
     def _add_compatibility_suggestions(self, suggestions):
@@ -248,6 +292,17 @@ class CartaJobFailed(CartaScriptingException):
         self.frontend_message = frontend_message
         self.code = code
         self.error_code = error_code
+
+    @property
+    def reason(self) -> str | None:
+        """The reason, as in :obj:`carta.util.CartaActionFailed`. This is another name of ``code``.
+
+        Returns
+        -------
+        string or None
+            The reason, such as ``"image_closed"``.
+        """
+        return self.code
 
 
 class CartaJobCancelled(CartaJobFailed):

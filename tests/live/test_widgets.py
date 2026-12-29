@@ -2,7 +2,7 @@
 
 import pytest
 
-from carta.util import CartaActionFailed, CartaJobFailed
+from carta.util import CartaActionFailed, CartaJobFailed, CartaValidationFailed
 
 pytestmark = pytest.mark.live
 
@@ -34,7 +34,7 @@ def test_show_and_close_a_docked_widget(session):
 
 
 def test_widgets_which_cannot_open_or_close(session):
-    with pytest.raises(CartaActionFailed, match="spatial-profiler"):
+    with pytest.raises(CartaValidationFailed, match="spatial-profiler"):
         session.show_widget("clock")
     [image_view] = [w for w in session.widgets() if w.type == "image-view"]
     with pytest.raises(CartaActionFailed, match="cannot be closed"):
@@ -57,7 +57,7 @@ def test_execute_js(session, snippets):
     image = session.open_image("cube.fits")
     assert session.execute_js("return app.activeFrame.frameInfo.fileId;") == image.image_id
     assert session.execute_js("await app.delay?.(1); return {list: [1, NaN]};") == {"list": [1, None]}
-    with pytest.raises(CartaActionFailed, match="SyntaxError"):
+    with pytest.raises(CartaValidationFailed, match="SyntaxError"):
         session.execute_js("return (")
     with pytest.raises(CartaJobFailed, match="RangeError: no") as e:
         session.execute_js("throw new RangeError('no');")

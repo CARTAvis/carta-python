@@ -150,12 +150,13 @@ move to it.
 
 ## Common errors
 
-- `CartaValidationFailed`: a parameter was refused before anything was sent. The message says which values are
-  allowed. In an attached session, `open_image` without `append` raises it when images are open. A parameter which
+- `CartaValidationFailed`: a parameter is wrong. The message says which values are allowed. If CARTA refused it, the
+  `parameter` attribute has its name. Correct it; the same call fails again. In an attached session, `open_image` without `append` raises it when images are open. A parameter which
   takes several values needs a list or a tuple, even for one value: `session.open_images(["a.fits"])`. A string is
   refused, and so is a set where the order matters.
-- `CartaActionFailed`: the frontend refused the request. Its `code` attribute says why, such as `ERROR_INVALID_REQUEST`,
-  `ERROR_NOT_FOUND` or `ERROR_UNSUPPORTED`, and the message says more.
+- `CartaActionFailed`: the frontend refused the request, but not because of a parameter. Its `reason` attribute says why,
+  such as `image_busy`, `animation_running` or `workspace_loading`; then try again later. Its `code` is more general,
+  such as `ERROR_NOT_FOUND` or `ERROR_UNSUPPORTED`.
 - `CartaJobFailed`: a job failed; its `code` attribute says why, such as `image_closed`, `connection_lost` or
   `file_exists`. With `request_failed`, the backend could not do the work, and `error_code` says why, such as
   `ERROR_OUT_OF_MEMORY`.

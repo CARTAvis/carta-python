@@ -1800,9 +1800,9 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the path has no file name, the region belongs to another session, the channels or polarizations are not a range which the backend can save, or the rest frequency is not positive.
+            If the path has no file name, the region belongs to another session or is not a closed region, the channels or polarizations are not a range which the backend can save, or the rest frequency is not positive.
         CartaActionFailed
-            If the save cannot start, for example in read-only mode, for an image with a non-linear spectral axis, or for a region which is not a closed region of this image.
+            If the save cannot start, for example in read-only mode, or for an image with a non-linear spectral axis.
         CartaJobFailed
             If the backend cannot write the file. The exception's ``code`` is ``"file_exists"`` if the file exists and *overwrite* is ``False``. Otherwise it is ``"request_failed"``, and its ``error_code`` says why, such as ``"ERROR_NO_PERMISSION"`` for a path which the backend may not write.
         CartaJobTimeout
@@ -1950,9 +1950,9 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the region belongs to another session.
+            If the region belongs to another session or is not a closed region, or if the image does not have the polarization.
         CartaActionFailed
-            If the frontend cannot start the job, for example if the region is not a closed region of this image, or the image does not have the polarization.
+            If the frontend cannot start the job, for example if the image or the region was closed.
         CartaJobFailed
             If the job fails, for example because the image was closed. The exception's ``code`` says why, such as ``"image_closed"``.
         CartaJobTimeout
@@ -2054,9 +2054,9 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the region belongs to another session.
+            If the region belongs to another session or is not a point or closed region, or if the statistic is not available for the region.
         CartaActionFailed
-            If the frontend cannot start the job, for example if the image is not a cube, the region is not a point or closed region of this image, or the statistic is not available for the region.
+            If the frontend cannot start the job, for example if the image is not a cube.
         CartaJobFailed
             If the job fails, for example because the image was closed. The exception's ``code`` says why, such as ``"image_closed"``.
         CartaJobTimeout
@@ -2159,9 +2159,9 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the region belongs to another session.
+            If the region belongs to another session or is not a line or polyline region.
         CartaActionFailed
-            If the frontend cannot start the job, for example if the region is not a line or polyline region of this image.
+            If the frontend cannot start the job, for example if the image or the region was closed.
         CartaJobFailed
             If the job fails, for example because the image was closed. The exception's ``code`` says why, such as ``"image_closed"``.
         CartaJobTimeout
@@ -2268,9 +2268,9 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the region belongs to another session, or if the minimum of *bounds* is not smaller than the maximum.
+            If the region belongs to another session or is not a closed region, or if the minimum of *bounds* is not smaller than the maximum.
         CartaActionFailed
-            If the frontend cannot start the job, for example if the region is not a closed region of this image.
+            If the frontend cannot start the job, for example if the image or the region was closed.
         CartaJobFailed
             If the job fails, for example because the image was closed. The exception's ``code`` says why, such as ``"image_closed"``.
         CartaJobTimeout
@@ -2586,9 +2586,9 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the initial values of a Gaussian are not valid, if the offset is not finite, if every parameter is fixed, or if the region belongs to another session.
+            If the initial values of a Gaussian are not valid, if the offset is not finite, if every parameter is fixed, or if the region belongs to another session or is not a closed region.
         CartaActionFailed
-            If the frontend cannot start the fit, for example if the region is not a closed region of this image, or if the image is already being fitted.
+            If the frontend cannot start the fit, for example if the image is already being fitted.
         CartaJobFailed
             If the fit fails, for example if it does not converge. The exception's ``code`` says why, such as ``"request_failed"``.
         CartaJobTimeout

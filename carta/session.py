@@ -1954,9 +1954,7 @@ class Session:
         Raises
         ------
         CartaValidationFailed
-            If x and y have different lengths, if an x value is missing, if a parameter does not belong to the method, or if a number is not finite.
-        CartaActionFailed
-            If the frontend refuses the settings, for example an even hanning width.
+            If x and y have different lengths, if an x value is missing, if a parameter does not belong to the method, if a number is not finite, or if CARTA refuses a setting, for example an even hanning width.
         """
         return _smooth(self, x, y, method, width, sigma, order)
 
@@ -2029,9 +2027,9 @@ class Session:
         Raises
         ------
         CartaValidationFailed
-            If the profile or the settings are not valid.
+            If the profile or the settings are not valid, for example if *x_range* has fewer than 3 values or if every value is fixed.
         CartaActionFailed
-            If the frontend cannot fit, for example if fewer values are in *x_range* than the fit has free parameters, if every value is fixed, or if the automatic detection finds no component.
+            If the frontend cannot fit, for example if the fit has more free parameters than values, or if the automatic detection finds no component.
         """
         settings = _fit_settings(
             components,
@@ -2168,7 +2166,7 @@ class Session:
 
         Raises
         ------
-        CartaActionFailed
+        CartaValidationFailed
             If CARTA cannot open a widget of this type.
         """
         raw = self.call_action("scripting.showWidget", widget_type, {"isNew": bool(new)}, response_expected=True)
@@ -2207,8 +2205,10 @@ class Session:
 
         Raises
         ------
+        CartaValidationFailed
+            If the code has a syntax error. Then nothing was run.
         CartaActionFailed
-            If code snippets are not enabled, or if the code has a syntax error. Then nothing was run.
+            If code snippets are not enabled.
         CartaJobFailed
             If the code throws an error (the exception's ``code`` is ``"code_failed"``), or if it returns something which is not data, such as a store or a function (``"invalid_result"``).
         CartaJobTimeout
@@ -2302,7 +2302,7 @@ class Session:
         Raises
         ------
         CartaActionFailed
-            If the GUI would not save now (``save_blocked``), for example while an animation runs or a file is still loading. The message says why.
+            If the GUI would not save now (the exception's ``reason`` is ``"save_blocked"``), for example while an animation runs or a file is still loading. The message says why.
         """
         if path is not None:
             path = os.fspath(path)
@@ -2462,9 +2462,9 @@ class Session:
         FileNotFoundError
             If *workspace* is a file which does not exist. Other errors in reading the file are also raised as :obj:`OSError`.
         CartaValidationFailed
-            If *workspace* is a file which is not JSON, or whose JSON is not an object.
+            If *workspace* is not a valid workspace, or a file which is not JSON, or whose JSON is not an object.
         CartaActionFailed
-            If the load cannot start, for example if the workspace is not valid (``invalid_workspace``). See :obj:`carta.session.Session.load_workspace`.
+            If the load cannot start. See :obj:`carta.session.Session.load_workspace`.
         CartaJobFailed
             If the load fails, or another workspace load starts.
         CartaJobTimeout

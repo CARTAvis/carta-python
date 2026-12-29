@@ -3,7 +3,7 @@
 import pytest
 
 from carta.constants import JobStatus, SmoothingMode, VectorOverlaySource
-from carta.util import CartaActionFailed
+from carta.util import CartaValidationFailed
 
 pytestmark = pytest.mark.live
 
@@ -32,7 +32,7 @@ def test_contours_without_waiting(session):
 
 def test_contours_without_levels(session):
     image = session.open_image("image.fits")
-    with pytest.raises(CartaActionFailed, match="levels"):
+    with pytest.raises(CartaValidationFailed, match="levels"):
         image.contours.apply()
 
 
@@ -45,6 +45,6 @@ def test_vector_overlay(session):
 
 def test_vector_overlay_without_linear_polarization(session):
     image = session.open_image("cube.fits")
-    with pytest.raises(CartaActionFailed, match="Stokes Q and U"):
+    with pytest.raises(CartaValidationFailed, match="Stokes Q and U"):
         image.vectors.plot(angular_source=VectorOverlaySource.COMPUTED)
     assert not image.vectors.applied

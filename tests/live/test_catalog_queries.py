@@ -4,7 +4,7 @@ be reached. The mirrors outside CDS are tried first; afterwards the mirrors are 
 import pytest
 
 from carta.catalog import Catalog, CatalogQuery, VizierTable
-from carta.util import CartaActionFailed, CartaJobFailed
+from carta.util import CartaActionFailed, CartaJobFailed, CartaValidationFailed
 
 pytestmark = pytest.mark.live
 
@@ -72,9 +72,9 @@ def test_query_simbad_finds_nothing_in_an_empty_area(session, mirrors):
 
 def test_unknown_object(session, mirrors):
     image = session.open_image("image.fits")
-    with pytest.raises(CartaJobFailed) as e:
+    with pytest.raises(CartaValidationFailed) as e:
         online(lambda: image.catalogs.query("simbad", object_name="no such object 12345", radius="1arcmin"))
-    assert e.value.code == "not_found"
+    assert (e.value.reason, e.value.parameter) == ("not_found", "object_name")
 
 
 def test_query_vizier(session, mirrors):

@@ -3,7 +3,7 @@
 import pytest
 
 from carta.constants import Polarization, Statistic
-from carta.util import CartaActionFailed
+from carta.util import CartaActionFailed, CartaValidationFailed
 from tests.live import data
 
 pytestmark = pytest.mark.live
@@ -157,7 +157,7 @@ def test_spatial_profile_of_a_polyline(session):
 
 def test_spatial_profile_of_a_rectangle_is_refused(session):
     cube = session.open_image("cube.fits")
-    with pytest.raises(CartaActionFailed, match="no line or polyline region"):
+    with pytest.raises(CartaValidationFailed, match="no line or polyline region"):
         cube.regions.add_rectangle((16, 24), (9, 9)).spatial_profile()
 
 

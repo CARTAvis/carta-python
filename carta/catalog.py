@@ -416,8 +416,10 @@ class Catalog:
 
         Raises
         ------
+        CartaValidationFailed
+            If CARTA cannot choose the columns (the message lists them), for an unknown column, a column which cannot hold coordinates, or a filter which is not valid.
         CartaActionFailed
-            If the frontend cannot start, for example if CARTA cannot choose the columns (the message lists them), for an unknown column, a column which cannot hold coordinates or a filter which is not valid, or if the catalog is reading rows or was removed.
+            If the frontend cannot start, for example if the catalog is reading rows or was removed.
         CartaJobFailed
             If the rows cannot be drawn, for example because the image or the catalog was closed. The exception's ``code`` says why.
         CartaJobTimeout
@@ -510,9 +512,9 @@ class Catalog:
         Raises
         ------
         CartaValidationFailed
-            If both *size_unit* and *size_column_unit* are given, or if *size_column_unit* is given without a size column.
+            If both *size_unit* and *size_column_unit* are given, or if *size_column_unit* is given without a size column, or for an unknown or non-numeric column.
         CartaActionFailed
-            If the frontend refuses the style, for example for an unknown or non-numeric column, or if the catalog is reading rows.
+            If the catalog is reading rows or was removed.
         """
         style: dict[str, Any] = (
             {} if raw is None else {k: dict(v) if isinstance(v, Mapping) else v for k, v in raw.items()}
@@ -751,11 +753,11 @@ class ImageCatalogs:
         Raises
         ------
         CartaValidationFailed
-            If neither or both of *center* and *object_name* are given, if *object_name* is blank, if the declination of *center* is not from -90 to 90 degrees, if the radius is not a positive finite angle, if *tables* is missing for VizieR or given for SIMBAD, or if a table name is blank.
+            If neither or both of *center* and *object_name* are given, if *object_name* is blank, if the declination of *center* is not from -90 to 90 degrees, if the radius is not a positive finite angle, if *tables* is missing for VizieR or given for SIMBAD, if a table name is blank, or if SIMBAD does not know the object (the exception's ``reason`` is ``"not_found"``).
         CartaActionFailed
-            If the frontend cannot start the query, for example if the browser is offline, if it refuses the settings, or if a workspace is loading.
+            If the frontend cannot start the query, for example if the browser is offline, or if a workspace is loading.
         CartaJobFailed
-            If the query fails. The exception's ``code`` is ``"not_found"`` if SIMBAD does not know the object, ``"offline"`` if the browser is offline, and ``"request_failed"`` if the mirror cannot be reached; then choose another mirror in the preferences.
+            If the query fails. The exception's ``code`` is ``"offline"`` if the browser is offline, and ``"request_failed"`` if the mirror cannot be reached; then choose another mirror in the preferences.
         CartaJobTimeout
             If the catalogs are not loaded after *timeout* seconds.
         """

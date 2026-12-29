@@ -1,0 +1,121 @@
+import inspect
+
+import pytest
+
+from carta import _refusals
+from carta._refusals import python_parameter
+from carta.catalog import Catalog, ImageCatalogs
+from carta.generation import MomentImages, PvImages
+from carta.image import Image
+from carta.session import Session
+from carta.token import BackendToken
+from carta.protocol import Protocol
+from carta.util import CartaActionFailed, CartaJobFailed, CartaValidationFailed
+
+# The method of carta-python which calls each action of the table
+METHODS = {
+    "startPv": PvImages.generate,
+    "startPvPreview": PvImages.preview,
+    "startImageFitting": Image.fit_gaussians,
+    "startSaveFile": Image.save,
+    "startLineSearch": Session.search_lines,
+    "startLoadCatalog": ImageCatalogs.load,
+    "startQueryCatalog": ImageCatalogs.query,
+    "startSearchVizierTables": Session.search_vizier_tables,
+    "setCatalogStyle": Catalog.set_style,
+    "showWidget": Session.show_widget,
+    "smoothProfile": Session.smooth_profile,
+    "fitProfile": Session.fit_profile,
+}
+
+
+def test_every_name_in_the_table_is_a_parameter():
+    assert set(METHODS) == set(_refusals._BY_ACTION)
+    for action, names in _refusals._BY_ACTION.items():
+        assert set(names.values()) <= set(inspect.signature(METHODS[action]).parameters), action
+    assert set(_refusals._COMMON.values()) <= set(inspect.signature(MomentImages.generate).parameters)
+
+
+@pytest.mark.parametrize(
+    "action, parameter, expected",
+    [
+        ("scripting.startCatalogOverlay", "settings.xColumn", "x_column"),
+        ("scripting.startMoments", "settings.regionId", "region"),
+        ("scripting.startMoments", "settings.spectralRange.unit", "spectral_unit"),
+        ("scripting.startPv", "settings.regionId", "line_region"),
+        ("scripting.startPvPreview", "settings.xyRebin", "xy_rebin"),
+        ("scripting.startHistogram", "regionId", "region"),
+        ("scripting.fitProfile", "settings.components[0].center", "components"),
+        ("scripting.fitProfile", "settings.continuum.order", "continuum"),
+        ("scripting.fitProfile", "settings.continuum.slope", "slope"),
+        ("scripting.setCatalogStyle", "style.sizeAxis", "size_column"),
+        ("scripting.startCode", "code", "code"),
+        ("", "settings.objectName", "object_name"),
+    ],
+)
+def test_python_parameter(action, parameter, expected):
+    assert python_parameter(parameter, action) == expected
+
+
+def refuse(mocker, path, **response):
+    post = mocker.patch("carta.protocol.requests.Session").return_value.post
+    post.return_value.status_code = 200
+    post.return_value.json.return_value = {"success": False, **response}
+    Protocol("http://localhost:3000", BackendToken("token")).request_scripting_action(1, path)
+
+
+def test_a_refused_parameter_is_a_failed_validation(mocker):
+    with pytest.raises(CartaValidationFailed) as e:
+        refuse(
+            mocker,
+            "scripting.startLineSearch",
+            message="The frequency range must be at most 20000 MHz wide",
+            code="ERROR_INVALID_REQUEST",
+            reason="invalid_settings",
+            parameter="settings.frequencyMax",
+        )
+    assert (e.value.parameter, e.value.reason) == ("frequency_range", "invalid_settings")
+    assert e.value.frontend_message == "The frequency range must be at most 20000 MHz wide"
+    assert str(e.value) == (
+        "CARTA refused the parameter frequency_range: The frequency range must be at most 20000 MHz wide. "
+        "CARTA gives these frequencies in MHz, not in Hz."
+    )
+
+
+@pytest.mark.parametrize("parameter", [{}, {"parameter": ""}])
+def test_a_refusal_for_a_state_is_a_failed_action(mocker, parameter):
+    with pytest.raises(CartaActionFailed) as e:
+        refuse(
+            mocker,
+            "scripting.startMoments",
+            message="Busy",
+            code="ERROR_INVALID_REQUEST",
+            reason="image_busy",
+            **parameter,
+        )
+    assert (e.value.code, e.value.reason) == ("ERROR_INVALID_REQUEST", "image_busy")
+
+
+def failed_job(session, mocker, **state):
+    mocker.patch.object(
+        session,
+        "call_action",
+        side_effect=[{"id": 4, "status": "running"}, {"id": 4, "status": "failed", "result": None, **state}, None],
+    )
+    return Session.execute_js(session, "return 1;", wait=False)
+
+
+def test_a_job_which_fails_because_of_a_parameter(session, mocker):
+    job = failed_job(
+        session, mocker, error="SIMBAD does not know the object", code="not_found", parameter="settings.objectName"
+    )
+    with pytest.raises(CartaValidationFailed, match="object_name: SIMBAD does not know the object") as e:
+        job.wait()
+    assert (e.value.parameter, e.value.reason, e.value.job) == ("object_name", "not_found", job)
+
+
+def test_a_job_which_fails_for_another_reason(session, mocker):
+    job = failed_job(session, mocker, error="closed", code="image_closed", parameter=None)
+    with pytest.raises(CartaJobFailed) as e:
+        job.wait()
+    assert e.value.reason == e.value.code == "image_closed"

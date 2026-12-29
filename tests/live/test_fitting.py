@@ -6,7 +6,7 @@ import pytest
 
 from carta.constants import Polarization, Statistic
 from carta.fitting import Gaussian
-from carta.util import CartaActionFailed
+from carta.util import CartaValidationFailed
 from tests.live import data
 
 pytestmark = pytest.mark.live
@@ -91,5 +91,5 @@ def test_fit_with_the_offset(session):
 def test_fit_of_a_line_region_is_refused(session):
     image = session.open_image("image.fits")
     line = image.regions.add_line((10, 10), (30, 30))
-    with pytest.raises(CartaActionFailed, match="no closed region"):
+    with pytest.raises(CartaValidationFailed, match="no closed region"):
         image.fit_gaussians(region=line)

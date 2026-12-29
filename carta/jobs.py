@@ -10,8 +10,17 @@ from typing import TYPE_CHECKING, Any
 
 import time
 
+from ._refusals import python_parameter
 from .constants import JobStatus
-from .util import CartaBadResponse, CartaJobCancelled, CartaJobFailed, CartaJobTimeout, CartaScriptingException, logger
+from .util import (
+    CartaBadResponse,
+    CartaJobCancelled,
+    CartaJobFailed,
+    CartaJobTimeout,
+    CartaScriptingException,
+    CartaValidationFailed,
+    logger,
+)
 from .validation import validate, Callable as CallableValue, Number, NoneOr
 
 if TYPE_CHECKING:
@@ -214,6 +223,8 @@ class Job:
             If the job was cancelled.
         CartaJobFailed
             If the job failed. The exception has the frontend's reason as ``frontend_message``.
+        CartaValidationFailed
+            If the job failed because CARTA refused one of the parameters, such as an object name which SIMBAD does not know. The exception has the job as ``job``.
         CartaBadResponse
             If the frontend reports a state which cannot be read.
         """
@@ -251,6 +262,15 @@ class Job:
             )
         if state["status"] == JobStatus.FAILED:
             reason = state["error"]
+            if state.get("parameter"):
+                name = python_parameter(state["parameter"])
+                raise CartaValidationFailed(
+                    f"The {self._name} failed, because CARTA refused the parameter {name}: {reason or 'no reason was given'}.",
+                    parameter=name,
+                    reason=state.get("code"),
+                    frontend_message=reason,
+                    job=self,
+                )
             raise CartaJobFailed(
                 f"The {self._name} failed: {reason or 'no reason was given'}.",
                 job=self,

@@ -9,6 +9,7 @@ import urllib.parse
 import json
 
 from . import auth
+from ._refusals import python_parameter, unit_note
 from .error_messages import _redact_parameters, _redact_url, status_suggestion
 from .token import BackendToken, ControllerToken
 from .util import (
@@ -20,6 +21,7 @@ from .util import (
     CartaActionFailed,
     _CartaScriptingRefused,
     CartaBadResponse,
+    CartaValidationFailed,
     CartaMissingResponse,
     CartaBadToken,
     CartaBadUrl,
@@ -337,6 +339,8 @@ class Protocol:
             If the backend could not send the request to the frontend.
         CartaActionFailed
             If the action failed.
+        CartaValidationFailed
+            If the frontend refused one of the parameters.
         CartaBadResponse
             If a request which was expected to have a JSON response did not have one, if a JSON response could not be decoded, or if the response is not an object with a boolean ``success`` field.
         """
@@ -445,12 +449,24 @@ class Protocol:
             frontend_message = response_data.get("message")
             if frontend_message is not None and not isinstance(frontend_message, str):
                 frontend_message = str(frontend_message)
+            if response_data.get("parameter"):
+                name = python_parameter(response_data["parameter"], action_path)
+                message = (
+                    f"CARTA refused the parameter {name}: {(frontend_message or 'no reason was given').rstrip('.')}."
+                )
+                raise CartaValidationFailed(
+                    f"{message} {unit_note(name, action_path)}".rstrip(),
+                    parameter=name,
+                    reason=response_data.get("reason") or None,
+                    frontend_message=frontend_message,
+                )
             raise CartaActionFailed(
                 f"{carta_action_description} failed: {frontend_message or 'No error message received.'}",
                 path=action_path,
                 parameters=redacted_parameters,
                 frontend_message=frontend_message,
                 code=response_data.get("code"),
+                reason=response_data.get("reason") or None,
             )
 
         if "response" not in response_data:

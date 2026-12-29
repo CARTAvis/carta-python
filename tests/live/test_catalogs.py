@@ -3,7 +3,7 @@
 import pytest
 
 from carta.catalog import Catalog, CatalogColumn
-from carta.util import CartaActionFailed, CartaJobFailed
+from carta.util import CartaActionFailed, CartaJobFailed, CartaValidationFailed
 from tests.live import data
 
 pytestmark = pytest.mark.live
@@ -46,8 +46,9 @@ def test_plot_with_the_columns_that_carta_chooses(catalog):
 
 
 def test_plot_with_an_unknown_column(catalog):
-    with pytest.raises(CartaActionFailed, match="Its columns are: .*RA, DEC"):
+    with pytest.raises(CartaValidationFailed, match="Its columns are: .*RA, DEC") as e:
         catalog.plot("RA", "Dec")
+    assert (e.value.reason, e.value.parameter) == ("invalid_settings", "y_column")
 
 
 def test_catalog_style(catalog):
@@ -68,7 +69,7 @@ def test_catalog_style(catalog):
     catalog.set_style(size_column="")
     style = catalog.style
     assert style["sizeAxis"]["mapColumn"] == "None" and style["displayMode"] == "Custom"
-    with pytest.raises(CartaActionFailed, match="Name"):
+    with pytest.raises(CartaValidationFailed, match="Name"):
         catalog.set_style(size_column="Name")
 
 
