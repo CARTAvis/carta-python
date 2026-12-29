@@ -170,7 +170,7 @@ class ChannelMap(BasePathMixin):
     ) -> int:
         """Set the channel in the top-left corner.
 
-        While the channel map is enabled, this also moves :obj:`image` to the channel. Give the channel index, or a velocity or a frequency, which selects the nearest channel of :obj:`image` as :obj:`carta.image.Image.find_channel` describes.
+        While the channel map is enabled, :obj:`image` moves to the channel a moment later if its own channel is not shown any more. Give the channel index, or a velocity or a frequency, which selects the nearest channel of :obj:`image` as :obj:`carta.image.Image.find_channel` describes.
 
         Parameters
         ----------
@@ -232,7 +232,7 @@ class ChannelMap(BasePathMixin):
     def set_channel_step(self, step: int) -> None:
         """Set the step between the channels which the channel map shows.
 
-        The channel map shows every *step*-th channel from :obj:`start_channel`. This is also the step of the animator, so the animator then moves through the channels or polarizations of an image *step* at a time. The step can be set while the channel map is disabled.
+        The channel map shows every *step*-th channel from :obj:`start_channel`. The animator has its own step. The step can be set while the channel map is disabled.
 
         Parameters
         ----------
@@ -242,7 +242,7 @@ class ChannelMap(BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If the step is larger than the number of channels of :obj:`image`, or than the largest step of the animator, which is 50. With no image open, the largest step is 1.
+            If the step is larger than the number of channels of :obj:`image` less one. With no image open, the largest step is 1.
         """
         max_step = self.get_value("maxChannelStep")
         if step > max_step:
@@ -251,8 +251,8 @@ class ChannelMap(BasePathMixin):
                     f"The channel step {step} is too large. No image is open, so the largest step is {max_step}."
                 )
             raise CartaValidationFailed(
-                f"The channel step {step} is too large. The largest step for this image is {max_step}, the smaller of "
-                "its number of channels and the largest step of the animator."
+                f"The channel step {step} is too large. The largest step for this image is {max_step}, "
+                "from its first channel to its last one."
             )
         self.call_action("setChannelStep", int(step))
 

@@ -11,9 +11,6 @@ from tests.live import data
 
 pytestmark = pytest.mark.live
 
-NO_CHANNEL_STEP = "the frontend has no channel step yet, see CARTAvis/carta-frontend#2877"
-"""Why the tests of the channel step are skipped."""
-
 
 @pytest.fixture
 def channel_map(session):
@@ -75,7 +72,6 @@ def test_start_channel_by_frequency_and_velocity(session, channel_map):
     assert channel_map.start_channel == 3
 
 
-@pytest.mark.skip(reason="the start channel does not move the image yet, see CARTAvis/carta-frontend#2863")
 def test_image_and_channel_map_follow_each_other(session, channel_map):
     cube = session.open_image("cube.fits")
     channel_map.enable()
@@ -83,22 +79,25 @@ def test_image_and_channel_map_follow_each_other(session, channel_map):
     # Moving the image to a channel which is not shown moves the channel map.
     cube.set_channel(12)
     assert wait_for(lambda: channel_map.start_channel, 12) == 12
-    # Setting the start channel moves the image at once.
+    # The image moves to the start channel only when its own channel is not shown any more.
+    channel_map.set_start_channel(11)
+    assert cube.channel == 12
     channel_map.set_start_channel(5)
-    assert cube.channel == 5
+    assert wait_for(lambda: cube.channel, 5) == 5
     # A smaller grid which no longer shows the image's channel moves the image to the first channel shown.
     cube.set_channel(7)
+    session._wait_for_drawn()
     assert channel_map.start_channel == 5
     channel_map.set_grid(columns=1, rows=1)
     assert wait_for(lambda: cube.channel, 5) == 5
 
 
-@pytest.mark.skip(reason=NO_CHANNEL_STEP)
 def test_channel_step(session, channel_map):
     cube = session.open_image("cube.fits")
     channel_map.enable()
     channel_map.set_start_channel(0)
     cube.set_channel(1)
+    session._wait_for_drawn()
     assert channel_map.channels == (0, 1, 2, 3)
     # The image's channel 1 is not shown with a step of 2, so the image moves to the first channel shown.
     channel_map.set_channel_step(2)
@@ -108,11 +107,11 @@ def test_channel_step(session, channel_map):
     # The last channels fill fewer panels than the grid has.
     channel_map.set_start_channel(data.CHANNELS - 3)
     assert channel_map.channels == (data.CHANNELS - 3, data.CHANNELS - 1)
-    channel_map.set_channel_step(data.CHANNELS)
-    assert channel_map.channel_step == data.CHANNELS
+    channel_map.set_channel_step(data.CHANNELS - 1)
+    assert channel_map.channel_step == data.CHANNELS - 1
     with pytest.raises(CartaValidationFailed, match="too large"):
-        channel_map.set_channel_step(data.CHANNELS + 1)
-    assert channel_map.channel_step == data.CHANNELS
+        channel_map.set_channel_step(data.CHANNELS)
+    assert channel_map.channel_step == data.CHANNELS - 1
 
 
 def test_labels(session, channel_map):

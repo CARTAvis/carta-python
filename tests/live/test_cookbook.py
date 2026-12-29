@@ -59,7 +59,6 @@ def test_moment0_contours(restored, tmp_path):
     assert len(mom0.contours.levels) == 4
 
 
-@pytest.mark.skip(reason="the recipe sets the channel step, see CARTAvis/carta-frontend#2877")
 def test_channel_map(restored, tmp_path):
     output = tmp_path / "channels.png"
     check_png(recipe("channel_map").figure(restored, "cube.fits", output, start_channel=2, columns=3, rows=2), output)
