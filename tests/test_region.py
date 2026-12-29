@@ -205,7 +205,7 @@ def test_regionset_import_from(mocker, image, session_method, session_call_actio
 @pytest.mark.parametrize("coordinate_type", [CT.PIXEL, CT.WORLD])
 @pytest.mark.parametrize("file_type", [FT.CRTF, FT.DS9_REG])
 @pytest.mark.parametrize(
-    "region_ids,expected_region_ids", [(None, [2, 3, 4]), ([2, 3], [2, 3]), ([4], [4]), ({4, 2}, [2, 4])]
+    "region_ids,expected_region_ids", [(None, None), ([2, 3], [2, 3]), ([4], [4]), ({4, 2}, [2, 4])]
 )
 def test_regionset_export_to_projects_region_ids(
     mocker,
@@ -219,20 +219,18 @@ def test_regionset_export_to_projects_region_ids(
     expected_region_ids,
 ):
     session_method("resolve_file_path", ["/path/to/directory/"])
-    regionset_get_value.side_effect = [[1, 2, 3, 4]]
     image.regions.export_to("output_region_file", coordinate_type, file_type, region_ids)
-    session_call_action.assert_called_with(
-        "exportRegions",
-        "/path/to/directory/",
-        "output_region_file",
-        coordinate_type,
-        file_type,
-        expected_region_ids,
-        image._frame,
-    )
-    if region_ids is None:
-        regionset_get_value.assert_called_once_with("regionList", return_path="id")
-    else:
+    settings = {
+        "directory": "/path/to/directory/",
+        "filename": "output_region_file",
+        "fileType": "CRTF" if file_type == FT.CRTF else "DS9",
+        "coordinateType": "world" if coordinate_type == CT.WORLD else "pixel",
+        "canOverwrite": False,
+    }
+    if region_ids is not None:
+        settings["regionIds"] = expected_region_ids
+    session_call_action.assert_called_with("scripting.exportRegions", image.image_id, settings)
+    if region_ids is not None:
         regionset_get_value.assert_not_called()
 
 
@@ -553,6 +551,7 @@ def test_regionset_add_region_with_type(
         text_annotation = region(region_type=RT.ANNTEXT)
         mock_add_region.return_value = text_annotation
         mock_set_text = mocker.patch.object(text_annotation, "set_text")
+        measure = mocker.patch.object(text_annotation, "_measure", return_value=False)
 
     getattr(image.regions, func)(*args, **kwargs)
 
@@ -560,17 +559,43 @@ def test_regionset_add_region_with_type(
 
     if func == "add_text":
         mock_set_text.assert_called_with(args[2])
+        measure.assert_called_once_with(False)
 
 
-def test_regionset_clear(mocker, image, regionset_method, method, region):
-    regionlist = [region(), region(), region()]
-    mock_deletes = [method(r)("delete", None) for r in regionlist]
-    regionset_method("list", [regionlist])
-
+def test_regionset_clear(image, session_call_action):
     image.regions.clear()
+    session_call_action.assert_called_with("scripting.clearRegions", image.image_id, {"canDeleteShared": False})
+    image.regions.clear(shared=True)
+    session_call_action.assert_called_with("scripting.clearRegions", image.image_id, {"canDeleteShared": True})
 
-    for m in mock_deletes:
-        m.assert_called_with()
+
+def test_regionset_selection(mocker, image, regionset_get_value, session_call_action, region):
+    regionset_get_value.return_value = [{"id": 7, "type": RT.RECTANGLE}]
+    [selected] = image.regions.selected
+    assert (selected.region_id, selected.region_set) == (7, image.regions)
+    image.regions.select([selected, 9])
+    session_call_action.assert_called_with("scripting.selectRegions", image.image_id, [7, 9])
+    image.regions.select([])
+    session_call_action.assert_called_with("scripting.selectRegions", image.image_id, [])
+    for wrong in ([-1], ["source"], selected):
+        with pytest.raises(CartaValidationFailed):
+            image.regions.select(wrong)
+
+
+def test_text_box(mocker, image, regionset_method, region, session_call_action, caplog):
+    text = region(region_type=RT.ANNTEXT)
+    mocker.patch.object(text, "set_text")
+    regionset_method("add_region", None).return_value = text
+    session_call_action.return_value = {"width": 50, "height": 20, "isTextCutOff": True}
+    image.regions.add_text((10, 20), text="S1")
+    assert session_call_action.call_args.args[-1] == {"shouldFit": True}
+    assert not caplog.records
+    image.regions.add_text((10, 20), (5, 5), "S1: 5.77 Jy")
+    assert session_call_action.call_args.args[-1] == {"shouldFit": False}
+    assert "fit_to_text()" in caplog.text
+    assert text.is_cut_off
+    with pytest.raises(CartaValidationFailed, match="Give the text"):
+        image.regions.add_text((10, 20))
 
 
 @pytest.fixture
@@ -1232,7 +1257,9 @@ def test_export_to(region, regionset_method, args, kwargs, expected_params):
 
     reg.export_to(*args, **kwargs)
 
-    mock_export.assert_called_with(*expected_params, [reg.region_id])
+    mock_export.assert_called_with(*expected_params, [reg.region_id], overwrite=False)
+    reg.export_to(*args, **kwargs, overwrite=True)
+    mock_export.assert_called_with(*expected_params, [reg.region_id], overwrite=True)
 
 
 def test_delete(region, regionset_call_action):

@@ -230,12 +230,37 @@ def select(value, return_path):
     return result
 
 
+def script_state(is_detailed):
+    """The regions of both images, which are matched, the widgets and the animator."""
+    region = {
+        "regionId": 5,
+        "name": "source",
+        "regionType": 4,
+        "center": {"x": 1, "y": 2},
+        "size": {"x": 3, "y": 4},
+        "rotation": 0,
+        "color": "#2EE6D6",
+        "isLocked": False,
+        "isVisible": True,
+        "isSelected": True,
+    }
+    images = [{"fileId": i, "ownerId": 0, "sharedWith": [1 - i], "count": 1, "selectedRegionIds": [5]} for i in (0, 1)]
+    if is_detailed:
+        images = [{**image, "regions": [region]} for image in images]
+    animation = {"isPlaying": False, "mode": "channel", "playMode": "forward", "step": 1, "frameRate": 5}
+    shown = {"fileId": 0, "channels": [0, 9], "channel": 3, "stokes": "I", "imageIndex": 0}
+    widgets = [{"id": "image-view", "type": "image-view", "title": "", "place": "docked"}]
+    return {"images": images, "widgets": widgets, "animation": {**animation, **shown}}
+
+
 class FakeFrontend:
     def __init__(self, store):
         self.store = store
         self.requests = []
 
     def call_action(self, path, *args, **kwargs):
+        if path == "scripting.getState":
+            return script_state(*args)
         assert path == "imageViewConfigStore.getImageListIndex", path
         views = self.store["imageViewConfigStore"]["imageListSummary"]
         return next((index for index, view in enumerate(views) if (view["type"], view["id"]) == tuple(args)), -1)
@@ -320,6 +345,7 @@ VECTOR_OVERLAY_PROPERTIES = properties(VectorOverlay)
 COLOR_BLENDING_PROPERTIES = properties(ColorBlending)
 LAYER_PROPERTIES = properties(Layer)
 SESSION_PROPERTIES = properties(Session)
+REGION_KEYS = {"num_regions", "selected_regions", "regions_shared_with"}
 
 
 # IMAGE
@@ -330,7 +356,7 @@ def test_image_describe_matches_the_properties(session, frontend, image_id):
     image = Image(session, image_id)
     described = image.describe()
 
-    assert set(described) == {*IMAGE_PROPERTIES, "image_id", "raster", "contours", "vectors"}
+    assert set(described) == {*IMAGE_PROPERTIES, *REGION_KEYS, "regions", "image_id", "raster", "contours", "vectors"}
     for name in IMAGE_PROPERTIES:
         assert described[name] == json_value(getattr(image, name)), name
     for key, obj, names in (
@@ -347,6 +373,9 @@ def test_image_describe_matches_the_properties(session, frontend, image_id):
 def test_image_describe_values(session, frontend):
     described = Image(session, 1).describe()
     assert described["shape"] == [5, 20, 10]
+    [region] = described["regions"]
+    assert (region["region_id"], region["region_type"], region["center"]) == (5, "ELLIPSE", [1, 2])
+    assert region["is_selected"] and "text" not in region
     assert described["unit"] is None
     assert described["polarization"] is None
     assert described["spectral_coordinate"] is None
@@ -435,11 +464,17 @@ def test_color_blending_describe_of_a_closed_color_blending(session, frontend):
 
 
 def test_session_describe_summary(session, frontend):
+    def regions(other):
+        return {"num_regions": 1, "selected_regions": [5], "regions_shared_with": [other]}
+
     described = session.describe()
+    assert described.pop("widgets") == [{"type": "image-view", "place": "docked"}]
+    animator = described.pop("animator")
+    assert (animator["mode"], animator["channels"], animator["polarization"]) == ("channel", [0, 9], "I")
     assert described == {
         "images": [
-            {"image_id": 0, "view_index": 0, "file_name": "image0.fits", "is_active": False},
-            {"image_id": 1, "view_index": 1, "file_name": "image1.fits", "is_active": False},
+            {"image_id": 0, "view_index": 0, "file_name": "image0.fits", "is_active": False, **regions(1)},
+            {"image_id": 1, "view_index": 1, "file_name": "image1.fits", "is_active": False, **regions(0)},
         ],
         "color_blendings": [
             {"color_blending_id": 0, "view_index": 2, "file_name": "Color blending 1", "is_active": True}
@@ -460,7 +495,7 @@ def test_session_describe_summary(session, frontend):
 
 def test_session_describe_summary_matches_the_properties(session, frontend):
     described = session.describe()
-    assert set(described) == {*SESSION_PROPERTIES, "images", "color_blendings"}
+    assert set(described) == {*SESSION_PROPERTIES, "images", "color_blendings", "widgets", "animator"}
     for name in ("viewer_mode", "viewer_grid", "cursor", "view_size", "device_pixel_ratio", "read_only"):
         assert described[name] == json_value(getattr(session, name)), name
     for name in ("spatial_reference", "spectral_reference", "raster_scaling_reference"):

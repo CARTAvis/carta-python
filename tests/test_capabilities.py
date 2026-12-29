@@ -489,3 +489,12 @@ def test_deprecated_methods_are_marked(by_name):
     assert {"image_by_id", "image_list", "active_frame", "open_LEL_image", "save_rendered_view"} <= deprecated
     assert "view_by_id(image_id=image_id)" in by_name[("carta.session.Session", "image_by_id")]["deprecated"]
     assert "view_by_id" not in deprecated
+
+
+def test_search():
+    names = [entry["name"] for entry in carta.capabilities("Contour LEVELS")]
+    assert "levels" in names and len(names) < 30
+    assert carta.capabilities("export png")[0]["name"] == "export_png"
+    # A deprecated method comes last.
+    assert [entry["name"] for entry in carta.capabilities("image list")][-1] == "image_list"
+    assert carta.capabilities("zebra") == []

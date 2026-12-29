@@ -9,6 +9,7 @@ Alternatively, the user can create a new session which runs in a headless browse
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
 import os
 import posixpath
@@ -105,9 +106,10 @@ from .units import ANGLE, FREQUENCY
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .widgets import Layout, Widget
 from .workspace import WorkspaceInfo, WorkspaceIssue, WorkspaceLoadResult, _issues
-from .export import ExportResult, _check_output_directory, pixels_from_cm, png_size, png_with_dpi
+from .export import ExportResult, _check_output_file, pixels_from_cm, png_size, png_with_dpi
 from .raster import SessionRaster
-from .animator import Animator
+from .region import _regions_state
+from .animator import Animator, AnimatorState
 from .channel_map import ChannelMap
 from .preferences import Preferences
 
@@ -1604,13 +1606,13 @@ class Session:
     def describe(self, details: bool = False) -> dict[str, Any]:
         """The current state of the session, in one dictionary.
 
-        By default this is a summary: the open images and color blendings with their IDs, view indices, file names and whether they are active, and the properties of the viewer, such as ``"viewer_grid"`` and ``"cursor"``, and whether the backend is ``"read_only"``. With *details*, each image and color blending is described in full, as by :obj:`carta.image.Image.describe` and :obj:`carta.color_blending.ColorBlending.describe`. The values are converted to plain JSON values in the same way.
+        By default this is a summary: the open images and color blendings with their IDs, view indices, file names and whether they are active, and the properties of the viewer, such as ``"viewer_grid"`` and ``"cursor"``, and whether the backend is ``"read_only"``. Each image has its ``"num_regions"`` and the IDs of its ``"selected_regions"``, which the user or a script has selected. ``"widgets"`` has the type and the place of each open widget, and ``"animator"`` the state of :obj:`carta.session.Session.animator`. With *details*, each image and color blending is described in full, as by :obj:`carta.image.Image.describe` and :obj:`carta.color_blending.ColorBlending.describe`. The values are converted to plain JSON values in the same way.
 
         Unlike the properties, the references and the active view are given by IDs: ``"spatial_reference"``, ``"spectral_reference"`` and ``"raster_scaling_reference"`` are image IDs or ``None``, and ``"active_view"`` is ``None`` or a dictionary with one key, ``"image_id"``, ``"color_blending_id"`` or ``"pv_preview_id"`` (a PV preview, which has no wrapper object).
 
         The current directory is left out, because reading it changes the file list in the frontend's file browser; use :obj:`carta.session.Session.pwd`. The WCS overlay, pixel grid and channel map settings are also left out.
 
-        This reads the summary, or the details of all the images, in three requests, and two more for each color blending with *details*. A view which is opened or closed between the requests can give a ``"view_index"`` of ``None``, or a :obj:`carta.util.CartaBadID` error for a color blending.
+        This reads the summary, or the details of all the images, in four requests, and two more for each color blending with *details*. A view which is opened or closed between the requests can give a ``"view_index"`` of ``None``, or a :obj:`carta.util.CartaBadID` error for a color blending.
 
         Parameters
         ----------
@@ -1623,8 +1625,13 @@ class Session:
             The state of the session.
         """
         app = self._app_state()
+        script_state = self._script_state(details)
+        regions = script_state["regions"]
         if details:
-            images = [Image._state(frame, app) for frame in self._frame_states()]
+            images = [
+                {**Image._state(frame, app), **regions.get(frame["frameInfo.fileId"], {})}
+                for frame in self._frame_states()
+            ]
         else:
             images = [
                 {
@@ -1632,6 +1639,7 @@ class Session:
                     "view_index": app["view_indices"].get((ImageType.FRAME, frame["frameInfo.fileId"])),
                     "file_name": frame["frameInfo.fileInfo.name"],
                     "is_active": app["active_view"] == (ImageType.FRAME, frame["frameInfo.fileId"]),
+                    **regions.get(frame["frameInfo.fileId"], {}),
                 }
                 for frame in self.get_value("frames", return_path=["frameInfo.fileId", "frameInfo.fileInfo.name"])
             ]
@@ -1666,8 +1674,23 @@ class Session:
             "view_size": app["view_size"],
             "device_pixel_ratio": app["device_pixel_ratio"],
             "read_only": app["read_only"],
+            "widgets": script_state["widgets"],
+            "animator": script_state["animator"],
         }
         return json_value(state)
+
+    def _script_state(self, details):
+        """Read the regions and the selection of the images by image ID, the widgets and the animator, in one request."""
+        raw = self.call_action("scripting.getState", bool(details), response_expected=True)
+        return _read(
+            "session state",
+            lambda raw: {
+                "regions": {image["fileId"]: _regions_state(image) for image in raw["images"]},
+                "widgets": [{"type": widget["type"], "place": widget["place"]} for widget in raw["widgets"]],
+                "animator": dataclasses.asdict(AnimatorState._from_frontend(raw["animation"])),
+            },
+            raw,
+        )
 
     def _frame_states(self, image_id=None):
         """Read the values which :obj:`carta.image.Image.describe` needs from one image, or from all images if *image_id* is ``None``.
@@ -2495,16 +2518,18 @@ class Session:
             raise CartaBadResponse(f"The frontend returned a list of workspaces which cannot be read: {items!r}.")
         return [WorkspaceInfo._from_frontend(item) for item in items]
 
-    @validate(String(_WORKSPACE_NAME))
-    def save_workspace(self, name: str) -> list[WorkspaceIssue]:
+    @validate(String(_WORKSPACE_NAME), Boolean())
+    def save_workspace(self, name: str, *, overwrite: bool = False) -> list[WorkspaceIssue]:
         """Save the session as a workspace, which the GUI and scripts can open later.
 
-        A workspace with the same name is replaced. The workspace has a thumbnail of the whole window. The paths of the images are relative to the top-level folder of the backend, so the same files must be there when the workspace is opened.
+        The workspace has a thumbnail of the whole window. The paths of the images are relative to the top-level folder of the backend, so the same files must be there when the workspace is opened.
 
         Parameters
         ----------
         name : {0}
             The name of the workspace. Spaces around it are removed.
+        overwrite : {1}
+            Whether to replace a stored workspace with this name, which can be one of the user. The default is ``False``.
 
         Returns
         -------
@@ -2513,11 +2538,17 @@ class Session:
 
         Raises
         ------
+        CartaValidationFailed
+            If there is already a workspace with this name and *overwrite* is not set. The ``reason`` is ``"workspace_exists"``.
         CartaActionFailed
             If the workspace cannot be saved. The ``code`` of the exception is ``"ERROR_NO_PERMISSION"`` if the server keeps the user data of CARTA, such as workspaces, but does not accept changes to it, ``"ERROR_INVALID_REQUEST"`` if the GUI would not save now (for example while an animation runs or a file is still loading) or if a setting has a value which a workspace cannot have (the ``reason`` is then ``"invalid_workspace"``, and the message names the setting), or ``"ERROR_INTERNAL"`` if the storage refuses the workspace. The message says more. Whether the server accepts changes does not depend on :obj:`carta.session.Session.read_only`, which is about the files of the backend.
         """
         result = self.call_action(
-            "scripting.saveWorkspace", name, response_expected=True, timeout=self.DRAW_TIMEOUT + self._default_timeout
+            "scripting.saveWorkspace",
+            name,
+            {"canOverwrite": bool(overwrite)},
+            response_expected=True,
+            timeout=self.DRAW_TIMEOUT + self._default_timeout,
         )
         try:
             issues = result["issues"]
@@ -2525,9 +2556,9 @@ class Session:
             raise CartaBadResponse(f"The frontend returned a saved workspace which cannot be read: {result!r}.") from e
         return _issues(issues)
 
-    @validate(NoneOr(LocalPath()), Boolean())
+    @validate(NoneOr(LocalPath()), Boolean(), Boolean())
     def export_workspace(
-        self, path: str | os.PathLike[str] | None = None, *, thumbnail: bool = False
+        self, path: str | os.PathLike[str] | None = None, *, thumbnail: bool = False, overwrite: bool = False
     ) -> dict[str, Any]:
         """Return the session as a workspace, without storing it.
 
@@ -2541,6 +2572,8 @@ class Session:
             A JSON file to write the workspace to, on the computer where Python runs. By default nothing is written.
         thumbnail : {1}
             Whether to add a thumbnail of the whole window. The default is ``False``, because the thumbnail makes the workspace much larger.
+        overwrite : {2}
+            Whether to replace a file which exists. The default is ``False``.
 
         Returns
         -------
@@ -2549,12 +2582,14 @@ class Session:
 
         Raises
         ------
+        CartaValidationFailed
+            If the file exists and *overwrite* is not set, or if its directory does not exist.
         CartaActionFailed
             If the GUI would not save now (the exception's ``reason`` is ``"save_blocked"``), for example while an animation runs or a file is still loading, or if a setting has a value which a workspace cannot have (``"invalid_workspace"``). The message says why.
         """
         if path is not None:
             path = os.fspath(path)
-            _check_output_directory(path)
+            _check_output_file(path, overwrite)
         result = self.call_action(
             "scripting.exportWorkspace",
             {"thumbnail": bool(thumbnail)},
@@ -2848,6 +2883,7 @@ class Session:
         NoneOr(Number(min=0, max=1)),
         Boolean(),
         Boolean(),
+        Boolean(),
     )
     def screenshot(
         self,
@@ -2859,6 +2895,7 @@ class Session:
         quality: float | None = None,
         keep_overlays: bool = False,
         strict: bool = False,
+        overwrite: bool = False,
     ) -> bytes:
         """Take a screenshot of the image viewer or of the whole window, as a person sees it.
 
@@ -2882,6 +2919,8 @@ class Session:
             Whether to keep all dialogs, alerts, popovers and notifications. The default is ``False``, which leaves out the ones that a workspace would not keep open.
         strict : {6}
             Raise an error, instead of giving a warning, if not everything is drawn after :obj:`carta.session.Session.DRAW_TIMEOUT` seconds.
+        overwrite : {7}
+            Whether to replace a file which exists. The default is ``False``.
 
         Returns
         -------
@@ -2890,6 +2929,8 @@ class Session:
 
         Raises
         ------
+        CartaValidationFailed
+            If the file exists and *overwrite* is not set, or if its directory does not exist.
         CartaActionFailed
             If the browser cannot take the screenshot.
         CartaTimeout
@@ -2897,7 +2938,7 @@ class Session:
         """
         if path is not None:
             path = os.fspath(path)
-            _check_output_directory(path)
+            _check_output_file(path, overwrite)
         options: dict[str, Any] = {
             "wholeApp": bool(whole_window),
             "maxWidth": max_width,
@@ -3042,6 +3083,7 @@ class Session:
         NoneOr(Number.POSITIVE),
         NoneOr(Color()),
         Boolean(),
+        Boolean(),
     )
     def export_png(
         self,
@@ -3055,6 +3097,7 @@ class Session:
         dpi: float | None = None,
         background: str | None = None,
         strict: bool = False,
+        overwrite: bool = False,
     ) -> ExportResult:
         """Export the active view as a PNG file.
 
@@ -3084,6 +3127,8 @@ class Session:
             The background color. By default the background is transparent.
         strict : {8}
             Raise an error, instead of giving a warning, if the frontend lowers the scale because the canvas would be too large, or if not everything is drawn after :obj:`carta.session.Session.DRAW_TIMEOUT` seconds.
+        overwrite : {9}
+            Whether to replace a file which exists. The default is ``False``.
 
         Returns
         -------
@@ -3093,12 +3138,12 @@ class Session:
         Raises
         ------
         CartaValidationFailed
-            If the size parameters cannot be combined, if the directory of *path* does not exist, if the view would be smaller than one browser pixel or larger than the browser can draw, if the view has no room for the image inside the margins for the labels and the colorbar, if the browser could not create the image, if *width* or *height* is given in an attached session, or if *strict* is set and the frontend lowered the scale.
+            If the size parameters cannot be combined, if the file exists and *overwrite* is not set, if the directory of *path* does not exist, if the view would be smaller than one browser pixel or larger than the browser can draw, if the view has no room for the image inside the margins for the labels and the colorbar, if the browser could not create the image, if *width* or *height* is given in an attached session, or if *strict* is set and the frontend lowered the scale.
         CartaBadResponse
             If the frontend returned image data which is not a PNG image.
         """
         path = os.fspath(path)
-        _check_output_directory(path)
+        _check_output_file(path, overwrite)
         width, height = self._export_size(width, height, width_cm, height_cm, dpi)
         with self._export_view(scale, width, height) as device_pixel_ratio:
             return self._export_view_png(path, scale, dpi, background, strict, device_pixel_ratio)

@@ -181,6 +181,14 @@ What's new in 2.0
   cursor.
 * ``describe()`` of a session, an image and a color blending returns their state
   as plain data.
+* ``RegionSet.selected`` gives the regions which are selected in the GUI, and
+  ``RegionSet.select`` selects some. ``describe()`` lists the regions, the open
+  widgets and the state of the animator too.
+* ``zoom_to_fit`` of an image shows the whole image.
+* Nothing which exists is replaced unless the script asks for it with
+  ``overwrite=True``: images, region files, workspaces, layouts, and the files which
+  ``Session.export_png``, ``Session.screenshot`` and the other exports write.
+  The deprecated ``Session.save_rendered_view`` still replaces a file, as in 1.x.
 * ``Session.search_vizier_tables`` finds the tables for a query of VizieR.
 * ``Session.alerts`` returns the alerts and notifications of CARTA, and
   ``Session.set_alerts_shown`` and ``Session.alerts_hidden`` turn the dialogs off.
@@ -348,6 +356,11 @@ changes matter too:
   dash length from 0 to 50, a font size from 0.5 to 100, a pointer width and
   length from 0 to 50, a point width from 0.5 to 50, and the label offsets of a
   compass and the text offset of a ruler from -50 to 50.
+* ``RegionSet.export_to`` and ``Region.export_to`` refuse a file which exists unless
+  ``overwrite=True`` is given. They export the regions of their own image, also when
+  another image is active.
+* ``RegionSet.clear`` refuses to delete regions which other images have too, because
+  the images are spatially matched, unless ``shared=True`` is given.
 * ``Region.scale`` refuses a factor which is not positive, and ``RegionSet.get`` a
   region ID which is negative or not a whole number.
 

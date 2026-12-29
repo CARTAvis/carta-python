@@ -41,7 +41,7 @@ def frontend(image, mocker):
         image, "from_angular_size", side_effect=lambda size, axis: float(size.removesuffix("arcsec")) * 10
     )
     mocks.add_line = mocker.patch.object(image.regions, "add_line")
-    mocks.add_text = mocker.patch.object(image.regions, "add_text")
+    mocks.add_text = mocker.patch.object(image.regions, "_add_text")
     return mocks
 
 

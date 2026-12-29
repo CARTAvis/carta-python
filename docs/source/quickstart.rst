@@ -896,6 +896,7 @@ Or an image can be saved to a PNG with :obj:`carta.session.Session.export_png`. 
 .. code-block:: python
 
     session.export_png("my_img.png", background="white")
+    session.export_png("my_img.png", background="black", overwrite=True)  # an existing file is only replaced when you ask for it
 
     # Twice the resolution of the view
     session.export_png("my_img_2x.png", scale=2)
@@ -962,6 +963,7 @@ A workspace keeps the images, regions, contours, overlays, layout and other sett
     for issue in result.issues:
         print(issue.outcome, issue)  # items which could not be restored, such as a missing file
 
+    session.save_workspace("figure 1", overwrite=True)  # a stored workspace is only replaced when you ask for it
     session.delete_workspace("figure 1")
 
 If a workspace cannot be saved, opened or deleted, the ``code`` of the :obj:`carta.util.CartaActionFailed` says why, such as ``"ERROR_NOT_FOUND"`` or ``"ERROR_NO_PERMISSION"``.

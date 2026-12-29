@@ -12,7 +12,9 @@ from typing import Any, Literal, TYPE_CHECKING, overload
 import posixpath
 import math
 
+from .results import _read
 from .util import (
+    logger,
     Macro,
     BasePathMixin,
     Point as Pt,
@@ -33,6 +35,7 @@ from .constants import (
     SpatialAxis,
 )
 from .validation import (
+    Parameter,
     validate,
     Constant,
     IterableOf,
@@ -108,6 +111,47 @@ def _offset(point):
     return None if point is None else {"x": point[0], "y": point[1]}
 
 
+class _RegionParameter(Parameter):
+    """A region object or the ID of a region."""
+
+    def validate(self, value, parent):
+        """Check that the value is a region or an ID."""
+        if not isinstance(value, Region):
+            Number.ID.validate(value, parent)
+
+    @property
+    def description(self):
+        """Describe the parameter."""
+        return "a region or its ID"
+
+
+def _regions_state(image):
+    """The regions of an image and the selection, for the ``describe`` methods."""
+    state = {
+        "num_regions": image["count"],
+        "selected_regions": image["selectedRegionIds"],
+        "regions_shared_with": image["sharedWith"],
+    }
+    if "regions" in image:
+        state["regions"] = [
+            {
+                "region_id": region["regionId"],
+                "name": region["name"],
+                "region_type": RegionType(region["regionType"]),
+                "center": (region["center"]["x"], region["center"]["y"]),
+                "size": (region["size"]["x"], region["size"]["y"]),
+                "rotation": region["rotation"],
+                "color": region["color"],
+                "is_locked": region["isLocked"],
+                "is_visible": region["isVisible"],
+                "is_selected": region["isSelected"],
+                **({"text": region["text"]} if "text" in region else {}),
+            }
+            for region in image["regions"]
+        ]
+    return state
+
+
 class RegionSet(BasePathMixin):
     """Utility object for collecting region-related image functions.
 
@@ -146,6 +190,36 @@ class RegionSet(BasePathMixin):
         if ignore_cursor:
             region_list = region_list[1:]
         return Region._from_list(self, region_list)
+
+    @property
+    def selected(self) -> builtins.list[Region]:
+        """The regions and annotations which are selected in the GUI, by the user or by :obj:`carta.region.RegionSet.select`.
+
+        Returns
+        -------
+        list of :obj:`carta.region.Region` objects.
+            The regions, in the order in which they were selected. The list is empty if none is selected.
+        """
+        return Region._from_list(
+            self, self.get_value("selectedRegionsList", return_path={"id": "regionId", "type": "regionType"})
+        )
+
+    @validate(IterableOf(_RegionParameter()))
+    def select(self, regions: Collection[Region | int]) -> None:
+        """Select regions in the GUI, as a click in the region list does, for example to show the user which one is meant.
+
+        Parameters
+        ----------
+        regions : {0}
+            The regions or their IDs. An empty list selects none.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the image does not have one of the regions.
+        """
+        ids = [region.region_id if isinstance(region, Region) else int(region) for region in regions]
+        self.session.call_action("scripting.selectRegions", self.image.image_id, ids)
 
     @validate(Number.ID)
     def get(self, region_id: int) -> Region:
@@ -202,6 +276,7 @@ class RegionSet(BasePathMixin):
         Constant(CoordinateType),
         OneOf(FileType.CRTF, FileType.DS9_REG),
         NoneOr(IterableOf(Number(), unordered=True)),
+        Boolean(),
     )
     def export_to(
         self,
@@ -209,6 +284,8 @@ class RegionSet(BasePathMixin):
         coordinate_type: CoordinateType = CoordinateType.WORLD,
         file_type: FileType = FileType.CRTF,
         region_ids: Collection[int] | None = None,
+        *,
+        overwrite: bool = False,
     ) -> None:
         """Export regions from this image into a file.
 
@@ -222,18 +299,28 @@ class RegionSet(BasePathMixin):
             The region file type to use (CRTF by default).
         region_ids : {3}
             The region IDs to include. By default all regions will be included (except the cursor).
+        overwrite : {4}
+            Whether to replace a file which exists. The default is ``False``.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the file exists and *overwrite* is not set (the ``reason`` is ``"file_exists"``), or if the image does not have one of the regions, or has none.
+        CartaActionFailed
+            If the file cannot be written.
         """
         directory, file_name = posixpath.split(path)
-        directory = self.session.resolve_file_path(directory)
-
-        if region_ids is None:
-            region_ids = self.get_value("regionList", return_path="id")[1:]
-        elif isinstance(region_ids, (set, frozenset)):
-            region_ids = sorted(region_ids)
-
-        self.session.call_action(
-            "exportRegions", directory, file_name, coordinate_type, file_type, region_ids, self.image._frame
-        )
+        settings = {
+            "directory": self.session.resolve_file_path(directory),
+            "filename": file_name,
+            "fileType": "CRTF" if file_type == FileType.CRTF else "DS9",
+            "coordinateType": "world" if coordinate_type == CoordinateType.WORLD else "pixel",
+            "canOverwrite": bool(overwrite),
+        }
+        if region_ids is not None:
+            ids = sorted(region_ids) if isinstance(region_ids, (set, frozenset)) else region_ids
+            settings["regionIds"] = [int(region_id) for region_id in ids]
+        self.session.call_action("scripting.exportRegions", self.image.image_id, settings)
 
     @validate(
         Constant(RegionType, exclude=UNSUPPORTED_REGION_TYPES),
@@ -622,20 +709,27 @@ class RegionSet(BasePathMixin):
         [end] = self._from_world_coordinates([end])  # Parsed separately in case they are mismatched
         return self.add_region(RegionType.ANNVECTOR, [start, end], name=name)
 
-    @validate(Point.CoordinatePoint(), Point.SizePoint(), String(), PhysicalQuantity(ANGLE), String())
+    @validate(Point.CoordinatePoint(), NoneOr(Point.SizePoint()), NoneOr(String()), PhysicalQuantity(ANGLE), String())
     def add_text(
-        self, center: CoordinatePointValue, size: SizePointValue, text: str, rotation: PhysicalValue = 0, name: str = ""
+        self,
+        center: CoordinatePointValue,
+        size: SizePointValue | None = None,
+        text: str | None = None,
+        rotation: PhysicalValue = 0,
+        name: str = "",
     ) -> TextAnnotation:
         """Add a new text annotation to this image.
+
+        Without a *size*, the box is as large as the text, for example ``add_text((64, 100), text="S1")``.
 
         Parameters
         ----------
         center : {0}
             The center position.
         size : {1}
-            The size. The two values will be interpreted as the width and height, respectively.
+            The width and the height of the box. By default the box fits the text. Unlike the other regions, a text has the same size on the screen at every zoom level, so these are pixels of the screen and not of the image. The box breaks the lines at its width and leaves out the lines which do not fit; then a warning is logged.
         text : {2}
-            The text content to display.
+            The text content to display. It is needed.
         rotation : {3}
             The rotation, in degrees. Defaults to zero.
         name : {4}
@@ -646,6 +740,17 @@ class RegionSet(BasePathMixin):
         :obj:`carta.region.TextAnnotation` object
             A new region object.
         """
+        if text is None:
+            raise CartaValidationFailed("Give the text.")
+        region = self._add_text(center, (100, 30) if size is None else size, text, rotation, name)
+        if size is None:
+            region.fit_to_text()
+        else:
+            region._warn_if_cut_off()
+        return region
+
+    def _add_text(self, center, size, text, rotation=0, name=""):
+        """Add a text annotation without a check of its size."""
         [center] = self._from_world_coordinates([center])
         [size] = self._from_angular_sizes([size])
         region = self.add_region(RegionType.ANNTEXT, [center, size], rotation, name)
@@ -695,10 +800,23 @@ class RegionSet(BasePathMixin):
         [end] = self._from_world_coordinates([end])  # Parsed separately in case they are mismatched
         return self.add_region(RegionType.ANNRULER, [start, end], name=name)
 
-    def clear(self) -> None:
-        """Delete all regions except for the cursor region."""
-        for region in self.list():
-            region.delete()
+    @validate(Boolean())
+    def clear(self, *, shared: bool = False) -> None:
+        """Delete all regions and annotations of this image, also those which the user has drawn.
+
+        Images which are spatially matched have the same regions, so this deletes them on every one of these images. Then *shared* must be set. To delete only the regions which a script made, keep the objects and use :obj:`carta.region.Region.delete`.
+
+        Parameters
+        ----------
+        shared : {0}
+            Whether to delete the regions although other open images have them too. The default is ``False``.
+
+        Raises
+        ------
+        CartaActionFailed
+            If other open images have the same regions and *shared* is not set. The ``reason`` is ``"regions_shared"``.
+        """
+        self.session.call_action("scripting.clearRegions", self.image.image_id, {"canDeleteShared": bool(shared)})
 
 
 class Region(BasePathMixin):
@@ -1054,9 +1172,14 @@ class Region(BasePathMixin):
 
     # IMPORT AND EXPORT
 
-    @validate(String(), Constant(CoordinateType), OneOf(FileType.CRTF, FileType.DS9_REG))
+    @validate(String(), Constant(CoordinateType), OneOf(FileType.CRTF, FileType.DS9_REG), Boolean())
     def export_to(
-        self, path: str, coordinate_type: CoordinateType = CoordinateType.WORLD, file_type: FileType = FileType.CRTF
+        self,
+        path: str,
+        coordinate_type: CoordinateType = CoordinateType.WORLD,
+        file_type: FileType = FileType.CRTF,
+        *,
+        overwrite: bool = False,
     ) -> None:
         """Export this region into a file.
 
@@ -1068,8 +1191,10 @@ class Region(BasePathMixin):
             The coordinate type to use (world coordinates by default).
         file_type : {2}
             The region file type to use (CRTF by default).
+        overwrite : {3}
+            Whether to replace a file which exists. The default is ``False``.
         """
-        self.region_set.export_to(path, coordinate_type, file_type, [self.region_id])
+        self.region_set.export_to(path, coordinate_type, file_type, [self.region_id], overwrite=overwrite)
 
     def delete(self) -> None:
         """Delete this region."""
@@ -2475,6 +2600,42 @@ class TextAnnotation(HasFontMixin, HasRotationMixin, HasSizeMixin, Region):
             The text content.
         """
         self.call_action("setText", text)
+
+    @validate()
+    def fit_to_text(self) -> None:
+        """Make the box as large as the text, for example after the text or the font has changed.
+
+        The center stays where it is.
+        """
+        self._measure(True)
+
+    @property
+    def is_cut_off(self) -> bool:
+        """Whether the box is too small, so that a part of the text is not drawn. :obj:`carta.region.TextAnnotation.fit_to_text` makes it larger.
+
+        Returns
+        -------
+        boolean
+            Whether a part of the text is not drawn.
+        """
+        return self._measure(False)
+
+    def _measure(self, fit):
+        """Whether the text is cut off, after the box was made as large as the text if *fit* is ``True``."""
+        box = self.session.call_action(
+            "scripting.measureText",
+            self.region_set.image.image_id,
+            self.region_id,
+            {"shouldFit": fit},
+            response_expected=True,
+        )
+        return _read("text box", lambda box: bool(box["isTextCutOff"]), box)
+
+    def _warn_if_cut_off(self):
+        if self.is_cut_off:
+            logger.warning(
+                f"The box of the text annotation {self.region_id} is too small, so a part of the text is not drawn. Use fit_to_text() to make it larger."
+            )
 
     @validate(Constant(TextPosition))
     def set_position(self, position: TextPosition) -> None:

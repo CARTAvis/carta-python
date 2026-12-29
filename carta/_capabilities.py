@@ -503,7 +503,7 @@ def _class_entries(cls: type) -> list[dict[str, Any]]:
     return entries
 
 
-def capabilities() -> list[dict[str, Any]]:
+def capabilities(search: str | None = None) -> list[dict[str, Any]]:
     """Return a manifest of what carta-python can do. See :obj:`carta.capabilities`."""
     entries = []
     for module_name in ("carta", *(f"carta.{name}" for name in _MODULES)):
@@ -514,4 +514,27 @@ def capabilities() -> list[dict[str, Any]]:
         if module_name != "carta":
             for cls in _public_classes(module_name):
                 entries.extend(_class_entries(cls))
-    return entries
+    return entries if search is None else _matching(entries, search)
+
+
+def _matching(entries: list[dict[str, Any]], search: str) -> list[dict[str, Any]]:
+    """The entries which have every word of *search*, those with the most words in their name first, and the deprecated ones last."""
+    words = search.lower().replace("_", " ").split()
+
+    def text(*parts):
+        return " ".join(str(part) for part in parts if part).lower().replace("_", " ")
+
+    matching = [
+        entry
+        for entry in entries
+        if all(
+            word
+            in text(
+                entry["object"], entry["name"], entry.get("summary"), *(p["name"] for p in entry.get("parameters", ()))
+            )
+            for word in words
+        )
+    ]
+    return sorted(
+        matching, key=lambda entry: ("deprecated" in entry, -sum(word in text(entry["name"]) for word in words))
+    )

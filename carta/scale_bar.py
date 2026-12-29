@@ -297,7 +297,7 @@ def _add_scale_bar(image, length, corner, label, distance, color, line_width, fo
             max(max(len(part) for part in lines), 1) * font_size * ratio / (state["aspectRatio"] or 1),
             2 * (len(lines) + _GAP) * font_size * ratio,
         )
-        text = regions.add_text(((start[0] + end[0]) / 2, y), box, label, name=name)
+        text = regions._add_text(((start[0] + end[0]) / 2, y), box, label, name=name)
         text.set_position(TextPosition.TOP)
         text.set_font(font_size=font_size)
         if color is not None:

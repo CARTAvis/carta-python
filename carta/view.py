@@ -333,6 +333,20 @@ class View(ABC):
         bounds = image.get_value("requiredFrameView")
         return ViewBounds(bounds["xMin"], bounds["xMax"], bounds["yMin"], bounds["yMax"])
 
+    @validate()
+    def zoom_to_fit(self) -> None:
+        """Show the whole image, in the center of the view, as the button of the GUI does.
+
+        For a spatially matched image, the view of all the matched images changes, so that this image is shown as a whole. For a color blending, this uses its base image.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If a color blending has no base image.
+        """
+        image = self._require_navigation_image()
+        image.call_action("fitZoom")
+
     @validate(Number.POSITIVE, Boolean())
     def set_zoom_level(self, zoom: float, absolute: bool = True) -> None:
         """Set the zoom level.

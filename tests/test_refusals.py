@@ -8,7 +8,7 @@ from carta.catalog import Catalog, ImageCatalogs
 from carta.channel_map import ChannelMap
 from carta.generation import MomentImages, PvImages
 from carta.image import Image
-from carta.region import CompassAnnotation, RulerAnnotation
+from carta.region import RegionSet, CompassAnnotation, RulerAnnotation
 from carta.session import Session
 from carta.token import BackendToken
 from carta.protocol import Protocol
@@ -35,6 +35,8 @@ METHODS = {
     "setSpectralCoordinate": Image.set_spectral_coordinate,
     "setChannelMap": ChannelMap.set_start_channel,
     "startHipsImage": Session.open_hips_image,
+    "exportRegions": RegionSet.export_to,
+    "selectRegions": RegionSet.select,
     "showWidget": Session.show_widget,
     "smoothProfile": Session.smooth_profile,
     "fitProfile": Session.fit_profile,

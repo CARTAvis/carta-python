@@ -34,7 +34,14 @@ already running. A headless Chrome has a fixed window size, so exported images a
 
 When you attach to a window that a person is using, the images, regions and settings belong to them.
 
-- Read the state first: `session.describe()` lists the open images, the active view and the viewer settings.
+- Read the state first: `session.describe()` lists the open images, the active view, the selected regions, the widgets
+  and the viewer settings. `image.describe()` also lists the regions and annotations of the image.
+- "The region I selected" or "this circle" is `image.regions.selected`. If it is empty or has several, ask.
+- Images which are spatially matched have the same regions: a region or a label which you add to one is on the others too.
+  Delete what you made one by one with `region.delete()`. `image.regions.clear()` also deletes what the user drew.
+- Do not change settings of the whole window, such as the publication style, the viewer mode or the layout, unless the
+  task needs it. The cookbook scripts do, because they make a figure in a session of their own.
+- To put things back later, note the values which you change (`image.describe()`) and the objects which you make.
 - Open images with `session.open_image(path, append=True)`. Without `append`, `open_image` refuses to run in such a
   session if images are open, because `append=False` closes them.
 - Before larger changes, save a workspace (`session.save_workspace("before script")`) or export one
@@ -71,6 +78,9 @@ When you attach to a window that a person is using, the images, regions and sett
 | Open a cube | `session.open_image("cube.fits", append=True)` |
 | Go to a channel or velocity | `image.set_channel(10)`, `image.set_channel(velocity="5 km/s")` |
 | Show velocity instead of frequency | `image.set_spectral_coordinate(SpectralType.VRAD, SpectralUnit.KMS)` |
+| The whole image in the view | `image.zoom_to_fit()` |
+| The regions which the user selected | `image.regions.selected`; `image.regions.select([region])` shows the user which one you mean |
+| Write a label | `image.regions.add_text((x, y), text="S1: 5.8 Jy")`; the box fits the text. The size is in screen pixels, so the label does not grow with the zoom |
 | Colormap and scaling | `image.raster.set_colormap(Colormap.INFERNO)`, `image.raster.set_scaling(Scaling.SQRT)`, `image.raster.set_clip(rank=99.5)` |
 | Moment 0 map | `image.moments.generate([Moment.INTEGRATED], channels=(10, 40))` returns `{Moment.INTEGRATED: Image}` |
 | PV diagram | `line = image.regions.add_line(start, end)`, `image.pv.generate(line, width=3)` |
@@ -97,7 +107,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | RGB image | `blending = session.create_color_blending([r, g, b])`, `blending.set_colormap_set(ColormapSet.RGB)` |
 | Figure for a journal | `session.wcs.set_publication_style()`, `session.export_png("fig.png", background="white", width_cm=8.5, dpi=300, scale=2)` |
 | Save a derived image as FITS | `mom0.save("mom0.fits", file_type=FileType.FITS)` |
-| Open or close a widget | `widget = session.show_widget("spatial-profiler")`, `session.widgets()`, `widget.close()` |
+| Open or close a widget | `widget = session.show_widget("spatial-profiler")`, `session.widgets()`, `widget.close()`. Types: `region-list`, `log`, `spatial-profiler`, `spectral-profiler`, `stats`, `histogram`, `animator`, `channel-map-control`, `render-config`, `stokes`, `layer-list`, `catalog-overlay` (the table of a loaded catalog), `spectral-line-query`, `cursor-info`, `pv-generator` |
 | Look at the window | `session.screenshot("view.png", max_width=800)` |
 | Save the state for a person | `session.save_workspace("figure 1")` |
 
@@ -105,6 +115,20 @@ The enums are in `carta.constants`, for example `from carta.constants import Col
 `Gaussian` is in `carta.fitting`, and `Line` (initial values of a spectral line fit) in `carta.profiles`.
 `carta.capabilities()` lists every public class, function, method, property, attribute (such as `image.raster`) and
 result field, with the parameters and the values which they accept; search it before you guess a name.
+
+`carta.capabilities("contour levels")` returns only the entries which have these words.
+
+## Ask the user first
+
+Ask before you do one of these, unless the user asked for it in this conversation:
+
+- replace a file, a workspace or a layout (`overwrite=True`), or delete one;
+- delete regions which you did not make, or close images which you did not open;
+- apply a layout, load or import a workspace, or open an image with `append=False`, because these replace what is open;
+- change what CARTA has stored for the user (see below);
+- run JavaScript with `session.execute_js`.
+
+A layer, region or image which you made yourself in this conversation can be deleted without a question.
 
 ## Units and coordinates
 
@@ -144,6 +168,12 @@ move to it.
 
 ## Not supported, and what to do instead
 
+- Plots: CARTA cannot show a plot or a text which a script made, except as annotations on an image. Make the plot with
+  matplotlib and give the user the file. A table can be shown as a catalog: write a VOTable where the backend can read
+  it, then `image.catalogs.load(path)` and `session.show_widget("catalog-overlay")`.
+- A fit of a spectrum is returned to Python; the spectral profiler does not show it.
+- Undo: there is none. Put back the values which you noted.
+- Whether another person can open a stored workspace depends on the server. Do not promise it.
 - Pixel data: carta-python does not send image arrays. Read the file with astropy, or save a derived image with
   `image.save(...)` first. `image.pixel_value(x, y)` reads single pixels.
 - A feature which this guide does not list may not be available from scripts. Do not invent methods, such as

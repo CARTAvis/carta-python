@@ -70,7 +70,7 @@ def test_list_workspaces_with_a_date_out_of_range(session, call_action, mocker):
 def test_save_workspace(session, call_action):
     call_action.return_value = {"name": "figure", "issues": [ISSUE]}
     [issue] = session.save_workspace(" figure ")
-    assert call_action.call_args.args == ("scripting.saveWorkspace", " figure ")
+    assert call_action.call_args.args == ("scripting.saveWorkspace", " figure ", {"canOverwrite": False})
     assert call_action.call_args.kwargs["timeout"] == session.DRAW_TIMEOUT + session.default_timeout
     assert isinstance(issue, WorkspaceIssue)
     assert (issue.kind, issue.subject, issue.hint, issue.outcome) == (

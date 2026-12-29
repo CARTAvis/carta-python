@@ -92,6 +92,8 @@ Open a cube, make its moment 0 map (the integrated line), draw contours at multi
 
 The images which you open are on the computer where CARTA runs. The files of ``export_png`` are written where Python runs. Here both are your own computer.
 
+A file which exists is not replaced. To run an example again, add ``overwrite=True``, for example ``session.export_png("first-figure.png", overwrite=True)``.
+
 One example for each area
 -------------------------
 
@@ -107,6 +109,7 @@ Change the view
     cube.set_channel(velocity="2 km/s")  # the nearest channel
     cube.set_center(64, 64)
     cube.set_zoom_level(6)
+    cube.zoom_to_fit()  # the whole image again
     cube.raster.set_colormap(Colormap.VIRIDIS)
     cube.raster.set_scaling(Scaling.SQRT)
     cube.raster.set_clip(rank=99.5)
@@ -121,6 +124,14 @@ Regions and statistics
     stats = source.statistics(channel=20)
     print(stats[Statistic.MEAN], stats[Statistic.MAX])
     print(cube.histogram(bins=50).counts)
+
+A region which you draw or select in the CARTA window can be used in the same way:
+
+.. code-block:: python
+
+    cube.regions.select([source])  # as a click on the region does
+    for region in cube.regions.selected:
+        print(region.name, region.region_type, region.center)
 
 Spectra and line fits
 ~~~~~~~~~~~~~~~~~~~~~
@@ -223,7 +234,7 @@ Labels and scale bars
 
 .. code-block:: python
 
-    continuum.regions.add_text(center=(64, 100), size=(40, 10), text="Two sources")
+    continuum.regions.add_text(center=(64, 100), text="Two sources")
     continuum.add_scale_bar("10arcsec")
 
 Save images and regions

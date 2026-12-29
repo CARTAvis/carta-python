@@ -206,6 +206,17 @@ def png_dpi(data: bytes) -> float | None:
     return None
 
 
+def _check_output_file(path, overwrite, parameter="path"):
+    """Raise :obj:`carta.util.CartaValidationFailed` if an output file cannot be written, or if it exists and *overwrite* is not set."""
+    _check_output_directory(path)
+    if not overwrite and os.path.lexists(path):
+        raise CartaValidationFailed(
+            f"The file {path!r} already exists. Use overwrite=True to replace it.",
+            parameter=parameter,
+            reason="file_exists",
+        )
+
+
 def _check_output_directory(path):
     """Raise :obj:`carta.util.CartaValidationFailed` if an output file cannot be written because its directory does not exist or the path is a directory."""
     if not path:

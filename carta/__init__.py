@@ -70,7 +70,7 @@ def agent_guide() -> str:
     return str(importlib.resources.files("carta") / "AGENTS.md")
 
 
-def capabilities() -> list[dict]:
+def capabilities(search: str | None = None) -> list[dict]:
     """Return a manifest of the public classes, functions, methods, properties, attributes and fields of carta-python, for tools and AI agents.
 
     Each entry describes one thing which a script can use, with the keys:
@@ -89,18 +89,26 @@ def capabilities() -> list[dict]:
     * ``"parameters"`` (for a class, a function or a method): the public parameters, without those whose name starts with ``_``, as a list of dictionaries with ``"name"``, ``"kind"`` (``"positional_or_keyword"``, ``"keyword"``, ``"positional"``, ``"var_positional"`` or ``"var_keyword"``), ``"type"`` (the type annotation, as a string), ``"required"``, and if they apply ``"default"``, ``"description"`` (the values which the parameter accepts, as the documentation gives them) and ``"choices"`` (the permitted values, such as the members of an enum, in the order of the enum);
     * ``"returns"`` (for a function, a method or a property): the return type annotation, as a string;
     * ``"type"`` (for an attribute or a field): the type, as the documentation or the annotation gives it, and ``"default"`` for a field with a default;
+    * ``"deprecated"`` (for a deprecated function or method): what to use instead;
     * ``"defined_in"``: the class or module which defines it, or for an attribute the class which documents it. It can be a base class.
 
     The values are plain JSON values. The documentation publishes the same list as ``capabilities.json``.
 
+    The whole list is long, so give *search* to find something, for example ``capabilities("contour levels")``.
+
+    Parameters
+    ----------
+    search : string, optional
+        Return only the entries which have every one of these words, in upper or lower case, in the object, the name, the summary or the names of the parameters. A word can be a part of a longer word. Entries with a word in their name come first.
+
     Returns
     -------
     list of dict
-        The entries. They are in a fixed order: by module, first the functions of the package ``carta``, and then the modules in a fixed order which starts with ``carta.session`` and ``carta.image``; in each module, the functions in the order of the source, and then the classes by name, each followed by the classes defined in it; for each class, the class, its fields, its attributes, and then its methods and properties, first those which the class defines, in the order of the source, and then those which it inherits, base class by base class.
+        The entries. Without *search* they are in a fixed order: by module, first the functions of the package ``carta``, and then the modules in a fixed order which starts with ``carta.session`` and ``carta.image``; in each module, the functions in the order of the source, and then the classes by name, each followed by the classes defined in it; for each class, the class, its fields, its attributes, and then its methods and properties, first those which the class defines, in the order of the source, and then those which it inherits, base class by base class.
     """
     from ._capabilities import capabilities as build
 
-    return build()
+    return build(search)
 
 
 try:

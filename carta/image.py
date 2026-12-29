@@ -26,7 +26,7 @@ from .constants import (
     Statistic,
 )
 from .view import View, ViewBounds, _image_point
-from .export import _check_output_directory
+from .export import _check_output_file
 from .util import (
     Macro,
     logger,
@@ -455,7 +455,9 @@ class Image(View, BasePathMixin):
 
         Some properties are left out: the header, the lists of polarizations and of supported spectral values, the spectral axis with the value of each channel, and the sizes which ``"shape"`` already gives (``width``, ``height``, ``depth``, ``num_polarizations`` and ``ndim``).
 
-        This reads the state in two requests, so a view which is opened or closed between them can give a ``"view_index"`` of ``None``.
+        ``"regions"`` lists the regions and annotations, those which are selected first, and at most 100 of them; ``"num_regions"`` is their number, and ``"selected_regions"`` has the IDs of those which the user or a script has selected. Images which are spatially matched have the same regions, in the pixels of the spatial reference; ``"regions_shared_with"`` has the IDs of the other images.
+
+        This reads the state in three requests, so a view which is opened or closed between them can give a ``"view_index"`` of ``None``.
 
         Returns
         -------
@@ -468,7 +470,8 @@ class Image(View, BasePathMixin):
             If the image is no longer open.
         """
         frame = self.session._frame_states(self.image_id)
-        return json_value(self._state(frame, self.session._app_state()))
+        regions = self.session._script_state(True)["regions"].get(self.image_id, {})
+        return json_value({**self._state(frame, self.session._app_state()), **regions})
 
     @staticmethod
     def _state(frame, app):
@@ -1168,6 +1171,7 @@ class Image(View, BasePathMixin):
         NoneOr(Number.POSITIVE),
         NoneOr(Color()),
         Boolean(),
+        Boolean(),
     )
     def export_channels(
         self,
@@ -1182,6 +1186,7 @@ class Image(View, BasePathMixin):
         dpi: float | None = None,
         background: str | None = None,
         strict: bool = False,
+        overwrite: bool = False,
     ) -> list[ExportResult]:
         """Export one PNG file per channel, for example for an animation or a figure with one panel per channel.
 
@@ -1209,6 +1214,8 @@ class Image(View, BasePathMixin):
             The background color. By default the background is transparent.
         strict : {9}
             Raise an error, instead of giving a warning, if the frontend lowers the scale, as in :obj:`carta.session.Session.export_png`.
+        overwrite : {10}
+            Whether to replace files which exist. The default is ``False``; then no channel is exported if one of the files exists.
 
         Returns
         -------
@@ -1218,7 +1225,7 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If *path_pattern* does not contain ``{{channel}}``, if a channel is outside the image, if the directory of an output file does not exist or an output path is a directory, or for the reasons given in :obj:`carta.session.Session.export_png`.
+            If *path_pattern* does not contain ``{{channel}}``, if a channel is outside the image, if the directory of an output file does not exist or an output path is a directory, if a file exists and *overwrite* is not set, or for the reasons given in :obj:`carta.session.Session.export_png`.
         CartaBadResponse
             If the frontend returned image data which is not a PNG image.
         """
@@ -1237,8 +1244,8 @@ class Image(View, BasePathMixin):
                 f"The image has {self.depth} channels; channel numbers must be smaller than that."
             )
         for channel in channels or [0]:
-            # The pattern can put channels in different directories, so each file is checked.
-            _check_output_directory(path_pattern.format(channel=channel))
+            # The pattern can put channels in different directories, so each file is checked before the first one is written.
+            _check_output_file(path_pattern.format(channel=channel), overwrite, "path_pattern")
 
         session = self.session
         width, height = session._export_size(width, height, width_cm, height_cm, dpi)

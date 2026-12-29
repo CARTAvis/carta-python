@@ -62,7 +62,6 @@ def test_manifest_contains_expected_api_entries(package):
     region_list_apis = [api for api in data["apis"] if api["path"] == "frameMap[*].regionSet.regionList"]
     assert [(api["return_path"], api["wrappers"]) for api in region_list_apis] == [
         ("", ["RegionSet.list"]),
-        ("id", ["RegionSet.export_to"]),
     ]
     assert all("MINIMUM_CARTA_VERSION" not in api for api in data["apis"])
 
