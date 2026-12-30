@@ -782,7 +782,7 @@ def test_start_carta_says_if_the_window_ends_with_the_program(server, windows, m
     opened = [window(OF_TOOLS, 6)]
     started = program.Started(False, {OF_TOOLS}, ends_with_program=True)
     mocker.patch.object(program, "start_window", return_value=(started, opened))
-    assert "closes when the AI program ends" in json.loads(call(server, "start_carta")[1])["about_window"]
+    assert "can close when the AI program ends" in json.loads(call(server, "start_carta")[1])["about_window"]
     started.ends_with_program = False
     assert "about_window" not in json.loads(call(server, "start_carta")[1])
 

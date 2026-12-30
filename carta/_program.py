@@ -42,6 +42,18 @@ for method, path in (("DELETE", "/session/" + sys.argv[2]), ("GET", "/shutdown")
         pass
 """
 
+# The limits of the job of a process: JOBOBJECT_EXTENDED_LIMIT_INFORMATION, which has LimitFlags at byte 16. 0 without a job.
+_ASK_JOB = """
+import ctypes
+info = (ctypes.c_byte * 144)()
+found = ctypes.windll.kernel32.QueryInformationJobObject(None, 9, info, 144, None)
+print(int.from_bytes(bytes(info)[16:20], "little") if found else 0)
+"""
+_KILL_ON_JOB_CLOSE = 0x2000
+
+_bound_apps: list[subprocess.Popen] = []
+"""The apps which this process has started and which can end with the AI program. A later window can open in one of them."""
+
 
 @dataclass(frozen=True)
 class Program:
@@ -217,17 +229,41 @@ def _detached() -> dict[str, Any]:
     return options
 
 
+def _ends_with_program(flags: int) -> bool:
+    """Whether Windows ends a process with these creation flags together with the AI program. ``True`` if this is not known.
+
+    An AI program can put what it starts into a job which ends with it. A process can ask only about its own job, so this starts
+    a small one. It cannot be told from an error at the start: the Python of a virtual environment has another job inside of that
+    one, and leaving only the inner job gives no error.
+    """
+    # Not the Python of the virtual environment, which would add its own job.
+    python = getattr(sys, "_base_executable", None) or sys.executable
+    try:
+        done = subprocess.run(
+            [python, "-I", "-c", _ASK_JOB],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=VERSION_TIMEOUT,
+            creationflags=flags,
+        )
+        return bool(int(done.stdout) & _KILL_ON_JOB_CLOSE)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return True
+
+
 def _start_detached(command: list[str]) -> tuple[subprocess.Popen, bool]:
     """Start a process which stays when this one ends. Returns it, and whether it can end with the AI program all the same."""
     options = _detached()
     try:
-        return subprocess.Popen(command, **options), False
+        process = subprocess.Popen(command, **options)
     except PermissionError:
         if sys.platform != "win32":
             raise
         # The AI program does not let its processes leave the job. That is its choice.
         options["creationflags"] &= ~subprocess.CREATE_BREAKAWAY_FROM_JOB
-        return subprocess.Popen(command, **options), True
+        process = subprocess.Popen(command, **options)
+    return process, sys.platform == "win32" and _ends_with_program(options["creationflags"])
 
 
 @dataclass
@@ -345,6 +381,8 @@ def start_window(
                 raise CartaBadSession(f"CARTA could not be opened: {done.stderr.decode(errors='replace').strip()}")
         else:
             process, is_bound = _start_detached([str(program.path), *options])
+            if is_bound:
+                _bound_apps.append(process)
 
     def new_windows():
         windows = [w for w in local._windows(settings_folder)[0] if (w.server, w.session_id) not in before]
@@ -377,8 +415,10 @@ def start_window(
             time.sleep(0.2)
             if len(now := new_windows()) > len(windows):
                 windows, latest = now, time.monotonic()
-        # If it has ended, the windows belong to an app that was open before.
-        started.ends_with_program = process is not None and is_bound and process.poll() is None
+        # If it has ended, the windows belong to an app that was open before, of the user or of an earlier call.
+        if process is not None:
+            has_ended = process.poll() is not None
+            started.ends_with_program = any(app.poll() is None for app in _bound_apps) if has_ended else is_bound
     started.servers = {window.server for window in windows}
     return started, windows
 

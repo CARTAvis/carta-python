@@ -142,7 +142,8 @@ def test_a_server_which_does_not_start_shows_no_token(tmp_path):
         _program.start_background(_program.Program(server, False, server), str(tmp_path), None, lambda: None)
 
 
-def test_a_process_which_cannot_leave_the_job_of_windows(monkeypatch, mocker):
+@pytest.fixture
+def on_windows(monkeypatch):
     monkeypatch.setattr(_program.sys, "platform", "win32")
     for name, value in (
         ("DETACHED_PROCESS", 8),
@@ -150,17 +151,43 @@ def test_a_process_which_cannot_leave_the_job_of_windows(monkeypatch, mocker):
         ("CREATE_BREAKAWAY_FROM_JOB", 1 << 24),
     ):
         monkeypatch.setattr(subprocess, name, value, raising=False)
-    popen = mocker.patch.object(subprocess, "Popen", side_effect=["process"])
-    assert _program._start_detached(["carta"]) == ("process", False)
-    popen.side_effect = [PermissionError, "process"]
+
+
+@pytest.mark.parametrize("can_leave", [True, False])
+@pytest.mark.parametrize("limits, is_bound", [(b"8192\r\n", True), (b"10240", True), (b"4096", False), (b"0", False)])
+def test_the_job_of_windows(on_windows, monkeypatch, mocker, can_leave, limits, is_bound):
+    """Whether the start gives an error does not say it: the Python of a virtual environment has a job of its own."""
+    monkeypatch.setattr(sys, "_base_executable", "base-python", raising=False)
+    popen = mocker.patch.object(
+        subprocess, "Popen", side_effect=["process"] if can_leave else [PermissionError, "process"]
+    )
+    ask = mocker.patch.object(subprocess, "run", return_value=mocker.Mock(stdout=limits))
+    assert _program._start_detached(["carta"]) == ("process", is_bound)
+    flags = [c.kwargs["creationflags"] for c in popen.call_args_list]
+    assert flags == ([520 | 1 << 24] if can_leave else [520 | 1 << 24, 520])
+    # The question is asked in a process like that of CARTA.
+    assert ask.call_args.kwargs["creationflags"] == flags[-1] and ask.call_args.args[0][0] == "base-python"
+
+
+@pytest.mark.parametrize("answer", [OSError(), subprocess.TimeoutExpired("python", 1), b"", b"no number"])
+def test_carta_starts_although_the_job_is_not_known(on_windows, mocker, answer):
+    mocker.patch.object(subprocess, "Popen", return_value="process")
+    result = {"side_effect": answer} if isinstance(answer, Exception) else {"return_value": mocker.Mock(stdout=answer)}
+    mocker.patch.object(subprocess, "run", **result)
     assert _program._start_detached(["carta"]) == ("process", True)
-    assert [c.kwargs["creationflags"] for c in popen.call_args_list[1:]] == [520 | 1 << 24, 520]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows has jobs")
+def test_the_question_about_the_job():
+    done = subprocess.run([sys.executable, "-I", "-c", _program._ASK_JOB], capture_output=True, check=True)
+    assert int(done.stdout) >= 0
 
 
 @pytest.fixture
 def app_of_windows(monkeypatch, mocker):
     """A function which starts an app that ends with an exit code, and gives a function for its windows."""
     monkeypatch.setattr(_program.sys, "platform", "linux")
+    monkeypatch.setattr(_program, "_bound_apps", [])
     windows = []
     monkeypatch.setattr(_program.local, "_windows", lambda folder: (list(windows), []))
 
@@ -199,9 +226,14 @@ def test_an_app_which_ends_without_an_error_and_opens_no_window(monkeypatch, moc
 
 
 def test_whether_a_window_ends_with_the_program(app_of_windows):
+    # The user had opened the app before, so the new process has ended.
     assert not app_of_windows(0)[0].ends_with_program
-    assert app_of_windows(0, ends=False)[0].ends_with_program
     assert not app_of_windows(0, is_bound=False, ends=False)[0].ends_with_program
+    assert app_of_windows(0, ends=False)[0].ends_with_program
+    # Another window in the app of the call before
+    assert app_of_windows(0)[0].ends_with_program
+    _program._bound_apps[-2].poll = lambda: 0
+    assert not app_of_windows(0)[0].ends_with_program
 
 
 @pytest.mark.parametrize("fails", [False, True])
