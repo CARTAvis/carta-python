@@ -72,6 +72,8 @@ After the page is loaded again, the window has another number, so copy the text 
 
 Images are on the computer of the controller, and so is what ``save_image`` and ``save_workspace`` write. ``export_figure`` writes on your computer. The results say which computer it is.
 
+Saving a workspace needs a controller which accepts it. An older controller can refuse it as too large or malformed. The other tools work without this.
+
 The login is used only for the address for which you made it. An address with ``token=`` in it, which a CARTA server on your own computer gives, is refused: everybody who has it can control that CARTA. The AI program finds a CARTA on the same computer without it.
 
 What it can do

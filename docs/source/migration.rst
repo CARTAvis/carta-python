@@ -651,6 +651,10 @@ display, and for logging in with a username and password. The
 stored login gives a script the same access as your controller login; treat
 it like a password.
 
+* The requests of a script to a controller do not follow a redirect, so that
+  they are not sent to another address. In 1.x they did. If the address of your
+  controller redirects, for example from ``http://`` to ``https://``, use the
+  final address.
 * A ``ControllerToken`` passed explicitly, for example one loaded with
   ``ControllerToken.from_file``, still works. carta-python does not decode
   it, so it no longer raises ``CartaBadToken`` for a login cookie which is
