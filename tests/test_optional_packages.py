@@ -13,7 +13,7 @@ import pytest
 from carta.constants import CoordinateSystem as CS, SpatialAxis as SA
 from carta.units import WorldValue
 
-OPTIONAL_PACKAGES = ("numpy", "astropy", "selenium", "websocket", "keyring")
+OPTIONAL_PACKAGES = ("numpy", "astropy", "selenium", "websocket", "keyring", "mcp")
 
 
 @pytest.fixture
@@ -46,7 +46,8 @@ def test_every_module_imports_without_optional_packages():
         import carta
 
         for module in pkgutil.walk_packages(carta.__path__, "carta."):
-            if module.name != "carta.__main__":  # it runs the command
+            # The first runs the command, and the second is only imported by it, because it needs an optional package.
+            if module.name not in ("carta.__main__", "carta._mcp"):
                 importlib.import_module(module.name)
         assert not [name for name in sys.modules if name.split(".")[0] in OPTIONAL]
         """

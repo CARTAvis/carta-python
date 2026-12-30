@@ -48,6 +48,10 @@ keyring = [
 astropy = [
     "astropy>=6.0",
 ]
+mcp = [
+    # Version 2 has other names than version 1.
+    "mcp>=2.4,<3",
+]
 
 [dependency-groups]
 lint = [

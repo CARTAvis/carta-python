@@ -94,6 +94,18 @@ def _clear_browser(args):
     return 1
 
 
+def _mcp(args):
+    try:
+        from . import _mcp as server
+    except ImportError as e:
+        if (e.name or "").split(".")[0] not in ("mcp", "mcp_types", "anyio", "pydantic"):
+            raise
+        print('The MCP server needs another package: pip install "carta-python[mcp]"', file=sys.stderr)
+        return 1
+    server.run(args.settings_folder)
+    return 0
+
+
 def _parser():
     parser = argparse.ArgumentParser(prog="carta-python", description="Tools for carta-python.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -139,6 +151,15 @@ def _parser():
         help="delete the Chrome profile which keeps your Google or other sign-in between logins",
     )
     clear_browser.set_defaults(func=_clear_browser)
+
+    mcp = commands.add_parser(
+        "mcp",
+        help="let an AI program use the CARTA window which is open on this computer",
+        description="Start an MCP server for an AI program, such as Claude Desktop. The program starts this command itself "
+        "and talks to it over stdin and stdout.",
+    )
+    mcp.add_argument("--settings-folder", help="the settings folder of CARTA, if it was started with this option")
+    mcp.set_defaults(func=_mcp)
 
     return parser
 

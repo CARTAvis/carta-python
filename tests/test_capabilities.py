@@ -431,6 +431,8 @@ NOT_LISTED = {
     "_capabilities",
     "_cli",
     "_launch",
+    "_mcp",
+    "_mcp_methods",
     "_refusals",
     "_tables",
     "_typing",
