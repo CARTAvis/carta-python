@@ -1,6 +1,7 @@
 """Live tests of old reports about several images: matched channels, the center of an image which is not active, and the place of the beams."""
 
 import struct
+import time
 import zlib
 
 import pytest
@@ -174,3 +175,34 @@ def test_the_beam_of_each_panel_is_at_the_same_place(session, side_by_side, tmp_
         assert len(x), f"panel {i} has no beam"
         places.append((x.min(), x.max(), y.min(), y.max()))
     assert np.ptp(places, axis=0).max() <= 2
+
+
+@pytest.mark.parametrize("active", [0, 1])
+def test_the_value_at_the_cursor_follows_the_channel_while_a_region_is_selected(session, active):
+    """Without a move of the mouse, the value stayed that of the old channel."""
+    images = [session.open_image("cube.fits"), session.open_image("matching-cube.fits", append=True)]
+    images[1].set_spatial_matching(True)
+    images[1].set_spectral_matching(True)
+    images[active].make_active()
+    driver = session._browser.driver
+
+    def value_after(channel):
+        images[active].set_channel(channel)
+        for _ in range(30):
+            shown = driver.execute_script(
+                "const f = app.activeFrame; return [f.isCursorValueCurrent, f.cursorValue?.channel, f.cursorValue?.value]"
+            )
+            if shown[:2] == [True, channel]:
+                break
+            time.sleep(0.1)
+        assert shown[:2] == [True, channel]
+        return shown[2]
+
+    before = value_after(5)
+    driver.execute_script("""
+        const {regionSet} = app.activeFrame.spatialReference ?? app.activeFrame;
+        const region = regionSet.addEllipticalRegion({x: 30, y: 20}, 8, 8);
+        regionSet.selectRegionFromList(region, regionSet.regions);
+    """)
+    assert value_after(4) != before
+    assert value_after(5) == before
