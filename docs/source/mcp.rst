@@ -33,9 +33,27 @@ Add the command to the settings of the AI program. For Claude Desktop, open *Set
       }
     }
 
-Start the AI program again, open CARTA, and ask, for example, "What is open in CARTA?".
+Start the AI program again, open CARTA, and ask, for example, "What is open in CARTA?". The AI program can also open CARTA itself; see :ref:`mcp-start`.
 
 CARTA must allow scripts. The desktop app does; a server which is started from the command line needs ``--enable-scripting``. If CARTA uses another settings folder, add ``"--settings-folder"`` and the folder to ``args``.
+
+.. _mcp-start:
+
+Let it open CARTA
+-----------------
+
+If CARTA is not open, you can ask, for example, "Open CARTA in the folder /data/m51". You see the window and can work in it. It stays open when the AI program ends. The program can close only a CARTA which it has opened itself, and asks you first if you have worked in it.
+
+For many figures you can ask for CARTA in the background. Then there is no window, and CARTA ends together with the AI program. This needs Chrome or Chromium and another part of carta-python: ``pip install --pre "carta-python[mcp,browser]"``.
+
+It looks for CARTA in these places:
+
+* macOS: the apps ``CARTA*.app`` in ``/Applications`` and in the folder ``Applications`` of your home folder.
+* Windows: the list of installed programs.
+* Linux: the applications menu. An AppImage puts itself there with *Show in Applications Menu*.
+* On every system, the servers ``carta_backend`` and ``carta`` on ``PATH``. Such a server opens the page in your browser, and ends one minute after you have closed the page.
+
+If it is somewhere else, or you have several, add ``"--carta"`` and the full path of the app, the AppImage or the server to ``args``. CARTA 5 and 6 have another server, which cannot be used here, so they are never started. An AppImage cannot run in the background; give the path of a server for that.
 
 What it can do
 --------------
@@ -50,6 +68,12 @@ What it can do
    * - ``connect``
      - Connects to the open CARTA window, or lists the windows if there are several
      - changes
+   * - ``start_carta``
+     - Opens CARTA and connects to it
+     - changes
+   * - ``close_carta``
+     - Closes a CARTA which it has opened
+     - can delete
    * - ``get_state``
      - Reads what is open and selected
      - reads

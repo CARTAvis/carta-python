@@ -65,6 +65,7 @@ class _Server:
 
     url: str
     token: str = field(repr=False)
+    pid: int = 0
 
     def protocol(self):
         """A new protocol object for this server. The caller closes it."""
@@ -160,7 +161,7 @@ def _servers(settings_folder=None):
         if is_locked is None:
             notes.append(f"Could not check whether the CARTA of {str(path)!r} still runs.")
             continue
-        servers.append(_Server(url, token))
+        servers.append(_Server(url, token, int(path.stem)))
     return servers, notes
 
 

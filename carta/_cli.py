@@ -102,7 +102,7 @@ def _mcp(args):
             raise
         print('The MCP server needs another package: pip install "carta-python[mcp]"', file=sys.stderr)
         return 1
-    server.run(args.settings_folder)
+    server.run(args.settings_folder, args.carta)
     return 0
 
 
@@ -159,6 +159,11 @@ def _parser():
         "and talks to it over stdin and stdout.",
     )
     mcp.add_argument("--settings-folder", help="the settings folder of CARTA, if it was started with this option")
+    mcp.add_argument(
+        "--carta",
+        metavar="PATH",
+        help="the CARTA which the AI program may start: a desktop app or a server. By default, it looks for an installed one",
+    )
     mcp.set_defaults(func=_mcp)
 
     return parser

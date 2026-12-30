@@ -1,6 +1,7 @@
 """Tests of the MCP server, with the MCP client of the SDK and without a CARTA."""
 
 import asyncio
+import datetime
 import json
 import pathlib
 import subprocess
@@ -12,6 +13,8 @@ import pytest
 
 import carta
 from carta import _mcp_methods as methods
+from carta import _program as program
+from carta import local
 from carta.changes import AddedObject
 from carta.constants import Colormap, JobStatus, Polarization
 from carta.export import ExportResult
@@ -22,6 +25,7 @@ from carta.session import Session
 from carta.token import BackendToken
 from carta.util import (
     CartaActionFailed,
+    CartaBadSession,
     CartaConnectionError,
     CartaRequestFailed,
     CartaStoppedByUser,
@@ -222,14 +226,14 @@ def call(server, name, /, **arguments):
 
 def test_the_tools_and_their_hints(server):
     tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
-    assert set(tools) == set(_mcp.TOOLS) and len(tools) == 22
+    assert set(tools) == set(_mcp.TOOLS) and len(tools) == 24
     reads = {name for name, tool in tools.items() if tool.annotations.read_only_hint}
     destructive = {name for name, tool in tools.items() if tool.annotations.destructive_hint}
     assert reads == {
         "get_state", "take_screenshot", "get_changes", "list_files", "get_statistics", "get_spectrum",
         "fit_gaussians", "measure_light_curve", "search_capabilities",
     }  # fmt: skip
-    asks_first = {"open_workspace", "call_method", "change_preferences"}
+    asks_first = {"close_carta", "open_workspace", "call_method", "change_preferences"}
     assert destructive == {"export_figure", "save_image", "save_workspace"} | asks_first
     for tool in tools.values():
         assert tool.description and "context" not in tool.input_schema["properties"]
@@ -727,3 +731,99 @@ def test_open_image_does_not_close_the_images_of_the_user(server, image, mocker)
     options = {"object": "session", "method": "open_image", "arguments": {"path": "a.fits", "append": False}}
     assert "remove_work_of_user" in call(server, "call_method", **options)[1]
     open_image.assert_not_called()
+
+
+# Opening and closing CARTA
+
+
+OF_USER, OF_TOOLS = (local._Server(f"http://127.0.0.1:{port}/", None, port) for port in (3001, 3002))
+
+
+@pytest.fixture
+def windows(server, mocker):
+    """The open windows: a list which a test fills. The window with the ID 5 is the connected one."""
+    windows = []
+    mocker.patch.object(local, "_windows", lambda folder: (list(windows), []))
+    mocker.patch.object(program, "find", return_value="CARTA")
+
+    def attach(session_id, *_, **__):
+        session = mocker.MagicMock(session_id=session_id)
+        session.__enter__.return_value = session
+        session._protocol.backend_token = None
+        session.describe.return_value = {}
+        session.changes.return_value = mocker.Mock(changes=[], incomplete=False)
+        session.added.return_value = []
+        session.images.return_value = windows_images.get(session_id, [])
+        session.pwd.return_value = "/"
+        return session
+
+    windows_images = server.tools.images_of_windows = {}
+    mocker.patch.object(Session, "attach", attach)
+    mocker.patch.object(local, "_find", lambda id, folder: next(w for w in windows if w.session_id == id))
+    return windows
+
+
+def window(server, session_id):
+    return local._Window(server, session_id, datetime.datetime.now(datetime.timezone.utc))
+
+
+def test_start_carta_opens_no_second_window_by_itself(server, windows, mocker):
+    windows.append(window(OF_USER, 5))
+    opened = window(OF_TOOLS, 6)
+    start = mocker.patch.object(program, "start_window", return_value=(program.Started(False, {OF_TOOLS}), [opened]))
+    result, text = call(server, "start_carta")
+    assert result.is_error and "open already" in text and not start.called
+    result, text = call(server, "start_carta", another=True)
+    assert json.loads(text)["session_id"] == 6
+
+
+def test_start_carta_takes_the_window_for_the_folder(server, windows, mocker):
+    """The app can bring back the windows of the last time, which begin in the same folder."""
+    opened = [window(OF_TOOLS, 7), window(OF_USER, 6)]
+    mocker.patch.object(program, "start_window", return_value=(program.Started(False, {OF_TOOLS, OF_USER}), opened))
+    mocker.patch.object(_mcp, "server_path", return_value="/")
+    result, text = call(server, "start_carta", folder=str(pathlib.Path.cwd()))
+    assert not result.is_error and json.loads(text)["session_id"] == 7
+
+
+def test_close_carta_leaves_a_window_of_the_user(server, windows):
+    windows.append(window(OF_USER, 5))
+    result, text = call(server, "close_carta", remove_work_of_user=True)
+    assert result.is_error and "only the user can close it" in text
+
+
+def test_close_carta_asks_if_the_user_has_worked_in_the_window(server, windows, mocker):
+    windows.append(window(OF_TOOLS, 5))
+    server.tools.started.append(program.Started(False, {OF_TOOLS}))
+    server.tools.images_of_windows[5] = [mocker.Mock(image_id=0)]
+    close = mocker.patch.object(type(server.tools), "_close_window")
+    result, text = call(server, "close_carta")
+    assert result.is_error and "Ask the user first" in text and not close.called
+    result, text = call(server, "close_carta", remove_work_of_user=True)
+    assert json.loads(text) == {"closed": 5} and close.called
+    assert server.tools.started == [] and server.tools._session is None
+
+
+def test_close_carta_asks_if_the_server_has_another_page(server, windows):
+    windows += [window(OF_TOOLS, 5), window(OF_TOOLS, 6)]
+    server.tools.started.append(program.Started(False, {OF_TOOLS}))
+    result, text = call(server, "close_carta")
+    assert result.is_error and "another page" in text
+
+
+def test_connect_says_how_to_open_carta(server, mocker):
+    mocker.patch.object(Session, "list_local_sessions", return_value=[])
+    mocker.patch.object(Session, "attach", side_effect=CartaBadSession("No open CARTA window was found."))
+    result, text = call(server, "connect")
+    assert result.is_error and "call start_carta" in text
+    result, text = call(server, "connect", session_id=4)
+    assert result.is_error and "start_carta" not in text
+
+
+def test_a_failed_start_in_the_background_leaves_nothing(server, windows, mocker):
+    started = mocker.Mock(in_background=True)
+    mocker.patch.object(program, "start_background", return_value=(started, 6))
+    mocker.patch.object(Session, "attach", side_effect=CartaBadSession("gone"))
+    result, _ = call(server, "start_carta", in_background=True)
+    assert result.is_error and started.close_background.called
+    assert server.tools.started == []
