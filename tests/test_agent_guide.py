@@ -24,6 +24,7 @@ OBJECTS = {
     "other": "carta.image.Image",
     "region": "carta.region.Region",
     "line": "carta.region.LineRegion",
+    "point": "carta.region.PointAnnotation",
     "box": "carta.region.RectangularRegion",
     "blending": "carta.color_blending.ColorBlending",
     "cube": "carta.image.Image",

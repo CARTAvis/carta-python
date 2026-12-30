@@ -1171,6 +1171,9 @@ def test_scale_refuses_factors_which_are_not_positive(region, method, property_,
         (RT.ANNVECTOR, "set_pointer_style", [2, 3], {}, {"pointerWidth": 2, "pointerLength": 3}),
         (RT.ANNCOMPASS, "set_pointer_style", [], {"pointer_length": 3}, {"pointerLength": 3}),
         (RT.ANNPOINT, "set_point_style", [PS.CIRCLE, 5], {}, {"pointShape": 2, "pointWidth": 5}),
+        # CARTA chooses the width of a crosshair.
+        (RT.ANNPOINT, "set_point_style", [PS.CROSSHAIR], {}, {"pointShape": 8}),
+        (RT.ANNPOINT, "set_point_style", [], {"point_gap": 50}, {"pointGap": 50}),
         (RT.ANNCOMPASS, "set_labels", ["N", ""], {}, {"northLabel": "N", "eastLabel": ""}),
         (RT.ANNCOMPASS, "set_label_offsets", [(1, 2)], {}, {"northTextOffset": {"x": 1, "y": 2}}),
         (RT.ANNCOMPASS, "set_label_offsets", [], {"east_offset": (3, 4)}, {"eastTextOffset": {"x": 3, "y": 4}}),
@@ -1647,6 +1650,7 @@ def test_semi_axes_of_pixels_that_are_not_square(image, mocker, session_call_act
     [
         ("point_shape", "pointShape", 2, PS.CIRCLE),
         ("point_width", "pointWidth", 5, 5),
+        ("point_gap", "pointGap", 33, 33),
     ],
 )
 def test_point_properties(region, get_value, method_name, value_name, mocked_value, expected_value):

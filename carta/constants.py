@@ -584,6 +584,16 @@ class PointShape(ProtobufEnum, IntEnum, external_name="PointAnnotationShape"):
     DIAMOND_LINED = 5
     CROSS = 6
     X = 7
+    CROSSHAIR = 8
+    """A cross which is open in the middle, so that it does not cover the source."""
+    CROSSHAIR_UPPER_RIGHT = 9
+    """The upper and the right line of a crosshair."""
+    CROSSHAIR_UPPER_LEFT = 10
+    """The upper and the left line of a crosshair."""
+    CROSSHAIR_LOWER_LEFT = 11
+    """The lower and the left line of a crosshair."""
+    CROSSHAIR_LOWER_RIGHT = 12
+    """The lower and the right line of a crosshair."""
 
 
 class TextPosition(ProtobufEnum, IntEnum, external_name="TextAnnotationPosition"):

@@ -85,7 +85,8 @@ STYLE_RANGES = {
     "lineWidth": (0.5, 10),
     "dashLength": (0, 50),
     "fontSize": (0.5, 100),
-    "pointWidth": (0.5, 50),
+    "pointWidth": (0.5, 200),
+    "pointGap": (10, 90),
     "pointerWidth": (0, 50),
     "pointerLength": (0, 50),
     "northTextOffset": (-50, 50),
@@ -2780,23 +2781,40 @@ class PointAnnotation(Region):
         """
         return self.get_value("pointWidth")
 
+    @property
+    def point_gap(self) -> float:
+        """The gap in the middle of a crosshair.
+
+        Returns
+        -------
+        number
+            The gap, in percent of the point width. The other shapes do not use it.
+        """
+        return self.get_value("pointGap")
+
     # SET PROPERTIES
 
     @requires_any_argument()
-    @validate(*all_optional(Constant(PointShape), _range("pointWidth")))
-    def set_point_style(self, point_shape: PointShape | None = None, point_width: float | None = None) -> None:
+    @validate(*all_optional(Constant(PointShape), _range("pointWidth"), _range("pointGap")))
+    def set_point_style(
+        self, point_shape: PointShape | None = None, point_width: float | None = None, point_gap: float | None = None
+    ) -> None:
         """Set the point style.
 
-        All parameters are optional. Omitted properties will be left unmodified.
+        All parameters are optional. Omitted properties will be left unmodified, except that a change from another shape to a crosshair, or back, also sets the usual width of the new shape if no width is given.
+
+        The lines of a crosshair have the line width and the color of the annotation; see :obj:`carta.region.Region.set_line_style`.
 
         Parameters
         ----------
         point_shape : {0}
             The point shape.
         point_width : {1}
-            The point width, in pixels.
+            The point width, in pixels. For a crosshair, it is the length from one end to the other.
+        point_gap : {2}
+            The gap in the middle of a crosshair, in percent of the point width.
         """
-        self._set_style(pointShape=point_shape, pointWidth=point_width)
+        self._set_style(pointShape=point_shape, pointWidth=point_width, pointGap=point_gap)
 
 
 class TextAnnotation(HasFontMixin, HasRotationMixin, HasSizeMixin, Region):
