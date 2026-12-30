@@ -9,9 +9,9 @@ import builtins
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Literal, TYPE_CHECKING, overload
 
-import posixpath
 import math
 
+from ._paths import split_server_path
 from .results import _read
 from .util import (
     logger,
@@ -258,7 +258,7 @@ class RegionSet(BasePathMixin):
         CartaActionFailed
             If the file does not exist or is not a region file.
         """
-        directory, file_name = posixpath.split(path)
+        directory, file_name = split_server_path(path)
         directory = self.session.resolve_file_path(directory)
 
         file_type = FileType(
@@ -307,7 +307,7 @@ class RegionSet(BasePathMixin):
         CartaActionFailed
             If the file cannot be written.
         """
-        directory, file_name = posixpath.split(path)
+        directory, file_name = split_server_path(path)
         settings = {
             "directory": self.session.resolve_file_path(directory),
             "filename": file_name,

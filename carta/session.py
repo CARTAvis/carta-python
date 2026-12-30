@@ -35,6 +35,7 @@ from .constants import (
     VersionMismatchAction,
 )
 from . import _launch, local
+from ._paths import server_path, split_server_path
 from ._launch import _document_parameters
 from .backend import Backend, _BackendParams, _EXECUTABLE_PATH
 from .token import _ANY_TOKEN, _BACKEND_TOKEN, _url_for_display
@@ -891,16 +892,22 @@ class Session:
         Parameters
         ----------
         path : {0}
-            The file path, which may be absolute or relative to the current directory.
+            The file path, which may be absolute or relative to the current directory. If the backend runs on Windows, an absolute path can begin with a drive, as in ``C:\\\\data\\\\a.fits`` or ``C:/data/a.fits``. All methods which take a path of the backend accept such paths. Use ``/`` in a relative path.
 
         Returns
         -------
         string
-            The absolute file path, relative to the CARTA backend's root.
+            The absolute file path, relative to the CARTA backend's root. A path with a drive becomes ``/C:/data/a.fits``.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the path begins with the name of another computer, as in ``\\\\\\\\server\\\\share``. Give it a drive letter in Windows instead.
         """
-        path = posixpath.join(self.pwd(), path)
-        path = posixpath.normpath(path)
-        return path
+        path = server_path(path)
+        if not path.startswith("/"):
+            path = posixpath.join(self.pwd(), path)
+        return posixpath.normpath(path)
 
     def pwd(self) -> str:
         """The current directory.
@@ -951,8 +958,15 @@ class Session:
         ----------
         path : {0}
             The path to the new directory, which may be relative to the current directory or absolute (relative to the CARTA backend root).
+
+        Raises
+        ------
+        CartaActionFailed
+            If the directory does not exist or cannot be read. The current directory is then not changed.
         """
         path = self.resolve_file_path(path)
+        # The frontend saves every path, and with a wrong one no relative path works any more.
+        self.call_action("backendService.getFileList", path, 2, return_path="directory")
         self.call_action("fileBrowserStore.saveStartingDirectory", path)
 
     # IMAGES
@@ -1043,7 +1057,7 @@ class Session:
             If the file has no axis with one of the names, if an axis is used twice or has both a use and an index, if an index is outside of its axis, or if ``"polarization"`` is not the polarization axis.
         """
         append = self._resolve_append(append, "open_image")
-        directory, file_name = posixpath.split(path)
+        directory, file_name = split_server_path(path)
         return Image.new(
             self,
             directory,
@@ -1075,7 +1089,7 @@ class Session:
         tuple of :obj:`carta.axes.ImageAxis`
             The axes, in the order of the file, with the uses which they have if the image is opened without *axes*.
         """
-        directory, file_name = posixpath.split(path)
+        directory, file_name = split_server_path(path)
         return _axes(
             self.call_action(
                 "scripting.getFileAxes", self.resolve_file_path(directory), file_name, hdu, response_expected=True
@@ -1112,7 +1126,7 @@ class Session:
             The opened image.
         """
         append = self._resolve_append(append, "open_complex_image")
-        directory, file_name = posixpath.split(path)
+        directory, file_name = split_server_path(path)
         expression = f'{component}("{file_name}")'
         return Image.new(
             self, directory, expression, "", append, True, make_active=make_active, update_directory=update_directory
@@ -1230,7 +1244,7 @@ class Session:
 
         if isinstance(image_paths, dict):
             for stokes, path in image_paths.items():
-                directory, file_name = posixpath.split(path)
+                directory, file_name = split_server_path(path)
                 directory = self.resolve_file_path(directory)
                 stokes_images.append(
                     {"directory": directory, "file": file_name, "hdu": "", "polarizationType": stokes.proto_index}
@@ -1239,7 +1253,7 @@ class Session:
             stokes_guesses = set()
 
             for path in image_paths:
-                directory, file_name = posixpath.split(path)
+                directory, file_name = split_server_path(path)
                 directory = self.resolve_file_path(directory)
 
                 stokes_guess = self.call_action("fileBrowserStore.getStokesFile", directory, file_name, "")

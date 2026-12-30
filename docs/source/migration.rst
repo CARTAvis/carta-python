@@ -381,6 +381,8 @@ These changes can stop a script for 1.x, or change its result.
 * The text representation of an image changed from ``123:0:image.fits`` to
   ``Image(image_id=0, file_name='image.fits')``. It sends no request to the
   frontend, so it shows only the values which are already known.
+* ``Session.cd`` raises :obj:`carta.util.CartaActionFailed` if the directory does
+  not exist. In 1.x it changed to every path without an error.
 * ``Session.pwd`` returns ``"/"`` in the top-level folder. It returned an empty
   string.
 * On macOS, ``Session.start_and_interact`` and ``Session.start_and_create`` start the

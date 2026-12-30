@@ -433,6 +433,7 @@ NOT_LISTED = {
     "_launch",
     "_mcp",
     "_mcp_methods",
+    "_paths",
     "_refusals",
     "_tables",
     "_typing",

@@ -580,6 +580,9 @@ def test_start_and_create_passes_connection_check_options_to_launch(mocker):
         (".", "/current/dir"),
         ("foo/..", "/current/dir"),
         ("foo/../bar", "/current/dir/bar"),
+        # Linux and macOS allow these names.
+        ("a\\b.fits", "/current/dir/a\\b.fits"),
+        ("C:a.fits", "/current/dir/C:a.fits"),
     ],
 )
 def test_resolve_file_path(session, method, path, expected_path):
@@ -610,10 +613,86 @@ def test_ls(session, method, call_action):
     assert ls == ["bar.fits", "baz/", "foo.fits"]
 
 
+@pytest.mark.parametrize(
+    "path, expected",
+    [
+        ("/data/a.fits", "/data/a.fits"),
+        ("C:\\data\\a.fits", "/C:/data/a.fits"),
+        ("C:/data/a.fits", "/C:/data/a.fits"),
+        ("/C:/data/a.fits", "/C:/data/a.fits"),
+        ("d:\\data/sub\\..\\a.fits", "/d:/data/a.fits"),
+        ("C:\\", "/C:"),
+    ],
+)
+def test_an_absolute_path_does_not_need_the_current_directory(session, call_action, path, expected):
+    assert session.resolve_file_path(path) == expected
+    call_action.assert_not_called()
+
+
+WINDOWS_PATHS = ["C:\\data\\a.fits", "C:/data/a.fits", "/C:/data/a.fits"]
+
+
+@pytest.mark.parametrize("path", WINDOWS_PATHS)
+def test_methods_with_a_path_accept_drives(session, call_action, path):
+    call_action.return_value = 1
+    image = Image(session, 1)
+
+    session.open_image(path, append=True)
+    assert call_action.call_args.args[:3] == ("appendFile", "/C:/data", "a.fits")
+    session.open_complex_image(path, append=True)
+    assert call_action.call_args.args[:3] == ("appendFile", "/C:/data", 'AMPLITUDE("a.fits")')
+    session.open_lel_image("a", path, append=True)
+    assert call_action.call_args.args[:3] == ("appendFile", "/C:/data/a.fits", "a")
+    image.regions.export_to(path)
+    settings = call_action.call_args.args[2]
+    assert (settings["directory"], settings["filename"]) == ("/C:/data", "a.fits")
+
+    call_action.reset_mock()
+    call_action.return_value = {"id": "1", "status": "running"}
+    image.save(path, wait=False)
+    settings = call_action.call_args_list[0].args[2]
+    assert (settings["directory"], settings["filename"]) == ("/C:/data", "a.fits")
+    image.catalogs.load(path, wait=False)
+    settings = call_action.call_args.args[2]
+    assert (settings["directory"], settings["filename"]) == ("/C:/data", "a.fits")
+
+    call_action.reset_mock()
+    call_action.side_effect = [1, None]
+    image.regions.import_from(path)
+    assert [c.args[1:3] for c in call_action.call_args_list] == [("/C:/data", "a.fits")] * 2
+
+
+@pytest.mark.parametrize("path", ["C:\\data\\", "C:\\data\\.."])
+def test_a_path_with_a_drive_needs_a_file_name(session, call_action, path):
+    for method in (Image(session, 1).save, Image(session, 1).catalogs.load):
+        with pytest.raises(CartaValidationFailed, match="name"):
+            method(path)
+    call_action.assert_not_called()
+
+
+def test_a_path_on_another_computer_is_refused(session, call_action):
+    path = "\\\\server\\share\\a.fits"
+    image = Image(session, 1)
+    for method in (session.cd, session.ls, session.open_image, image.save, image.catalogs.load):
+        with pytest.raises(CartaValidationFailed, match="drive letter"):
+            method(path, **({"append": True} if method == session.open_image else {}))
+    call_action.assert_not_called()
+
+
 def test_cd(session, method, call_action):
     method("resolve_file_path", ["/resolved/file/path"])
     session.cd("original/path")
-    call_action.assert_called_with("fileBrowserStore.saveStartingDirectory", "/resolved/file/path")
+    assert [c.args[:2] for c in call_action.call_args_list] == [
+        ("backendService.getFileList", "/resolved/file/path"),
+        ("fileBrowserStore.saveStartingDirectory", "/resolved/file/path"),
+    ]
+
+
+def test_cd_does_not_save_a_directory_which_does_not_exist(session, call_action):
+    call_action.side_effect = CartaActionFailed("File list failed: Directory does not exist")
+    with pytest.raises(CartaActionFailed):
+        session.cd("/missing")
+    call_action.assert_called_once()
 
 
 @pytest.mark.parametrize("method_name", ["cd", "resolve_file_path"])

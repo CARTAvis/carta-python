@@ -7,7 +7,7 @@ import pytest
 
 from carta.constants import GridMode, PanelMode
 from carta.export import png_size
-from carta.util import CartaValidationFailed
+from carta.util import CartaActionFailed, CartaValidationFailed
 from tests.live import data
 
 pytestmark = pytest.mark.live
@@ -96,3 +96,13 @@ def test_export_vector_graphics(session, tmp_path):
     with pytest.raises(CartaValidationFailed, match="no active image"):
         session.export_pdf(tmp_path / "none.pdf")
     assert not (tmp_path / "none.pdf").exists()
+
+
+def test_a_directory_which_does_not_exist_does_not_become_the_current_one(session):
+    start = session.pwd()
+    for path in ("/no-such-directory", "C:\\no-such-directory", "no-such-directory"):
+        with pytest.raises(CartaActionFailed):
+            session.cd(path)
+        assert session.pwd() == start
+    session.cd(".")
+    assert session.pwd() == start

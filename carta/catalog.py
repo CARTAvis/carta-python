@@ -11,6 +11,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, overload
 
+from ._paths import split_server_path
 from ._tables import read_values, table_columns, to_astropy
 from .constants import Colormap
 from .jobs import ScriptingJob, _scripting_job_id, finish
@@ -711,7 +712,7 @@ class Catalog:
         CartaActionFailed
             If the catalog is from a file, if the server is read-only, or if the file cannot be written.
         """
-        directory, file_name = posixpath.split(path)
+        directory, file_name = split_server_path(path)
         settings = {
             "directory": self.session.resolve_file_path(directory),
             "filename": file_name,
@@ -928,7 +929,7 @@ class ImageCatalogs:
         CartaJobTimeout
             If the catalog is not loaded after *timeout* seconds.
         """
-        if posixpath.basename(path.strip()) in ("", ".", ".."):
+        if split_server_path(path.strip())[1] in ("", ".", ".."):
             raise CartaValidationFailed(
                 f"The catalog path {path!r} does not name a file. Give the path of a catalog file."
             )

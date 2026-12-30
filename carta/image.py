@@ -26,6 +26,7 @@ from .constants import (
     SpectralUnit,
     Statistic,
 )
+from ._paths import split_server_path
 from .view import View, ViewBounds, _image_point
 from .export import _check_output_file
 from .util import (
@@ -2048,7 +2049,7 @@ class Image(View, BasePathMixin):
             If the file is not written after *timeout* seconds; the backend still writes it.
         """
         # Check the path as given: after normalising, "sub/.." would name the current directory.
-        if path.rsplit("/", 1)[-1].strip() in ("", ".", ".."):
+        if split_server_path(path)[1].strip() in ("", ".", ".."):
             raise CartaValidationFailed(f"The path {path!r} has no file name.")
         directory, filename = posixpath.split(self.session.resolve_file_path(path))
         settings: dict[str, Any] = {"directory": directory, "filename": filename}
