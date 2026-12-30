@@ -89,7 +89,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | The whole image in the view | `image.zoom_to_fit()` |
 | The regions which the user selected | `image.regions.selected`; `image.regions.select([region])` shows the user which one you mean |
 | Write a label | `image.regions.add_text((x, y), text="S1: 5.8 Jy")`; the box fits the text. The size is in screen pixels, so the label does not grow with the zoom |
-| Mark a source without covering it | `point = image.regions.add_point((x, y), annotation=True)`, `point.set_point_style(PointShape.CROSSHAIR)`; `CROSSHAIR_UPPER_RIGHT` and the other corners have two lines. `point_width` and `point_gap` change it |
+| Mark a source without covering it | `point = image.regions.add_point((x, y), annotation=True)`, `point.set_point_style(PointShape.CROSSHAIR)`; `CROSSHAIR_UPPER_RIGHT` and the other corners have two lines. `point_width`, `point_gap` and `line_width` change it |
 | What the user did | `start = session.changes().latest`, then `session.changes(start, source="user", timeout=60)`; each change has `event`, `region_id` and `details` |
 | Remove what scripts added | `session.added()` lists it, `session.remove_added()` removes it |
 | Colormap and scaling | `image.raster.set_colormap(Colormap.INFERNO)`, `image.raster.set_scaling(Scaling.SQRT)`, `image.raster.set_clip(rank=99.5)` |

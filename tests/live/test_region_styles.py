@@ -39,14 +39,13 @@ def test_crosshairs(session):
     point.set_point_style(PointShape.CROSSHAIR)
     # The usual width of a crosshair, because that of the other shapes is too small for it
     assert (point.point_shape, point.point_width, point.point_gap) == (PointShape.CROSSHAIR, 80, 33)
-    point.set_point_style(PointShape.CROSSHAIR_LOWER_LEFT, 200, 90)
-    point.set_line_style(3)
+    point.set_point_style(PointShape.CROSSHAIR_LOWER_LEFT, 200, 90, line_width=3)
     assert (point.point_shape, point.point_width, point.point_gap) == (PointShape.CROSSHAIR_LOWER_LEFT, 200, 90)
     assert point.line_width == 3
     # Another crosshair keeps the width.
     point.set_point_style(PointShape.CROSSHAIR_UPPER_RIGHT)
     assert point.point_width == 200
-    for refused in ({"point_gap": 9}, {"point_gap": 91}, {"point_width": 201}):
+    for refused in ({"point_gap": 9}, {"point_gap": 91}, {"point_width": 201}, {"line_width": 11}):
         with pytest.raises(CartaValidationFailed) as e:
             point.set_point_style(PointShape.CIRCLE, **refused)
         assert [e.value.parameter] == list(refused)

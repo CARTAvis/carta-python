@@ -2792,18 +2792,33 @@ class PointAnnotation(Region):
         """
         return self.get_value("pointGap")
 
+    @property
+    def line_width(self) -> float:
+        """The width of the lines of a crosshair.
+
+        Returns
+        -------
+        number
+            The line width, in pixels. The other shapes do not use it.
+        """
+        return self.get_value("lineWidth")
+
     # SET PROPERTIES
 
     @requires_any_argument()
-    @validate(*all_optional(Constant(PointShape), _range("pointWidth"), _range("pointGap")))
+    @validate(*all_optional(Constant(PointShape), _range("pointWidth"), _range("pointGap"), _range("lineWidth")))
     def set_point_style(
-        self, point_shape: PointShape | None = None, point_width: float | None = None, point_gap: float | None = None
+        self,
+        point_shape: PointShape | None = None,
+        point_width: float | None = None,
+        point_gap: float | None = None,
+        line_width: float | None = None,
     ) -> None:
         """Set the point style.
 
         All parameters are optional. Omitted properties will be left unmodified, except that a change from another shape to a crosshair, or back, also sets the usual width of the new shape if no width is given.
 
-        The lines of a crosshair have the line width and the color of the annotation; see :obj:`carta.region.Region.set_line_style`.
+        To set the color, see :obj:`carta.region.Region.set_color`.
 
         Parameters
         ----------
@@ -2813,8 +2828,10 @@ class PointAnnotation(Region):
             The point width, in pixels. For a crosshair, it is the length from one end to the other.
         point_gap : {2}
             The gap in the middle of a crosshair, in percent of the point width.
+        line_width : {3}
+            The width of the lines of a crosshair, in pixels.
         """
-        self._set_style(pointShape=point_shape, pointWidth=point_width, pointGap=point_gap)
+        self._set_style(pointShape=point_shape, pointWidth=point_width, pointGap=point_gap, lineWidth=line_width)
 
 
 class TextAnnotation(HasFontMixin, HasRotationMixin, HasSizeMixin, Region):
