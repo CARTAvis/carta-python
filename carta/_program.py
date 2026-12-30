@@ -104,8 +104,8 @@ def _look_at(path: pathlib.Path) -> tuple[Program | None, str]:
     return (program if version.startswith(ENGINE) else None), version
 
 
-def _registered_on_windows() -> Iterator[pathlib.Path]:
-    """The apps in the list of installed programs. The user can choose the folder in the installer."""
+def _registered_on_windows() -> Iterator[tuple[pathlib.Path, str]]:
+    """The apps in the list of installed programs, with their versions. The user can choose the folder in the installer."""
     if sys.platform == "win32":
         uninstall = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
         for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
@@ -121,10 +121,14 @@ def _registered_on_windows() -> Iterator[pathlib.Path]:
                             if not str(winreg.QueryValueEx(key, "DisplayName")[0]).startswith("CARTA"):
                                 continue
                             icon = str(winreg.QueryValueEx(key, "DisplayIcon")[0])
+                            try:
+                                version = str(winreg.QueryValueEx(key, "DisplayVersion")[0])
+                            except OSError:
+                                version = ""
                     except OSError:
                         continue
                     # Such as "C:\Users\me\AppData\Local\Programs\CARTA\CARTA.exe,0"
-                    yield pathlib.Path(re.sub(r",-?\d+$", "", icon).strip('"'))
+                    yield pathlib.Path(re.sub(r",-?\d+$", "", icon).strip('"')), version
 
 
 def _in_menus_of_linux() -> Iterator[pathlib.Path]:
@@ -142,18 +146,18 @@ def _in_menus_of_linux() -> Iterator[pathlib.Path]:
                 continue
 
 
-def _places() -> Iterator[pathlib.Path]:
-    """Where CARTA can be: the installed apps first, and then the servers on PATH."""
+def _places() -> Iterator[tuple[pathlib.Path, str]]:
+    """Where CARTA can be: the installed apps first, and then the servers on PATH. With the version if the system knows it."""
     if sys.platform == "darwin":
         for folder in (pathlib.Path("/Applications"), pathlib.Path.home() / "Applications"):
-            yield from sorted(folder.glob("CARTA*.app"))
+            yield from ((path, "") for path in sorted(folder.glob("CARTA*.app")))
     elif sys.platform == "win32":
         yield from _registered_on_windows()
     else:
-        yield from _in_menus_of_linux()
+        yield from ((path, "") for path in _in_menus_of_linux())
     for name in ("carta_backend", "carta"):
         if found := shutil.which(name):
-            yield pathlib.Path(found)
+            yield pathlib.Path(found), ""
 
 
 WHERE = {
@@ -173,7 +177,7 @@ def find(setting: str | None = None, needs_server: bool = False) -> Program:
     old = []
     is_hidden = False
     seen = set()
-    for path in [pathlib.Path(setting)] if setting else _places():
+    for path, known in [(pathlib.Path(setting), "")] if setting else _places():
         if path in seen:
             continue
         seen.add(path)
@@ -183,6 +187,7 @@ def find(setting: str | None = None, needs_server: bool = False) -> Program:
                 return program
             is_hidden = True
         elif version:
+            version = known or version if version == "unknown" else version
             old.append(f"{path} (version {version})")
         elif setting:
             raise CartaBadSession(f"There is no CARTA at {setting!r}, which --carta of `carta-python mcp` gives.")

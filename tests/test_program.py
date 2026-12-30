@@ -33,7 +33,7 @@ def make(tmp_path):
 @pytest.fixture
 def places(monkeypatch):
     found = []
-    monkeypatch.setattr(_program, "_places", lambda: iter(found))
+    monkeypatch.setattr(_program, "_places", lambda: ((path, "6.0.1") for path in found))
     return found
 
 
@@ -71,12 +71,16 @@ def test_servers(make, places):
 
 
 @needs_scripts
-def test_an_app_beside_its_resources(make, tmp_path):
+def test_an_app_beside_its_resources(make, places, tmp_path):
     """The app on Windows, and a folder of the app on Linux"""
     program = make("app/CARTA", "a window")
     (tmp_path / "app" / "resources").mkdir()
     with pytest.raises(CartaBadSession, match="version unknown"):
         _program.find(str(program))
+    # The list of installed programs of Windows has the version.
+    places.append(program)
+    with pytest.raises(CartaBadSession, match="version 6.0.1"):
+        _program.find()
     assert not (tmp_path / "started").exists()
     server = make(pathlib.Path("app/resources") / _program._SERVER_IN_APP, NEW)
     assert _program.find(str(program)) == _program.Program(program, True, server, tmp_path / "app/resources/frontend")
