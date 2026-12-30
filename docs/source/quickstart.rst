@@ -219,7 +219,26 @@ On the command line this is ``carta-python auth login https://carta.example.org/
 Connecting to an existing interactive session
 ---------------------------------------------
 
-Use the ``interact`` method if you want to use scripting to control a CARTA session which you already have open in your browser.
+Use the ``attach`` method to control a CARTA window which is open on the same computer, in the desktop app or in your browser. You do not need an address, a token or a session ID:
+
+.. code-block:: python
+
+    from carta import Session
+
+    session = Session.attach()
+
+If several windows are open, ``attach`` raises an error which lists them. You can also list them yourself, and choose one by its session ID:
+
+.. code-block:: python
+
+    for window in Session.list_local_sessions():
+        print(window.session_id, window.images, window.opened, window.status)
+
+    session = Session.attach(123456)
+
+CARTA must allow scripts: if you start it from the command line, use the option ``--enable-scripting``. If you also use ``--settings-folder``, give the same folder as ``settings_folder``. Closing the session object leaves the window open.
+
+``attach`` does not find a CARTA controller or a CARTA on another computer. Use the ``interact`` method for them:
 
 .. tabs::
 
@@ -381,7 +400,7 @@ Helper methods on the session object open images in the frontend and return imag
         append=False,
     )
 
-Without ``append=True``, opening an image closes the images which are already open. In a session attached to your own browser or the desktop app (``Session.interact`` or ``Session.start_and_interact``), the images may be ones you opened yourself, so ``append`` must be given when images are open: ``append=True`` adds the new image and ``append=False`` closes the others. Otherwise the method raises :obj:`carta.util.CartaValidationFailed`.
+Without ``append=True``, opening an image closes the images which are already open. In a session attached to your own browser or the desktop app (``Session.attach``, ``Session.interact`` or ``Session.start_and_interact``), the images may be ones you opened yourself, so ``append`` must be given when images are open: ``append=True`` adds the new image and ``append=False`` closes the others. Otherwise the method raises :obj:`carta.util.CartaValidationFailed`.
 
 Inspecting the list of open images
 ----------------------------------
@@ -1258,7 +1277,7 @@ This will shut down the browser and backend if they were started by the wrapper.
 
     session.close()
 
-You can also use the session in a ``with`` statement. When the block ends, also because of an exception, ``session.close()`` is called. As above, this shuts down only the browser and backend that the wrapper started: a session from ``Session.interact`` is left running, and with ``Session.start_and_interact`` the CARTA tab in your browser is left without a backend.
+You can also use the session in a ``with`` statement. When the block ends, also because of an exception, ``session.close()`` is called. As above, this shuts down only the browser and backend that the wrapper started: a session from ``Session.attach`` or ``Session.interact`` is left running, and with ``Session.start_and_interact`` the CARTA tab in your browser is left without a backend.
 
 .. code-block:: python
 

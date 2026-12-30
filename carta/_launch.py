@@ -8,6 +8,7 @@ This module also holds the descriptions of the parameters which these constructo
 import re
 import textwrap
 
+from . import local
 from .backend import Backend, _stop_after_error
 from .protocol import Protocol
 from .util import CartaBadSession, _F
@@ -181,6 +182,16 @@ def interact(
             session_id=session_id,
         )
     session._attach_resources(backend=backend)
+    return session
+
+
+def attach(session_class, session_id, settings_folder, connection_check_timeout, version_mismatch_action):
+    """Connect to a window which is open on this computer. See :obj:`carta.session.Session.attach`."""
+    window = local._find(session_id, settings_folder)
+    with _Startup() as startup:
+        startup.protocol = window.server.protocol()
+        session = session_class(window.session_id, startup.protocol)
+        session._validate_session(timeout=connection_check_timeout, version_mismatch_action=version_mismatch_action)
     return session
 
 

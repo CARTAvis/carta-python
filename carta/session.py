@@ -1,7 +1,7 @@
 """
 This is the main module of the CARTA Python wrapper. It contains a session class which represents a CARTA frontend session.
 
-The user can interact with an existing CARTA session open in their browser by creating a session object using the :obj:`carta.session.Session.interact` classmethod.
+The user can connect to a CARTA window which is open on the same computer with the :obj:`carta.session.Session.attach` classmethod, and to any other existing CARTA session with the :obj:`carta.session.Session.interact` classmethod.
 
 Alternatively, the user can create a new session which runs in a headless browser controlled by the wrapper. The user can connect to an existing CARTA backend instance (using the :obj:`carta.session.Session.create` classmethod), or first start a new CARTA backend instance which is also controlled by the wrapper (using the :obj:`carta.session.Session.start_and_create` classmethod). The backend can be started either on the local host or on a remote host which the user can access with passwordless SSH.
 """
@@ -34,7 +34,7 @@ from .constants import (
     ColormapSet,
     VersionMismatchAction,
 )
-from . import _launch
+from . import _launch, local
 from ._launch import _document_parameters
 from .backend import Backend, _BackendParams, _EXECUTABLE_PATH
 from .token import _ANY_TOKEN, _BACKEND_TOKEN, _url_for_display
@@ -118,6 +118,7 @@ from .preferences import Preferences
 if TYPE_CHECKING:
     from ._typing import PhysicalValue
     from .browser import Browser
+    from .local import LocalSession
     from .protocol import Protocol
     from .token import BackendToken, ControllerToken
 
@@ -215,16 +216,17 @@ class Session:
 
     This class provides the core generic method for calling actions on the frontend (through the backend), as well as convenience methods which wrap this generic method and provide a more intuitive and user-friendly interface to frontend functionality associated with the session as a whole.
 
-    This class should not be instantiated directly. Four class methods are provided for creating different types of sessions with all the appropriate parameters set:
+    This class should not be instantiated directly. Five class methods are provided for creating different types of sessions with all the appropriate parameters set:
 
-    * :obj:`carta.session.Session.interact` for interacting with an existing CARTA session open in the user's browser.
+    * :obj:`carta.session.Session.attach` for connecting to a CARTA window which is open on this computer.
+    * :obj:`carta.session.Session.interact` for interacting with any existing CARTA session, with its address and session ID.
     * :obj:`carta.session.Session.start_and_interact` for starting a new backend instance and then interacting with the default session which is automatically opened by the backend in the user's browser.
     * :obj:`carta.session.Session.create` for creating a new CARTA session in a headless browser by connecting to an existing CARTA backend or controller instance.
     * :obj:`carta.session.Session.start_and_create` for starting a new backend instance and then connecting to it to create a new session in a headless browser.
 
     The session object can be used to create image objects, which provide analogous convenience methods for functionality associated with individual images.
 
-    The session object can be used as a context manager. When the ``with`` block ends, also because of an exception, :obj:`carta.session.Session.close` is called. This shuts down only the browser and the backend process that this object started; a session from :obj:`carta.session.Session.interact` is left running, and with :obj:`carta.session.Session.start_and_interact` the frontend in the user's browser is left without a backend. For example::
+    The session object can be used as a context manager. When the ``with`` block ends, also because of an exception, :obj:`carta.session.Session.close` is called. This shuts down only the browser and the backend process that this object started; a session from :obj:`carta.session.Session.attach` or :obj:`carta.session.Session.interact` is left running, and with :obj:`carta.session.Session.start_and_interact` the frontend in the user's browser is left without a backend. For example::
 
         with Session.start_and_create(Chrome()) as session:
             session.open_image("image.fits")
@@ -304,6 +306,83 @@ class Session:
         if not all(hasattr(self, name) for name in ("_protocol", "_browser", "_backend")):
             return
         self.close()
+
+    @classmethod
+    @validate(
+        NoneOr(Union(Number.ID, String(regex=r"^[0-9]+$"))),
+        NoneOr(LocalPath()),
+        Number(min=0, interval=Number.EXCLUDE),
+        Constant(VersionMismatchAction),
+    )
+    @_document_parameters
+    def attach(
+        cls,
+        session_id: int | str | None = None,
+        settings_folder: str | os.PathLike[str] | None = None,
+        *,
+        connection_check_timeout: float = 10,
+        version_mismatch_action: VersionMismatchAction = VersionMismatchAction.ERROR,
+    ) -> Self:
+        """Connect to a CARTA window which is open on this computer, in the desktop app or in a browser.
+
+        If one window is open, no parameters are needed. If several are open, the error lists them with their images, so that you can choose one.
+
+        The address and the access token come from a file which CARTA writes while it runs, and which only you can read. CARTA writes it only if it allows scripts: a server which is started from the command line needs ``--enable-scripting``. This does not find a CARTA controller or a CARTA on another computer; use :obj:`carta.session.Session.interact` for them.
+
+        Closing the session object leaves the window and the server as they are.
+
+        Parameters
+        ----------
+        session_id : integer, optional
+            The ID of the session, if several windows are open. It is in the error, in the result of :obj:`carta.session.Session.list_local_sessions` and in the CARTA window. You may supply this as a string of digits.
+        settings_folder : string or path object, optional
+            The settings folder of CARTA, if it was started with ``--settings-folder``. The default is ``~/.carta-engine``.
+        <<connection_check_timeout>>
+        <<version_mismatch_action>>
+
+        Returns
+        -------
+        :obj:`carta.session.Session`
+            A session object associated with the open window.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If a supplied parameter is invalid.
+        CartaBadSession
+            If no window fits, if several are open and no ``session_id`` is
+            given, or if the window does not answer.
+        CartaUnsupportedVersion
+            If the wrapper cannot verify the connected CARTA version or it
+            does not satisfy the minimum requirement, and
+            ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
+        """
+        return _launch.attach(
+            cls,
+            None if session_id is None else int(session_id),
+            settings_folder,
+            connection_check_timeout,
+            version_mismatch_action,
+        )
+
+    @classmethod
+    @validate(NoneOr(LocalPath()))
+    def list_local_sessions(cls, settings_folder: str | os.PathLike[str] | None = None) -> list[LocalSession]:
+        """Return the CARTA windows which are open on this computer and which :obj:`carta.session.Session.attach` can connect to.
+
+        A window which does not answer within 2 seconds is listed as busy, without its images. A CARTA which cannot be used, for example because no window is connected to it, is logged as a warning.
+
+        Parameters
+        ----------
+        settings_folder : {0}
+            The settings folder of CARTA, if it was started with ``--settings-folder``. The default is ``~/.carta-engine``.
+
+        Returns
+        -------
+        list of :obj:`carta.local.LocalSession`
+            The windows, the newest first. The list is empty if there are none.
+        """
+        return local._list_sessions(settings_folder)
 
     @classmethod
     @validate(

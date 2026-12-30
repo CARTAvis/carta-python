@@ -41,6 +41,10 @@ What's new in 2.0
   will be removed in 3.0.
 * Missing image, color blending, view and region IDs raise
   :obj:`carta.util.CartaBadID`.
+* ``Session.attach()`` connects to the CARTA window which is open on the same
+  computer, without an address, a token or a session ID.
+  ``Session.list_local_sessions()`` lists the windows if there are several.
+  See :ref:`attach` below.
 * A session can be used in a ``with`` statement, which closes it at the end
   of the block. ``Session.close`` can be called more than once.
 * The package has type annotations and a ``py.typed`` marker, so editors can
@@ -320,7 +324,8 @@ These changes can stop a script for 1.x, or change its result.
   ``Image.set_center`` and ``Image.zoom_to_size`` raise an exception when CARTA
   cannot use the position or the size. See :ref:`coordinates-and-units` below.
 * In a session attached to the user's browser or the desktop
-  app (``Session.interact`` and ``Session.start_and_interact``),
+  app (``Session.attach``, ``Session.interact`` and
+  ``Session.start_and_interact``),
   ``open_image`` and the other methods which open images raise
   :obj:`carta.util.CartaValidationFailed` if images are already open and
   ``append`` is not given. See :ref:`opening-images` below.
@@ -448,11 +453,35 @@ After:
 
 See :doc:`carta` for the full list.
 
+.. _attach:
+
+Connecting to a CARTA on the same computer
+------------------------------------------
+
+In 1.x, a script needed the address with the token and the session ID, also for
+a CARTA on the same computer:
+
+.. code-block:: python
+
+    session = Session.interact("http://localhost:3002/?token=SECURITY_TOKEN", 123456)
+
+In 2.0, this connects to the window which is open:
+
+.. code-block:: python
+
+    session = Session.attach()
+
+If several windows are open, choose one with ``Session.attach(session_id)``. The
+error and ``Session.list_local_sessions()`` give the IDs. A CARTA which is started
+from the command line needs the option ``--enable-scripting``.
+``Session.interact`` works as before, and is still needed for a controller and
+for a CARTA on another computer.
+
 CARTA version check
 -------------------
 
 In 1.x, ``Session.interact`` did not check that the frontend session could be
-reached. In 2.0, every session creation method (``interact``,
+reached. In 2.0, every session creation method (``attach``, ``interact``,
 ``start_and_interact``, ``create`` and ``start_and_create``) asks the frontend
 for its CARTA version when the session is created:
 

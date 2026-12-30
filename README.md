@@ -14,6 +14,8 @@ with Session.start_and_create(Chrome()) as session:
     session.export_png("mom0.png")
 ```
 
+If CARTA is already open on your computer, connect to that window with `session = Session.attach()`.
+
 Start with [the tour](https://carta-python.readthedocs.io/en/latest/tour.html), from the installation to a first figure.
 
 Installation

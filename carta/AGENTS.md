@@ -8,7 +8,11 @@ Read the state before you change it, change as little as the task needs, and che
 
 ## Connect
 
-Ask the user for *File > Server > Copy Python connection* in the CARTA window. It copies the two lines which connect to it.
+For a CARTA window which is open on this computer, use `Session.attach()`. If several are open, the error lists them with
+their images: ask the user which one, unless the task makes it clear. `Session.list_local_sessions()` gives the same list.
+
+For a CARTA on another computer or behind a controller, ask the user for *File > Server > Copy Python connection* in the
+CARTA window. It copies the two lines which connect to it, with `Session.interact`.
 The text can contain an access token: do not repeat it, and do not write it to a file.
 
 Prefer attaching to a CARTA window that is already open. Starting a new CARTA for each short script is slow with
@@ -17,8 +21,7 @@ large cubes, and a script that fails before it closes the session can leave proc
 ```python
 from carta import Session
 
-# Attach to an open CARTA window, with the text of File > Server > Copy Python connection.
-session = Session.interact("http://localhost:3002/?token=SECURITY_TOKEN", 123456)
+session = Session.attach()  # or Session.attach(session_id) if several windows are open
 session.introduce("NAME OF THE AGENT")  # the CARTA window shows it to the user
 ```
 

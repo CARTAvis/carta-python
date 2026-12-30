@@ -46,13 +46,23 @@ Start Python or a Jupyter notebook in the folder of the sample files. This start
 
 ``params=[os.getcwd()]`` tells CARTA to look for files in the present folder. If CARTA is not found, give its path, for example ``executable_path="/path/to/carta"``.
 
-Is CARTA already open in your browser? Then connect to that window instead. The menu *File > Server > Copy Python connection* copies this line with the right values. Anyone who has it can control the session:
+Is CARTA already open on this computer, in the desktop app or in your browser? Then connect to that window instead:
 
 .. startup
 
 .. code-block:: python
 
-    session = Session.interact("http://localhost:3002/?token=SECURITY_TOKEN", 123456)
+    session = Session.attach()
+
+If several windows are open, the error lists them with their images and session IDs. Choose one with ``Session.attach(session_id)``. A CARTA which was started from the command line must have the option ``--enable-scripting``.
+
+For a CARTA on another computer, the menu *File > Server > Copy Python connection* copies this line with the right values. Anyone who has it can control the session:
+
+.. startup
+
+.. code-block:: python
+
+    session = Session.interact("http://HOSTNAME:3002/?token=SECURITY_TOKEN", 123456)
 
 .. warning::
 

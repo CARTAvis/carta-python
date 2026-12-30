@@ -45,7 +45,7 @@ Remove security tokens before you post: the ?token=... part of any URL, token st
  - carta-python version: <!-- python -c "import carta; print(carta.__version__)". If that fails, pip show carta-python or pip show carta. For a source checkout, the branch or commit. -->
  - CARTA version: <!-- session.carta_version, or the version in the CARTA GUI -->
  - CARTA installation: <!-- e.g. desktop app, backend and frontend build, CARTA controller; local or on a remote host -->
- - How the session is created: <!-- e.g. Session.interact, Session.start_and_interact, Session.create, Session.start_and_create -->
+ - How the session is created: <!-- e.g. Session.attach, Session.interact, Session.start_and_interact, Session.create, Session.start_and_create -->
  - Browser and driver: <!-- for sessions that carta-python opens in a browser, e.g. Chrome 140, chromedriver 140, headless or not -->
 
 **Additional context**

@@ -35,6 +35,7 @@ _MODULES = (
     "scale_bar",
     "spectral",
     "lines",
+    "local",
     "metadata",
     "profiles",
     "preferences",
