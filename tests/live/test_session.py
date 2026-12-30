@@ -1,6 +1,7 @@
 """Live tests of opening images, changing the channel and exporting the view."""
 
 import math
+import xml.etree.ElementTree
 
 import pytest
 
@@ -72,3 +73,26 @@ def test_export_png(session, tmp_path):
 
     result = session.export_png(tmp_path / "sized.png", width=400, height=300)
     assert png_size((tmp_path / "sized.png").read_bytes()) == (400, 300) == (result.width, result.height)
+
+
+def test_export_vector_graphics(session, tmp_path):
+    image = session.open_image("cube.fits")
+    image.contours.plot(levels=[0.5, 1])
+    image.regions.add_text((10, 40), text="S1")
+    ratio = session.get_value("imageRatio")
+    result = session.export_svg(tmp_path / "figure.svg", background="white", scale=2)
+    text = (tmp_path / "figure.svg").read_text(encoding="utf-8")
+    root = xml.etree.ElementTree.fromstring(text)
+    assert (float(root.get("width")), float(root.get("height"))) == (result.width, result.height)
+    assert result.scale == 2 and "S1" in text and "Declination" in text
+
+    pdf = session.export_pdf(tmp_path / "figure.pdf", width=400, height=300)
+    assert (pdf.width, pdf.height) == (400, 300)
+    data = (tmp_path / "figure.pdf").read_bytes()
+    assert data.startswith(b"%PDF-") and b"%%EOF" in data[-20:]
+    assert session.get_value("imageRatio") == ratio
+
+    image.close()
+    with pytest.raises(CartaValidationFailed, match="no active image"):
+        session.export_pdf(tmp_path / "none.pdf")
+    assert not (tmp_path / "none.pdf").exists()

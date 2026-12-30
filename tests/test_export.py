@@ -812,3 +812,80 @@ def test_rendered_view_data_reports_missing_or_damaged_image_data(mocker, sessio
     _with_data_url(mocker, session, fake, uri)
     with pytest.raises(error, match=match):
         session.rendered_view_data()
+
+
+SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="800"><text>\u03b1</text></svg>'
+PDF = b"%PDF-1.7 a page"
+
+
+@pytest.fixture
+def vector_frontend(frontend, session, mocker):
+    """A frontend which returns *answer* for a vector image, or raises it."""
+
+    def func(answer, **kwargs):
+        fake = frontend(make_png(1, 1), **kwargs)
+        original = fake.call_action
+
+        def call_action(path, *args, **options):
+            result = original(path, *args, **options)
+            if path != "scripting.getVectorImage":
+                return result
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        mocker.patch.object(session, "call_action", side_effect=call_action)
+        return fake
+
+    return func
+
+
+@pytest.mark.parametrize(
+    "format, data, written",
+    [("svg", SVG, SVG.encode("utf-8")), ("pdf", base64.b64encode(PDF).decode(), PDF)],
+)
+def test_export_vector_graphics(session, vector_frontend, tmp_path, format, data, written):
+    fake = vector_frontend({"data": data, "width": 1000, "height": 800})
+    path = tmp_path / f"out.{format}"
+    export = getattr(session, f"export_{format}")
+
+    assert export(path, scale=2, background="white") == ExportResult(str(path), 1000, 800, 1, 2, None)
+    assert path.read_bytes() == written
+    assert fake.calls == [
+        ("setIsExportingImage", True),
+        ("setImageRatio", 2),
+        ("scripting.waitForDrawn", {"timeoutMs": 60000}),
+        ("scripting.getVectorImage", format, "white"),
+        ("setImageRatio", 1),
+        ("setIsExportingImage", False),
+    ]
+    with pytest.raises(CartaValidationFailed, match="already exists"):
+        export(path)
+    export(path, overwrite=True)
+    assert ("scripting.getVectorImage", format) in fake.calls  # transparent
+
+
+@pytest.mark.parametrize("format", ["svg", "pdf"])
+@pytest.mark.parametrize(
+    "answer, error, match",
+    [
+        ({"data": "bm90IGEgZmlsZQ==", "width": 1, "height": 1}, CartaBadResponse, "vector image"),
+        ({"width": 1, "height": 1}, CartaBadResponse, "vector image"),
+        (None, CartaBadResponse, "vector image"),
+        (CartaActionFailed("no image", reason="image_not_open"), CartaValidationFailed, "no active image"),
+        (CartaActionFailed("other", reason="other"), CartaActionFailed, "other"),
+    ],
+)
+def test_export_vector_graphics_fails_without_a_file(session, vector_frontend, tmp_path, format, answer, error, match):
+    fake = vector_frontend(answer)
+    path = tmp_path / "out"
+    with pytest.raises(error, match=match):
+        getattr(session, f"export_{format}")(path)
+    assert not path.exists()
+    assert fake.calls[-2:] == [("setImageRatio", 1), ("setIsExportingImage", False)]
+
+
+def test_export_vector_graphics_refuses_a_size_in_attached_session(session, vector_frontend, tmp_path):
+    vector_frontend(None, headless=False)
+    with pytest.raises(CartaValidationFailed, match="not resized"):
+        session.export_pdf(tmp_path / "out.pdf", width=500)

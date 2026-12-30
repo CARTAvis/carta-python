@@ -1110,6 +1110,15 @@ For a figure in a journal, :obj:`carta.wcs_overlay.SessionWCSOverlay.set_publica
 
 The size of the image does not depend on the computer: a headless :obj:`carta.browser.Chrome` browser has a fixed window size and a device pixel ratio of 1, and uses the light color scheme. In a session attached to your own browser, the view is not resized, so use ``scale`` instead of a size.
 
+For a paper, a PDF or SVG file is often better than a PNG file: the axes, labels, contours, regions and catalogs are vector graphics, which stay sharp at every size. Only the image itself has pixels, which *scale* makes finer:
+
+.. code-block:: python
+
+    session.export_pdf("figure.pdf", background="white", scale=2)
+    session.export_svg("figure.svg", background="white", scale=2)
+
+Set the size in the document which uses the file, for example with ``\includegraphics[width=\columnwidth]{figure}`` in LaTeX. A figure with very many contours or sources makes a large file; use a PNG file for it.
+
 To export one image per channel, for example for an animation:
 
 .. code-block:: python

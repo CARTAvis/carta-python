@@ -187,6 +187,8 @@ What's new in 2.0
   ``Session.device_pixel_ratio`` set and read the size of the view.
   With ``width`` or ``height`` the zoom is scaled with the view, so the file
   shows the same field as the screen.
+* ``Session.export_pdf`` and ``Session.export_svg`` export the active view with
+  the axes, labels, contours, regions and catalogs as vector graphics.
 * ``Chrome`` accepts path objects, such as ``pathlib.Path``, for
   ``browser_path`` and ``driver_path``. ``options`` must be a list or a
   tuple; a generator is refused.

@@ -81,7 +81,7 @@ What it can do
      - Make new images from a cube
      - changes
    * - ``export_figure``, ``save_image``, ``save_workspace``
-     - Write a file or a workspace
+     - Write a figure (PNG, PDF or SVG), a FITS or CASA file, or a workspace
      - writes
    * - ``open_workspace``
      - Lists the workspaces, or opens one, which replaces everything in the window

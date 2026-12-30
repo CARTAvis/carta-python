@@ -381,13 +381,28 @@ def test_wrong_regions_draw_nothing(server, one_image, region, match):
     assert one_image.regions.method_calls == []
 
 
-@pytest.mark.parametrize("path, match", [("figure.png", "full path"), ("/tmp/figure.pdf", "Only PNG")])
+@pytest.mark.parametrize("path, match", [("figure.png", "full path"), ("/tmp/figure.jpg", ".png, .pdf or .svg")])
 def test_export_figure_paths(server, mocker, path, match):
     export = mocker.patch.object(Session, "export_png")
     if sys.platform == "win32":
         path = path.replace("/tmp", "C:")
     assert match in call(server, "export_figure", path=path)[1]
     export.assert_not_called()
+
+
+@pytest.mark.parametrize("ending", ["png", "pdf", "svg"])
+def test_the_ending_chooses_the_format_of_a_figure(server, mocker, tmp_path, ending):
+    exports = {
+        name: mocker.patch.object(Session, f"export_{name}", return_value=None) for name in ("png", "pdf", "svg")
+    }
+    mocker.patch.object(Session, "screenshot", return_value=b"picture")
+    path = str(tmp_path / f"figure.{ending.upper()}")
+    result, text = call(server, "export_figure", path=path, background="transparent")
+    assert [content.type for content in result.content] == ["text", "image"], text
+    exports.pop(ending).assert_called_once_with(path, scale=2, background=None, overwrite=False)
+    assert not any(export.called for export in exports.values())
+    if ending != "png":
+        assert "Only a PNG" in call(server, "export_figure", path=path, dpi=300)[1]
 
 
 def test_open_workspace_asks_before_it_closes_images(server, mocker, image):

@@ -989,31 +989,42 @@ class CartaTools:
         path: Annotated[
             str,
             Field(
-                description="The full path of the new PNG file on the computer of the user, such as /Users/name/Desktop/figure.png."
+                description="The full path of the new file on the computer of the user, such as /Users/name/Desktop/figure.pdf. The ending .png, .pdf or .svg chooses the format; .pdf is good for LaTeX."
             ),
         ],
         scale: Annotated[
             int, Field(description="How many times sharper than the screen. 2 or 3 is good for print.", ge=1, le=10)
         ] = 2,
         background: Annotated[str, Field(description='A color, or "transparent".')] = "white",
-        dpi: Annotated[float | None, Field(description="Only written into the file.", gt=0)] = None,
+        dpi: Annotated[float | None, Field(description="Only for PNG: written into the file.", gt=0)] = None,
         overwrite: Overwrite = False,
     ) -> Any:
-        """Export the images as they are shown now as a PNG file, for a paper or a talk.
+        """Export the images as they are shown now as a PNG, PDF or SVG file, for a paper or a talk.
 
         The result also has a small screenshot of the view that was exported.
         """
 
         def work(call):
             full = methods.check_local_path(path)
-            if os.path.splitext(full)[1].lower() != ".png":
-                raise CartaValidationFailed("Only PNG files can be written now. Give a path that ends with .png.")
-            result = self.session.export_png(
+            exports = {
+                ".png": self.session.export_png,
+                ".pdf": self.session.export_pdf,
+                ".svg": self.session.export_svg,
+            }
+            ending = os.path.splitext(full)[1].lower()
+            if ending not in exports:
+                raise CartaValidationFailed("Give a path that ends with .png, .pdf or .svg.")
+            options: dict[str, Any] = {}
+            if dpi is not None:
+                if ending != ".png":
+                    raise CartaValidationFailed("Only a PNG file has dpi.")
+                options["dpi"] = dpi
+            result = exports[ending](
                 full,
                 scale=scale,
                 background=None if background == "transparent" else background,
-                dpi=dpi,
                 overwrite=overwrite,
+                **options,
             )
             return result, Picture(data=self.session.screenshot(max_width=800), format="png")
 

@@ -169,6 +169,18 @@ def _warning_stacklevel():
     return level
 
 
+def _vector_data(format, data):
+    """The bytes of an SVG or PDF file, from the data which the frontend returns."""
+    if format == "svg":
+        if "<svg" not in data:
+            raise ValueError("The data is not an SVG image.")
+        return data.encode("utf-8")
+    decoded = base64.b64decode(data, validate=True)
+    if not decoded.startswith(b"%PDF-"):
+        raise ValueError("The data is not a PDF file.")
+    return decoded
+
+
 def _render_size(image):
     """The size of the area in which an image is drawn, inside the margins for the labels and the colorbar, in browser pixels."""
     return image.get_value("renderWidth"), image.get_value("renderHeight")
@@ -3538,6 +3550,116 @@ class Session:
         with self._export_view(scale, width, height) as device_pixel_ratio:
             return self._export_view_png(path, scale, dpi, background, strict, device_pixel_ratio)
 
+    @validate(
+        LocalPath(),
+        Number(min=1, max=10, step=1),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(Color()),
+        Boolean(),
+        Boolean(),
+    )
+    def export_svg(
+        self,
+        path: str | os.PathLike[str],
+        *,
+        scale: int = 1,
+        width: int | None = None,
+        height: int | None = None,
+        background: str | None = None,
+        strict: bool = False,
+        overwrite: bool = False,
+    ) -> ExportResult:
+        """Export the active view as an SVG file.
+
+        The axes, labels, contours, vectors, regions and catalogs are vector graphics, which stay sharp at every size and can be edited, for example with Inkscape. The image itself is a raster image inside the file; make it finer with *scale*. Many contours or sources make a large file; then use :obj:`carta.session.Session.export_png`.
+
+        Parameters
+        ----------
+        path : {0}
+            The file to write, on the computer where Python runs, as a string or a path object.
+        scale : {1}
+            The resolution scale of the raster image inside the file. The default is ``1``. The size of the drawing grows with it.
+        width : {2}
+            The width of the view, in pixels, as in :obj:`carta.session.Session.export_png`. It is refused in a session attached to the user's browser or the desktop app.
+        height : {3}
+            The height of the view, in pixels.
+        background : {4}
+            The background color. By default the background is transparent.
+        strict : {5}
+            Raise an error, instead of giving a warning, if the frontend lowers the scale, or if not everything is drawn after :obj:`carta.session.Session.DRAW_TIMEOUT` seconds.
+        overwrite : {6}
+            Whether to replace a file which exists. The default is ``False``.
+
+        Returns
+        -------
+        :obj:`carta.export.ExportResult`
+            The path, the size in pixels, the device pixel ratio, and the scale which was used.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If no image is active, if the file exists and *overwrite* is not set, if the directory of *path* does not exist, if *width* or *height* cannot be used, or if *strict* is set and the frontend lowered the scale.
+        CartaBadResponse
+            If the frontend returned something else than an SVG file.
+        """
+        return self._export_vector("svg", path, scale, width, height, background, strict, overwrite)
+
+    @validate(
+        LocalPath(),
+        Number(min=1, max=10, step=1),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(Color()),
+        Boolean(),
+        Boolean(),
+    )
+    def export_pdf(
+        self,
+        path: str | os.PathLike[str],
+        *,
+        scale: int = 1,
+        width: int | None = None,
+        height: int | None = None,
+        background: str | None = None,
+        strict: bool = False,
+        overwrite: bool = False,
+    ) -> ExportResult:
+        """Export the active view as a PDF file.
+
+        The axes, labels, contours, vectors, regions and catalogs are vector graphics, as with :obj:`carta.session.Session.export_svg`, and the text can be searched. The image itself is a raster image inside the file; make it finer with *scale*. Set the size of the figure in the document which uses it, for example with ``\\includegraphics[width=\\columnwidth]`` in LaTeX.
+
+        Parameters
+        ----------
+        path : {0}
+            The file to write, on the computer where Python runs, as a string or a path object.
+        scale : {1}
+            The resolution scale of the raster image inside the file. The default is ``1``. The size of the page grows with it.
+        width : {2}
+            The width of the view, in pixels, as in :obj:`carta.session.Session.export_png`. It is refused in a session attached to the user's browser or the desktop app.
+        height : {3}
+            The height of the view, in pixels.
+        background : {4}
+            The background color. By default the background is transparent.
+        strict : {5}
+            Raise an error, instead of giving a warning, if the frontend lowers the scale, or if not everything is drawn after :obj:`carta.session.Session.DRAW_TIMEOUT` seconds.
+        overwrite : {6}
+            Whether to replace a file which exists. The default is ``False``.
+
+        Returns
+        -------
+        :obj:`carta.export.ExportResult`
+            The path, the size in pixels, the device pixel ratio, and the scale which was used.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If no image is active, if the file exists and *overwrite* is not set, if the directory of *path* does not exist, if *width* or *height* cannot be used, or if *strict* is set and the frontend lowered the scale.
+        CartaBadResponse
+            If the frontend returned something else than a PDF file.
+        """
+        return self._export_vector("pdf", path, scale, width, height, background, strict, overwrite)
+
     def _export_size(self, width, height, width_cm, height_cm, dpi):
         """Check the size parameters of an export, and return the width and height in pixels, or ``None``."""
         if width_cm is not None or height_cm is not None:
@@ -3637,7 +3759,16 @@ class Session:
         if dpi is not None:
             data = png_with_dpi(data, dpi)
         image_width, image_height = png_size(data)
+        self._check_scale(scale, used_scale, image_width, image_height, strict)
 
+        with open(path, "wb") as f:
+            f.write(data)
+
+        return ExportResult(path, image_width, image_height, device_pixel_ratio, used_scale, dpi)
+
+    @staticmethod
+    def _check_scale(scale, used_scale, image_width, image_height, strict):
+        """Warn, or raise an error if *strict* is set, when the frontend has lowered the scale of an export."""
         if used_scale != scale:
             message = (
                 f"The frontend lowered the resolution scale from {scale} to {used_scale}, because the canvas would have been too large. "
@@ -3647,10 +3778,37 @@ class Session:
                 raise CartaValidationFailed(message)
             warnings.warn(message, stacklevel=_warning_stacklevel())
 
-        with open(path, "wb") as f:
-            f.write(data)
-
-        return ExportResult(path, image_width, image_height, device_pixel_ratio, used_scale, dpi)
+    def _export_vector(self, format, path, scale, width, height, background, strict, overwrite):
+        """Write the active view to an SVG or PDF file. See :obj:`export_svg` and :obj:`export_pdf`."""
+        path = os.fspath(path)
+        _check_output_file(path, overwrite)
+        width, height = self._export_size(width, height, None, None, None)
+        with self._export_view(scale, width, height) as device_pixel_ratio:
+            self._wait_for_drawn(strict)
+            used_scale = self.get_value("imageRatio")
+            args = [format] if background is None else [format, background]
+            try:
+                image = self.call_action(
+                    "scripting.getVectorImage",
+                    *args,
+                    response_expected=True,
+                    timeout=max(self.default_timeout, self.DRAW_TIMEOUT),
+                )
+            except CartaActionFailed as e:
+                if e.reason == "image_not_open":
+                    raise CartaValidationFailed(
+                        "There is no active image in the image view, so nothing can be exported.", reason=e.reason
+                    ) from e
+                raise
+            data, image_width, image_height = _read(
+                "vector image",
+                lambda image: (_vector_data(format, image["data"]), image["width"], image["height"]),
+                image,
+            )
+            self._check_scale(scale, used_scale, image_width, image_height, strict)
+            with open(path, "wb") as f:
+                f.write(data)
+            return ExportResult(path, image_width, image_height, device_pixel_ratio, used_scale)
 
     def _check_canvas_limit(self, device_pixels):
         """Refuse an export whose image view would be larger than the browser can draw with WebGL.

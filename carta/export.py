@@ -1,6 +1,6 @@
-"""This module provides helpers for exporting images of the image view as PNG files.
+"""This module provides helpers for exporting the image view as PNG, SVG and PDF files.
 
-Use :obj:`carta.session.Session.export_png` to export a figure, and :obj:`carta.image.Image.export_channels` to export one figure per channel.
+Use :obj:`carta.session.Session.export_png`, :obj:`carta.session.Session.export_svg` or :obj:`carta.session.Session.export_pdf` to export a figure, and :obj:`carta.image.Image.export_channels` to export one figure per channel.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 @dataclass(frozen=True)
 class ExportResult:
-    """The result of a PNG export.
+    """The result of an export.
 
     Attributes
     ----------

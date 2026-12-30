@@ -170,7 +170,7 @@ _REFUSED_TEXT = {
     },
     "It would give others access to the work of the user.": {"Session": "share_workspace"},
     "Use the tool take_screenshot or export_figure.": {
-        "Session": "screenshot export_png rendered_view_url rendered_view_data",
+        "Session": "screenshot export_png export_svg export_pdf rendered_view_url rendered_view_data",
     },
     "Use the tools save_workspace and open_workspace.": {
         "Session": "save_workspace load_workspace export_workspace import_workspace"
