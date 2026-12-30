@@ -1,8 +1,11 @@
 """Live tests of the MCP server, through a real MCP client which starts ``carta-python mcp``."""
 
 import asyncio
+import base64
 import contextlib
 import json
+import re
+import struct
 import sys
 
 import pytest
@@ -15,6 +18,7 @@ from mcp.client.stdio import stdio_client  # noqa: E402
 
 from tests.live import data  # noqa: E402
 from tests.live.test_local import open_window, server  # noqa: E402, F401
+from tests.live.test_old_reports import read_png  # noqa: E402
 
 pytestmark = pytest.mark.live
 
@@ -229,6 +233,72 @@ def test_the_stop_button(run, open_window):  # noqa: F811
     run(test)
 
 
+def _pictures(path):
+    """The raster images of a figure as PNG data. A PDF file has the same compressed rows as a PNG file."""
+    content = path.read_bytes()
+    if path.suffix == ".png":
+        return [content]
+    if path.suffix == ".svg":
+        return [base64.b64decode(text) for text in re.findall(rb"data:image/png;base64,([A-Za-z0-9+/=]+)", content)]
+    pictures = []
+    for head, stream in re.findall(rb"/Subtype /Image\s(.*?)stream\r?\n(.*?)\r?\nendstream", content, re.DOTALL):
+        if b"/Colors 3" in head:
+            width, height = (int(re.search(rb"/%s (\d+)" % name, head)[1]) for name in (b"Width", b"Height"))
+            header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+            chunks = [(b"IHDR", header), (b"IDAT", stream)]
+            pictures.append(
+                b"\x89PNG\r\n\x1a\n" + b"".join(struct.pack(">I", len(d)) + k + d + bytes(4) for k, d in chunks)
+            )
+    return pictures
+
+
+def _has_color(path, color):
+    """Whether a figure has a row of pixels with the color."""
+    pictures = _pictures(path)
+    assert pictures
+    for picture in pictures:
+        part = path.with_name("part.png")
+        part.write_bytes(picture)
+        if ((read_png(part)[..., :3] == color).all(axis=-1).sum(axis=1) > 20).any():
+            return True
+    return False
+
+
+def test_the_color_of_pixels_without_a_value(run, open_window, live_data, tmp_path):  # noqa: F811
+    import numpy as np
+    from astropy.io import fits
+
+    path = live_data / "with-gap.fits"
+    with fits.open(live_data / "image.fits") as hdus:
+        values = hdus[0].data.astype(">f4")
+        values[..., 10:30, 10:40] = np.nan
+        fits.writeto(path, values, hdus[0].header)
+    window = open_window()
+    stored = "return app.preferenceStore.preferences.get('nanColorHex') ?? null"
+    before = window.run(stored)
+
+    async def test(tools):
+        await tools("connect")
+        await tools("open_images", paths=[path.name])
+        users = (await tools("set_view", nan_color="user"))["nan_color"]
+        for name, color, ending in [("#12ab34", (18, 171, 52), "png"), ("gray", (128, 128, 128), "svg")] + [
+            ("#12ab34", (18, 171, 52), "pdf")
+        ]:
+            figure = tmp_path / f"figure.{ending}"
+            assert (await tools("set_view", nan_color=name))["nan_color"] == name
+            assert not (await tools.raw("export_figure", path=str(figure))).is_error
+            assert _has_color(figure, color), ending
+        assert (await tools("set_view", nan_color="user"))["nan_color"] == users
+        assert not (await tools.raw("export_figure", path=str(figure), overwrite=True)).is_error
+        assert not _has_color(figure, color)
+        assert window.run(stored) == before
+
+    try:
+        run(test)
+    finally:
+        path.unlink()
+
+
 def test_a_cancelled_call(run, open_window, live_data):  # noqa: F811
     """The program gives up while a moment image is made: CARTA stops, and the next call works."""
     import numpy as np
@@ -261,7 +331,11 @@ def test_a_cancelled_call(run, open_window, live_data):  # noqa: F811
             await call
         state = await asyncio.wait_for(tools("get_state"), 10)
         assert len(state["images"]) == 1
-        jobs = window.run("return Array.from(app.scripting.jobs.values()).map(job => job.status)")
+        for _ in range(50):
+            jobs = window.run("return Array.from(app.scripting.jobs.values()).map(job => job.status)")
+            if "running" not in jobs:
+                break
+            await asyncio.sleep(0.1)
         assert "running" not in jobs and "cancelled" in jobs, jobs
         assert progress
 

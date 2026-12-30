@@ -510,6 +510,12 @@ def _words(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", text.lower()).replace("colour", "color").strip()
 
 
+def has_words(text: str, words: str) -> bool:
+    """Whether a text has all the words, or longer words with them."""
+    text = _words(text)
+    return all(word in text for word in _words(words).split())
+
+
 def search(words: str) -> list[dict[str, Any]]:
     """The methods and properties which ``call_method`` can use and which have all the words, the best first. Do not change them."""
     wanted = _words(words).split()

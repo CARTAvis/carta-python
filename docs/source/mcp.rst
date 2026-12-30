@@ -101,7 +101,7 @@ What it cannot do
 * It uses only a CARTA on the same computer. It cannot use a CARTA controller.
 * No tool runs code.
 * It does not replace a file unless the AI program says so with ``overwrite``.
-* It cannot change your preferences or delete your saved layouts and workspaces.
+* It cannot change your stored preferences, or delete your saved layouts and workspaces. It can change the color of pixels without a value, but only until the last image is closed or a workspace is opened.
 * It never gives the access token of CARTA to the AI program.
 
 Good to know

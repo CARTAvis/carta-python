@@ -361,6 +361,48 @@ def test_set_view_says_what_it_has_changed_before_an_error(server, one_image):
     one_image.make_active.assert_not_called()
 
 
+@pytest.fixture
+def preferences(mocker):
+    mocker.patch.object(_mcp, "_place_of_channel", return_value={})
+    session = mocker.patch.object(_mcp.CartaTools, "session", new_callable=mocker.PropertyMock).return_value
+    return session.preferences
+
+
+@pytest.mark.parametrize("color", ["gray", "#80808080"])
+def test_the_color_of_pixels_without_a_value_is_not_stored(server, one_image, preferences, color):
+    preferences.get.return_value = "#808080"
+    result = json.loads(call(server, "set_view", nan_color=color)[1])
+    preferences.set.assert_called_once_with("nanColorHex", color, session_only=True)
+    assert (result["changed"], result["nan_color"]) == (["nan_color"], "#808080")
+
+
+def test_the_user_gets_the_color_of_pixels_without_a_value_back(server, one_image, preferences):
+    preferences.get.return_value = "#137CBD"
+    assert json.loads(call(server, "set_view", nan_color="user")[1])["nan_color"] == "#137CBD"
+    preferences.reset.assert_called_once_with(["nanColorHex"], session_only=True)
+    preferences.set.assert_not_called()
+
+
+def test_a_wrong_color_changes_nothing(server, one_image, preferences):
+    assert "is not a color" in call(server, "set_view", channel=3, nan_color="greyish")[1]
+    one_image.set_channel.assert_not_called()
+    preferences.set.assert_not_called()
+
+
+def test_other_preferences_are_closed(server):
+    found = [entry["method"] for entry in methods.search("preferences") if entry.get("part") == "preferences"]
+    assert set(found) == {"all", "get"}
+    result, _ = call(
+        server,
+        "call_method",
+        object="session",
+        part="preferences",
+        method="set",
+        arguments={"name": "theme", "value": "dark"},
+    )
+    assert result.is_error
+
+
 def test_set_view_without_changes(server, one_image):
     assert "Nothing to change" in call(server, "set_view")[1]
 
@@ -472,6 +514,21 @@ def test_the_command_without_the_sdk():
 )
 def test_search_finds_parts_and_puts_the_best_first(words, expected):
     assert expected in [methods.short_name(entry) for entry in methods.search(words)[:10]]
+
+
+@pytest.mark.parametrize(
+    "words, tool",
+    [("maximum", "get_statistics"), ("noise", "get_statistics"), ("peak", "get_spectrum"), ("PDF", "export_figure")],
+)
+def test_search_names_the_tools_too(server, words, tool):
+    result = json.loads(call(server, "search_capabilities", words=words)[1])
+    assert tool in result["tools"]
+    assert "call_method" not in result["tools"]
+
+
+def test_search_without_a_result(server):
+    result = json.loads(call(server, "search_capabilities", words="nosuchword")[1])
+    assert result == {"found": 0, "methods": [], "hint": "Try fewer or other words."}
 
 
 def test_search_gives_names_for_enums_and_lists_a_region_method_once():
