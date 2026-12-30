@@ -2,7 +2,7 @@
 
 import pytest
 
-from carta.constants import AnnotationFont, PointShape
+from carta.constants import AnnotationFont, CoordinateType, FileType, PointShape
 from carta.util import CartaValidationFailed
 
 pytestmark = pytest.mark.live
@@ -52,6 +52,27 @@ def test_crosshairs(session):
     assert (point.point_shape, point.point_width, point.point_gap) == (PointShape.CROSSHAIR_UPPER_RIGHT, 200, 90)
     point.set_point_style(PointShape.CIRCLE)
     assert point.point_width == width
+
+
+@pytest.mark.parametrize("coordinates", list(CoordinateType))
+@pytest.mark.parametrize("file_type, name", [(FileType.CRTF, "crosshairs.crtf"), (FileType.DS9_REG, "crosshairs.reg")])
+def test_crosshairs_in_a_region_file(session, live_data, request, file_type, name, coordinates):
+    request.addfinalizer(lambda: (live_data / name).unlink(missing_ok=True))
+    image = session.open_image("image.fits")
+    shapes = [shape for shape in PointShape if shape.name.startswith("CROSSHAIR")]
+    assert len(shapes) == 5
+    styles = []
+    for i, shape in enumerate(shapes):
+        point = image.regions.add_point((10 + i, 20), annotation=True)
+        point.set_point_style(shape, 60 + i, 40 + i, 2 + i)
+        styles.append((shape, 60 + i, 40 + i, 2 + i))
+    image.regions.export_to(name, coordinates, file_type)
+    image.regions.clear()
+    image.regions.import_from(name)
+    points = sorted(image.regions.list(), key=lambda point: point.center[0])
+    assert [(p.point_shape, p.point_width, p.point_gap, p.line_width) for p in points] == styles
+    for i, point in enumerate(points):
+        assert point.center == pytest.approx((10 + i, 20), abs=1e-3)
 
 
 def test_compass_and_ruler(session):

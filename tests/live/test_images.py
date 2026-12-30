@@ -12,7 +12,8 @@ pytestmark = pytest.mark.live
 
 
 def test_the_test_images_exist(live_data):
-    assert sorted(path.name for path in live_data.iterdir()) == sorted(data.FILES)
+    # Other tests save files in the same folder.
+    assert set(data.FILES) <= {path.name for path in live_data.iterdir()}
 
 
 def test_cube_without_a_rest_frequency(session):
