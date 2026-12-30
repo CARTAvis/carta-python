@@ -96,10 +96,12 @@ from .lines import LineList, _search
 from .catalog import ImageCatalogs
 from .results import (
     Histogram,
+    LightCurve,
     PixelValue,
     RegionStatistics,
     SpatialProfile,
     SpectralProfile,
+    _LIGHT_CURVE_METHODS,
     _polarization_name,
 )
 from .generation import CHANNEL_RANGE, MomentImages, PvImages, _channel_range
@@ -113,6 +115,9 @@ if TYPE_CHECKING:
     from .scale_bar import ScaleBar
     from .session import Session
 
+
+LIGHT_CURVE_STATISTICS = (Statistic.FLUX_DENSITY, Statistic.SUM, Statistic.MEAN, Statistic.MAX)
+"""The statistics of a region which a light curve can have."""
 
 _FREQUENCY_UNITS = ((FrequencyUnit.GHZ, 1e9), (FrequencyUnit.MHZ, 1e6), (FrequencyUnit.KHZ, 1e3))
 """The frequency units of the rest frequency field, with their factors to Hz, largest first."""
@@ -2418,6 +2423,157 @@ class Image(View, BasePathMixin):
             _scripting_job_id(state),
             "spatial profile",
             convert_result=SpatialProfile._from_frontend,
+            delete_when_done=True,
+        )
+        return finish(job, wait, timeout)
+
+    @overload
+    def light_curve(
+        self,
+        region: Region,
+        method: Literal["point source", "region"],
+        *,
+        statistic: Statistic | None = None,
+        images: Collection[Image] | None = None,
+        polarization: Polarization | None = None,
+        channel: int | None = None,
+        background: Literal[0, "fit"] = 0,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> LightCurve: ...
+    @overload
+    def light_curve(
+        self,
+        region: Region,
+        method: Literal["point source", "region"],
+        *,
+        statistic: Statistic | None = None,
+        images: Collection[Image] | None = None,
+        polarization: Polarization | None = None,
+        channel: int | None = None,
+        background: Literal[0, "fit"] = 0,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def light_curve(
+        self,
+        region: Region,
+        method: Literal["point source", "region"],
+        *,
+        statistic: Statistic | None = None,
+        images: Collection[Image] | None = None,
+        polarization: Polarization | None = None,
+        channel: int | None = None,
+        background: Literal[0, "fit"] = 0,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> LightCurve | ScriptingJob: ...
+
+    @validate(
+        InstanceOf(Region),
+        NoneOr(OneOf(*_LIGHT_CURVE_METHODS)),
+        NoneOr(Constant(Statistic, exclude=[s for s in Statistic if s not in LIGHT_CURVE_STATISTICS])),
+        # The class Image does not exist yet here, so the method checks that the views are images.
+        NoneOr(
+            IterableOf(
+                Union(InstanceOf(View), description="an instance of :obj:`carta.image.Image`"),
+                min_size=1,
+                unordered=True,
+            )
+        ),
+        NoneOr(Constant(Polarization)),
+        NoneOr(Number(0, interval=Number.INCLUDE_MIN, step=1)),
+        OneOf(0, "fit"),
+        Boolean(),
+        NoneOr(Number.POSITIVE),
+    )
+    def light_curve(
+        self,
+        region: Region,
+        method: Literal["point source", "region"] | None = None,
+        *,
+        statistic: Statistic | None = None,
+        images: Collection[Image] | None = None,
+        polarization: Polarization | None = None,
+        channel: int | None = None,
+        background: Literal[0, "fit"] = 0,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> LightCurve | ScriptingJob:
+        """Measure how the brightness of a source changes with time.
+
+        CARTA measures in the backend, as the light curve widget of the GUI does, but no widget needs to be open, and the images do not move to another time.
+
+        The region has the same place on the sky in each image. It does not follow a source which moves.
+
+        Parameters
+        ----------
+        region : {0}
+            A point, rectangle, ellipse, annulus or polygon region of this image, or of the image which it is spatially matched to.
+        method : {1}
+            How to measure; it must be given. ``"point source"`` fits the brightness of a source with the shape of the beam of each image, at the center of the region, and gives the errors from the noise around it. An extended source looks too faint with it. ``"region"`` computes a statistic of the pixels in the region, without errors.
+        statistic : {2}
+            The statistic for the method ``"region"``. The default is :obj:`carta.constants.Statistic.FLUX_DENSITY`.
+        images : {3}
+            The open images to measure, in any order. An image with a time axis gives a point for each of its times. The default is the time series of the session (see :obj:`carta.session.Session.set_time_series`) if this image is in it, or else the time axis of this image.
+        polarization : {4}
+            The polarization of all images. The default is the polarization which this image shows. A point source cannot be measured in a computed polarization, such as the linear polarized intensity.
+        channel : {5}
+            The channel of this image. The images which are spectrally matched to it use the matched channel, and the others the channel which they show. By default each image uses the channel which it shows.
+        background : {6}
+            The background for the method ``"point source"``: 0 (the default), or ``"fit"`` to fit a constant in each image too.
+        wait : {7}
+            Whether to wait for the light curve. The default is ``True``.
+        timeout : {8}
+            The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
+
+        Returns
+        -------
+        :obj:`carta.results.LightCurve` or :obj:`carta.jobs.ScriptingJob`
+            The light curve if *wait* is ``True``, otherwise the job, whose :obj:`carta.jobs.Job.wait` returns it.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If no method is given, if the statistic or the background does not belong to the method, if the region or an image belongs to another session, if there is no time to measure, or if an image does not have a time.
+        CartaActionFailed
+            If the frontend cannot start the job, for example if an image or the region was closed.
+        CartaJobFailed
+            If the job fails, for example because an image was closed. The exception's ``reason`` says why, such as ``"image_closed"``. A single time which cannot be measured does not make the job fail: its point has a ``problem``.
+        CartaJobTimeout
+            If the light curve is not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
+        """
+        if method is None:
+            raise CartaValidationFailed(
+                "Choose the method of the light curve: 'point source' for a source which is not larger than the beam, or 'region' for a statistic of the pixels in the region."
+            )
+        is_point_source = method == "point source"
+        if is_point_source and statistic is not None:
+            raise CartaValidationFailed("The method 'point source' has no statistic. Use the method 'region' for one.")
+        if not is_point_source and background != 0:
+            raise CartaValidationFailed("Only the method 'point source' fits a background.")
+        if images is not None:
+            if not all(isinstance(image, Image) for image in images):
+                raise CartaValidationFailed("A color blending has no light curve. Give its images.")
+            if any(image.session is not self.session for image in images):
+                raise CartaValidationFailed("The images must belong to the session of this image.")
+        region_id = self._region_id(region)
+        settings = {"method": _LIGHT_CURVE_METHODS[method], **self._plane_settings(channel, polarization)}
+        if is_point_source:
+            settings["isBackgroundFitted"] = background == "fit"
+        else:
+            settings["statistic"] = str(Statistic.FLUX_DENSITY if statistic is None else Statistic(statistic))
+        if images is not None:
+            settings["fileIds"] = [image.image_id for image in images]
+        state = self.session.call_action(
+            "scripting.startLightCurve", self.image_id, region_id, settings, response_expected=True
+        )
+        job = ScriptingJob(
+            self.session,
+            _scripting_job_id(state),
+            "light curve",
+            convert_result=lambda result: LightCurve._from_frontend(result, self.session),
             delete_when_done=True,
         )
         return finish(job, wait, timeout)

@@ -783,7 +783,7 @@ Contours, vector overlays, moment and PV images and workspaces are refused while
 Statistics, spectra and histograms
 ----------------------------------
 
-``image.statistics`` returns the statistics of a region, or of the whole image, and ``image.spectral_profile`` the spectral profile. ``image.spatial_profile`` returns the values along a line or polyline region, and ``image.histogram`` the histogram of the pixel values of a region or of the whole image. They use the channel and the polarization which the image shows, or those which you give. CARTA computes them in the backend; no widget needs to be open, and the image does not move to another channel. These four methods wait for the result by default; with ``wait=False`` they return a job (see :obj:`carta.jobs.Job`).
+``image.statistics`` returns the statistics of a region, or of the whole image, and ``image.spectral_profile`` the spectral profile. ``image.spatial_profile`` returns the values along a line or polyline region, and ``image.histogram`` the histogram of the pixel values of a region or of the whole image. They use the channel and the polarization which the image shows, or those which you give. CARTA computes them in the backend; no widget needs to be open, and the image does not move to another channel. These methods wait for the result by default; with ``wait=False`` they return a job (see :obj:`carta.jobs.Job`).
 
 .. code-block:: python
 
@@ -822,6 +822,40 @@ Statistics, spectra and histograms
     print(cube.pixel_value(128, 128).value)
 
 The rms of the whole image includes the emission, so measure the noise in a region without emission. ``image.pixel_value`` sends one request for each pixel, so it is meant for a few pixels; read the file with astropy for more. The statistics do not include the positions of the minimum and maximum, which the GUI shows.
+
+Light curves
+------------
+
+``region.light_curve`` measures how the brightness of a source changes with time, in the images of a time series or in a cube with a time axis. The region has the same place on the sky in each image. You choose the method:
+
+* ``"point source"`` is for a source which is not larger than the beam. It fits the brightness of a source with the shape of the beam of each image, at the center of the region, and gives errors.
+* ``"region"`` is for an extended source. It computes a statistic of the pixels in the region: the flux density (the default), the sum, the mean or the maximum. It gives no errors.
+
+.. code-block:: python
+
+    session.set_time_series([first, second, time_cube])
+    source = first.regions.add_ellipse(("17:45:40.0", "-29:00:28"), ('1"', '1"'))
+    curve = source.light_curve(method="point source")
+
+    import matplotlib.pyplot as plt
+    plt.errorbar(curve.times, curve.values, curve.errors, fmt="o")
+    plt.ylabel(f"Flux density ({curve.unit})")
+
+    # an extended source, without a time series
+    curve = source.light_curve(method="region", images=[first, second])
+
+    # where each point comes from, and why it has no value
+    for point in curve:
+        print(point.time, point.value, point.error, point.file_name, point.index, point.problem)
+
+    # what can make the light curve misleading, such as different frequencies
+    for note in curve.notes:
+        print(note)
+
+    # an astropy table with units and times
+    curve.to_astropy().write("light_curve.ecsv")
+
+A faint source can have a value below 0, because of the noise; keep such values for averages and fits. The errors are from the noise in each image, and do not include the uncertainty of the flux calibration. All points have the polarization which the image of the region shows, or the one which you give. ``curve.show()`` shows the light curve to the user in a light curve widget, if its images are the time series.
 
 PV previews
 -----------

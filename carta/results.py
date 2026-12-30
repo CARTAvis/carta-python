@@ -1,6 +1,6 @@
 """This module provides the analysis results which CARTA computes, such as the statistics of a region and spectral profiles, as Python data.
 
-The results are returned by methods such as :obj:`carta.image.Image.statistics`, :obj:`carta.image.Image.spectral_profile`, :obj:`carta.image.Image.spatial_profile` and :obj:`carta.image.Image.histogram`; they should not be instantiated directly.
+The results are returned by methods such as :obj:`carta.image.Image.statistics`, :obj:`carta.image.Image.spectral_profile`, :obj:`carta.image.Image.spatial_profile`, :obj:`carta.image.Image.histogram` and :obj:`carta.image.Image.light_curve`; they should not be instantiated directly.
 
 Arrays are numpy arrays when numpy is installed, and lists otherwise. In a numpy array a missing or NaN value is ``nan``; in a list it is ``None``. With the ``astropy`` extra, ``to_astropy()`` returns the values with their units.
 """
@@ -8,19 +8,22 @@ Arrays are numpy arrays when numpy is installed, and lists otherwise. In a numpy
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Literal
 
 from .constants import Polarization, Statistic
-from .util import CartaBadResponse, CartaValidationFailed
+from .util import CartaActionFailed, CartaBadResponse, CartaValidationFailed
 
 if TYPE_CHECKING:
     from astropy.table import QTable
     from astropy.units import Quantity, UnitBase
 
+    from .image import Image
     from .profiles import Line, ProfileFit
     from .session import Session
+    from .units import WorldValue
     from .widgets import Widget
 
 # The names of the polarizations in the scripting store of the frontend, where they differ from the member names.
@@ -31,6 +34,8 @@ _POLARIZATION_NAMES = {
     Polarization.PFLINEAR: "PFlinear",
     Polarization.PANGLE: "Pangle",
 }
+# The names of the methods of a light curve in the scripting store of the frontend.
+_LIGHT_CURVE_METHODS = {"point source": "pointSource", "region": "statistics"}
 _POLARIZATIONS_BY_NAME = {_POLARIZATION_NAMES.get(p, p.name): p for p in Polarization}
 
 
@@ -702,6 +707,307 @@ class Histogram:
             "unit": self.unit,
             "axis_indices": self.axis_indices,
         }
+
+
+@dataclass(frozen=True)
+class LightCurvePoint:
+    """The measurement of one image at one time. See :obj:`carta.results.LightCurve`.
+
+    Attributes
+    ----------
+    image : :obj:`carta.image.Image`
+        The image.
+    file_name : string
+        The name of the image file.
+    index : integer or None
+        The index on the time axis of the image, from 0, or ``None`` for an image without a time axis.
+    time : ``datetime`` or None
+        The time, in UTC, or ``None`` if the file does not say on which date its times begin.
+    mjd : float or None
+        The time as a modified Julian date, in UTC.
+    channel : integer or None
+        The channel, or ``None`` if the times are the channels of the image.
+    frequency : float or None
+        The frequency in Hz, in the rest frame of the file, or ``None`` if the file does not give it.
+    value : float or None
+        The value, in the unit of the light curve, or ``None`` if it could not be measured. A faint source can have a value below 0, because of the noise.
+    error : float or None
+        The standard deviation of the value from the noise, or ``None`` if there is none.
+    problem : string or None
+        Why there is no value, or ``None``.
+    """
+
+    image: Image
+    file_name: str
+    index: int | None
+    time: datetime | None
+    mjd: float | None
+    channel: int | None
+    frequency: float | None
+    value: float | None
+    error: float | None
+    problem: str | None
+
+
+@dataclass(frozen=True, eq=False)
+class LightCurve:
+    """The brightness of a source, or a statistic of a region, at different times.
+
+    The points are sorted by time. ``for point in curve`` and ``curve[0]`` give a :obj:`carta.results.LightCurvePoint`; the properties, such as :obj:`carta.results.LightCurve.values`, give one quantity of all points. A time which could not be measured stays in the light curve: its value is missing, and its ``problem`` says why.
+
+    The errors are from the noise in each image. The uncertainty of the flux calibration is not included.
+
+    Attributes
+    ----------
+    image_id : integer
+        The ID of the image which the region was given for.
+    region_id : integer
+        The ID of the region.
+    method : string
+        How the values were measured: ``"point source"`` or ``"region"``.
+    statistic : :obj:`carta.constants.Statistic` or None
+        The statistic of the region which each value is, or ``None`` for the method ``"point source"``.
+    background : 0 or ``"fit"`` or None
+        The background below a point source: 0, or ``"fit"`` if a constant was fitted in each image. It is ``None`` for the method ``"region"``.
+    polarization : :obj:`carta.constants.Polarization` or None
+        The polarization of all points, or ``None`` if the images have no polarization axis.
+    unit : string
+        The unit of the values and the errors, such as ``"Jy"``. It is empty if no time could be measured.
+    position : tuple of two :obj:`carta.units.WorldValue` or None
+        The center of the region on the sky, where a point source was measured, or ``None`` if the image has no coordinates of the sky or the session shows image coordinates.
+    points : tuple of :obj:`carta.results.LightCurvePoint`
+        The points.
+    notes : tuple of strings
+        What can make the light curve misleading, for example different frequencies.
+    """
+
+    image_id: int
+    region_id: int
+    method: str
+    statistic: Statistic | str | None
+    background: Literal[0, "fit"] | None
+    polarization: Polarization | None
+    unit: str
+    position: tuple[WorldValue, WorldValue] | None
+    points: tuple[LightCurvePoint, ...] = field(repr=False)
+    notes: tuple[str, ...]
+    _session: Session = field(repr=False, compare=False)
+
+    @classmethod
+    def _from_frontend(cls, result: Any, session: Session) -> LightCurve:
+        from .axes import _time_of_mjd
+        from .image import Image
+
+        def read(result):
+            is_point_source = {"pointSource": True, "statistics": False}[result["method"]]
+            # Values in another unit cannot be compared, so they are not in the light curve.
+            unit = next((p["unit"] for p in result["points"] if p["value"] is not None), "")
+            images = {p["fileId"]: Image(session, int(p["fileId"])) for p in result["points"]}
+            points = []
+            for p in result["points"]:
+                value, error, problem, mjd = p["value"], p["error"], p["problem"], p["mjdUtc"]
+                if value is not None and p["unit"] != unit:
+                    problem = (
+                        f"The value, {value:g} {p['unit']}, is not in the unit of the light curve, {unit or 'none'}"
+                    )
+                    value = error = None
+                points.append(
+                    LightCurvePoint(
+                        image=images[p["fileId"]],
+                        file_name=p["fileName"],
+                        index=p["timeIndex"],
+                        time=None if mjd is None else _time_of_mjd(mjd),
+                        mjd=mjd,
+                        channel=p["channel"],
+                        frequency=p["frequencyHz"],
+                        value=value,
+                        error=error,
+                        problem=problem,
+                    )
+                )
+            return cls(
+                image_id=result["fileId"],
+                region_id=result["regionId"],
+                method="point source" if is_point_source else "region",
+                statistic=None if is_point_source else _statistic(result["statistic"]),
+                background=("fit" if result["isBackgroundFitted"] else 0) if is_point_source else None,
+                polarization=_polarization(result["stokes"]),
+                unit=unit,
+                position=None,
+                points=tuple(points),
+                notes=tuple(result["notes"]),
+                _session=session,
+            ), result["position"] and (float(result["position"]["x"]), float(result["position"]["y"]))
+
+        curve, pixel = _read("light curve", read, result)
+        if pixel is None:
+            return curve
+        try:
+            [position] = Image(session, curve.image_id).to_world_coordinate_points([pixel])
+        except (CartaValidationFailed, CartaActionFailed):
+            # The image has no coordinates of the sky, or was closed.
+            return curve
+        return replace(curve, position=position)
+
+    def __len__(self) -> int:
+        """The number of points."""
+        return len(self.points)
+
+    def __iter__(self) -> Iterator[LightCurvePoint]:
+        """Go through the points, in the order of time."""
+        return iter(self.points)
+
+    def __getitem__(self, index: int) -> LightCurvePoint:
+        """The point with an index, from 0."""
+        return self.points[index]
+
+    @property
+    def times(self) -> tuple[datetime | None, ...]:
+        """The time of each point, in UTC. It is ``None`` where the file does not give the date."""
+        return tuple(p.time for p in self.points)
+
+    @property
+    def mjd(self) -> Any:
+        """The time of each point as a modified Julian date, in UTC, as an array."""
+        return _array(p.mjd for p in self.points)
+
+    @property
+    def values(self) -> Any:
+        """The value of each point, as an array, in the unit of the light curve. A time which could not be measured has ``nan``."""
+        return _array(p.value for p in self.points)
+
+    @property
+    def errors(self) -> Any:
+        """The standard deviation of each value from the noise, as an array. It is ``nan`` for each point of the method ``"region"``."""
+        return _array(p.error for p in self.points)
+
+    @property
+    def images(self) -> tuple[Image, ...]:
+        """The image of each point."""
+        return tuple(p.image for p in self.points)
+
+    @property
+    def indices(self) -> tuple[int | None, ...]:
+        """The index of each point on the time axis of its image, or ``None`` for an image without a time axis."""
+        return tuple(p.index for p in self.points)
+
+    @property
+    def channels(self) -> tuple[int | None, ...]:
+        """The channel of each point, or ``None`` if the times are the channels of the image."""
+        return tuple(p.channel for p in self.points)
+
+    @property
+    def frequencies(self) -> Any:
+        """The frequency of each point in Hz, as an array."""
+        return _array(p.frequency for p in self.points)
+
+    def show(self, *, floating: bool = False) -> Widget:
+        """Show the user this light curve in a new light curve widget.
+
+        The widget measures the region as it is now, over the time series of the session, or over the times of the active image. So it can show a light curve of the images of the time series (see :obj:`carta.session.Session.set_time_series`), or of one image with a time axis. If another image is active, one of the light curve becomes active.
+
+        Parameters
+        ----------
+        floating : bool
+            Whether to open the widget where the menu of the GUI opens it, above the layout, where it can cover the image. By default it is beside the image.
+
+        Returns
+        -------
+        :obj:`carta.widgets.Widget`
+            The widget.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the images are not those which the widget would show. Make them the time series first.
+        CartaActionFailed
+            If an image or the region is not there any more.
+        """
+        from .widgets import Widget
+
+        settings: dict[str, Any] = {
+            "method": _LIGHT_CURVE_METHODS[self.method],
+            "stokes": None if self.polarization is None else _polarization_name(self.polarization),
+            "fileIds": list(dict.fromkeys(p.image.image_id for p in self.points)),
+            "isFloating": bool(floating),
+        }
+        if self.statistic is not None:
+            settings["statistic"] = str(self.statistic)
+        if self.background is not None:
+            settings["isBackgroundFitted"] = self.background == "fit"
+        session = self._session
+        raw = session.call_action(
+            "scripting.showLightCurve", self.image_id, self.region_id, settings, response_expected=True
+        )
+        return Widget._from_frontend(session, raw)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the light curve as a dictionary of plain values.
+
+        Returns
+        -------
+        dict
+            The attributes, and the properties as lists, with ``None`` for missing values. The times are strings, such as ``"2026-11-09T12:00:00+00:00"``, and the images are their IDs.
+        """
+        return {
+            "image_id": self.image_id,
+            "region_id": self.region_id,
+            "method": self.method,
+            "statistic": None if self.statistic is None else str(self.statistic),
+            "background": self.background,
+            "polarization": None if self.polarization is None else self.polarization.name,
+            "unit": self.unit,
+            "position": None if self.position is None else [str(v) for v in self.position],
+            "times": [None if p.time is None else p.time.isoformat() for p in self.points],
+            "mjd": [p.mjd for p in self.points],
+            "values": [p.value for p in self.points],
+            "errors": [p.error for p in self.points],
+            "images": [p.image.image_id for p in self.points],
+            "file_names": [p.file_name for p in self.points],
+            "indices": list(self.indices),
+            "channels": list(self.channels),
+            "frequencies": [p.frequency for p in self.points],
+            "problems": [p.problem for p in self.points],
+            "notes": list(self.notes),
+        }
+
+    def to_astropy(self) -> QTable:
+        """Return the light curve as an astropy table.
+
+        Returns
+        -------
+        :obj:`astropy.table.QTable`
+            A table with the columns ``times``, ``values``, ``errors``, ``file_names``, ``indices``, ``channels``, ``frequencies`` and ``problems``. The times are an :obj:`astropy.time.Time`, and the values, errors and frequencies have their units. If astropy does not know the unit of the values, they are plain numbers, and the unit is in the description of the column. A missing time, index or channel is masked. The method, the position, the notes and the other settings are in the ``meta`` of the table.
+
+        Raises
+        ------
+        ImportError
+            If astropy is not installed.
+        """
+        import numpy as np
+        from astropy.table import MaskedColumn, QTable
+        from astropy.time import Time
+
+        def integers(values):
+            return MaskedColumn([v or 0 for v in values], mask=[v is None for v in values], dtype=int)
+
+        # The names of to_dict. Astropy cannot write a quantity in a column with the name "value" to ECSV.
+        table = QTable()
+        undated = [p.mjd is None for p in self.points]
+        mjd = np.ma.MaskedArray([p.mjd or 0.0 for p in self.points], mask=undated, dtype=float)
+        table["times"] = Time(mjd if any(undated) else mjd.data, format="mjd", scale="utc")
+        table["values"] = _quantity_column([p.value for p in self.points], self.unit)
+        table["errors"] = _quantity_column([p.error for p in self.points], self.unit)
+        table["file_names"] = np.array([p.file_name for p in self.points], dtype=str)
+        table["indices"] = integers(self.indices)
+        table["channels"] = integers(self.channels)
+        table["frequencies"] = _quantity_column([p.frequency for p in self.points], "Hz")
+        table["problems"] = np.array([p.problem or "" for p in self.points], dtype=str)
+        settings = self.to_dict()
+        table.meta.update(
+            {key: settings[key] for key in ("method", "statistic", "background", "polarization", "position", "notes")}
+        )
+        return table
 
 
 @dataclass(frozen=True)

@@ -16,7 +16,7 @@ from carta.lines import LineList
 from carta.catalog import Catalog, CatalogColumn, CatalogQuery, VizierTable
 from carta.generation import PvPreview
 from carta.profiles import FittedLine, Line, ProfileFit
-from carta.results import RegionStatistics, SpectralProfile
+from carta.results import LightCurve, LightCurvePoint, RegionStatistics, SpectralProfile
 from carta.token import BackendToken
 from carta.units import AngularSize
 from carta.color_blending import ColorBlending, Layer
@@ -205,6 +205,10 @@ assert_type(rectangle.fit_gaussians(2, model_image=True)[0], FittedGaussian)
 assert_type(rectangle.fit_gaussians().model_image, Image | None)
 assert_type(image.spectral_profile(rectangle, Statistic.SUM), SpectralProfile)
 assert_type(rectangle.spectral_profile(wait=False), ScriptingJob)
+assert_type(rectangle.light_curve("point source", background="fit"), LightCurve)
+assert_type(rectangle.light_curve(method="region", statistic=Statistic.SUM, images=[image])[0], LightCurvePoint)
+assert_type(image.light_curve(rectangle, "region", wait=False), ScriptingJob)
+rectangle.light_curve()  # type: ignore[call-overload]
 spectrum = rectangle.spectral_profile()
 assert_type(spectrum.smooth("boxcar", width=3), SpectralProfile)
 assert_type(spectrum.fit([Line(5, 0.4, 2, fixed={"center"})], continuum="linear"), ProfileFit)

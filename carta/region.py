@@ -68,7 +68,7 @@ if TYPE_CHECKING:
     from .image import Image
     from .jobs import ScriptingJob
     from .fitting import Gaussian, ImageFit
-    from .results import Histogram, RegionStatistics, SpatialProfile, SpectralProfile
+    from .results import Histogram, LightCurve, RegionStatistics, SpatialProfile, SpectralProfile
     from .units import WorldValue
 
 
@@ -1422,6 +1422,79 @@ class Region(BasePathMixin):
         """
         return self.region_set.image.spatial_profile(
             self, width=width, channel=channel, polarization=polarization, wait=wait, timeout=timeout
+        )
+
+    @overload
+    def light_curve(
+        self,
+        method: Literal["point source", "region"],
+        *,
+        statistic: Statistic | None = None,
+        images: Collection[Image] | None = None,
+        polarization: Polarization | None = None,
+        channel: int | None = None,
+        background: Literal[0, "fit"] = 0,
+        wait: Literal[True] = True,
+        timeout: float | None = None,
+    ) -> LightCurve: ...
+    @overload
+    def light_curve(
+        self,
+        method: Literal["point source", "region"],
+        *,
+        statistic: Statistic | None = None,
+        images: Collection[Image] | None = None,
+        polarization: Polarization | None = None,
+        channel: int | None = None,
+        background: Literal[0, "fit"] = 0,
+        wait: Literal[False],
+        timeout: float | None = None,
+    ) -> ScriptingJob: ...
+    @overload
+    def light_curve(
+        self,
+        method: Literal["point source", "region"],
+        *,
+        statistic: Statistic | None = None,
+        images: Collection[Image] | None = None,
+        polarization: Polarization | None = None,
+        channel: int | None = None,
+        background: Literal[0, "fit"] = 0,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> LightCurve | ScriptingJob: ...
+
+    def light_curve(
+        self,
+        method: Literal["point source", "region"] | None = None,
+        *,
+        statistic: Statistic | None = None,
+        images: Collection[Image] | None = None,
+        polarization: Polarization | None = None,
+        channel: int | None = None,
+        background: Literal[0, "fit"] = 0,
+        wait: bool = True,
+        timeout: float | None = None,
+    ) -> LightCurve | ScriptingJob:
+        """Measure how the brightness of the source in this region changes with time.
+
+        This is :obj:`carta.image.Image.light_curve` of the image of this region set, with this region. See it for the parameters and the exceptions. The *method* must be given: ``"point source"`` or ``"region"``.
+
+        Returns
+        -------
+        :obj:`carta.results.LightCurve` or :obj:`carta.jobs.ScriptingJob`
+            The light curve if *wait* is ``True``, otherwise the job.
+        """
+        return self.region_set.image.light_curve(
+            self,
+            method,
+            statistic=statistic,
+            images=images,
+            polarization=polarization,
+            channel=channel,
+            background=background,
+            wait=wait,
+            timeout=timeout,
         )
 
     @overload

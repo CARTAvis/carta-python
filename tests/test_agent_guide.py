@@ -32,6 +32,7 @@ OBJECTS = {
     "table": "carta.catalog.Catalog",
     "preview": "carta.generation.PvPreview",
     "spectrum": "carta.results.SpectralProfile",
+    "curve": "carta.results.LightCurve",
     "fit": "carta.profiles.ProfileFit",
     "job": "carta.jobs.Job",
     "widget": "carta.widgets.Widget",

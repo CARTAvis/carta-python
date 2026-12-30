@@ -198,7 +198,8 @@ What's new in 2.0
   ``Session.open_image`` can use the axes in another way, for example time as
   the channels.
 * ``Session.set_time_series`` makes open images a time series, and
-  ``Session.animator`` plays it.
+  ``Session.animator`` plays it. ``Region.light_curve`` measures the brightness
+  of a source at each of the times.
 * ``Image.add_scale_bar`` shows a scale bar, and ``Image.set_offset_coordinates``
   labels the axes with offsets from a position. ``Session.set_cursor`` moves the
   cursor.

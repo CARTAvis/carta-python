@@ -97,7 +97,8 @@ When you attach to a window that a person is using, the images, regions and sett
 | Statistics of a channel or polarization | `image.statistics(channel=10, polarization=Polarization.Q)`; `quantiles=True` adds the median and quartiles |
 | Hide faint pixels, also in all calculations | `image.set_mask(3 * rms)` for the current polarization; `image.clear_mask()` removes it. `image.masks` says which masks the image has |
 | Another time, or place on another axis, of an image with more axes | `image.axes` lists the axes; `image.set_axis_index("time", 3)` or `image.set_axis_index("time", time="2026-11-09T11:58")`; `image.times()` |
-| Light curve, or frequency against time | `session.file_axes(path)` gives the names; `session.open_image(path, axes={"channel": "time"})` makes the spectral profile a light curve; `axes={"x": "frequency", "y": "time"}` shows a waterfall plot |
+| Light curve of a source | `curve = region.light_curve(method="point source")` (or `"region"` for an extended source; there is no default) uses the time series, the times of the image, or `images=[...]`. `curve.times`, `curve.values`, `curve.errors`, `curve.unit`, `curve.notes`, `curve[0].problem`. `curve.show()` shows it to the user |
+| Use the axes in another way, such as frequency against time | `session.file_axes(path)` gives the names; `session.open_image(path, axes={"channel": "time"})` makes the times the channels; `axes={"x": "frequency", "y": "time"}` shows a waterfall plot |
 | Noise level | `image.regions.add_rectangle(center, size).statistics()[Statistic.RMS]` on a region without emission |
 | Contours at n sigma | `image.contours.plot(levels=[3 * rms, 5 * rms, 10 * rms], color="white")` returns the number of vertices of each level |
 | Polarization vectors | `image.vectors.plot(pixel_averaging=4, threshold=0.5)` |
@@ -124,7 +125,7 @@ When you attach to a window that a person is using, the images, regions and sett
 | Figure for a journal | `session.wcs.set_publication_style()`, `session.export_png("fig.png", background="white", width_cm=8.5, dpi=300, scale=2)` |
 | Save a derived image as FITS | `mom0.save("mom0.fits", file_type=FileType.FITS)` |
 | Play images by their times | `session.set_time_series([image1, image2, cube])`, in any order, then `session.animator.play("time series")`. `session.time_series` gives the images, and `session.time_series_steps` the times in their order |
-| Open or close a widget | `widget = session.show_widget("spatial-profiler")`, `session.widgets()`, `widget.close()`. A new widget does not cover the image; `widget = widget.move((x, y), (width, height))` puts it elsewhere. Types: `region-list`, `log`, `spatial-profiler`, `spectral-profiler`, `stats`, `histogram`, `animator`, `channel-map-control`, `render-config`, `stokes`, `layer-list`, `catalog-overlay` (the table of a loaded catalog), `spectral-line-query`, `cursor-info`, `pv-generator` |
+| Open or close a widget | `widget = session.show_widget("spatial-profiler")`, `session.widgets()`, `widget.close()`. A new widget does not cover the image; `widget = widget.move((x, y), (width, height))` puts it elsewhere. Types: `region-list`, `log`, `spatial-profiler`, `spectral-profiler`, `stats`, `histogram`, `animator`, `channel-map-control`, `render-config`, `stokes`, `layer-list`, `catalog-overlay` (the table of a loaded catalog), `spectral-line-query`, `cursor-info`, `pv-generator`, `light-curve` |
 | Look at the window | `session.screenshot("view.png", max_width=800)` |
 | Save the state for a person | `session.save_workspace("figure 1")` |
 | Give others a link to it | `session.share_workspace("figure 1")`, only with the CARTA controller. Ask first |
