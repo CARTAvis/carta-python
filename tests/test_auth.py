@@ -1,4 +1,5 @@
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -640,6 +641,9 @@ def display(monkeypatch):
 def chrome(mocker):
     """A Chrome which is found and started, which has the login cookie after a few looks."""
     fake = types.SimpleNamespace(process=FakeProcess(), found=[None, None, LOGIN_COOKIE], cookie=LOGIN_COOKIE)
+    # On Windows the login checks that websocket-client is installed. The fake Chrome does not use it.
+    if importlib.util.find_spec("websocket") is None:
+        mocker.patch.dict("sys.modules", {"websocket": types.ModuleType("websocket")})
 
     def start(*args, **kwargs):
         fake.devtools = FakeDevTools(fake.process, fake.found)
