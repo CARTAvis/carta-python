@@ -99,7 +99,7 @@ What's new in 2.0
   noise and the peak of the image: ``set_clip(rule=ClipRule.AUTO)``, or
   ``ClipRule.ZSCALE`` for a range similar to zscale of DS9.
   ``Raster.clip_rule`` returns the rule. With ``region=...`` it uses only the
-  pixels of a region, and follows it. ``Colormap`` has ``TURBO``,
+  pixels of a region, and follows it. ``Colormap`` has ``OKABE_ITO``, ``TURBO``,
   ``CIVIDIS``, ``BERLIN``, ``MANAGUA``, ``VANIMO`` and, for angles, the cyclic
   ``TWILIGHT`` and ``TWILIGHT_SHIFTED``.
 * World coordinates and angular sizes accept astropy ``SkyCoord``,

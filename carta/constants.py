@@ -127,6 +127,7 @@ class Colormap(FrontendEnum, StrEnum, external_name="ColorMap"):
     CUBEHELIX = "cubehelix"
     YLGNBU = "YlGnBu"
     OCEAN = "ocean"
+    OKABE_ITO = "okabe_ito"
     TAB10 = "tab10"
     BWR = "bwr"
     INFERNO = "inferno"
