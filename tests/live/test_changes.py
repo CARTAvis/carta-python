@@ -120,3 +120,21 @@ def test_the_overlay_of_the_user_stays(session, user):
         "const f = app.frames[0]; f.contourConfig.setContourConfiguration([0.2, 0.5], f.contourConfig.smoothingMode, f.contourConfig.smoothingFactor);"
     )
     assert "contours" not in [a.kind for a in session.added()]
+
+
+def test_a_matched_channel_has_the_source_of_its_cause(session, user):
+    reference = session.open_image("cube.fits")
+    other = session.open_image("matching-cube.fits", append=True)
+    other.set_spatial_matching(True)
+    other.set_spectral_matching(True)
+    both = {reference.image_id, other.image_id}
+    for source, change in [
+        ("script", lambda: reference.set_channel(4)),
+        ("script", lambda: other.set_channel(6)),
+        ("user", lambda: user("app.frames[0].setChannel(5)")),
+    ]:
+        start = session.changes().latest
+        change()
+        changes = session.changes(start)
+        assert {(c.event, c.source) for c in changes} == {("channelChanged", source)}
+        assert {c.image_id for c in changes} == both
