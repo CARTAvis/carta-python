@@ -25,6 +25,8 @@ ENGINE = "carta-engine"
 """The first word of ``--version`` of the server which this version of carta-python needs. The server of CARTA 5 and 6 gives only a number."""
 VERSION_TIMEOUT = 20
 START_TIMEOUT = 60
+HANDOVER_TIMEOUT = 15
+"""How long to wait for a window after the app has ended without an error, as it does if it is open already and opens a window there."""
 IS_WINDOWS = sys.platform == "win32"
 _SERVER_IN_APP = pathlib.PurePath("carta-backend", "bin", "carta_backend.exe" if IS_WINDOWS else "carta_backend")
 
@@ -215,27 +217,32 @@ def _detached() -> dict[str, Any]:
     return options
 
 
-def _start_detached(command: list[str]) -> subprocess.Popen:
+def _start_detached(command: list[str]) -> tuple[subprocess.Popen, bool]:
+    """Start a process which stays when this one ends. Returns it, and whether it can end with the AI program all the same."""
     options = _detached()
     try:
-        return subprocess.Popen(command, **options)
+        return subprocess.Popen(command, **options), False
     except PermissionError:
         if sys.platform != "win32":
             raise
-        # The AI program does not let its processes leave the job, so CARTA can end with it.
+        # The AI program does not let its processes leave the job. That is its choice.
         options["creationflags"] &= ~subprocess.CREATE_BREAKAWAY_FROM_JOB
-        return subprocess.Popen(command, **options)
+        return subprocess.Popen(command, **options), True
 
 
 @dataclass
 class Started:
-    """A CARTA which this process has started."""
+    """A CARTA which this process has started.
+
+    *ends_with_program* is set if a window of the user can close when the AI program ends.
+    """
 
     in_background: bool
     servers: set[local._Server] = field(default_factory=set)
     process: subprocess.Popen | None = None
     browser: Any = None
     watch: subprocess.Popen | None = None
+    ends_with_program: bool = False
 
     def stop_server(self) -> None:
         """End the server which this process started, if there is one."""
@@ -259,6 +266,9 @@ class Started:
         try:
             if browser is not None:
                 browser.close()
+                if watch is not None:
+                    # It has nothing left to end, and on Windows it would wait for the closed port.
+                    watch.kill()
         finally:
             try:
                 if watch is not None and watch.stdin is not None:
@@ -268,15 +278,28 @@ class Started:
                 self.stop_server()
 
 
-def _wait(look: Callable[[], Any], check: Callable[[], None], process: subprocess.Popen | None = None) -> Any:
-    """Look again and again until there is something. *check* raises an exception if the call was cancelled."""
+def _wait(
+    look: Callable[[], Any],
+    check: Callable[[], None],
+    process: subprocess.Popen | None = None,
+    can_hand_over: bool = False,
+) -> Any:
+    """Look again and again until there is something, or the process has ended.
+
+    *check* raises an exception if the call was cancelled. With *can_hand_over*, a process which has ended without an error can
+    have passed its work to another one.
+    """
     end = time.monotonic() + START_TIMEOUT
+    has_ended = False
     while time.monotonic() < end:
         check()
         if found := look():
             return found
-        if process is not None and process.poll() is not None:
-            return None
+        if process is not None and not has_ended and process.poll() is not None:
+            if process.returncode != 0 or not can_hand_over:
+                return None
+            has_ended = True
+            end = min(end, time.monotonic() + HANDOVER_TIMEOUT)
         time.sleep(0.2)
     return None
 
@@ -303,10 +326,14 @@ def start_window(
     """
     before = {(window.server, window.session_id) for window in local._windows(settings_folder)[0]}
     started = Started(in_background=False)
+    process = None
     if not program.is_app:
         # Without the timeouts, the server would stay for ever after the user has closed the page.
         options = _server_options(program, settings_folder, folder)
-        started.process = _start_detached([str(program.path), "--exit-timeout=60", "--initial-timeout=120", *options])
+        command = [str(program.path), "--exit-timeout=60", "--initial-timeout=120", *options]
+        process, is_bound = _start_detached(command)
+        started.process = process
+        started.ends_with_program = is_bound
     else:
         options = [*app_options, *([f"--settings-folder={settings_folder}"] if settings_folder is not None else [])]
         options += [folder] if folder else []
@@ -317,7 +344,7 @@ def start_window(
             if done.returncode != 0:
                 raise CartaBadSession(f"CARTA could not be opened: {done.stderr.decode(errors='replace').strip()}")
         else:
-            _start_detached([str(program.path), *options])
+            process, is_bound = _start_detached([str(program.path), *options])
 
     def new_windows():
         windows = [w for w in local._windows(settings_folder)[0] if (w.server, w.session_id) not in before]
@@ -326,12 +353,17 @@ def start_window(
         return windows
 
     try:
-        windows = _wait(new_windows, check, started.process)
+        windows = _wait(new_windows, check, process, can_hand_over=program.is_app)
     except BaseException:
         started.stop_server()
         raise
     if not windows:
         started.stop_server()
+        if program.is_app and process is not None and process.poll() is not None:
+            raise CartaBadSession(
+                f"CARTA was started, but it has ended (exit code {process.returncode}) and no window has connected. "
+                "Ask the user to open CARTA, and then call connect."
+            )
         raise CartaBadSession(
             f"CARTA was started, but no window has connected in {START_TIMEOUT} seconds. Ask the user what CARTA shows. "
             "When its window is open, call connect."
@@ -345,6 +377,8 @@ def start_window(
             time.sleep(0.2)
             if len(now := new_windows()) > len(windows):
                 windows, latest = now, time.monotonic()
+        # If it has ended, the windows belong to an app that was open before.
+        started.ends_with_program = process is not None and is_bound and process.poll() is None
     started.servers = {window.server for window in windows}
     return started, windows
 

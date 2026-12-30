@@ -42,7 +42,7 @@ CARTA must allow scripts. The desktop app does; a server which is started from t
 Let it open CARTA
 -----------------
 
-If CARTA is not open, you can ask, for example, "Open CARTA in the folder /data/m51". You see the window and can work in it. It stays open when the AI program ends. The program can close only a CARTA which it has opened itself, and asks you first if you have worked in it.
+If CARTA is not open, you can ask, for example, "Open CARTA in the folder /data/m51". You see the window and can work in it. It stays open when the AI program ends. On Windows, some AI programs end everything that they have started, also CARTA; the program is told to say so then. The program can close only a CARTA which it has opened itself, and asks you first if you have worked in it.
 
 For many figures you can ask for CARTA in the background. Then there is no window, and CARTA ends together with the AI program. This needs Chrome or Chromium and another part of carta-python: ``pip install --pre "carta-python[mcp,browser]"``.
 

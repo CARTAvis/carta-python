@@ -151,7 +151,7 @@ def test_arguments(image):
 def test_local_paths_must_be_complete():
     with pytest.raises(CartaValidationFailed, match="full path"):
         methods.check_local_path("figure.png")
-    assert methods.check_local_path("~/a.png") == str(pathlib.Path.home() / "a.png")
+    assert pathlib.Path(methods.check_local_path("~/a.png")) == pathlib.Path.home() / "a.png"
     with pytest.raises(CartaValidationFailed, match="path as a full path"):
         methods.arguments_for(Session.export_png, "carta.session.Session.export_png", {"path": "a.png"}, None)
 
@@ -776,6 +776,15 @@ def test_start_carta_opens_no_second_window_by_itself(server, windows, mocker):
     assert result.is_error and "open already" in text and not start.called
     result, text = call(server, "start_carta", another=True)
     assert json.loads(text)["session_id"] == 6
+
+
+def test_start_carta_says_if_the_window_ends_with_the_program(server, windows, mocker):
+    opened = [window(OF_TOOLS, 6)]
+    started = program.Started(False, {OF_TOOLS}, ends_with_program=True)
+    mocker.patch.object(program, "start_window", return_value=(started, opened))
+    assert "closes when the AI program ends" in json.loads(call(server, "start_carta")[1])["about_window"]
+    started.ends_with_program = False
+    assert "about_window" not in json.loads(call(server, "start_carta")[1])
 
 
 def test_start_carta_takes_the_window_for_the_folder(server, windows, mocker):

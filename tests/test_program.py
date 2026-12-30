@@ -4,6 +4,7 @@ import pathlib
 import plistlib
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -139,3 +140,81 @@ def test_a_server_which_does_not_start_shows_no_token(tmp_path):
     server.chmod(0o755)
     with pytest.raises(CartaBadSession, match="did not start. At .*token=<redacted> there is a problem"):
         _program.start_background(_program.Program(server, False, server), str(tmp_path), None, lambda: None)
+
+
+def test_a_process_which_cannot_leave_the_job_of_windows(monkeypatch, mocker):
+    monkeypatch.setattr(_program.sys, "platform", "win32")
+    for name, value in (
+        ("DETACHED_PROCESS", 8),
+        ("CREATE_NEW_PROCESS_GROUP", 512),
+        ("CREATE_BREAKAWAY_FROM_JOB", 1 << 24),
+    ):
+        monkeypatch.setattr(subprocess, name, value, raising=False)
+    popen = mocker.patch.object(subprocess, "Popen", side_effect=["process"])
+    assert _program._start_detached(["carta"]) == ("process", False)
+    popen.side_effect = [PermissionError, "process"]
+    assert _program._start_detached(["carta"]) == ("process", True)
+    assert [c.kwargs["creationflags"] for c in popen.call_args_list[1:]] == [520 | 1 << 24, 520]
+
+
+@pytest.fixture
+def app_of_windows(monkeypatch, mocker):
+    """A function which starts an app that ends with an exit code, and gives a function for its windows."""
+    monkeypatch.setattr(_program.sys, "platform", "linux")
+    windows = []
+    monkeypatch.setattr(_program.local, "_windows", lambda folder: (list(windows), []))
+
+    def start(code, is_bound=True, ends=True):
+        windows.clear()
+        process = mocker.Mock(returncode=code, poll=lambda: code if ends else None)
+
+        def start_detached(command):
+            if code == 0:
+                windows.append(_program.local._Window(_program.local._Server("http://127.0.0.1:1/", None, 1), 5, None))
+            return process, is_bound
+
+        monkeypatch.setattr(_program, "_start_detached", start_detached)
+        app = _program.Program(pathlib.Path("CARTA"), True, None)
+        return _program.start_window(app, None, None, lambda: None)
+
+    return start
+
+
+def test_an_app_which_ends_at_once(app_of_windows, monkeypatch):
+    began = time.monotonic()
+    with pytest.raises(CartaBadSession, match=r"has ended \(exit code 3\)"):
+        app_of_windows(3)
+    assert time.monotonic() - began < 5
+
+
+def test_an_app_which_ends_without_an_error_and_opens_no_window(monkeypatch, mocker):
+    monkeypatch.setattr(_program, "HANDOVER_TIMEOUT", 0.5)
+    looks = mocker.Mock(return_value=[])
+    process = mocker.Mock(returncode=0, poll=lambda: 0)
+    assert _program._wait(looks, lambda: None, process, can_hand_over=True) is None
+    assert looks.call_count > 1
+    # A window can come from the app that was open before.
+    looks.side_effect = [[], [], ["window"]]
+    assert _program._wait(looks, lambda: None, process, can_hand_over=True) == ["window"]
+
+
+def test_whether_a_window_ends_with_the_program(app_of_windows):
+    assert not app_of_windows(0)[0].ends_with_program
+    assert app_of_windows(0, ends=False)[0].ends_with_program
+    assert not app_of_windows(0, is_bound=False, ends=False)[0].ends_with_program
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_watch_of_the_browser(mocker, fails):
+    """It ends at once after the browser, and does its work if the browser did not close."""
+    watch = mocker.Mock()
+    browser = mocker.Mock()
+    started = _program.Started(in_background=True, browser=browser, watch=watch)
+    if fails:
+        browser.close.side_effect = OSError
+        with pytest.raises(OSError):
+            started.close_background()
+    else:
+        started.close_background()
+    assert watch.kill.called is not fails
+    assert watch.stdin.close.called and watch.wait.called
