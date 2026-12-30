@@ -1435,6 +1435,7 @@ class Region(BasePathMixin):
         polarization: Polarization | None = None,
         channel: int | None = None,
         background: Literal[0, "fit"] = 0,
+        position: Literal["automatic", "region center"] = "automatic",
         wait: Literal[True] = True,
         timeout: float | None = None,
     ) -> LightCurve: ...
@@ -1448,6 +1449,7 @@ class Region(BasePathMixin):
         polarization: Polarization | None = None,
         channel: int | None = None,
         background: Literal[0, "fit"] = 0,
+        position: Literal["automatic", "region center"] = "automatic",
         wait: Literal[False],
         timeout: float | None = None,
     ) -> ScriptingJob: ...
@@ -1461,6 +1463,7 @@ class Region(BasePathMixin):
         polarization: Polarization | None = None,
         channel: int | None = None,
         background: Literal[0, "fit"] = 0,
+        position: Literal["automatic", "region center"] = "automatic",
         wait: bool = True,
         timeout: float | None = None,
     ) -> LightCurve | ScriptingJob: ...
@@ -1474,6 +1477,7 @@ class Region(BasePathMixin):
         polarization: Polarization | None = None,
         channel: int | None = None,
         background: Literal[0, "fit"] = 0,
+        position: Literal["automatic", "region center"] = "automatic",
         wait: bool = True,
         timeout: float | None = None,
     ) -> LightCurve | ScriptingJob:
@@ -1494,6 +1498,7 @@ class Region(BasePathMixin):
             polarization=polarization,
             channel=channel,
             background=background,
+            position=position,
             wait=wait,
             timeout=timeout,
         )

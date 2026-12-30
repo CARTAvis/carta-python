@@ -92,9 +92,16 @@ def test_a_point_source_in_a_time_series(session, epochs, source):
     np.testing.assert_allclose(curve.frequencies, [1.4e9, 1.4e9, 1.4e9, 1.5e9])
     assert [p.problem for p in curve] == [None] * 4
     assert any("different frequencies" in note for note in curve.notes)
-    # The reference pixel is the one with the index 49.
+    # The reference pixel is the one with the index 49. The noise moves the position by about 0.01 arcsec.
     x, y = (value.degrees for value in curve.position)
-    assert (x, y) == pytest.approx((150 - 3.3 / 3600, 2 - 0.4 / 3600), abs=1e-6)
+    assert (x, y) == pytest.approx((150 - 3.3 / 3600, 2 - 0.4 / 3600), abs=1e-5)
+
+    assert curve.num_position_times == 3
+
+    # The region is off by a part of the beam. The position is found, but its center misses the source.
+    beside = first.regions.add_ellipse((SOURCE[0] + 3, SOURCE[1] + 2), (12, 12))
+    np.testing.assert_allclose(beside.light_curve("point source").values, curve.values, atol=NOISE)
+    assert beside.light_curve("point source", position="region center")[0].value < 0.8 * curve[0].value
 
     # Nothing moved.
     assert session.active_view == first

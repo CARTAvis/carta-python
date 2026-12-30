@@ -774,7 +774,9 @@ class LightCurve:
     unit : string
         The unit of the values and the errors, such as ``"Jy"``. It is empty if no time could be measured.
     position : tuple of two :obj:`carta.units.WorldValue` or None
-        The center of the region on the sky, where a point source was measured, or ``None`` if the image has no coordinates of the sky or the session shows image coordinates.
+        Where a point source was measured on the sky, or the center of the region for the method ``"region"``. It is ``None`` if the image has no coordinates of the sky or the session shows image coordinates.
+    num_position_times : integer or None
+        How many times the position was found from. It is 0 if the source was too faint at all times, so that the position is the center of the region, and ``None`` if the position was not looked for.
     points : tuple of :obj:`carta.results.LightCurvePoint`
         The points.
     notes : tuple of strings
@@ -789,6 +791,7 @@ class LightCurve:
     polarization: Polarization | None
     unit: str
     position: tuple[WorldValue, WorldValue] | None
+    num_position_times: int | None
     points: tuple[LightCurvePoint, ...] = field(repr=False)
     notes: tuple[str, ...]
     _session: Session = field(repr=False, compare=False)
@@ -834,6 +837,7 @@ class LightCurve:
                 polarization=_polarization(result["stokes"]),
                 unit=unit,
                 position=None,
+                num_position_times=result["numPositionTimes"],
                 points=tuple(points),
                 notes=tuple(result["notes"]),
                 _session=session,
@@ -935,6 +939,7 @@ class LightCurve:
             settings["statistic"] = str(self.statistic)
         if self.background is not None:
             settings["isBackgroundFitted"] = self.background == "fit"
+            settings["isPositionFitted"] = self.num_position_times is not None
         session = self._session
         raw = session.call_action(
             "scripting.showLightCurve", self.image_id, self.region_id, settings, response_expected=True
@@ -958,6 +963,7 @@ class LightCurve:
             "polarization": None if self.polarization is None else self.polarization.name,
             "unit": self.unit,
             "position": None if self.position is None else [str(v) for v in self.position],
+            "num_position_times": self.num_position_times,
             "times": [None if p.time is None else p.time.isoformat() for p in self.points],
             "mjd": [p.mjd for p in self.points],
             "values": [p.value for p in self.points],
@@ -1005,7 +1011,18 @@ class LightCurve:
         table["problems"] = np.array([p.problem or "" for p in self.points], dtype=str)
         settings = self.to_dict()
         table.meta.update(
-            {key: settings[key] for key in ("method", "statistic", "background", "polarization", "position", "notes")}
+            {
+                key: settings[key]
+                for key in (
+                    "method",
+                    "statistic",
+                    "background",
+                    "polarization",
+                    "position",
+                    "num_position_times",
+                    "notes",
+                )
+            }
         )
         return table
 

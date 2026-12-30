@@ -211,7 +211,7 @@ assert_type(rectangle.fit_gaussians(2, model_image=True)[0], FittedGaussian)
 assert_type(rectangle.fit_gaussians().model_image, Image | None)
 assert_type(image.spectral_profile(rectangle, Statistic.SUM), SpectralProfile)
 assert_type(rectangle.spectral_profile(wait=False), ScriptingJob)
-assert_type(rectangle.light_curve("point source", background="fit"), LightCurve)
+assert_type(rectangle.light_curve("point source", background="fit", position="region center"), LightCurve)
 assert_type(rectangle.light_curve(method="region", statistic=Statistic.SUM, images=[image])[0], LightCurvePoint)
 assert_type(image.light_curve(rectangle, "region", wait=False), ScriptingJob)
 rectangle.light_curve()  # type: ignore[call-overload]

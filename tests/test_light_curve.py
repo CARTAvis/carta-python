@@ -39,6 +39,7 @@ RESULT = {
     "stokes": "I",
     "isBackgroundFitted": False,
     "position": {"x": 10, "y": 20.5},
+    "numPositionTimes": 2,
     "notes": ["The images have different frequencies."],
     "points": [
         point(),
@@ -81,7 +82,7 @@ def test_a_point_source(region, action, world, mocker):
         None,
     ]
     curve = region.light_curve(method="point source")
-    settings = {"method": "pointSource", "isBackgroundFitted": False}
+    settings = {"method": "pointSource", "isBackgroundFitted": False, "isPositionFitted": True}
     assert action.call_args_list[0].args == ("scripting.startLightCurve", 0, 3, settings)
     assert isinstance(curve, LightCurve)
     assert len(curve) == 3
@@ -92,7 +93,10 @@ def test_a_point_source(region, action, world, mocker):
     [
         ({"method": "region"}, {"method": "statistics", "statistic": "FluxDensity"}),
         ({"method": "region", "statistic": S.MEAN}, {"method": "statistics", "statistic": "Mean"}),
-        ({"method": "point source", "background": "fit"}, {"method": "pointSource", "isBackgroundFitted": True}),
+        (
+            {"method": "point source", "background": "fit", "position": "region center"},
+            {"method": "pointSource", "isBackgroundFitted": True, "isPositionFitted": False},
+        ),
         (
             {"method": "region", "polarization": Pol.PLINEAR, "channel": 4},
             {"method": "statistics", "statistic": "FluxDensity", "stokes": "Plinear", "channel": 4},
@@ -128,6 +132,8 @@ def test_the_method_must_be_given(image, region, action):
         ({"method": "region", "statistic": S.RMS}, "Statistic.FLUX_DENSITY"),
         ({"method": "region", "background": "fit"}, "Only the method 'point source'"),
         ({"method": "point source", "background": 0.1}, "one of 0, fit"),
+        ({"method": "region", "position": "region center"}, "Only the method 'point source'"),
+        ({"method": "point source", "position": "brightest"}, "one of automatic, region center"),
         ({"method": "point source", "images": []}, "at least 1"),
         ({"method": "point source", "images": ["a.fits"]}, "Image"),
         ({"method": "point source", "timeout": 0}, "timeout|greater"),
@@ -160,7 +166,7 @@ def test_the_points(session, curve, world):
     assert (curve.method, curve.statistic, curve.background) == ("point source", None, 0)
     assert (curve.image_id, curve.region_id, curve.polarization, curve.unit) == (0, 3, Pol.I, "Jy")
     world.assert_called_once_with([(10, 20.5)])
-    assert curve.position == world.return_value[0]
+    assert (curve.position, curve.num_position_times) == (world.return_value[0], 2)
     assert curve.notes == ("The images have different frequencies.",)
 
     first, second, third = curve
@@ -237,6 +243,7 @@ def test_to_dict(curve):
     assert values["file_names"] == ["a.fits", "cube.fits", "a.fits"]
     assert values["position"] == ["150deg", "2deg"]
     assert (values["method"], values["polarization"], values["background"]) == ("point source", "I", 0)
+    assert values["num_position_times"] == 2
     assert set(values) >= {"mjd", "errors", "indices", "channels", "frequencies", "problems", "notes", "unit"}
 
 
@@ -267,6 +274,7 @@ def test_show(session, curve, action, mocker):
         "fileIds": [5, 2],
         "isFloating": False,
         "isBackgroundFitted": False,
+        "isPositionFitted": True,
     }
     action.assert_called_once_with("scripting.showLightCurve", 0, 3, settings, response_expected=True)
 

@@ -1197,11 +1197,11 @@ class CartaTools:
     async def measure_light_curve(
         self,
         context: Context,
-        region_id: Annotated[int, Field(description="The ID of a region at the source.", ge=1)],
+        region_id: Annotated[int, Field(description="The ID of a region around the source.", ge=1)],
         method: Annotated[
             Literal["point source", "region"],
             Field(
-                description='"point source" fits a source with the shape of the beam and gives errors. "region" is for an extended source, and gives no errors.'
+                description='"point source" finds a source with the shape of the beam in the region, fits it and gives errors. "region" is for an extended source, and gives no errors.'
             ),
         ],
         image_id: ImageID = None,

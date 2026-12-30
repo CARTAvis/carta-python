@@ -2439,6 +2439,7 @@ class Image(View, BasePathMixin):
         polarization: Polarization | None = None,
         channel: int | None = None,
         background: Literal[0, "fit"] = 0,
+        position: Literal["automatic", "region center"] = "automatic",
         wait: Literal[True] = True,
         timeout: float | None = None,
     ) -> LightCurve: ...
@@ -2453,6 +2454,7 @@ class Image(View, BasePathMixin):
         polarization: Polarization | None = None,
         channel: int | None = None,
         background: Literal[0, "fit"] = 0,
+        position: Literal["automatic", "region center"] = "automatic",
         wait: Literal[False],
         timeout: float | None = None,
     ) -> ScriptingJob: ...
@@ -2467,6 +2469,7 @@ class Image(View, BasePathMixin):
         polarization: Polarization | None = None,
         channel: int | None = None,
         background: Literal[0, "fit"] = 0,
+        position: Literal["automatic", "region center"] = "automatic",
         wait: bool = True,
         timeout: float | None = None,
     ) -> LightCurve | ScriptingJob: ...
@@ -2486,6 +2489,7 @@ class Image(View, BasePathMixin):
         NoneOr(Constant(Polarization)),
         NoneOr(Number(0, interval=Number.INCLUDE_MIN, step=1)),
         OneOf(0, "fit"),
+        OneOf("automatic", "region center"),
         Boolean(),
         NoneOr(Number.POSITIVE),
     )
@@ -2499,6 +2503,7 @@ class Image(View, BasePathMixin):
         polarization: Polarization | None = None,
         channel: int | None = None,
         background: Literal[0, "fit"] = 0,
+        position: Literal["automatic", "region center"] = "automatic",
         wait: bool = True,
         timeout: float | None = None,
     ) -> LightCurve | ScriptingJob:
@@ -2513,7 +2518,7 @@ class Image(View, BasePathMixin):
         region : {0}
             A point, rectangle, ellipse, annulus or polygon region of this image, or of the image which it is spatially matched to.
         method : {1}
-            How to measure; it must be given. ``"point source"`` fits the brightness of a source with the shape of the beam of each image, at the center of the region, and gives the errors from the noise around it. An extended source looks too faint with it. ``"region"`` computes a statistic of the pixels in the region, without errors.
+            How to measure; it must be given. ``"point source"`` fits the brightness of a source with the shape of the beam of each image, at one position in the region, and gives the errors from the noise around it. An extended source looks too faint with it. ``"region"`` computes a statistic of the pixels in the region, without errors.
         statistic : {2}
             The statistic for the method ``"region"``. The default is :obj:`carta.constants.Statistic.FLUX_DENSITY`.
         images : {3}
@@ -2524,9 +2529,11 @@ class Image(View, BasePathMixin):
             The channel of this image. The images which are spectrally matched to it use the matched channel, and the others the channel which they show. By default each image uses the channel which it shows.
         background : {6}
             The background for the method ``"point source"``: 0 (the default), or ``"fit"`` to fit a constant in each image too.
-        wait : {7}
+        position : {7}
+            Where the source is, for the method ``"point source"``. ``"automatic"`` (the default) finds it in the region from all images in which it is bright enough, and measures each time at this one position on the sky. If it is too faint in all images, the center of the region is used, and the ``notes`` of the light curve say so. ``"region center"`` always uses the center of the region, for a source whose position you know. A point region is the position itself.
+        wait : {8}
             Whether to wait for the light curve. The default is ``True``.
-        timeout : {8}
+        timeout : {9}
             The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
 
         Returns
@@ -2537,7 +2544,7 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If no method is given, if the statistic or the background does not belong to the method, if the region or an image belongs to another session, if there is no time to measure, or if an image does not have a time.
+            If no method is given, if the statistic, the background or the position does not belong to the method, if the region or an image belongs to another session, if there is no time to measure, or if an image does not have a time.
         CartaActionFailed
             If the frontend cannot start the job, for example if an image or the region was closed.
         CartaJobFailed
@@ -2554,6 +2561,8 @@ class Image(View, BasePathMixin):
             raise CartaValidationFailed("The method 'point source' has no statistic. Use the method 'region' for one.")
         if not is_point_source and background != 0:
             raise CartaValidationFailed("Only the method 'point source' fits a background.")
+        if not is_point_source and position != "automatic":
+            raise CartaValidationFailed("Only the method 'point source' has a position.")
         if images is not None:
             if not all(isinstance(image, Image) for image in images):
                 raise CartaValidationFailed("A color blending has no light curve. Give its images.")
@@ -2563,6 +2572,7 @@ class Image(View, BasePathMixin):
         settings = {"method": _LIGHT_CURVE_METHODS[method], **self._plane_settings(channel, polarization)}
         if is_point_source:
             settings["isBackgroundFitted"] = background == "fit"
+            settings["isPositionFitted"] = position == "automatic"
         else:
             settings["statistic"] = str(Statistic.FLUX_DENSITY if statistic is None else Statistic(statistic))
         if images is not None:

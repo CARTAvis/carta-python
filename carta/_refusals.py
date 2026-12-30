@@ -60,8 +60,16 @@ _BY_ACTION = {
     "setMask": {"settings.hides": "hide"},
     "openImageWithAxes": {"directory": "path", "file": "path"},
     "setTimeSeries": {"fileIds": "images"},
-    "startLightCurve": {"settings.fileIds": "images", "settings.isBackgroundFitted": "background"},
-    "showLightCurve": {"settings.fileIds": "images", "settings.isBackgroundFitted": "background"},
+    "startLightCurve": {
+        "settings.fileIds": "images",
+        "settings.isBackgroundFitted": "background",
+        "settings.isPositionFitted": "position",
+    },
+    "showLightCurve": {
+        "settings.fileIds": "images",
+        "settings.isBackgroundFitted": "background",
+        "settings.isPositionFitted": "position",
+    },
     "startAnimation": {"settings.axis": "mode"},
     "getFileAxes": {"directory": "path", "file": "path"},
     "setScaleBar": {
