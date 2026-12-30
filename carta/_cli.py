@@ -154,7 +154,7 @@ def _parser():
 
     mcp = commands.add_parser(
         "mcp",
-        help="let an AI program use the CARTA window which is open on this computer",
+        help="let an AI program use CARTA",
         description="Start an MCP server for an AI program, such as Claude Desktop. The program starts this command itself "
         "and talks to it over stdin and stdout.",
     )

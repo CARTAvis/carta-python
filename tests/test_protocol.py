@@ -678,3 +678,14 @@ def test_scripting_disabled_on_controller(requests_session):
     # The message says what to do, because the session check shows it as the reason.
     assert e.value.backend_message.startswith("Scripting is not enabled on this controller")
     assert "scripting is not enabled on this controller" in str(e.value)
+
+
+@pytest.mark.parametrize("token, follows", [(BackendToken("abc"), True), (controller_token(), False)])
+def test_a_controller_request_is_not_sent_to_another_host(requests_session, token, follows):
+    requests_session.post.side_effect = [
+        *([] if follows else [access_response()]),
+        json_response({"success": True}),
+    ]
+    protocol = Protocol(FRONTEND_URL, token)
+    protocol.request_scripting_action(1, "path.action")
+    assert requests_session.post.call_args.kwargs["allow_redirects"] is follows

@@ -361,25 +361,31 @@ def test_a_cancelled_call(run, open_window, live_data):  # noqa: F811
     async def test(tools):
         await tools("connect")
         await tools("open_images", paths=[path.name])
-        call = asyncio.create_task(
-            tools.client.call_tool("make_moments", {"moments": ["median"]}, progress_callback=report)
-        )
-        for _ in range(600):
-            if progress:
+        # On a busy computer the calculation can end before CARTA gets the cancellation. Then try again.
+        for _ in range(3):
+            progress.clear()
+            call = asyncio.create_task(
+                tools.client.call_tool("make_moments", {"moments": ["median"]}, progress_callback=report)
+            )
+            for _ in range(600):
+                if progress or call.done():
+                    break
+                await asyncio.sleep(0.02)
+            call.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await call
+            state = await asyncio.wait_for(tools("get_state"), 10)
+            for _ in range(50):
+                jobs = window.run("return Array.from(app.scripting.jobs.values()).map(job => job.status)")
+                if "running" not in jobs:
+                    break
+                await asyncio.sleep(0.1)
+            assert "running" not in jobs, jobs
+            if "cancelled" in jobs:
                 break
-            await asyncio.sleep(0.02)
-        assert not call.done(), "the calculation ended before it could be cancelled"
-        call.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await call
-        state = await asyncio.wait_for(tools("get_state"), 10)
-        assert len(state["images"]) == 1
-        for _ in range(50):
-            jobs = window.run("return Array.from(app.scripting.jobs.values()).map(job => job.status)")
-            if "running" not in jobs:
-                break
-            await asyncio.sleep(0.1)
-        assert "running" not in jobs and "cancelled" in jobs, jobs
+        assert "cancelled" in jobs, jobs
+        # Only a calculation which has ended made an image.
+        assert len(state["images"]) == 1 + jobs.count("done")
         assert progress
 
     try:

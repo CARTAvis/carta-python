@@ -388,7 +388,12 @@ class Protocol:
 
             try:
                 response = self._requests_session.post(
-                    url=self.base_url + self.ACTION_PATH, data=request_data, headers=request_headers, timeout=timeout
+                    url=self.base_url + self.ACTION_PATH,
+                    data=request_data,
+                    headers=request_headers,
+                    timeout=timeout,
+                    # A controller does not redirect these requests, and another host should not get them.
+                    allow_redirects=not self.controller_auth,
                 )
             except requests.exceptions.RequestException as e:
                 raise _request_error(carta_action_description, e, timeout) from e

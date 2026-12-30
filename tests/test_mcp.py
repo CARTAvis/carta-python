@@ -22,10 +22,11 @@ from carta.image import Image
 from carta.jobs import Job
 from carta.region import Region
 from carta.session import Session
-from carta.token import BackendToken
+from carta.token import BackendToken, ControllerToken
 from carta.util import (
     CartaActionFailed,
     CartaBadSession,
+    CartaBadToken,
     CartaConnectionError,
     CartaRequestFailed,
     CartaStoppedByUser,
@@ -827,3 +828,111 @@ def test_a_failed_start_in_the_background_leaves_nothing(server, windows, mocker
     result, _ = call(server, "start_carta", in_background=True)
     assert result.is_error and started.close_background.called
     assert server.tools.started == []
+
+
+# A CARTA behind a controller
+
+CONTROLLER = "https://carta.example.org/test"
+LOGIN = "cookie-of-the-user"
+
+
+@pytest.fixture
+def controller(server, mocker):
+    """The store has a login for one address, and Session.interact gives a session."""
+    protocol = mocker.Mock(
+        backend_token=None, refresh_token=ControllerToken(LOGIN), _scripting_token=ControllerToken("access-7")
+    )
+    session = Session(9, protocol)
+    mocker.patch.object(Session, "introduce")
+    mocker.patch.object(Session, "describe", return_value={"images": []})
+    interact = mocker.patch.object(Session, "interact", return_value=session)
+    find = mocker.patch.object(
+        _mcp.auth, "_find_login", side_effect=lambda url: ControllerToken(LOGIN) if url == CONTROLLER else None
+    )
+    return mocker.Mock(interact=interact, find=find, session=session)
+
+
+def test_connect_to_a_controller(server, controller, mocker):
+    result, text = call(server, "connect", url="https://CARTA.example.org/test/?x=1#y", session_id=9)
+    answer = json.loads(text)
+    assert not result.is_error and answer["session_id"] == 9 and answer["carta_runs_on"] == "carta.example.org"
+    assert controller.interact.call_args.args == (CONTROLLER, 9)
+    mocker.patch.object(Session, "ls", return_value=["a.fits"])
+    mocker.patch.object(Session, "pwd", return_value="/data")
+    assert json.loads(call(server, "list_files")[1])["carta_runs_on"] == "carta.example.org"
+    result, text = call(server, "close_carta")
+    assert result.is_error and "only the user can close it" in text
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://carta.example.org.evil.org/test", "http://carta.example.org/test",
+        "https://carta.example.org:8443/test", "https://carta.example.org/other",
+    ],
+)  # fmt: skip
+def test_the_login_is_only_for_its_own_address(server, controller, url):
+    result, text = call(server, "connect", url=url, session_id=9)
+    assert result.is_error and "carta-python auth login http" in text and "Never ask for a password" in text
+    assert not controller.interact.called
+
+
+@pytest.mark.parametrize(
+    "url, message",
+    [
+        ("http://localhost:3002/?token=abc-secret", "has the access token"),
+        ("http://localhost:3002/#token=abc-secret", "has the access token"),
+        ("https://carta.example.org/a b", "belong into the address"),
+        ("https://carta.example.org@evil.org/test", "belong into the address"),
+        ("https://carta.example.org/$(id)", "belong into the address"),
+        ("file:///etc/passwd", "must be an address"),
+        ("carta.example.org", "must be an address"),
+    ],
+)
+def test_addresses_which_are_refused(server, controller, url, message):
+    result, text = call(server, "connect", url=url, session_id=9)
+    assert result.is_error and message in text and "secret" not in text
+    assert not controller.interact.called and not controller.find.called
+
+
+def test_connect_to_a_controller_needs_the_session_id(server, controller):
+    result, text = call(server, "connect", url=CONTROLLER)
+    assert result.is_error and "Copy Python connection" in text
+
+
+def test_an_ended_login(server, controller, mocker):
+    controller.interact.side_effect = CartaBadToken("expired, use a BackendToken")
+    result, text = call(server, "connect", url=CONTROLLER, session_id=9)
+    assert result.is_error and f"carta-python auth login {CONTROLLER}" in text and "BackendToken" not in text
+    assert server.tools._session.session_id == 5
+
+    controller.interact.side_effect = None
+    call(server, "connect", url=CONTROLLER, session_id=9)
+    mocker.patch.object(Session, "describe", side_effect=CartaBadToken("expired"))
+    result, text = call(server, "get_state")
+    assert result.is_error and f"carta-python auth login {CONTROLLER}" in text
+    assert server.tools._session is None and server.tools._controller is None
+
+
+@pytest.mark.parametrize(
+    "error, message",
+    [
+        (CartaRequestFailed("no session", status_code=404, backend_message=""), "Copy Python connection"),
+        (CartaConnectionError("refused"), "cannot be reached"),
+        (CartaActionFailed(f"{LOGIN} and access-7"), "<redacted> and <redacted>"),
+    ],
+)
+def test_errors_of_a_controller(server, controller, mocker, error, message):
+    call(server, "connect", url=CONTROLLER, session_id=9)
+    mocker.patch.object(Session, "describe", side_effect=error)
+    result, text = call(server, "get_state")
+    assert result.is_error and message in text
+
+
+def test_a_result_says_on_which_computer_a_file_is(server, controller, mocker, tmp_path):
+    path = str(tmp_path / "a.png")
+    mocker.patch.object(Session, "export_png", return_value=ExportResult(path, 8, 6, 1, 2))
+    mocker.patch.object(Session, "screenshot", return_value=b"picture")
+    call(server, "connect", url=CONTROLLER, session_id=9)
+    answer = json.loads(call(server, "export_figure", path=path)[1])
+    assert answer["file_is_on"].startswith("the computer of the user")

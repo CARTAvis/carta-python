@@ -55,6 +55,25 @@ It looks for CARTA in these places:
 
 If it is somewhere else, or you have several, add ``"--carta"`` and the full path of the app, the AppImage or the server to ``args``. CARTA 5 and 6 have another server, which cannot be used here, so they are never started. An AppImage cannot run in the background; give the path of a server for that.
 
+Use a CARTA on another computer
+-------------------------------
+
+If your institute has a CARTA controller, the AI program can use the window which you have open there in your browser.
+
+1. Log in once in a terminal, with the address of the controller. Only you do this; the AI program never needs your password:
+
+   .. code-block:: shell
+
+       carta-python auth login https://carta.example.org/
+
+2. Open CARTA in your browser, choose *File > Server > Copy Python connection*, and paste the text into the conversation. It has the address and the number of your window, and no token.
+
+After the page is loaded again, the window has another number, so copy the text again. When the login has ended, the AI program gives you the command of the first step.
+
+Images are on the computer of the controller, and so is what ``save_image`` and ``save_workspace`` write. ``export_figure`` writes on your computer. The results say which computer it is.
+
+The login is used only for the address for which you made it. An address with ``token=`` in it, which a CARTA server on your own computer gives, is refused: everybody who has it can control that CARTA. The AI program finds a CARTA on the same computer without it.
+
 What it can do
 --------------
 
@@ -66,7 +85,7 @@ What it can do
      - What it does
      - Effect
    * - ``connect``
-     - Connects to the open CARTA window, or lists the windows if there are several
+     - Connects to the open CARTA window, or lists the windows if there are several. Also connects to one of a controller
      - changes
    * - ``start_carta``
      - Opens CARTA and connects to it
@@ -125,12 +144,12 @@ The AI program knows the effect of each tool, and can ask you before it uses one
 What it cannot do
 -----------------
 
-* It uses only a CARTA on the same computer. It cannot use a CARTA controller.
+* It uses only a CARTA on the same computer, or one of a CARTA controller to which you have logged in yourself.
 * No tool runs code.
 * It does not replace a file unless the AI program says so with ``overwrite``.
 * It cannot delete your saved layouts and workspaces.
 * It cannot change the preferences which are a permission or a consent, for code snippets and for telemetry.
-* It never gives the access token of CARTA to the AI program.
+* It never gives the access token of CARTA or your login to the AI program.
 
 Good to know
 ------------

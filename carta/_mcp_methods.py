@@ -322,8 +322,10 @@ def check_local_path(path: str, name: str = "path") -> str:
     return path
 
 
-def arguments_for(function: Any, path: str, arguments: dict[str, Any], objects: Any) -> dict[str, Any]:
-    """Convert the arguments of a call from JSON."""
+def arguments_for(
+    function: Any, path: str, arguments: dict[str, Any], objects: Any, local_paths: list[str] | None = None
+) -> dict[str, Any]:
+    """Convert the arguments of a call from JSON. *local_paths* gets the paths on the computer where this runs."""
     validators = _validators(function)
     if path in _FORWARDED:
         validators = {**_validators(_resolve(_FORWARDED[path])), **validators}
@@ -333,6 +335,8 @@ def arguments_for(function: Any, path: str, arguments: dict[str, Any], objects: 
         value = _with_objects(value, objects)
         if isinstance(value, str) and _takes_local_path(validator):
             value = check_local_path(value, name)
+            if local_paths is not None:
+                local_paths.append(value)
         converted[name] = _convert(validator, value)
     return converted
 
