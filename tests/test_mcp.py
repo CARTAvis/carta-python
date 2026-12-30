@@ -1,0 +1,439 @@
+"""Tests of the MCP server, with the MCP client of the SDK and without a CARTA."""
+
+import asyncio
+import json
+import pathlib
+import subprocess
+import sys
+import threading
+import time
+
+import pytest
+
+import carta
+from carta import _mcp_methods as methods
+from carta.constants import Colormap, JobStatus, Polarization
+from carta.image import Image
+from carta.jobs import Job
+from carta.session import Session
+from carta.token import BackendToken
+from carta.util import (
+    CartaActionFailed,
+    CartaConnectionError,
+    CartaRequestFailed,
+    CartaStoppedByUser,
+    CartaValidationFailed,
+    logger,
+)
+
+TOKEN = "secret-token-77"
+
+
+# The list of the methods
+
+
+def test_every_public_method_is_allowed_or_refused():
+    """A new method is refused until it is in one of the lists, so that somebody decides about it."""
+    unknown, listed = [], set()
+    for entry in carta.capabilities():
+        if entry["kind"] not in ("method", "property", "classmethod", "staticmethod") or "deprecated" in entry:
+            continue
+        path = entry["defined_in"]
+        module, _, class_name = path.removeprefix("carta.").partition(".")
+        if path in methods.NOT_REACHABLE or module in methods.NOT_REACHABLE_MODULES:
+            continue
+        key = (class_name, entry["name"])
+        listed.add(key)
+        if (entry["name"] in methods.ALLOWED.get(class_name, ())) == (key in methods.REFUSED):
+            unknown.append(key)
+    assert unknown == [], "add these to _ALLOWED_TEXT or _REFUSED_TEXT of carta/_mcp_methods.py, and to only one"
+    ours = {(cls, name) for cls, names in methods.ALLOWED.items() for name in names} | set(methods.REFUSED)
+    assert ours - listed == set(), "these do not exist any more"
+    assert methods.SENDS_ONLINE <= listed
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "execute_js", "call_action", "get_value", "share_workspace", "set_theme", "close", "attach", "interact",
+        "_protocol", "__class__", "__init__", "nothing", "session_id", "rendered_view_data", "load_workspace",
+        # deprecated
+        "image_list",
+    ],
+)  # fmt: skip
+def test_refused_methods_of_the_session(session, name):
+    with pytest.raises(methods.MethodRefused):
+        methods.check_method(session, name)
+
+
+def test_refused_methods_of_other_objects(session, image):
+    for target, name in [
+        (image, "call_action"),
+        (image.raster, "get_value"),
+        (session.preferences, "set"),
+        (session.wcs.beam, "call_action"),
+        (image.contours, "macro"),
+    ]:
+        with pytest.raises(methods.MethodRefused):
+            methods.check_method(target, name)
+    assert methods.check_method(image.raster, "set_colormap") == ("Raster", "set_colormap")
+    assert methods.check_method(session.wcs.beam, "set_color") == ("Beam", "set_color")
+
+
+@pytest.mark.parametrize("part", ["session", "_frame", "raster.image", "raster.__class__", "raster..x", "wcs.session"])
+def test_parts_which_are_not_listed(image, part):
+    with pytest.raises(methods.MethodRefused):
+        methods.part_of(image, part)
+
+
+def test_parts(session, image):
+    assert methods.part_of(image, None) is image
+    assert methods.part_of(image, "raster") is image.raster
+    assert methods.part_of(session, "wcs.colorbar.label") is session.wcs.colorbar.label
+
+
+def test_every_search_result_can_be_called(session, image):
+    targets = {"session": session, "image": image}
+    found = [entry for word in ("set", "color", "the") for entry in methods.search(word)]
+    assert len(found) > 100
+    for entry in found:
+        if entry["object"] in targets and entry.get("part") != "scale_bar":
+            methods.check_method(methods.part_of(targets[entry["object"]], entry.get("part")), entry["method"])
+    json.dumps(found)
+
+
+def test_search():
+    [entry] = [e for e in methods.search("set_colormap") if (e.get("part"), e["method"]) == ("raster", "set_colormap")]
+    assert "colormap" in [p["name"] for p in entry["parameters"]]
+    assert methods.search("execute_js") == methods.search("share_workspace") == []
+    assert all(e["sends_online"] for e in methods.search("search_vizier_tables"))
+    assert not any(
+        p["name"] in ("wait", "timeout") for e in methods.search("statistics") for p in e.get("parameters", ())
+    )
+
+
+# The conversion of values
+
+
+@pytest.mark.parametrize("text", ["viridis", "VIRIDIS", "Colormap.VIRIDIS", " Viridis "])
+def test_member(text):
+    assert methods.member(Colormap, text) is Colormap.VIRIDIS
+
+
+def test_member_leaves_other_values():
+    assert methods.member(Colormap, "nope") == "nope"
+    assert methods.member(Polarization, None) is None
+
+
+def test_arguments(image):
+    def objects(image_id=None, region_id=None, catalog_id=None):
+        return ("object", image_id, region_id, catalog_id)
+
+    converted = methods.arguments_for(
+        Image.save,
+        "carta.image.Image.save",
+        {"path": "a.fits", "polarizations": ["i", "Q"], "region": {"region_id": 3}},
+        objects,
+    )
+    assert converted["polarizations"] == [Polarization.I, Polarization.Q]
+    assert converted["region"] == ("object", None, 3, None)
+    assert converted["path"] == "a.fits"
+
+
+def test_local_paths_must_be_complete():
+    with pytest.raises(CartaValidationFailed, match="full path"):
+        methods.check_local_path("figure.png")
+    assert methods.check_local_path("~/a.png") == str(pathlib.Path.home() / "a.png")
+    with pytest.raises(CartaValidationFailed, match="path as a full path"):
+        methods.arguments_for(Session.export_png, "carta.session.Session.export_png", {"path": "a.png"}, None)
+
+
+def test_plain_values(image):
+    plain = methods.Plain(max_numbers=5, max_items=2)
+    value = {
+        Colormap.VIRIDIS: Colormap.INFERNO,
+        "numbers": range(9),
+        "texts": ("a", "b", "c"),
+        "floats": [0.1 + 0.2, float("nan"), None],
+        "image": image,
+    }
+    assert plain(value) == {
+        "VIRIDIS": "INFERNO",
+        "numbers": [0, 1, 2, 3, 4],
+        "texts": ["a", "b"],
+        "floats": [0.3, None, None],
+        "image": {"image_id": image.image_id},
+    }
+    assert plain.cut == [
+        "result.numbers has 9 items; only the first 5 are here",
+        "result.texts has 3 items; only the first 2 are here",
+    ]
+
+
+# The server
+
+pytest.importorskip("mcp")
+
+from mcp.client import Client  # noqa: E402
+
+from carta import _mcp  # noqa: E402
+
+
+class FakeJob(Job):
+    """A job which runs until it is cancelled or until *steps* requests were made."""
+
+    def __init__(self, steps=None):
+        self.requests = 0
+        self.was_cancelled = threading.Event()
+
+        def state():
+            self.requests += 1
+            if self.was_cancelled.is_set():
+                return {"status": JobStatus.CANCELLED}
+            if steps is not None and self.requests > steps:
+                return {"status": JobStatus.DONE, "result": 42}
+            return {"status": JobStatus.RUNNING, "progress": min(self.requests / 10, 0.9)}
+
+        super().__init__(1, state, self.was_cancelled.set)
+
+
+@pytest.fixture
+def server(monkeypatch, mocker):
+    """A server, whose tools are connected to a session without a CARTA."""
+    server = _mcp.create_server()
+    tools = server._tool_manager.get_tool("connect").fn.__self__
+    protocol = mocker.Mock(backend_token=BackendToken(TOKEN), frontend_url="http://127.0.0.1:3002/")
+    tools._session = Session(5, protocol)
+    server.tools = tools
+    return server
+
+
+def call(server, name, /, **arguments):
+    async def main():
+        async with Client(server) as client:
+            return await client.call_tool(name, arguments)
+
+    result = asyncio.run(main())
+    return result, "".join(content.text for content in result.content if content.type == "text")
+
+
+def test_the_tools_and_their_hints(server):
+    tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
+    assert set(tools) == set(_mcp.TOOLS) and len(tools) == 21
+    reads = {name for name, tool in tools.items() if tool.annotations.read_only_hint}
+    destructive = {name for name, tool in tools.items() if tool.annotations.destructive_hint}
+    assert reads == {
+        "get_state", "take_screenshot", "get_changes", "list_files", "get_statistics", "get_spectrum",
+        "fit_gaussians", "measure_light_curve", "search_capabilities",
+    }  # fmt: skip
+    assert destructive == {"export_figure", "save_image", "save_workspace", "open_workspace", "call_method"}
+    for tool in tools.values():
+        assert tool.description and "context" not in tool.input_schema["properties"]
+        assert ("overwrite" in tool.input_schema["properties"]) == (
+            tool.name in destructive - {"open_workspace", "call_method"}
+        )
+
+
+def test_the_documentation_lists_every_tool():
+    path = pathlib.Path(carta.__file__).parents[1] / "docs" / "source" / "mcp.rst"
+    if not path.exists():
+        pytest.skip("the documentation is not here")
+    text = path.read_text(encoding="utf-8")
+    assert [name for name in _mcp.TOOLS if f"``{name}``" not in text] == []
+
+
+def test_not_connected(server):
+    server.tools._session = None
+    result, text = call(server, "get_state")
+    assert result.is_error and "Call connect first" in text
+
+
+def test_a_result_has_the_warnings_and_a_note_but_no_token(server, mocker):
+    def describe(self):
+        logger.warning("CARTA changed something")
+        return {"name": f"a file with {TOKEN}"}
+
+    mocker.patch.object(Session, "describe", describe)
+    result, text = call(server, "get_state")
+    assert not result.is_error
+    assert json.loads(text) == {
+        "name": "a file with <redacted>",
+        "warnings": ["CARTA changed something"],
+        "note": _mcp.DATA_NOTE,
+    }
+
+
+@pytest.mark.parametrize(
+    "error, expected, stays",
+    [
+        (CartaValidationFailed(f"wrong {TOKEN}"), "wrong <redacted>", True),
+        (CartaStoppedByUser("stopped"), "Do not try again until the user asks", True),
+        (CartaRequestFailed("gone", status_code=404, backend_message=""), "Call connect to connect again", False),
+        (CartaConnectionError("refused"), "Call connect to connect again", False),
+        (CartaRequestFailed("bad", status_code=500, backend_message=""), "bad", True),
+    ],
+)
+def test_errors(server, mocker, error, expected, stays):
+    mocker.patch.object(Session, "describe", side_effect=error)
+    result, text = call(server, "get_state")
+    assert result.is_error and expected in text and TOKEN not in text
+    assert (server.tools._session is not None) == stays
+
+
+def test_an_unexpected_error_does_not_show_its_text(server, mocker, caplog):
+    mocker.patch.object(Session, "describe", side_effect=RuntimeError("internal"))
+    result, text = call(server, "get_state")
+    assert result.is_error and "internal" not in text
+
+
+@pytest.fixture
+def one_image(mocker):
+    image = mocker.patch.object(_mcp.CartaTools, "_image").return_value
+    image.image_id = 0
+    return image
+
+
+def test_a_job_reports_its_progress(server, one_image):
+    one_image.statistics.return_value = FakeJob(steps=4)
+    progress = []
+
+    async def report(value, total, message):
+        progress.append(value)
+
+    async def main():
+        async with Client(server) as client:
+            return await client.call_tool("get_statistics", {}, progress_callback=report)
+
+    result = asyncio.run(main())
+    assert json.loads(result.content[0].text) == {"result": 42}
+    assert progress == sorted(progress) and len(progress) >= 3
+    assert one_image.statistics.call_args.kwargs["wait"] is False
+
+
+def test_a_cancelled_call_cancels_the_job_and_the_next_call_runs(server, one_image, mocker):
+    job = one_image.statistics.return_value = FakeJob()
+    mocker.patch.object(Session, "describe", return_value={"images": []})
+
+    async def main():
+        async with Client(server) as client:
+            task = asyncio.create_task(client.call_tool("get_statistics", {}))
+            while job.requests < 2:
+                await asyncio.sleep(0.01)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            return await asyncio.wait_for(client.call_tool("get_state", {}), 10)
+
+    assert not asyncio.run(main()).is_error
+    assert job.was_cancelled.is_set()
+
+
+def test_one_call_runs_at_a_time(server, mocker):
+    running, most = 0, 0
+
+    def describe(self):
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        time.sleep(0.05)
+        running -= 1
+        return {}
+
+    mocker.patch.object(Session, "describe", describe)
+
+    async def main():
+        async with Client(server) as client:
+            await asyncio.gather(*(client.call_tool("get_state", {}) for _ in range(4)))
+
+    asyncio.run(main())
+    assert most == 1
+
+
+def test_set_view_says_what_it_has_changed_before_an_error(server, one_image):
+    one_image.raster.set_scaling.side_effect = CartaValidationFailed("No such scaling.")
+    result, text = call(server, "set_view", channel=3, colormap="inferno", scaling="lin")
+    assert result.is_error
+    assert "scaling: No such scaling. Already changed before this error: channel, colormap." in text
+    one_image.raster.set_colormap.assert_called_once_with(Colormap.INFERNO, False)
+    one_image.make_active.assert_not_called()
+
+
+def test_set_view_without_changes(server, one_image):
+    assert "Nothing to change" in call(server, "set_view")[1]
+
+
+@pytest.mark.parametrize(
+    "region, match",
+    [
+        ({"shape": "rectangle", "center": [1, 2]}, "needs size"),
+        ({"shape": "point", "center": [1, 2], "size": [3, 4]}, "does not use size"),
+        ({"shape": "line", "points": [[1, 2]]}, "2 points"),
+        ({"shape": "point", "center": [1, 2], "radius": 3}, "radius"),
+        ({"shape": "circle", "center": [1, 2]}, "shape"),
+    ],
+)
+def test_wrong_regions_draw_nothing(server, one_image, region, match):
+    good = {"shape": "point", "center": [1, 2]}
+    result, text = call(server, "add_regions", regions=[good, region])
+    assert result.is_error and match in text
+    assert one_image.regions.method_calls == []
+
+
+@pytest.mark.parametrize("path, match", [("figure.png", "full path"), ("/tmp/figure.pdf", "Only PNG")])
+def test_export_figure_paths(server, mocker, path, match):
+    export = mocker.patch.object(Session, "export_png")
+    if sys.platform == "win32":
+        path = path.replace("/tmp", "C:")
+    assert match in call(server, "export_figure", path=path)[1]
+    export.assert_not_called()
+
+
+def test_open_workspace_asks_before_it_closes_images(server, mocker, image):
+    load = mocker.patch.object(Session, "load_workspace", return_value={})
+    mocker.patch.object(Session, "views", return_value=[image])
+    assert "replace_all" in call(server, "open_workspace", name="a")[1]
+    load.assert_not_called()
+    assert not call(server, "open_workspace", name="a", replace_all=True)[0].is_error
+    load.assert_called_once_with("a", wait=False)
+
+
+def test_call_method(server, mocker):
+    set_grid = mocker.patch.object(Session, "call_action")
+    result, text = call(
+        server,
+        "call_method",
+        object="session",
+        part="channel_map",
+        method="set_grid",
+        arguments={"columns": 2, "rows": 3},
+    )
+    assert not result.is_error, text
+    assert set_grid.called
+
+
+@pytest.mark.parametrize(
+    "arguments, match",
+    [
+        ({"method": "execute_js", "arguments": {"code": "1"}}, "execute_js cannot be called here"),
+        ({"method": "set", "part": "preferences", "arguments": {}}, "stay after this session"),
+        ({"method": "describe", "part": "_protocol"}, "no part"),
+        ({"method": "ls", "arguments": {"folder": "x"}}, "folder"),
+        ({"object": "region", "method": "delete"}, "Give region_id"),
+    ],
+)
+def test_call_method_refuses(server, arguments, match):
+    result, text = call(server, "call_method", **{"object": "session", **arguments})
+    assert result.is_error and match in text
+
+
+def test_a_failed_action_is_an_error(server, mocker):
+    mocker.patch.object(Session, "ls", side_effect=CartaActionFailed("no such folder"))
+    result, text = call(server, "list_files", folder="x")
+    assert result.is_error and "no such folder" in text
+
+
+def test_the_command_without_the_sdk():
+    script = "import sys; sys.modules['mcp'] = None; from carta._cli import main; sys.exit(main(['mcp']))"
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    assert result.returncode == 1
+    assert 'pip install "carta-python[mcp]"' in result.stderr

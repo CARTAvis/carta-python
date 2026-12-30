@@ -1,0 +1,113 @@
+Using CARTA with an AI program (MCP)
+====================================
+
+An AI program which supports the Model Context Protocol (MCP), such as Claude Desktop, can use the CARTA window which is open on your computer. You ask in your own words, for example "open these two images, match them and draw contours at 3, 5 and 10 times the noise", and you see each step in CARTA. You do not need to know Python.
+
+An agent which can write and run Python can use carta-python directly instead; see :doc:`agents`.
+
+Set it up
+---------
+
+Install carta-python with the part for MCP. This needs Python 3.11 or later:
+
+.. code-block:: shell
+
+    pip install --pre "carta-python[mcp]"
+
+Then find the full path of the command. On Windows, use ``where`` in place of ``which``:
+
+.. code-block:: shell
+
+    which carta-python
+
+Add the command to the settings of the AI program. For Claude Desktop, open *Settings > Developer > Edit Config*, and give the path which you have found:
+
+.. code-block:: json
+
+    {
+      "mcpServers": {
+        "carta": {
+          "command": "/full/path/of/carta-python",
+          "args": ["mcp"]
+        }
+      }
+    }
+
+Start the AI program again, open CARTA, and ask, for example, "What is open in CARTA?".
+
+CARTA must allow scripts. The desktop app does; a server which is started from the command line needs ``--enable-scripting``. If CARTA uses another settings folder, add ``"--settings-folder"`` and the folder to ``args``.
+
+What it can do
+--------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 55 15
+
+   * - Tool
+     - What it does
+     - Effect
+   * - ``connect``
+     - Connects to the open CARTA window, or lists the windows if there are several
+     - changes
+   * - ``get_state``
+     - Reads what is open and selected
+     - reads
+   * - ``take_screenshot``
+     - Shows the window to the AI program
+     - reads
+   * - ``get_changes``
+     - Tells what you have changed, and can wait for you
+     - reads
+   * - ``list_files``
+     - Lists the files which CARTA can open
+     - reads
+   * - ``open_images``
+     - Opens images beside the others
+     - changes
+   * - ``set_view``
+     - Sets the channel, colors, contours, zoom and matching
+     - changes
+   * - ``add_regions``
+     - Draws regions, annotations and texts
+     - changes
+   * - ``open_catalog``
+     - Opens a catalog and draws its sources
+     - changes
+   * - ``get_statistics``, ``get_spectrum``, ``fit_gaussians``, ``measure_light_curve``
+     - Measure an image or a region
+     - reads
+   * - ``make_moments``, ``make_pv``
+     - Make new images from a cube
+     - changes
+   * - ``export_figure``, ``save_image``, ``save_workspace``
+     - Write a file or a workspace
+     - writes
+   * - ``open_workspace``
+     - Lists the workspaces, or opens one, which replaces everything in the window
+     - can delete
+   * - ``search_capabilities``
+     - Finds other features of carta-python
+     - reads
+   * - ``call_method``
+     - Uses one of them
+     - can delete
+
+The AI program knows the effect of each tool, and can ask you before it uses one which writes or deletes. How it asks is a setting of that program.
+
+What it cannot do
+-----------------
+
+* It uses only a CARTA on the same computer. It cannot use a CARTA controller.
+* No tool runs code.
+* It does not replace a file unless the AI program says so with ``overwrite``.
+* It cannot change your preferences or delete your saved layouts and workspaces.
+* It never gives the access token of CARTA to the AI program.
+
+Good to know
+------------
+
+* What the tools return, such as the names of files, pictures of the window and measurements, goes to the AI program, and so to the company which runs it. Do not use it with data which must not leave your computer.
+* Searches in SIMBAD, VizieR and Splatalogue and images of sky surveys send names, positions or frequencies to these services.
+* CARTA shows a sign while a program is connected. Click it to see the last actions, or to stop them.
+* Names and texts in files can contain anything. The tools mark them as data, but check what the AI program does with files which you do not know.

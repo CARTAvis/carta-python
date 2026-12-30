@@ -9,6 +9,7 @@ carta-python: a scripting wrapper for CARTA
    tour
    quickstart
    cookbook
+   mcp
    agents
    migration
    development

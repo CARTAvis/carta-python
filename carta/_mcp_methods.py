@@ -8,6 +8,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import enum
+import functools
 import inspect
 import math
 import os
@@ -435,8 +436,9 @@ def _places() -> dict[str, list[tuple[str, str | None]]]:
     return places
 
 
+@functools.lru_cache(maxsize=64)
 def search(words: str) -> list[dict[str, Any]]:
-    """The methods and properties which ``call_method`` can use and which have all the words."""
+    """The methods and properties which ``call_method`` can use and which have all the words. Do not change the result."""
     places = _places()
     found = []
     for entry in capabilities(words):

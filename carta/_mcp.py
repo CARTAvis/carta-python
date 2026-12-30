@@ -25,7 +25,7 @@ from mcp_types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import _mcp_methods as methods
-from .constants import ClipRule, Colormap, Polarization, Scaling
+from .constants import ClipRule, Colormap, FileType, Moment, MomentMask, Polarization, Scaling, Statistic
 from .image import Image
 from .jobs import Job, JobStatus
 from .session import Session
@@ -121,6 +121,51 @@ class RegionSpec(BaseModel):
     )
 
 
+_NEEDED = {
+    "point": ("center",),
+    "rectangle": ("center", "size"),
+    "ellipse": ("center", "semi_axes"),
+    "annulus": ("center", "semi_axes", "inner_semi_axes"),
+    "polygon": ("points",),
+    "line": ("points",),
+    "polyline": ("points",),
+    "text": ("center", "text"),
+}
+
+
+def _check_region(spec: RegionSpec) -> None:
+    """Refuse a region with missing values or values that its shape does not use, before anything is drawn."""
+    needed = _NEEDED[spec.shape]
+    missing = [name for name in needed if getattr(spec, name) is None]
+    if missing:
+        raise CartaValidationFailed(f"The shape {spec.shape} needs {' and '.join(missing)}.")
+    places = ("center", "size", "semi_axes", "inner_semi_axes", "points", "text")
+    unused = [name for name in places if name not in needed and getattr(spec, name) is not None]
+    if unused:
+        raise CartaValidationFailed(f"The shape {spec.shape} does not use {' and '.join(unused)}.")
+    if spec.shape == "line" and len(spec.points or ()) != 2:
+        raise CartaValidationFailed("A line has 2 points. Use polyline for more.")
+
+
+def _add_region(image: Image, spec: RegionSpec) -> Any:
+    regions, options = image.regions, {"annotation": spec.annotation, "name": spec.name}
+    if spec.shape == "point":
+        return regions.add_point(spec.center, **options)
+    if spec.shape == "rectangle":
+        return regions.add_rectangle(spec.center, spec.size, spec.rotation, **options)
+    if spec.shape == "ellipse":
+        return regions.add_ellipse(spec.center, spec.semi_axes, spec.rotation, **options)
+    if spec.shape == "annulus":
+        return regions.add_annulus(spec.center, spec.semi_axes, spec.inner_semi_axes, spec.rotation, **options)
+    if spec.shape == "polygon":
+        return regions.add_polygon(spec.points, **options)
+    if spec.shape == "line":
+        return regions.add_line(*spec.points, **options)
+    if spec.shape == "polyline":
+        return regions.add_polyline(spec.points, **options)
+    return regions.add_text(spec.center, text=spec.text, rotation=spec.rotation, name=spec.name)
+
+
 class Cancelled(Exception):
     """The AI program has cancelled the call."""
 
@@ -195,12 +240,6 @@ class CartaTools:
             result: Any = None
             error: Exception | None = None
 
-            async def watch():
-                try:
-                    await anyio.sleep_forever()
-                finally:
-                    call.cancelled.set()
-
             def in_thread():
                 nonlocal result, error
                 try:
@@ -208,11 +247,19 @@ class CartaTools:
                 except Exception as e:
                     error = e
 
-            # The thread cannot be stopped from outside. If the call is cancelled, the watcher tells it.
-            async with anyio.create_task_group() as group:
-                group.start_soon(watch)
+            finished = anyio.Event()
+
+            async def run_thread():
                 await anyio.to_thread.run_sync(in_thread)
-                group.cancel_scope.cancel()
+                finished.set()
+
+            # A cancelled call cannot stop the thread, so it tells the thread, and the group waits until it has ended.
+            async with anyio.create_task_group() as group:
+                group.start_soon(run_thread)
+                try:
+                    await finished.wait()
+                finally:
+                    call.cancelled.set()
             if error is not None:
                 raise error
             return result
@@ -574,6 +621,381 @@ class CartaTools:
 
         return await self._run(context, work)
 
+    # Regions and catalogs
+
+    async def add_regions(
+        self,
+        context: Context,
+        regions: Annotated[list[RegionSpec], Field(min_length=1, max_length=200)],
+        image_id: ImageID = None,
+    ) -> Any:
+        """Draw regions, annotations or texts on an image. Images that are matched on the sky have the same regions.
+
+        The result has the region_id of each, for the analysis tools. To use a region that the user has drawn, read its
+        ID with get_state instead.
+        """
+
+        def work(call):
+            image = self._image(image_id)
+            for region in regions:
+                _check_region(region)
+            added: list[dict[str, Any]] = []
+            for spec in regions:
+                call.check()
+                try:
+                    region = _add_region(image, spec)
+                    added.append({"region_id": region.region_id, "shape": spec.shape, "name": spec.name})
+                    if spec.color is not None:
+                        region.set_color(spec.color)
+                except CartaValidationFailed as e:
+                    if not added:
+                        raise
+                    ids = ", ".join(str(entry["region_id"]) for entry in added)
+                    raise CartaValidationFailed(f"{e} These regions are already drawn: {ids}.") from e
+            return {"image_id": image.image_id, "regions": added}
+
+        return await self._run(context, work)
+
+    async def open_catalog(
+        self,
+        context: Context,
+        path: Annotated[str, Field(description="The catalog file, as list_files gives it.")],
+        image_id: ImageID = None,
+        x_column: Annotated[
+            str | None, Field(description="The column of the x position. By default CARTA chooses it.")
+        ] = None,
+        y_column: Annotated[
+            str | None, Field(description="The column of the y position. By default CARTA chooses it.")
+        ] = None,
+        filters: Annotated[
+            dict[str, str] | None,
+            Field(description='Draw only some rows, by column: {"Jmag": "<12"}, {"z": "1...5"} or {"Name": "NGC"}.'),
+        ] = None,
+        color: Annotated[str | None, Field(description="The color of the marks.")] = None,
+    ) -> Any:
+        """Open a catalog file and draw its sources on an image. The result has its columns and first rows."""
+
+        def work(call):
+            image = self._image(image_id)
+            catalog = call.wait(image.catalogs.load(path, wait=False))
+            try:
+                if color is not None:
+                    catalog.set_style(color=color)
+                call.wait(catalog.plot(x_column, y_column, filters=filters, wait=False))
+            except CartaValidationFailed as e:
+                raise CartaValidationFailed(
+                    f"{e} The catalog is open, with the ID {catalog.catalog_id}, but it is not drawn. "
+                    "Use call_method with object catalog and method plot, instead of opening it again."
+                ) from e
+            state = catalog.describe()
+            overlay = state["overlay"] or {}
+            return {
+                "catalog_id": catalog.catalog_id,
+                "image_id": image.image_id,
+                "name": state["name"],
+                "columns": state["columns"],
+                "num_rows": state["numRows"],
+                "num_matching_rows": state["numMatchingRows"],
+                "num_drawn": overlay.get("numDrawn", 0),
+                "x_column": overlay.get("xAxis"),
+                "y_column": overlay.get("yAxis"),
+                "first_rows": catalog.read_rows(max_rows=5),
+            }
+
+        return await self._run(context, work, from_files=True)
+
+    # Analysis
+
+    async def get_statistics(
+        self,
+        context: Context,
+        image_id: ImageID = None,
+        region_id: RegionID = None,
+        channel: Channel = None,
+        polarization: Pol = None,
+        quantiles: Annotated[bool, Field(description="Whether to add the median and the quartiles.")] = False,
+    ) -> Any:
+        """Measure the flux density, mean, RMS, minimum, maximum and more, in one channel of an image or a region.
+
+        The RMS of a region without emission is the noise. The RMS of the whole image has the emission too.
+        """
+
+        def work(call):
+            image = self._image(image_id)
+            return call.wait(
+                image.statistics(
+                    self._region(image, region_id),
+                    channel=channel,
+                    polarization=methods.member(Polarization, polarization),
+                    quantiles=quantiles,
+                    wait=False,
+                )
+            )
+
+        return await self._run(context, work)
+
+    async def get_spectrum(
+        self,
+        context: Context,
+        image_id: ImageID = None,
+        region_id: RegionID = None,
+        statistic: Annotated[
+            str | None,
+            Field(description="mean (the default), flux_density, sum, max and others. A point has only sum."),
+        ] = None,
+        channels: Channels = None,
+        velocity_range: VelocityRange = None,
+        polarization: Pol = None,
+    ) -> Any:
+        """Read the spectrum of a region or of the whole image of a cube: one value for each channel.
+
+        x is in the spectral unit that the image shows, such as GHz. More than 1000 channels are cut: give channels.
+        """
+
+        def work(call):
+            image = self._image(image_id)
+            return call.wait(
+                image.spectral_profile(
+                    self._region(image, region_id),
+                    methods.member(Statistic, statistic),
+                    channels=self._channels(image, channels, velocity_range),
+                    polarization=methods.member(Polarization, polarization),
+                    wait=False,
+                )
+            )
+
+        return await self._run(context, work)
+
+    async def fit_gaussians(
+        self,
+        context: Context,
+        image_id: ImageID = None,
+        region_id: RegionID = None,
+        components: Annotated[int, Field(description="How many sources to fit.", ge=1, le=20)] = 1,
+        channel: Channel = None,
+    ) -> Any:
+        """Fit 2D Gaussians to the sources of an image, for their positions, sizes and fluxes with errors.
+
+        Give a region around the sources, because the fit of a whole image takes longer and fails more often.
+        """
+
+        def work(call):
+            image = self._image(image_id)
+            region = self._region(image, region_id)
+            return call.wait(image.fit_gaussians(components, region, channel=channel, wait=False))
+
+        return await self._run(context, work)
+
+    async def measure_light_curve(
+        self,
+        context: Context,
+        region_id: Annotated[int, Field(description="The ID of a region at the source.", ge=1)],
+        method: Annotated[
+            Literal["point source", "region"],
+            Field(
+                description='"point source" fits a source with the shape of the beam and gives errors. "region" is for an extended source, and gives no errors.'
+            ),
+        ],
+        image_id: ImageID = None,
+        image_ids: Annotated[
+            list[int] | None,
+            Field(description="Images of different times. By default the time series, or the time axis of the image."),
+        ] = None,
+        statistic: Annotated[
+            str | None, Field(description="For the method region: flux_density, mean, sum or max.")
+        ] = None,
+    ) -> Any:
+        """Measure how the brightness of a source changes with time."""
+
+        def work(call):
+            image = self._image(image_id)
+            return call.wait(
+                image.light_curve(
+                    self._region(image, region_id),
+                    method,
+                    statistic=methods.member(Statistic, statistic),
+                    images=None if image_ids is None else [self._image(i) for i in image_ids],
+                    wait=False,
+                )
+            )
+
+        return await self._run(context, work, from_files=True)
+
+    async def make_moments(
+        self,
+        context: Context,
+        moments: Annotated[
+            list[str],
+            Field(
+                description="integrated (moment 0), weighted_coord (moment 1, the velocity), weighted_dispersion_coord (moment 2), max (moment 8), mean, rms and others.",
+                min_length=1,
+            ),
+        ],
+        image_id: ImageID = None,
+        region_id: RegionID = None,
+        channels: Channels = None,
+        velocity_range: VelocityRange = None,
+        pixel_range: Annotated[
+            list[float] | None,
+            Field(
+                description="Use only pixels between these two values, in the unit of the image. Moments 1 and 2 need this, such as from 3 times the noise up.",
+                min_length=2,
+                max_length=2,
+            ),
+        ] = None,
+    ) -> Any:
+        """Make moment images of a cube. They open in CARTA beside the other images. This can take minutes."""
+
+        def work(call):
+            image = self._image(image_id)
+            made = call.wait(
+                image.moments.generate(
+                    [methods.member(Moment, moment) for moment in moments],
+                    self._region(image, region_id),
+                    channels=self._channels(image, channels, velocity_range),
+                    mask=MomentMask.NONE if pixel_range is None else MomentMask.INCLUDE,
+                    pixel_range=pixel_range,
+                    wait=False,
+                )
+            )
+            return {
+                "images": [
+                    {"moment": moment.name, "image_id": new.image_id, "file_name": new.file_name}
+                    for moment, new in made.items()
+                ]
+            }
+
+        return await self._run(context, work, from_files=True)
+
+    async def make_pv(
+        self,
+        context: Context,
+        line_region_id: Annotated[int, Field(description="The ID of a line region. Draw one with add_regions.", ge=1)],
+        image_id: ImageID = None,
+        width: Annotated[
+            int | None, Field(description="The width of the cut in pixels. The default is 3.", ge=1)
+        ] = None,
+        channels: Channels = None,
+        velocity_range: VelocityRange = None,
+    ) -> Any:
+        """Make a position-velocity image of a cube along a line. It opens in CARTA beside the other images."""
+
+        def work(call):
+            image = self._image(image_id)
+            made = call.wait(
+                image.pv.generate(
+                    self._region(image, line_region_id),
+                    width,
+                    channels=self._channels(image, channels, velocity_range),
+                    wait=False,
+                )
+            )
+            return {"image_id": made.image_id, "file_name": made.file_name}
+
+        return await self._run(context, work, from_files=True)
+
+    # Output
+
+    async def export_figure(
+        self,
+        context: Context,
+        path: Annotated[
+            str,
+            Field(
+                description="The full path of the new PNG file on the computer of the user, such as /Users/name/Desktop/figure.png."
+            ),
+        ],
+        scale: Annotated[
+            int, Field(description="How many times sharper than the screen. 2 or 3 is good for print.", ge=1, le=10)
+        ] = 2,
+        background: Annotated[str, Field(description='A color, or "transparent".')] = "white",
+        dpi: Annotated[float | None, Field(description="Only written into the file.", gt=0)] = None,
+        overwrite: Overwrite = False,
+    ) -> Any:
+        """Export the images as they are shown now as a PNG file, for a paper or a talk."""
+
+        def work(call):
+            full = methods.check_local_path(path)
+            if os.path.splitext(full)[1].lower() != ".png":
+                raise CartaValidationFailed("Only PNG files can be written now. Give a path that ends with .png.")
+            return self.session.export_png(
+                full,
+                scale=scale,
+                background=None if background == "transparent" else background,
+                dpi=dpi,
+                overwrite=overwrite,
+            )
+
+        return await self._run(context, work)
+
+    async def save_image(
+        self,
+        context: Context,
+        path: Annotated[
+            str,
+            Field(
+                description="The new file, in the folders of CARTA, as in list_files. A name with .image at its end makes a CASA image, any other a FITS file."
+            ),
+        ],
+        image_id: ImageID = None,
+        region_id: RegionID = None,
+        channels: Channels = None,
+        overwrite: Overwrite = False,
+    ) -> Any:
+        """Save the data of an image or a part of it as a new FITS or CASA file. For a picture, use export_figure."""
+
+        def work(call):
+            image = self._image(image_id)
+            saved = call.wait(
+                image.save(
+                    path,
+                    file_type=FileType.CASA if path.lower().endswith(".image") else FileType.FITS,
+                    region=self._region(image, region_id),
+                    channels=channels,
+                    overwrite=overwrite,
+                    wait=False,
+                )
+            )
+            return {"path": saved}
+
+        return await self._run(context, work, from_files=True)
+
+    async def save_workspace(
+        self,
+        context: Context,
+        name: Annotated[str, Field(description="The name of the workspace.")],
+        overwrite: Overwrite = False,
+    ) -> Any:
+        """Save the state of the CARTA window as a workspace, which the user can open again later."""
+
+        def work(call):
+            return {"name": name, "not_saved": self.session.save_workspace(name, overwrite=overwrite)}
+
+        return await self._run(context, work, from_files=True)
+
+    async def open_workspace(
+        self,
+        context: Context,
+        name: Annotated[
+            str | None, Field(description="The name of the workspace. Without it, this lists the workspaces.")
+        ] = None,
+        replace_all: Annotated[
+            bool, Field(description="Needed if images are open, because they are all closed. Ask the user first.")
+        ] = False,
+    ) -> Any:
+        """Open a saved workspace. It replaces everything in the CARTA window."""
+
+        def work(call):
+            if name is None:
+                return {"workspaces": self.session.list_workspaces()}
+            if not replace_all and self.session.views():
+                raise CartaValidationFailed(
+                    "Images are open, and a workspace closes them all. Ask the user, and then give replace_all."
+                )
+            return call.wait(self.session.load_workspace(name, wait=False))
+
+        return await self._run(context, work, from_files=True)
+
     # Other
 
     async def search_capabilities(
@@ -671,6 +1093,18 @@ TOOLS = {
     "list_files": READS,
     "open_images": CHANGES,
     "set_view": CHANGES,
+    "add_regions": CHANGES,
+    "open_catalog": CHANGES,
+    "get_statistics": READS,
+    "get_spectrum": READS,
+    "fit_gaussians": READS,
+    "measure_light_curve": READS,
+    "make_moments": CHANGES,
+    "make_pv": CHANGES,
+    "export_figure": WRITES,
+    "save_image": WRITES,
+    "save_workspace": WRITES,
+    "open_workspace": WRITES,
     "search_capabilities": READS,
     "call_method": ANYTHING,
 }

@@ -92,3 +92,8 @@ Exceptions
 * ``Session.pwd()`` is a method. The frontend only knows the directory after
   asking the backend for the directory's file list, which replaces the list
   shown in the file browser.
+
+The MCP server
+--------------
+
+The tool ``call_method`` of the MCP server (:doc:`../mcp`) calls only methods which are allowed by hand. Add each new public method or property to ``_ALLOWED_TEXT`` or ``_REFUSED_TEXT`` in ``carta/_mcp_methods.py``; a unit test fails until you do. Refuse what runs code, gives access to the login or to other sessions, or changes something which stays after the session. A method which sends something to a service on the internet also belongs in ``SENDS_ONLINE``.

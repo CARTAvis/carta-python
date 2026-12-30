@@ -24,17 +24,17 @@ class Tools:
     def __init__(self, client):
         self.client = client
 
-    async def raw(self, name, **arguments):
-        return await self.client.call_tool(name, arguments)
+    async def raw(self, tool, /, **arguments):
+        return await self.client.call_tool(tool, arguments)
 
-    async def __call__(self, name, **arguments):
-        result = await self.raw(name, **arguments)
+    async def __call__(self, tool, /, **arguments):
+        result = await self.raw(tool, **arguments)
         [content] = result.content
         assert not result.is_error, content.text
         return json.loads(content.text)
 
-    async def error(self, name, **arguments):
-        result = await self.raw(name, **arguments)
+    async def error(self, tool, /, **arguments):
+        result = await self.raw(tool, **arguments)
         assert result.is_error, result.content
         return result.content[0].text
 
@@ -80,21 +80,168 @@ def test_connect_look_and_images(run, open_window):  # noqa: F811
             clip=99.5,
             contour_levels=[0.5, 1],
         )
-        print(changed)
+        assert changed["channel"] == 5 and set(changed["vertices_of_each_contour_level"]) == {"0.5", "1"}
         state = await tools("get_state", image_id=second)
-        print(json.dumps(state)[:3000])
         assert state["channel"] == 8
         picture = await tools.raw("take_screenshot", max_width=400)
         assert picture.content[0].mime_type == "image/png"
         start = (await tools("get_changes"))["latest"]
         window.run("app.activeFrame.setChannel(2)")
         changes = await tools("get_changes", since=start, wait_seconds=10)
-        print(changes)
-        print(await tools("search_capabilities", words="beam color"))
-        print(
-            await tools("call_method", object="image", part="wcs.beam", method="set_color", arguments={"color": "red"})
+        assert ("channelChanged", {"channel": 2}) in [(c["event"], c["details"]) for c in changes["changes"]]
+        found = (await tools("search_capabilities", words="beam color"))["methods"]
+        assert ("wcs.beam", "set_color") in [(entry["part"], entry["method"]) for entry in found]
+        await tools("call_method", object="image", part="wcs.beam", method="set_color", arguments={"color": "red"})
+        assert "cannot be called" in await tools.error(
+            "call_method", object="session", method="execute_js", arguments={"code": "1"}
         )
-        print(await tools.error("call_method", object="session", method="execute_js", arguments={"code": "1"}))
-        print(await tools.error("set_view", colormap="infermo"))
+        assert "INFERNO" in await tools.error("set_view", colormap="infermo")
 
     run(test)
+
+
+def test_regions_analysis_and_files(run, server, open_window, live_data, tmp_path):  # noqa: F811
+    from astropy.io import fits
+
+    window = open_window()
+
+    async def test(tools):
+        await tools("connect")
+        [cube] = (await tools("open_images", paths=["cube.fits"]))["images"]
+        added = await tools(
+            "add_regions",
+            regions=[
+                {"shape": "ellipse", "center": [32, 24], "semi_axes": [12, 12], "name": "source", "color": "red"},
+                {"shape": "line", "points": [[10, 24], [54, 24]]},
+                {"shape": "text", "center": [10, 40], "text": "S1"},
+                {"shape": "rectangle", "center": ["270.0deg", "-22.0deg"], "size": ["1arcsec", "1arcsec"]},
+            ],
+        )
+        source, line, *_ = [region["region_id"] for region in added["regions"]]
+
+        # The region which the user selects
+        start = (await tools("get_changes"))["latest"]
+        window.run(f"const r = app.activeFrame.regionSet; r.selectRegionFromList(r.regionMap.get({source}), r.regions)")
+        changes = await tools("get_changes", since=start, wait_seconds=10)
+        [change] = changes["changes"]
+        assert change["event"] == "regionSelected" and change["details"]["region_ids"] == [source], change
+        assert (await tools("get_state"))["images"][0]["selected_regions"] == [source]
+
+        statistics = await tools("get_statistics", region_id=source, channel=8, quantiles=True)
+        assert statistics["region_id"] == source and statistics["values"]["Max"] > 1, statistics
+        spectrum = await tools("get_spectrum", region_id=source, statistic="flux_density", channels=[2, 9])
+        assert spectrum["channels"] == list(range(2, 10)) and len(spectrum["y"]) == 8
+        by_velocity = await tools("get_spectrum", region_id=source, velocity_range=[2, -2])
+        assert 0 < len(by_velocity["y"]) < 16
+        fit = await tools("fit_gaussians", region_id=source, channel=8)
+        assert "components" in fit, fit
+
+        moments = await tools("make_moments", moments=["integrated", "Moment.MAX"], channels=[2, 12])
+        assert [image["moment"] for image in moments["images"]] == ["INTEGRATED", "MAX"]
+        pv = await tools("make_pv", line_region_id=line, image_id=cube["image_id"])
+        assert pv["image_id"] not in [image["image_id"] for image in moments["images"]]
+
+        catalog = await tools("open_catalog", path="catalog.vot", image_id=cube["image_id"], filters={"Jmag": "<15"})
+        assert catalog["num_drawn"] == 5 and len(catalog["first_rows"]["columns"]["Name"]) == 5, catalog
+
+        figure = str(tmp_path / "figure.png")
+        assert (await tools("export_figure", path=figure))["path"] == figure
+        assert "already exists" in await tools.error("export_figure", path=figure)
+        await tools("export_figure", path=figure, overwrite=True)
+
+        saved = await tools("save_image", path="mcp-cut.fits", image_id=cube["image_id"], channels=[2, 4])
+        assert saved["path"].endswith("mcp-cut.fits")
+        assert fits.getdata(live_data / "mcp-cut.fits").shape[-3] == 3
+        assert "exist" in await tools.error("save_image", path="mcp-cut.fits", image_id=cube["image_id"])
+
+        assert (await tools("save_workspace", name="mcp"))["name"] == "mcp"
+        assert [item["name"] for item in (await tools("open_workspace"))["workspaces"]] == ["mcp"]
+        assert "replace_all" in await tools.error("open_workspace", name="mcp")
+        await tools("open_workspace", name="mcp", replace_all=True)
+        images = {image["file_name"]: image["image_id"] for image in (await tools("get_state"))["images"]}
+
+        histogram = await tools(
+            "call_method", object="image", method="histogram", image_id=images["cube.fits"], arguments={"bins": 20}
+        )
+        assert sum(histogram["result"]["counts"]) == 64 * 48
+
+    try:
+        run(test)
+    finally:
+        (live_data / "mcp-cut.fits").unlink(missing_ok=True)
+
+
+def test_two_windows_and_a_page_which_is_loaded_again(run, server, open_window):  # noqa: F811
+    first, second = open_window(), open_window()
+    token = server[0].token.string
+
+    async def test(tools):
+        several = await tools("connect")
+        assert several["connected"] is False
+        assert {window["session_id"] for window in several["windows"]} == {first.session_id, second.session_id}
+        assert token not in json.dumps(several)
+        assert "Call connect first" in await tools.error("get_state")
+        assert (await tools("connect", session_id=second.session_id))["connected"] is True
+        # The user sees which program is connected.
+        assert second.run("return app.scripting.connection.name") != ""
+        second.browser.driver.refresh()
+        second.wait_for_id()
+        assert "Call connect to connect again" in await tools.error("get_state")
+        assert "Call connect first" in await tools.error("get_state")
+
+    run(test)
+
+
+def test_the_stop_button(run, open_window):  # noqa: F811
+    window = open_window()
+
+    async def test(tools):
+        await tools("connect")
+        window.run("app.scripting.connection.stop()")
+        assert "Do not try again" in await tools.error("get_state")
+        window.run("app.scripting.connection.allow()")
+        await tools("get_state")
+
+    run(test)
+
+
+def test_a_cancelled_call(run, open_window, live_data):  # noqa: F811
+    """The program gives up while a moment image is made: CARTA stops, and the next call works."""
+    import numpy as np
+    from astropy.io import fits
+
+    path = live_data / "large-cube.fits"
+    with fits.open(live_data / "cube.fits") as hdus:
+        header = hdus[0].header
+    rng = np.random.default_rng(1)
+    fits.writeto(path, rng.normal(size=(600, 700, 700)).astype(">f4"), header)
+    window = open_window()
+    progress = []
+
+    async def report(value, total, message):
+        progress.append(value)
+
+    async def test(tools):
+        await tools("connect")
+        await tools("open_images", paths=[path.name])
+        call = asyncio.create_task(
+            tools.client.call_tool("make_moments", {"moments": ["median"]}, progress_callback=report)
+        )
+        for _ in range(600):
+            if progress:
+                break
+            await asyncio.sleep(0.02)
+        assert not call.done(), "the calculation ended before it could be cancelled"
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+        state = await asyncio.wait_for(tools("get_state"), 10)
+        assert len(state["images"]) == 1
+        jobs = window.run("return Array.from(app.scripting.jobs.values()).map(job => job.status)")
+        assert "running" not in jobs and "cancelled" in jobs, jobs
+        assert progress
+
+    try:
+        run(test)
+    finally:
+        path.unlink()

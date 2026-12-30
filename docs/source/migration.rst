@@ -231,6 +231,8 @@ What's new in 2.0
   ``Session.set_alerts_shown`` and ``Session.alerts_hidden`` turn the dialogs off.
   ``Session.list_workspaces`` and ``Session.delete_workspace`` manage the stored
   workspaces, and ``Session.read_only`` tells whether CARTA can save files.
+* ``carta-python mcp`` starts an MCP server, with which an AI program such as
+  Claude Desktop uses the open CARTA window. See :doc:`mcp`.
 * For AI agents: ``carta.agent_guide()`` gives the path of a guide, and
   ``carta.capabilities()`` a manifest of the public interface. The documentation
   publishes them as `llms.txt <llms.txt>`_, `llms-full.txt <llms-full.txt>`_ and

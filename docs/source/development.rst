@@ -15,7 +15,7 @@ Run the test suite and documentation build before submitting changes:
    uv run sphinx-build -W -b html docs/source docs/build/html
 
 The unit tests also run without the extras, because carta-python must work
-without numpy, astropy, Selenium, websocket-client and keyring. A test which
+without numpy, astropy, Selenium, websocket-client, keyring and the MCP SDK. A test which
 needs one of them imports it with ``pytest.importorskip``, so that it is skipped
 when the package is missing. A test parameter which needs numpy or astropy is
 made with ``with_numpy``, ``with_units`` or ``with_astropy`` from
