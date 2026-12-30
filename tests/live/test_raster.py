@@ -105,10 +105,10 @@ def test_new_colormaps(noise, colormap):
 
 
 def test_colormap_with_steps(noise):
-    noise.raster.set_colormap(Colormap.BONE, num_colors=8)
-    assert (noise.raster.colormap, noise.raster.num_colors) == (Colormap.BONE, 8)
+    noise.raster.set_colormap(Colormap.BONE, num_steps=8)
+    assert (noise.raster.colormap, noise.raster.num_steps) == (Colormap.BONE, 8)
     noise.raster.set_colormap(Colormap.VIRIDIS)
-    assert noise.raster.num_colors is None
+    assert noise.raster.num_steps is None
 
 
 def test_matching_in_another_unit(session, live_data):

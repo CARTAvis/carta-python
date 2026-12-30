@@ -30,7 +30,7 @@ def render_config(**values):
     config = {
         "colorMap": "viridis",
         "isInverted": False,
-        "numColors": 0,
+        "numSteps": 0,
         "scaling": 1,
         "alpha": 1000,
         "gamma": 1,

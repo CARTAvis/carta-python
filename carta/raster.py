@@ -37,7 +37,7 @@ ALPHA_RANGES = {
 }
 """The ranges of the alpha values of the scaling types which use one. CARTA checks them; ``scripts/check_frontend_values.py`` compares this copy, which is for the documentation."""
 
-MAX_NUM_COLORS = 64
+MAX_NUM_STEPS = 64
 """The most steps of a colormap."""
 
 GAMMA_RANGE = (0.01, 10)
@@ -73,7 +73,7 @@ class Raster(BasePathMixin):
         return {
             "colormap": None if values["colorMap"] == "custom" else Colormap(values["colorMap"]),
             "colormap_inverted": values["isInverted"],
-            "num_colors": values["numColors"] or None,
+            "num_steps": values["numSteps"] or None,
             "scaling": Scaling(values["scaling"]),
             "alpha": values["alpha"],
             "gamma": values["gamma"],
@@ -110,15 +110,15 @@ class Raster(BasePathMixin):
         return self.get_value("isInverted")
 
     @property
-    def num_colors(self) -> int | None:
-        """The number of colors of a colormap with steps.
+    def num_steps(self) -> int | None:
+        """The number of steps of the colormap.
 
         Returns
         -------
         integer or None
-            The number of colors, or ``None`` for a smooth colormap.
+            The number of steps, or ``None`` for a smooth colormap.
         """
-        return self.get_value("numColors") or None
+        return self.get_value("numSteps") or None
 
     @property
     def scaling(self) -> Scaling:
@@ -241,8 +241,8 @@ class Raster(BasePathMixin):
         """
         return self.get_value("isVisible")
 
-    @validate(Constant(Colormap), Boolean(), NoneOr(Number(2, MAX_NUM_COLORS, step=1)))
-    def set_colormap(self, colormap: Colormap, invert: bool = False, num_colors: int | None = None) -> None:
+    @validate(Constant(Colormap), Boolean(), NoneOr(Number(2, MAX_NUM_STEPS, step=1)))
+    def set_colormap(self, colormap: Colormap, invert: bool = False, num_steps: int | None = None) -> None:
         """Set the raster colormap.
 
         Parameters
@@ -251,12 +251,12 @@ class Raster(BasePathMixin):
             The colormap.
         invert : {1}
             Whether the colormap should be inverted. This is false by default.
-        num_colors : {2}
+        num_steps : {2}
             Divides the colormap into this number of steps, in the image and in its colorbar. The colormap is smooth by default.
         """
         self.call_action("setColorMap", colormap)
         self.call_action("setInverted", invert)
-        self.call_action("setNumColors", num_colors or 0)
+        self.call_action("setNumSteps", num_steps or 0)
 
     @requires_any_argument()
     @validate(

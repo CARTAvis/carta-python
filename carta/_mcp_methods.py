@@ -92,7 +92,7 @@ _ALLOWED_TEXT = {
     "TextAnnotation": "set_text fit_to_text set_position text position is_cut_off",
     "Raster": """
         set_colormap set_scaling set_clip set_bias_and_contrast set_visible show hide
-        colormap colormap_inverted num_colors scaling alpha gamma clip clip_rank clip_rule clip_region bias contrast visible
+        colormap colormap_inverted num_steps scaling alpha gamma clip clip_rank clip_rule clip_region bias contrast visible
         """,
     "SessionRaster": "pixel_grid_visible pixel_grid_color",
     "Contours": """

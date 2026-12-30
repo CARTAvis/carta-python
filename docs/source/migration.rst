@@ -91,7 +91,7 @@ What's new in 2.0
 * ``Image.regions.add_annulus`` makes the area between two ellipses
   (:obj:`carta.region.AnnularRegion`), for example for a background. It can be
   used for statistics, histograms, spectral profiles, moments and saving a part of an image.
-* ``Raster.set_colormap(..., num_colors=8)`` divides a colormap into steps.
+* ``Raster.set_colormap(..., num_steps=8)`` divides a colormap into steps.
 * ``Image.set_raster_scaling_matching`` converts the clip range between
   units, such as Jy/beam and K. It raises
   :obj:`carta.util.CartaActionFailed` if there is no conversion.

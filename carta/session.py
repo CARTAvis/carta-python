@@ -2012,7 +2012,7 @@ class Session:
                     "rasterScalingReference.frameInfo.fileId?",
                     "renderConfig.colorMap",
                     "renderConfig.isInverted",
-                    "renderConfig.numColors",
+                    "renderConfig.numSteps",
                     "renderConfig.scaling",
                     "renderConfig.alpha",
                     "renderConfig.gamma",
