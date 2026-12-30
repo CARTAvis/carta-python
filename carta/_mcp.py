@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import importlib.metadata
 import json
 import logging
@@ -94,6 +95,7 @@ Size = Annotated[
         max_length=2,
     ),
 ]
+ABOUT_FIGURE = "A screenshot of the window, not the file. The box with the values at the cursor and the frame around the active panel are not in the file."
 Overwrite = Annotated[bool, Field(description="Whether to replace a file that exists. Ask the user first.")]
 
 
@@ -921,7 +923,8 @@ class CartaTools:
         """Make moment images of a cube. They open in CARTA beside the other images. This can take minutes.
 
         They are not saved to a file; use save_image for that. Pixels without a value have the color that the user has
-        chosen for them, which can be blue.
+        chosen for them, which can be blue. The tools cannot change it, so tell the user what it means. Contours of
+        images that are matched on the sky are drawn on the new images too.
         """
 
         def work(call):
@@ -1001,7 +1004,7 @@ class CartaTools:
     ) -> Any:
         """Export the images as they are shown now as a PNG, PDF or SVG file, for a paper or a talk.
 
-        The result also has a small screenshot of the view that was exported.
+        The result also has a small screenshot of the window, to check what was exported.
         """
 
         def work(call):
@@ -1019,13 +1022,14 @@ class CartaTools:
                 if ending != ".png":
                     raise CartaValidationFailed("Only a PNG file has dpi.")
                 options["dpi"] = dpi
-            result = exports[ending](
+            exported = exports[ending](
                 full,
                 scale=scale,
                 background=None if background == "transparent" else background,
                 overwrite=overwrite,
                 **options,
             )
+            result = {**dataclasses.asdict(exported), "picture": ABOUT_FIGURE}
             return result, Picture(data=self.session.screenshot(max_width=800), format="png")
 
         return await self._run(context, work)

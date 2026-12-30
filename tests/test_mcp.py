@@ -14,6 +14,7 @@ import carta
 from carta import _mcp_methods as methods
 from carta.changes import AddedObject
 from carta.constants import Colormap, JobStatus, Polarization
+from carta.export import ExportResult
 from carta.image import Image
 from carta.jobs import Job
 from carta.region import Region
@@ -393,12 +394,15 @@ def test_export_figure_paths(server, mocker, path, match):
 @pytest.mark.parametrize("ending", ["png", "pdf", "svg"])
 def test_the_ending_chooses_the_format_of_a_figure(server, mocker, tmp_path, ending):
     exports = {
-        name: mocker.patch.object(Session, f"export_{name}", return_value=None) for name in ("png", "pdf", "svg")
+        name: mocker.patch.object(Session, f"export_{name}", return_value=ExportResult("figure", 8, 6, 1, 2))
+        for name in ("png", "pdf", "svg")
     }
     mocker.patch.object(Session, "screenshot", return_value=b"picture")
     path = str(tmp_path / f"figure.{ending.upper()}")
     result, text = call(server, "export_figure", path=path, background="transparent")
     assert [content.type for content in result.content] == ["text", "image"], text
+    # A reader of the screenshot must not think that the box at the cursor is in the figure.
+    assert json.loads(result.content[0].text)["width"] == 8 and "not the file" in result.content[0].text
     exports.pop(ending).assert_called_once_with(path, scale=2, background=None, overwrite=False)
     assert not any(export.called for export in exports.values())
     if ending != "png":

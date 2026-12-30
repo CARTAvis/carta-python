@@ -1289,9 +1289,9 @@ class ColorbarLabel(
 
     @validate(String(), ImageWCSConnector.ANY_IDS)
     def set_text(self, label_text: str, image_ids: Collection[int] | None = None) -> None:
-        """Set the custom colorbar label text for the specified images.
+        """Set the custom colorbar label text for the specified images. A hidden label stays hidden, so call ``session.wcs.colorbar.label.show()`` too.
 
-        This also automatically enables custom title text for all images. It can be disabled with :obj:`carta.wcs_overlay.Title.set_custom_text`.
+        This also automatically enables custom colorbar label text for all images. It can be disabled with :obj:`carta.wcs_overlay.ColorbarLabel.set_custom_text`.
 
         Parameters
         ----------
@@ -1693,7 +1693,7 @@ class ImageWCSOverlay(BasePathMixin):
 
             @validate(String())
             def set_text(self, label_text: str) -> None:
-                """Set the custom colorbar label text for this image.
+                """Set the custom colorbar label text for this image. A hidden label stays hidden, so call ``session.wcs.colorbar.label.show()`` too.
 
                 This also automatically enables custom colorbar label text for all images. It can be disabled with :obj:`carta.wcs_overlay.ColorbarLabel.set_custom_text`.
 
