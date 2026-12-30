@@ -89,9 +89,12 @@ def test_connect_look_and_images(run, open_window):  # noqa: F811
         assert changed["velocity_kms"] == pytest.approx(data.velocity(5))
         state = await tools("get_state", image_id=second)
         assert state["velocity_kms"] == pytest.approx(data.velocity(5))
+        stored = "return Object.keys(await app.apiService.getPreferences()).filter(name => name.startsWith('image'))"
         await tools("set_view", layout="side by side")
         assert (await tools("get_state"))["viewer_grid"][:2] == [1, 2]
         await tools("set_view", layout="one image")
+        assert window.run("return app.preferenceStore.isImageMultiPanelEnabled") is False
+        assert window.run(stored) == []
         assert (await tools("get_state"))["viewer_mode"] == "SINGLE"
         assert state["channel"] == 8
         picture = await tools.raw("take_screenshot", max_width=400)
@@ -231,6 +234,46 @@ def test_the_stop_button(run, open_window):  # noqa: F811
         await tools("get_state")
 
     run(test)
+
+
+def test_preferences(run, open_window):  # noqa: F811
+    window = open_window()
+    # CARTA adds an ID of its own for the telemetry at some moment.
+    stored = "return Object.fromEntries(Array.from(app.preferenceStore.preferences).filter(([k]) => !k.startsWith('telemetry')))"
+    before = window.run(stored)
+    assert "colormap" not in before
+
+    async def test(tools):
+        await tools("connect")
+        await tools("open_images", paths=["image.fits"])
+        [found] = [
+            p for p in (await tools("search_capabilities", words="colormap"))["preferences"] if p["name"] == "colormap"
+        ]
+        assert "viridis" in found["accepts"] and found["label"]
+        change = await tools("change_preferences", values={"colormap": "viridis"})
+        assert change["changed"] == [{"name": "colormap", "old": found["value"], "new": "viridis"}]
+        assert window.run(stored) == before
+        await tools("change_preferences", **change["to_go_back"])
+
+        assert "for this session only" in await tools.error("change_preferences", values={"theme": "dark"})
+        for name in ("codeSnippetsEnabled", "telemetryMode"):
+            text = await tools.error("change_preferences", values={name: True}, permanent=True)
+            assert "Only the user" in text
+        assert "colormap" in await tools.error("change_preferences", values={"colormap": "nosuch"})
+        assert window.run(stored) == before
+
+        change = await tools("change_preferences", values={"colormap": "magma"}, permanent=True)
+        assert change["stored_for_the_user"] and window.run(stored)["colormap"] == "magma"
+        assert window.run("return (await app.apiService.getPreferences()).colormap") == "magma"
+        # It was the default, so the way back does not store it.
+        assert change["to_go_back"] == {"reset": ["colormap"], "permanent": True}
+        await tools("change_preferences", **change["to_go_back"])
+        assert "colormap" not in window.run("return await app.apiService.getPreferences()")
+
+    try:
+        run(test)
+    finally:
+        window.run("await app.preferenceStore.clearPreferences(['colormap', 'theme'])")
 
 
 def _pictures(path):

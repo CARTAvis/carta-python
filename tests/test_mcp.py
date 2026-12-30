@@ -222,19 +222,18 @@ def call(server, name, /, **arguments):
 
 def test_the_tools_and_their_hints(server):
     tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
-    assert set(tools) == set(_mcp.TOOLS) and len(tools) == 21
+    assert set(tools) == set(_mcp.TOOLS) and len(tools) == 22
     reads = {name for name, tool in tools.items() if tool.annotations.read_only_hint}
     destructive = {name for name, tool in tools.items() if tool.annotations.destructive_hint}
     assert reads == {
         "get_state", "take_screenshot", "get_changes", "list_files", "get_statistics", "get_spectrum",
         "fit_gaussians", "measure_light_curve", "search_capabilities",
     }  # fmt: skip
-    assert destructive == {"export_figure", "save_image", "save_workspace", "open_workspace", "call_method"}
+    asks_first = {"open_workspace", "call_method", "change_preferences"}
+    assert destructive == {"export_figure", "save_image", "save_workspace"} | asks_first
     for tool in tools.values():
         assert tool.description and "context" not in tool.input_schema["properties"]
-        assert ("overwrite" in tool.input_schema["properties"]) == (
-            tool.name in destructive - {"open_workspace", "call_method"}
-        )
+        assert ("overwrite" in tool.input_schema["properties"]) == (tool.name in destructive - asks_first)
 
 
 def test_the_documentation_lists_every_tool():
@@ -376,6 +375,27 @@ def test_the_color_of_pixels_without_a_value_is_not_stored(server, one_image, pr
     assert (result["changed"], result["nan_color"]) == (["nan_color"], "#808080")
 
 
+@pytest.mark.parametrize("count, grid", [(1, (1, 1)), (3, (3, 1)), (5, (3, 2))])
+def test_the_layout_is_not_stored(server, one_image, preferences, count, grid):
+    _mcp.CartaTools.session.views.return_value = [one_image] * count
+    call(server, "set_view", layout="side by side")
+    assert all(c.kwargs == {"session_only": True} for c in preferences.set.call_args_list)
+    assert dict(c.args for c in preferences.set.call_args_list) == {
+        "imageMultiPanelEnabled": True, "imagePanelMode": "fixed", "imagePanelColumns": grid[0], "imagePanelRows": grid[1],
+    }  # fmt: skip
+    preferences.set.reset_mock()
+    call(server, "set_view", layout="one image")
+    preferences.set.assert_called_once_with("imageMultiPanelEnabled", False, session_only=True)
+
+
+@pytest.mark.parametrize(
+    "part, method", [(None, "set_viewer_mode"), (None, "set_viewer_grid"), ("raster", "show_pixel_grid")]
+)
+def test_methods_which_store_a_preference_are_refused(server, part, method):
+    result, text = call(server, "call_method", object="session", part=part, method=method)
+    assert result.is_error and "stored as a preference" in text
+
+
 def test_the_user_gets_the_color_of_pixels_without_a_value_back(server, one_image, preferences):
     preferences.get.return_value = "#137CBD"
     assert json.loads(call(server, "set_view", nan_color="user")[1])["nan_color"] == "#137CBD"
@@ -389,10 +409,144 @@ def test_a_wrong_color_changes_nothing(server, one_image, preferences):
     preferences.set.assert_not_called()
 
 
-def test_other_preferences_are_closed(server):
+class FakePreferences:
+    """Preferences which behave as in the frontend: a value for this session hides the stored one."""
+
+    SCOPES = {"nanColorHex": "session", "regionLineWidth": "session", "colormap": "session", "theme": "user"}
+    DEFAULTS = {"nanColorHex": "blue", "regionLineWidth": 2, "colormap": "inferno", "theme": "auto", "telemetryMode": 1}
+
+    def __init__(self):
+        self.stored, self.hiding = {"regionLineWidth": 4}, {}
+        self.says_what_is_stored = False
+
+    def raw(self, path, names=None, **kwargs):
+        assert path == "scripting.getPreferences"
+        for name in names or []:
+            if name not in self.DEFAULTS:
+                raise CartaValidationFailed(f'CARTA has no preference "{name}" that a script can use')
+        return {
+            name: {
+                "value": self.get(name),
+                "isSessionOnly": name in self.hiding,
+                "scope": self.SCOPES.get(name, "none"),
+            }
+            | ({"isStored": name in self.stored} if self.says_what_is_stored else {})
+            | ({"label": "Render: NaN color", "accepts": "a color"} if name == "nanColorHex" else {})
+            for name in names or self.DEFAULTS
+        }
+
+    def get(self, name):
+        return {**self.DEFAULTS, **self.stored, **self.hiding}[name]
+
+    def set(self, name, value, *, session_only=False):
+        if value == "wrong":
+            raise CartaValidationFailed(f"The preference {name} must be a number")
+        (self.hiding if session_only else self.stored)[name] = value
+
+    def reset(self, names, *, session_only=False):
+        for name in names:
+            (self.hiding if session_only else self.stored).pop(name, None)
+
+
+@pytest.fixture
+def fake_preferences(mocker):
+    session = mocker.patch.object(_mcp.CartaTools, "session", new_callable=mocker.PropertyMock).return_value
+    session.preferences = FakePreferences()
+    session.call_action.side_effect = session.preferences.raw
+    return session.preferences
+
+
+def change(server, **arguments):
+    result, text = call(server, "change_preferences", **arguments)
+    assert not result.is_error, text
+    return json.loads(text)
+
+
+def test_a_preference_is_for_the_session_by_default(server, fake_preferences):
+    result = change(server, values={"regionLineWidth": 3, "colormap": "viridis"})
+    assert fake_preferences.stored == {"regionLineWidth": 4}
+    assert fake_preferences.hiding == {"regionLineWidth": 3, "colormap": "viridis"}
+    assert result["changed"][0] == {"name": "regionLineWidth", "old": 4, "new": 3}
+    assert result["stored_for_the_user"] is False and "last image is closed" in result["lasts"]
+    assert result["to_go_back"] == {"reset": ["regionLineWidth", "colormap"], "permanent": False}
+    change(server, **result["to_go_back"])
+    assert fake_preferences.hiding == {}
+
+    change(server, values={"regionLineWidth": 3})
+    again = change(server, values={"regionLineWidth": 5})
+    assert again["to_go_back"] == {"values": {"regionLineWidth": 3}, "permanent": False}
+
+
+def test_a_stored_preference(server, fake_preferences):
+    change(server, values={"regionLineWidth": 3})
+    result = change(server, values={"regionLineWidth": 5, "theme": "dark"}, permanent=True)
+    # The old value is the stored one, and not the one of this session, which hid it.
+    assert result["changed"] == [
+        {"name": "regionLineWidth", "old": 4, "new": 5},
+        {"name": "theme", "old": "auto", "new": "dark"},
+    ]
+    assert result["stored_for_the_user"] is True and "later sessions" in result["lasts"]
+    assert (fake_preferences.stored, fake_preferences.hiding) == ({"regionLineWidth": 5, "theme": "dark"}, {})
+    assert result["to_go_back"] == {"values": {"regionLineWidth": 4, "theme": "auto"}, "permanent": True}
+    assert change(server, reset=["regionLineWidth"], permanent=True)["changed"][0]["new"] == 2
+
+
+def test_the_way_back_to_a_default_does_not_store_it(server, fake_preferences):
+    fake_preferences.says_what_is_stored = True
+    result = change(server, values={"regionLineWidth": 5, "colormap": "viridis"}, permanent=True)
+    assert result["to_go_back"] == {"values": {"regionLineWidth": 4}, "reset": ["colormap"], "permanent": True}
+    change(server, **result["to_go_back"])
+    assert fake_preferences.stored == {"regionLineWidth": 4}
+
+
+@pytest.mark.parametrize(
+    "arguments, match",
+    [
+        ({}, "Nothing to change"),
+        ({"values": {"colormap": "gray"}, "reset": ["colormap"]}, "not in both"),
+        ({"values": {"colormap": "gray", "nosuch": 1}}, "no preference"),
+        (
+            {"values": {"colormap": "gray", "telemetryMode": 2}, "permanent": True},
+            "Only the user can change telemetryMode",
+        ),
+        ({"values": {"colormap": "gray", "theme": "dark"}}, "theme cannot be changed for this session only"),
+        ({"reset": ["theme"]}, "only if the user has asked"),
+    ],
+)
+def test_a_refused_preference_changes_nothing(server, fake_preferences, arguments, match):
+    result, text = call(server, "change_preferences", **arguments)
+    assert result.is_error and match in text
+    assert (fake_preferences.stored, fake_preferences.hiding) == ({"regionLineWidth": 4}, {})
+
+
+def test_an_error_says_which_preferences_were_changed(server, fake_preferences):
+    result, text = call(server, "change_preferences", values={"colormap": "gray", "regionLineWidth": "wrong"})
+    assert result.is_error and "Already changed before this error: colormap from 'inferno' to 'gray'." in text
+
+
+def test_a_failed_store_keeps_the_value_of_the_session(server, fake_preferences):
+    change(server, values={"regionLineWidth": 3})
+    assert call(server, "change_preferences", values={"regionLineWidth": "wrong"}, permanent=True)[0].is_error
+    assert (fake_preferences.stored, fake_preferences.hiding) == ({"regionLineWidth": 4}, {"regionLineWidth": 3})
+
+
+def test_search_finds_preferences(server, fake_preferences):
+    def found(words):
+        return json.loads(call(server, "search_capabilities", words=words)[1]).get("preferences", [])
+
+    assert found("region line width") == [{"name": "regionLineWidth", "value": 4}]
+    assert found("NaN") == [
+        {"name": "nanColorHex", "value": "blue", "label": "Render: NaN color", "accepts": "a color"}
+    ]
+    assert found("theme")[0]["can_change"] == "only with permanent=true"
+    assert found("telemetry")[0]["can_change"] == "only the user"
+    assert len(found("preference")) == 5
+
+
+def test_preferences_are_not_changed_with_call_method(server):
     found = [entry["method"] for entry in methods.search("preferences") if entry.get("part") == "preferences"]
     assert set(found) == {"all", "get"}
-    result, _ = call(
+    result, text = call(
         server,
         "call_method",
         object="session",
@@ -400,7 +554,7 @@ def test_other_preferences_are_closed(server):
         method="set",
         arguments={"name": "theme", "value": "dark"},
     )
-    assert result.is_error
+    assert result.is_error and "change_preferences" in text
 
 
 def test_set_view_without_changes(server, one_image):
@@ -478,7 +632,7 @@ def test_call_method(server, mocker):
     "arguments, match",
     [
         ({"method": "execute_js", "arguments": {"code": "1"}}, "execute_js cannot be called here"),
-        ({"method": "set", "part": "preferences", "arguments": {}}, "stay after this session"),
+        ({"method": "set", "part": "preferences", "arguments": {}}, "Use the tool change_preferences"),
         ({"method": "describe", "part": "_protocol"}, "no part"),
         ({"method": "ls", "arguments": {"folder": "x"}}, "folder"),
         ({"object": "region", "method": "delete"}, "Give region_id"),
@@ -507,7 +661,7 @@ def test_the_command_without_the_sdk():
     [
         ("colorbar label", "session wcs.colorbar.label set_text"),
         ("colour label text", "session wcs.colorbar.label set_text"),
-        ("viewer mode", "session set_viewer_mode"),
+        ("publication style", "session wcs set_publication_style"),
         ("contours hide", "image contours hide"),
         ("beam color", "session wcs.beam set_color"),
     ],
@@ -521,19 +675,21 @@ def test_search_finds_parts_and_puts_the_best_first(words, expected):
     [("maximum", "get_statistics"), ("noise", "get_statistics"), ("peak", "get_spectrum"), ("PDF", "export_figure")],
 )
 def test_search_names_the_tools_too(server, words, tool):
+    server.tools._session = None
     result = json.loads(call(server, "search_capabilities", words=words)[1])
     assert tool in result["tools"]
     assert "call_method" not in result["tools"]
 
 
 def test_search_without_a_result(server):
+    server.tools._session = None
     result = json.loads(call(server, "search_capabilities", words="nosuchword")[1])
     assert result == {"found": 0, "methods": [], "hint": "Try fewer or other words."}
 
 
 def test_search_gives_names_for_enums_and_lists_a_region_method_once():
-    [mode] = [e for e in methods.search("set_viewer_mode") if e["method"] == "set_viewer_mode"]
-    assert mode["parameters"][0]["choices"] == ["SINGLE", "MULTIPLE"]
+    [mode] = [e for e in methods.search("contours set_dash_mode") if e["method"] == "set_dash_mode"]
+    assert "DASHED" in mode["parameters"][0]["choices"]
     assert len([e for e in methods.search("region delete") if (e["object"], e["method"]) == ("region", "delete")]) == 1
 
 

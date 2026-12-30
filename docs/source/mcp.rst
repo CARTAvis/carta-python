@@ -86,8 +86,11 @@ What it can do
    * - ``open_workspace``
      - Lists the workspaces, or opens one, which replaces everything in the window
      - can delete
+   * - ``change_preferences``
+     - Changes preferences for the open images, or stores them if you ask for that
+     - can store
    * - ``search_capabilities``
-     - Finds other features of carta-python
+     - Finds other features of carta-python, and preferences
      - reads
    * - ``call_method``
      - Uses one of them
@@ -101,7 +104,8 @@ What it cannot do
 * It uses only a CARTA on the same computer. It cannot use a CARTA controller.
 * No tool runs code.
 * It does not replace a file unless the AI program says so with ``overwrite``.
-* It cannot change your stored preferences, or delete your saved layouts and workspaces. It can change the color of pixels without a value, but only until the last image is closed or a workspace is opened.
+* It cannot delete your saved layouts and workspaces.
+* It cannot change the preferences which are a permission or a consent, for code snippets and for telemetry.
 * It never gives the access token of CARTA to the AI program.
 
 Good to know
@@ -109,5 +113,6 @@ Good to know
 
 * What the tools return, such as the names of files, pictures of the window and measurements, goes to the AI program, and so to the company which runs it. Do not use it with data which must not leave your computer.
 * Searches in SIMBAD, VizieR and Splatalogue and images of sky surveys send names, positions or frequencies to these services.
+* A change of a preference is for the open images only: it ends when the last image is closed or a workspace is opened. To have it stored, say so, for example "always use viridis from now on". The program is told to store a preference only when you ask for it, and the result says how to go back.
 * CARTA shows a sign while a program is connected. Click it to see the last actions, or to stop them.
 * Names and texts in files can contain anything. The tools mark them as data, but check what the AI program does with files which you do not know.

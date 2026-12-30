@@ -34,8 +34,8 @@ _ALLOWED_TEXT = {
     "Session": """
         resolve_file_path pwd ls cd open_image file_axes open_complex_image open_lel_image open_images open_hypercube
         open_as_color_blending views images color_blendings view_by_id set_time_series create_color_blending
-        clear_spatial_reference clear_spectral_reference clear_raster_scaling_reference set_viewer_mode previous_page
-        next_page set_viewer_grid describe set_cursor search_vizier_tables search_lines widgets show_widget changes added
+        clear_spatial_reference clear_spectral_reference clear_raster_scaling_reference previous_page
+        next_page describe set_cursor search_vizier_tables search_lines widgets show_widget changes added
         remove_added open_hips_image layouts apply_layout list_workspaces alerts
         set_view_size carta_version active_view time_series time_series_steps spatial_reference spectral_reference
         raster_scaling_reference viewer_mode viewer_grid cursor theme read_only view_size device_pixel_ratio
@@ -94,10 +94,7 @@ _ALLOWED_TEXT = {
         set_colormap set_scaling set_clip set_bias_and_contrast set_visible show hide
         colormap colormap_inverted num_colors scaling alpha gamma clip clip_rank clip_rule clip_region bias contrast visible
         """,
-    "SessionRaster": """
-        set_pixel_grid_visible show_pixel_grid hide_pixel_grid set_pixel_grid_color set_pixel_grid
-        pixel_grid_visible pixel_grid_color
-        """,
+    "SessionRaster": "pixel_grid_visible pixel_grid_color",
     "Contours": """
         configure set_dash_mode set_thickness set_color set_colormap set_bias_and_contrast apply plot clear set_visible
         show hide applied levels smoothing_mode smoothing_factor dash_mode thickness color colormap bias contrast visible
@@ -164,9 +161,15 @@ _REFUSED_TEXT = {
         "BasePathMixin": "call_action get_value macro",
         "ColorbarComponent": "call_action get_value",
     },
+    "Use the tool change_preferences.": {"Session": "set_theme", "Preferences": "set reset"},
+    "It would be stored as a preference of the user. Use set_view with layout.": {
+        "Session": "set_viewer_mode set_viewer_grid",
+    },
+    "It would be stored as a preference of the user. Use change_preferences with pixelGridVisible or pixelGridColor.": {
+        "SessionRaster": "set_pixel_grid_visible show_pixel_grid hide_pixel_grid set_pixel_grid_color set_pixel_grid",
+    },
     "It changes settings, layouts or workspaces which stay after this session.": {
-        "Session": "set_theme save_layout delete_layout delete_workspace default_timeout",
-        "Preferences": "set reset",
+        "Session": "save_layout delete_layout delete_workspace default_timeout",
     },
     "It would give others access to the work of the user.": {"Session": "share_workspace"},
     "Use the tool take_screenshot or export_figure.": {
@@ -498,6 +501,25 @@ def _entries() -> list[dict[str, Any]]:
             if (owner.__qualname__, name) in SENDS_ONLINE:
                 result["sends_online"] = True
             found.append(result)
+    return found
+
+
+def preferences_with(words: str, preferences: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """The preferences which have all the words in their name or label, as the frontend gives them, for the result of a search."""
+    found = []
+    for name, item in preferences.items():
+        # "regionLineWidth" has the words region, line and width.
+        spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name)
+        text = f"{name} {spaced} {item.get('label') or ''}"
+        if not has_words(f"{text} preference", words):
+            continue
+        entry = {"name": name, "value": item["value"]}
+        entry |= {key: item[key] for key in ("label", "accepts") if item.get(key)}
+        if item["isSessionOnly"]:
+            entry["is_for_this_session"] = True
+        if item["scope"] != "session":
+            entry["can_change"] = "only the user" if item["scope"] == "none" else "only with permanent=true"
+        found.append(entry)
     return found
 
 
