@@ -45,6 +45,8 @@ What's new in 2.0
   computer, without an address, a token or a session ID.
   ``Session.list_local_sessions()`` lists the windows if there are several.
   See :ref:`attach` below.
+* ``Session.from_env()`` connects to the session which the environment variables
+  ``CARTA_PYTHON_URL``, ``CARTA_PYTHON_SESSION_ID`` and ``CARTA_PYTHON_TOKEN`` give.
 * A session can be used in a ``with`` statement, which closes it at the end
   of the block. ``Session.close`` can be called more than once.
 * The package has type annotations and a ``py.typed`` marker, so editors can
@@ -481,7 +483,7 @@ CARTA version check
 -------------------
 
 In 1.x, ``Session.interact`` did not check that the frontend session could be
-reached. In 2.0, every session creation method (``attach``, ``interact``,
+reached. In 2.0, every session creation method (``attach``, ``from_env``, ``interact``,
 ``start_and_interact``, ``create`` and ``start_and_create``) asks the frontend
 for its CARTA version when the session is created:
 

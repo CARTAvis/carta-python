@@ -158,3 +158,12 @@ def test_a_page_which_is_loaded_again_has_only_its_new_id(server, open_window):
     wait_for_ids(settings, [new])
     with pytest.raises(CartaBadSession, match=f"session ID {old} is open"):
         attach(settings, old)
+
+
+def test_the_session_of_the_environment(server, open_window, monkeypatch):
+    backend = server[0]
+    window = open_window()
+    monkeypatch.setenv("CARTA_PYTHON_URL", backend.frontend_url.split("?")[0])
+    monkeypatch.setenv("CARTA_PYTHON_SESSION_ID", str(window.session_id))
+    monkeypatch.setenv("CARTA_PYTHON_TOKEN", backend.token.string)
+    assert Session.from_env(version_mismatch_action="warn").images() == []

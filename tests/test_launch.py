@@ -7,6 +7,7 @@ from carta.backend import Backend
 from carta.browser import Browser
 from carta.constants import VersionMismatchAction
 from carta.protocol import Protocol
+from carta.session import Session
 from carta.token import BackendToken
 from carta.util import CartaBadSession, CartaTimeout
 
@@ -412,3 +413,48 @@ def test_document_parameters_rejects_unknown_placeholder():
 
     with pytest.raises(KeyError):
         _launch._document_parameters(function)
+
+
+@pytest.fixture
+def environment(monkeypatch):
+    def environment(**values):
+        monkeypatch.setenv("CARTA_AUTH_TOKEN", "token of the server")
+        for name in ("CARTA_PYTHON_URL", "CARTA_PYTHON_SESSION_ID", "CARTA_PYTHON_TOKEN"):
+            monkeypatch.delenv(name, raising=False)
+        for name, value in values.items():
+            monkeypatch.setenv(f"CARTA_PYTHON_{name}", value)
+
+    return environment
+
+
+def test_from_env(mocker, environment):
+    interact = mocker.patch("carta._launch.interact")
+    environment(URL="http://localhost:3000 ", SESSION_ID="123", TOKEN="abc")
+    assert Session.from_env(connection_check_timeout=4, version_mismatch_action="warn") is interact.return_value
+    cls, url, session_id, token, debug_no_auth, backend, timeout, action = interact.call_args.args
+    assert (cls, url, session_id, token.string) == (Session, "http://localhost:3000", 123, "abc")
+    assert (debug_no_auth, backend, timeout, action) == (False, None, 4, "warn")
+
+
+@pytest.mark.parametrize("values", [{}, {"TOKEN": " "}])
+def test_from_env_leaves_the_token_to_the_url_or_the_login(mocker, environment, values):
+    interact = mocker.patch("carta._launch.interact")
+    environment(URL="http://localhost:3000/?token=abc", SESSION_ID="123", **values)
+    Session.from_env()
+    assert interact.call_args.args[3] is None
+
+
+@pytest.mark.parametrize(
+    "values, match",
+    [
+        ({}, "CARTA_PYTHON_URL and CARTA_PYTHON_SESSION_ID are not set"),
+        ({"URL": "http://localhost:3000", "SESSION_ID": ""}, "connect: CARTA_PYTHON_SESSION_ID is not set"),
+        ({"SESSION_ID": "123"}, "connect: CARTA_PYTHON_URL is not set"),
+        ({"URL": "http://localhost:3000", "SESSION_ID": "abc"}, "CARTA_PYTHON_SESSION_ID must be a session ID"),
+    ],
+)
+def test_from_env_without_a_session(environment, values, match):
+    environment(TOKEN="secret", **values)
+    with pytest.raises(CartaBadSession, match=match) as e:
+        Session.from_env()
+    assert "secret" not in str(e.value)

@@ -216,10 +216,11 @@ class Session:
 
     This class provides the core generic method for calling actions on the frontend (through the backend), as well as convenience methods which wrap this generic method and provide a more intuitive and user-friendly interface to frontend functionality associated with the session as a whole.
 
-    This class should not be instantiated directly. Five class methods are provided for creating different types of sessions with all the appropriate parameters set:
+    This class should not be instantiated directly. Six class methods are provided for creating different types of sessions with all the appropriate parameters set:
 
     * :obj:`carta.session.Session.attach` for connecting to a CARTA window which is open on this computer.
     * :obj:`carta.session.Session.interact` for interacting with any existing CARTA session, with its address and session ID.
+    * :obj:`carta.session.Session.from_env` for interacting with an existing CARTA session which environment variables give.
     * :obj:`carta.session.Session.start_and_interact` for starting a new backend instance and then interacting with the default session which is automatically opened by the backend in the user's browser.
     * :obj:`carta.session.Session.create` for creating a new CARTA session in a headless browser by connecting to an existing CARTA backend or controller instance.
     * :obj:`carta.session.Session.start_and_create` for starting a new backend instance and then connecting to it to create a new session in a headless browser.
@@ -364,6 +365,55 @@ class Session:
             connection_check_timeout,
             version_mismatch_action,
         )
+
+    @classmethod
+    @validate(Number(min=0, interval=Number.EXCLUDE), Constant(VersionMismatchAction))
+    @_document_parameters
+    def from_env(
+        cls,
+        *,
+        connection_check_timeout: float = 10,
+        version_mismatch_action: VersionMismatchAction = VersionMismatchAction.ERROR,
+    ) -> Self:
+        """Interact with the existing CARTA frontend session which environment variables give.
+
+        This is for a program which starts a script for a user, such as a job system or an agent. It connects as :obj:`carta.session.Session.interact` does, with these variables:
+
+        * ``CARTA_PYTHON_URL``: the frontend URL of the CARTA instance. It can have a token.
+        * ``CARTA_PYTHON_SESSION_ID``: the ID of the session.
+        * ``CARTA_PYTHON_TOKEN``: the token of a CARTA backend, if it is not in the URL. For a CARTA controller, leave it out: the login comes from ``CARTA_REFRESH_TOKEN`` or :obj:`carta.auth.login`.
+
+        The variables of CARTA itself, such as ``CARTA_AUTH_TOKEN``, are not used.
+
+        Every program which the script starts gets the same environment, and so also the token.
+
+        Parameters
+        ----------
+        <<connection_check_timeout>>
+        <<version_mismatch_action>>
+
+        Returns
+        -------
+        :obj:`carta.session.Session`
+            A session object associated with the frontend session.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If a supplied parameter is invalid.
+        CartaBadSession
+            If the URL or the session ID is not set, if the session ID is not
+            a whole number, or if the session object could not be created.
+        CartaBadToken
+            If no token was found, or if the controller did not accept the login.
+        CartaBadUrl
+            If the URL is invalid.
+        CartaUnsupportedVersion
+            If the wrapper cannot verify the connected CARTA version or it
+            does not satisfy the minimum requirement, and
+            ``version_mismatch_action`` is ``VersionMismatchAction.ERROR``.
+        """
+        return _launch.from_env(cls, connection_check_timeout, version_mismatch_action)
 
     @classmethod
     @validate(NoneOr(LocalPath()))

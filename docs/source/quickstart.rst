@@ -270,6 +270,20 @@ CARTA must allow scripts: if you start it from the command line, use the option 
 
         The second parameter is the session ID, which must match the running frontend session: it's visible when you hover over the status indicator at the top right of the CARTA window in your browser. You can copy it by navigating to ``File > Server > Copy session ID to clipboard``.
 
+If a program starts the script, such as a job system or an agent, it can give the connection in environment variables:
+
+.. code-block:: shell
+
+    export CARTA_PYTHON_URL="http://HOSTNAME:PORT"
+    export CARTA_PYTHON_SESSION_ID=123456
+    export CARTA_PYTHON_TOKEN="SECURITY_TOKEN"
+
+.. code-block:: python
+
+    session = Session.from_env()
+
+Leave out ``CARTA_PYTHON_TOKEN`` for a controller. Every program which the script starts gets the same environment, and so also the token.
+
 Creating a new interactive session
 ----------------------------------
 

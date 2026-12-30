@@ -5,13 +5,20 @@ All the session constructors of :obj:`carta.session.Session` and the session met
 This module also holds the descriptions of the parameters which these constructors share, so that each description is written only once.
 """
 
+import os
 import re
 import textwrap
 
 from . import local
 from .backend import Backend, _stop_after_error
 from .protocol import Protocol
+from .token import BackendToken
 from .util import CartaBadSession, _F
+
+# The prefix keeps them apart from the variables of the server, such as CARTA_AUTH_TOKEN, which are never read here.
+_ENV_URL = "CARTA_PYTHON_URL"
+_ENV_SESSION_ID = "CARTA_PYTHON_SESSION_ID"
+_ENV_TOKEN = "CARTA_PYTHON_TOKEN"
 
 # These descriptions are inserted before validate formats the docstring, so write any literal { or } as {{ or }}.
 _PARAMETER_DOCS = {
@@ -193,6 +200,32 @@ def attach(session_class, session_id, settings_folder, connection_check_timeout,
         session = session_class(window.session_id, startup.protocol)
         session._validate_session(timeout=connection_check_timeout, version_mismatch_action=version_mismatch_action)
     return session
+
+
+def from_env(session_class, connection_check_timeout, version_mismatch_action):
+    """Connect to the session which the environment variables give. See :obj:`carta.session.Session.from_env`."""
+    url, session_id, token = (os.environ.get(name, "").strip() for name in (_ENV_URL, _ENV_SESSION_ID, _ENV_TOKEN))
+    missing = [name for name, value in ((_ENV_URL, url), (_ENV_SESSION_ID, session_id)) if not value]
+    if missing:
+        raise CartaBadSession(
+            f"The environment does not say to which CARTA session to connect: {' and '.join(missing)} "
+            f"{'is' if len(missing) == 1 else 'are'} not set. For a CARTA window which is open on this computer, "
+            "use `Session.attach()`."
+        )
+    if not re.fullmatch(r"[0-9]+", session_id):
+        raise CartaBadSession(
+            f"The environment variable {_ENV_SESSION_ID} must be a session ID, which is a whole number."
+        )
+    return interact(
+        session_class,
+        url,
+        int(session_id),
+        BackendToken(token) if token else None,
+        False,
+        None,
+        connection_check_timeout,
+        version_mismatch_action,
+    )
 
 
 def start_and_interact(

@@ -91,6 +91,7 @@ assert_type(session, Session)
 assert_type(MySession.create(Chrome(), "http://localhost:3002"), MySession)
 assert_type(MySession.attach(), MySession)
 assert_type(Session.attach(123456, "settings"), Session)
+assert_type(MySession.from_env(), MySession)
 assert_type(Session.list_local_sessions()[0].images, tuple[str, ...] | None)
 with MySession.interact("http://localhost:3002", 1) as s:
     assert_type(s, MySession)

@@ -14,6 +14,7 @@ their images: ask the user which one, unless the task makes it clear. `Session.l
 For a CARTA on another computer or behind a controller, ask the user for *File > Server > Copy Python connection* in the
 CARTA window. It copies the two lines which connect to it, with `Session.interact`.
 The text can contain an access token: do not repeat it, and do not write it to a file.
+If `CARTA_PYTHON_URL` and `CARTA_PYTHON_SESSION_ID` are set in the environment, use `Session.from_env()`.
 
 Prefer attaching to a CARTA window that is already open. Starting a new CARTA for each short script is slow with
 large cubes, and a script that fails before it closes the session can leave processes behind.
