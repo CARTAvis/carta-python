@@ -15,22 +15,14 @@ import os
 import re
 from typing import Any
 
-from ._capabilities import _FORWARDED, _resolve, _validators, capabilities
-from .animator import Animator
-from .catalog import Catalog, ImageCatalogs
-from .channel_map import ChannelMap
+from ._capabilities import _doc_section, _FORWARDED, _plain, _resolve, _validators, capabilities
+from .catalog import Catalog
 from .color_blending import ColorBlending
-from .contours import Contours
-from .generation import DerivedImages
 from .image import Image
-from .preferences import Preferences
-from .raster import Raster, SessionRaster
-from .region import Region, RegionSet
+from .region import Region
 from .util import CartaValidationFailed
 from .validation import Constant, IterableOf, LocalPath, Union
-from .vector_overlay import VectorOverlay
 from .view import View
-from .wcs_overlay import ImageWCSOverlay, OverlayComponent, SessionWCSOverlay
 
 MAX_NUMBERS = 1000
 """The largest number of numbers in a list of a result."""
@@ -228,14 +220,9 @@ SENDS_ONLINE = {
 PARTS = {
     "raster", "contours", "vectors", "regions", "wcs", "moments", "pv", "catalogs", "channel_map", "animator",
     "preferences", "scale_bar", "global_", "title", "grid", "border", "ticks", "axes", "numbers", "labels", "colorbar",
-    "beam", "label",
+    "beam", "label", "gradient",
 }  # fmt: skip
 """The attributes which ``part`` can name."""
-
-_PART_CLASSES = (
-    Raster, SessionRaster, Contours, VectorOverlay, RegionSet, SessionWCSOverlay, ImageWCSOverlay, OverlayComponent,
-    DerivedImages, ImageCatalogs, ChannelMap, Animator, Preferences,
-)  # fmt: skip
 
 
 class MethodRefused(Exception):
@@ -421,12 +408,14 @@ def _places() -> dict[str, list[tuple[str, str | None]]]:
     session = Session(0, None)
     places: dict[str, list[tuple[str, str | None]]] = {}
 
-    def add(kind, part, target):
+    def add(kind, part, target, *above):
         cls = type(target)
         places.setdefault(f"{cls.__module__}.{cls.__qualname__}", []).append((kind, part))
         for name, child in vars(target).items():
-            if name in PARTS and isinstance(child, _PART_CLASSES):
-                add(kind, f"{part}.{name}" if part else name, child)
+            # A part can refer to the object which it belongs to.
+            is_new = not any(child is other for other in (target, *above))
+            if name in PARTS and is_new and type(child).__module__.startswith("carta."):
+                add(kind, f"{part}.{name}" if part else name, child, target, *above)
 
     add("session", None, session)
     add("image", None, Image(session, 0))
@@ -436,41 +425,161 @@ def _places() -> dict[str, list[tuple[str, str | None]]]:
     return places
 
 
-@functools.lru_cache(maxsize=64)
-def search(words: str) -> list[dict[str, Any]]:
-    """The methods and properties which ``call_method`` can use and which have all the words. Do not change the result."""
+def _member_names(validator: Any) -> list[str] | None:
+    """The names of the members which a parameter accepts, if it takes an enum."""
+    if isinstance(validator, Constant):
+        return [item.name for item in validator.clazz if item in validator.options]
+    if isinstance(validator, Union):
+        return next((names for option in validator.options if (names := _member_names(option))), None)
+    return None
+
+
+def _parameter_entries(function: Any, path: str, entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """What an AI program needs to know about the parameters of a method: more than the manifest, in fewer words."""
+    if path in _FORWARDED:
+        validators = {**_validators(_resolve(_FORWARDED[path])), **_validators(function)}
+    else:
+        validators = _validators(function)
+    documented = _doc_section(function.__doc__, "Parameters")
+    parameters = []
+    for parameter in entry["parameters"]:
+        name = parameter["name"]
+        if name in ("wait", "timeout"):
+            continue
+        meaning = _plain(documented.get(name, ("", ""))[1]).replace("carta.constants.", "")
+        result = {"name": name, "meaning": meaning}
+        choices = _member_names(validators.get(name)) or parameter.get("choices")
+        if choices:
+            result["choices"] = choices
+        elif "description" in parameter:
+            result["accepts"] = parameter["description"]
+        if parameter["required"]:
+            result["required"] = True
+        elif parameter.get("default") is not None:
+            result["default"] = parameter["default"]
+        parameters.append(result)
+    return parameters
+
+
+@functools.cache
+def _entries() -> list[dict[str, Any]]:
+    """Every method and property which ``call_method`` can use, with the place of its object."""
     places = _places()
-    found = []
-    for entry in capabilities(words):
-        path, _, name = entry["object"], None, entry["name"]
+    found: list[dict[str, Any]] = []
+    regions: dict[tuple[str, str | None], dict[str, Any]] = {}
+    for entry in capabilities():
+        path, name = entry["object"], entry["name"]
         if entry["kind"] not in ("method", "property") or "deprecated" in entry:
             continue
         class_name = path.split(".", 2)[2]
-        if path.startswith("carta.region.") and class_name != "RegionSet":
-            where = [("region", None)]
-        else:
-            where = places.get(path, [])
-        cls = _resolve(path)
-        owner = _defining_class(cls, name)
-        if not where or owner is None or name not in ALLOWED.get(owner.__qualname__, ()):
+        is_region = path.startswith("carta.region.") and class_name != "RegionSet"
+        owner = _defining_class(_resolve(path), name)
+        if owner is None or name not in ALLOWED.get(owner.__qualname__, ()):
             continue
-        for kind, part in where:
-            result = {"object": kind, "part": part, "method": name, "summary": entry["summary"]}
-            if part is None:
-                del result["part"]
-            if kind == "region" and class_name != "Region":
-                result["only_for"] = class_name
+        for kind, part in [("region", None)] if is_region else places.get(path, []):
+            result: dict[str, Any] = {"object": kind}
+            if part is not None:
+                result["part"] = part
+            result |= {"method": name, "summary": entry["summary"]}
+            if is_region:
+                # The classes of regions have most methods in common, so each method is listed once.
+                key = (name, entry["summary"])
+                if key in regions:
+                    if "only_for" in regions[key]:
+                        regions[key]["only_for"].append(class_name)
+                    continue
+                regions[key] = result
+                if class_name != "Region":
+                    result["only_for"] = [class_name]
             if entry["kind"] == "property":
                 result["is_value"] = True
             else:
-                result["parameters"] = [
-                    {key: p[key] for key in ("name", "description", "default", "choices") if key in p}
-                    | ({"required": True} if p["required"] else {})
-                    for p in entry["parameters"]
-                    if p["name"] not in ("wait", "timeout")
-                ]
+                result["parameters"] = _parameter_entries(getattr(_resolve(path), name), f"{path}.{name}", entry)
             if (owner.__qualname__, name) in SENDS_ONLINE:
                 result["sends_online"] = True
-            if result not in found:
-                found.append(result)
+            found.append(result)
     return found
+
+
+def _place_text(entry: dict[str, Any]) -> str:
+    return " ".join([entry["object"], entry.get("part", ""), entry["method"]]).lower()
+
+
+def _words(text: str) -> str:
+    """A text for comparing: small letters, one space between the words, and one spelling of color."""
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).replace("colour", "color").strip()
+
+
+def search(words: str) -> list[dict[str, Any]]:
+    """The methods and properties which ``call_method`` can use and which have all the words, the best first. Do not change them."""
+    wanted = _words(words).split()
+    found = []
+    for entry in _entries():
+        place = _words(_place_text(entry))
+        names = " ".join(p["name"] for p in entry.get("parameters", ()))
+        text = f"{place} {_words(entry['summary'] + ' ' + names)}"
+        if all(word in text for word in wanted):
+            found.append((-sum(word in place for word in wanted), "is_value" in entry, len(place), entry))
+    return [entry for *_, entry in sorted(found, key=lambda item: item[:3])]
+
+
+def short_name(entry: dict[str, Any]) -> str:
+    """The object, the part and the method of a search result, such as ``"image wcs.beam set_color"``."""
+    return " ".join(part for part in (entry["object"], entry.get("part"), entry["method"]) if part)
+
+
+def check_arguments(function: Any, arguments: dict[str, Any]) -> None:
+    """Refuse unknown and missing arguments, with a list of the right ones."""
+    parameters = {
+        name: p
+        for name, p in inspect.signature(function).parameters.items()
+        if name not in ("self", "cls", "wait", "timeout") and not name.startswith("_")
+    }
+    unknown = [name for name in arguments if name not in parameters]
+    missing = [name for name, p in parameters.items() if p.default is p.empty and name not in arguments]
+    if not unknown and not missing:
+        return
+    problems = []
+    if unknown:
+        problems.append(f"There is no argument {', '.join(unknown)}.")
+    if missing:
+        problems.append(f"{', '.join(missing)} is needed.")
+    names = [f"{name} (needed)" if p.default is p.empty else name for name, p in parameters.items()]
+    problems.append(f"The arguments are: {', '.join(names)}." if names else "This method takes no arguments.")
+    raise CartaValidationFailed(" ".join(problems))
+
+
+REMOVES = {
+    ("Region", "delete"): "region",
+    ("Image", "close"): "image",
+    ("ColorBlending", "close"): "color blending",
+    ("Catalog", "remove"): "catalog",
+}
+"""Methods which remove their object, with its kind in :obj:`carta.session.Session.added`."""
+REMOVES_SEVERAL = {("RegionSet", "clear"): "region", ("DerivedImages", "close_all"): "image"}
+"""Methods of a part which remove all objects of a kind."""
+
+
+def check_removal(session: Any, key: tuple[str, str], target: Any, arguments: dict[str, Any]) -> None:
+    """Refuse to remove what the user has made or changed. What only scripts have made can be removed."""
+    added: set[tuple[str, Any]] = set()
+    if key in REMOVES or key in REMOVES_SEVERAL:
+        added = {(item.kind, item.id) for item in session.added() if item.kept_because is None}
+    if key in REMOVES:
+        kind = REMOVES[key]
+        ids = [getattr(target, f"{kind.replace(' ', '_')}_id")]
+    elif key == ("RegionSet", "clear"):
+        kind, ids = "region", [region.region_id for region in target.list()]
+    elif key in REMOVES_SEVERAL:
+        kind, ids = "image", [image.image_id for image in target.images()]
+    elif key[0] == "Session" and key[1].startswith("open_") and arguments.get("append") is False:
+        kind, ids = "image", [image.image_id for image in session.images()]
+        added = {(item.kind, item.id) for item in session.added() if item.kept_because is None} if ids else added
+    else:
+        return
+    users = [str(id) for id in ids if (kind, id) not in added]
+    if users:
+        raise MethodRefused(
+            f"This would remove what the user has made, opened or changed: {kind} {', '.join(users)}. "
+            "Ask the user first. Then give remove_work_of_user=true."
+        )

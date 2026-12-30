@@ -12,9 +12,11 @@ import pytest
 
 import carta
 from carta import _mcp_methods as methods
+from carta.changes import AddedObject
 from carta.constants import Colormap, JobStatus, Polarization
 from carta.image import Image
 from carta.jobs import Job
+from carta.region import Region
 from carta.session import Session
 from carta.token import BackendToken
 from carta.util import (
@@ -437,3 +439,59 @@ def test_the_command_without_the_sdk():
     result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, stdin=subprocess.DEVNULL)
     assert result.returncode == 1
     assert 'pip install "carta-python[mcp]"' in result.stderr
+
+
+@pytest.mark.parametrize(
+    "words, expected",
+    [
+        ("colorbar label", "session wcs.colorbar.label set_text"),
+        ("colour label text", "session wcs.colorbar.label set_text"),
+        ("viewer mode", "session set_viewer_mode"),
+        ("contours hide", "image contours hide"),
+        ("beam color", "session wcs.beam set_color"),
+    ],
+)
+def test_search_finds_parts_and_puts_the_best_first(words, expected):
+    assert expected in [methods.short_name(entry) for entry in methods.search(words)[:10]]
+
+
+def test_search_gives_names_for_enums_and_lists_a_region_method_once():
+    [mode] = [e for e in methods.search("set_viewer_mode") if e["method"] == "set_viewer_mode"]
+    assert mode["parameters"][0]["choices"] == ["SINGLE", "MULTIPLE"]
+    assert len([e for e in methods.search("region delete") if (e["object"], e["method"]) == ("region", "delete")]) == 1
+
+
+def test_wrong_arguments_list_the_right_ones(server):
+    result, text = call(
+        server, "call_method", object="session", part="wcs.colorbar.label", method="set_text", arguments={"text": "x"}
+    )
+    assert result.is_error
+    assert "There is no argument text. label_text is needed. The arguments are: label_text (needed)" in text
+
+
+def added(kind, id, kept_because=None):
+    return AddedObject(kind, id, "name", None, kept_because)
+
+
+def test_the_work_of_the_user_is_not_removed_without_a_confirmation(server, one_image, mocker):
+    mocker.patch.object(_mcp.CartaTools, "_object", lambda self, image_id, region_id: Region(one_image, region_id))
+    delete = mocker.patch.object(Region, "delete", autospec=True, return_value=None)
+    objects = [added("region", 1), added("region", 2, "the user has moved it"), added("image", 3)]
+    mocker.patch.object(Session, "added", return_value=objects)
+    options = {"object": "region", "method": "delete"}
+    assert not call(server, "call_method", region_id=1, **options)[0].is_error
+    delete.assert_called_once()
+    for region_id in (2, 3):
+        assert "what the user has made" in call(server, "call_method", region_id=region_id, **options)[1]
+    delete.assert_called_once()
+    call(server, "call_method", region_id=3, remove_work_of_user=True, **options)
+    assert delete.call_count == 2
+
+
+def test_open_image_does_not_close_the_images_of_the_user(server, image, mocker):
+    mocker.patch.object(Session, "added", return_value=[])
+    mocker.patch.object(Session, "images", return_value=[image])
+    open_image = mocker.patch("carta.image.Image.new")
+    options = {"object": "session", "method": "open_image", "arguments": {"path": "a.fits", "append": False}}
+    assert "remove_work_of_user" in call(server, "call_method", **options)[1]
+    open_image.assert_not_called()

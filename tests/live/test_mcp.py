@@ -13,6 +13,7 @@ from mcp import StdioServerParameters  # noqa: E402
 from mcp.client import Client  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
 
+from tests.live import data  # noqa: E402
 from tests.live.test_local import open_window, server  # noqa: E402, F401
 
 pytestmark = pytest.mark.live
@@ -81,7 +82,13 @@ def test_connect_look_and_images(run, open_window):  # noqa: F811
             contour_levels=[0.5, 1],
         )
         assert changed["channel"] == 5 and set(changed["vertices_of_each_contour_level"]) == {"0.5", "1"}
+        assert changed["velocity_kms"] == pytest.approx(data.velocity(5))
         state = await tools("get_state", image_id=second)
+        assert state["velocity_kms"] == pytest.approx(data.velocity(5))
+        await tools("set_view", layout="side by side")
+        assert (await tools("get_state"))["viewer_grid"][:2] == [1, 2]
+        await tools("set_view", layout="one image")
+        assert (await tools("get_state"))["viewer_mode"] == "SINGLE"
         assert state["channel"] == 8
         picture = await tools.raw("take_screenshot", max_width=400)
         assert picture.content[0].mime_type == "image/png"
@@ -131,6 +138,11 @@ def test_regions_analysis_and_files(run, server, open_window, live_data, tmp_pat
         assert statistics["region_id"] == source and statistics["values"]["Max"] > 1, statistics
         spectrum = await tools("get_spectrum", region_id=source, statistic="flux_density", channels=[2, 9])
         assert spectrum["channels"] == list(range(2, 10)) and len(spectrum["y"]) == 8
+        assert spectrum["velocity_kms"][0] == pytest.approx(data.velocity(2))
+        peak = spectrum["peak"]
+        assert peak["value"] == max(spectrum["y"]) and peak["velocity_kms"] == pytest.approx(
+            data.velocity(peak["channel"])
+        )
         by_velocity = await tools("get_spectrum", region_id=source, velocity_range=[2, -2])
         assert 0 < len(by_velocity["y"]) < 16
         fit = await tools("fit_gaussians", region_id=source, channel=8)
@@ -145,9 +157,21 @@ def test_regions_analysis_and_files(run, server, open_window, live_data, tmp_pat
         assert catalog["num_drawn"] == 5 and len(catalog["first_rows"]["columns"]["Name"]) == 5, catalog
 
         figure = str(tmp_path / "figure.png")
-        assert (await tools("export_figure", path=figure))["path"] == figure
+        exported = await tools.raw("export_figure", path=figure)
+        assert json.loads(exported.content[0].text)["path"] == figure
+        assert exported.content[1].mime_type == "image/png"
         assert "already exists" in await tools.error("export_figure", path=figure)
-        await tools("export_figure", path=figure, overwrite=True)
+        assert not (await tools.raw("export_figure", path=figure, overwrite=True)).is_error
+
+        # What the tools have drawn can be deleted, and what the user has drawn only after a confirmation.
+        await tools("set_view", image_id=cube["image_id"], zoom="fit")
+        window.run("app.activeFrame.regionSet.addRectangularRegion({x: 5, y: 5}, 4, 4)")
+        [users] = [
+            r for r in (await tools("get_state", image_id=cube["image_id"]))["regions"] if not r["is_added_by_script"]
+        ]
+        delete = {"object": "region", "method": "delete", "image_id": cube["image_id"]}
+        assert "what the user has made" in await tools.error("call_method", region_id=users["region_id"], **delete)
+        await tools("call_method", region_id=line, **delete)
 
         saved = await tools("save_image", path="mcp-cut.fits", image_id=cube["image_id"], channels=[2, 4])
         assert saved["path"].endswith("mcp-cut.fits")
