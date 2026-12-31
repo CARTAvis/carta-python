@@ -38,6 +38,7 @@ RESULT = {
     "statistic": None,
     "stokes": "I",
     "isBackgroundFitted": False,
+    "isPositionFitted": True,
     "nearbyRegionIds": [],
     "position": {"x": 10, "y": 20.5},
     "numPositionTimes": 2,

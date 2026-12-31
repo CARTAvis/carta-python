@@ -2537,7 +2537,7 @@ class Image(View, BasePathMixin):
         position : {7}
             Where the source is, for the method ``"point source"``. ``"automatic"`` (the default) finds it in the region from all images in which it is bright enough, and measures each time at this one position on the sky. If it is too faint in all images, the center of the region is used, and the ``notes`` of the light curve say so. ``"region center"`` always uses the center of the region, for a source whose position you know. A point region is the position itself.
         nearby : {8}
-            Regions of this image which mark what is near the source and does not belong to it, for the method ``"point source"``. A point region is another point source: its brightness is fitted together with that of the source. The pixels of a region with an area are left out. Neither counts as noise. By default there are none.
+            Regions of this image which mark what is near the source and does not belong to it, for the method ``"point source"``. A point region is another point source: its brightness is fitted together with that of the source, and also its place, up to half a beam from the point, if *position* is ``"automatic"``. The pixels of a region with an area are left out. Neither counts as noise. By default there are none.
         wait : {9}
             Whether to wait for the light curve. The default is ``True``.
         timeout : {10}

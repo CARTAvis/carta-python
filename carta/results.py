@@ -797,6 +797,7 @@ class LightCurve:
     num_position_times: int | None
     points: tuple[LightCurvePoint, ...] = field(repr=False)
     notes: tuple[str, ...]
+    _is_position_fitted: bool = field(repr=False)
     _session: Session = field(repr=False, compare=False)
 
     @classmethod
@@ -844,6 +845,7 @@ class LightCurve:
                 num_position_times=result["numPositionTimes"],
                 points=tuple(points),
                 notes=tuple(result["notes"]),
+                _is_position_fitted=result["isPositionFitted"],
                 _session=session,
             ), result["position"] and (float(result["position"]["x"]), float(result["position"]["y"]))
 
@@ -943,7 +945,7 @@ class LightCurve:
             settings["statistic"] = str(self.statistic)
         if self.background is not None:
             settings["isBackgroundFitted"] = self.background == "fit"
-            settings["isPositionFitted"] = self.num_position_times is not None
+            settings["isPositionFitted"] = self._is_position_fitted
         if self.nearby_region_ids:
             settings["nearbyRegionIds"] = list(self.nearby_region_ids)
         session = self._session
