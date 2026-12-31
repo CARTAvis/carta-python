@@ -2,8 +2,9 @@
 
 import pytest
 
-from carta.constants import PaletteColor
+from carta.constants import CoordinateSystem, NumberFormat, PaletteColor
 from carta.util import CartaValidationFailed
+from tests.live import data
 
 pytestmark = pytest.mark.live
 
@@ -104,3 +105,31 @@ def test_settings_at_the_ends_of_their_ranges(session, overlay):
         overlay.colorbar.border.set_width(before[1])
         overlay.colorbar.ticks.set_density(before[2])
         overlay.title.set_font_size(before[3])
+
+
+@pytest.mark.parametrize("files", [("galactic.fits", "image.fits"), ("image.fits", "galactic.fits")])
+def test_each_image_has_the_coordinate_system_of_its_file(session, files):
+    from astropy.coordinates import SkyCoord
+
+    images = {file: session.open_image(file, append=i > 0) for i, file in enumerate(files)}
+    middles = {
+        "galactic.fits": SkyCoord(30, 5, unit="deg", frame="galactic"),
+        "image.fits": SkyCoord(270, -22, unit="deg", frame="icrs"),
+    }
+    systems = {"galactic.fits": CoordinateSystem.GALACTIC, "image.fits": CoordinateSystem.ICRS}
+    middle = ((data.WIDTH - 1) / 2, (data.HEIGHT - 1) / 2)
+    for file, image in images.items():
+        [(x, y)] = image.to_world_coordinate_points([middle])
+        assert (x.system, y.system) == (systems[file], systems[file])
+        [position] = image.to_world_coordinate_points([middle], output="skycoord")
+        assert position.separation(middles[file]).arcsec < 0.001
+        # The position is given in the system of the other image.
+        other = middles[file].icrs if file == "galactic.fits" else middles[file].galactic
+        assert image.from_world_coordinate_points([other]) == [pytest.approx(middle, abs=0.3)]
+        region = image.regions.add_point(middle)
+        assert region.wcs_center == (x, y)
+
+        image.make_active()
+        assert session.wcs.global_.effective_coordinate_system is systems[file]
+        expected = NumberFormat.DEGREES if file == "galactic.fits" else NumberFormat.HMS
+        assert session.wcs.numbers.format[0] is expected

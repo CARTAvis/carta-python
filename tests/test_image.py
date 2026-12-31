@@ -315,7 +315,7 @@ def converted_center(action, *args, **kwargs):
 @pytest.fixture
 def world_settings(image, mocker):
     def func(x_fmt=NF.DEGREES, y_fmt=NF.DEGREES, system="ICRS", header=(None, None, None)):
-        mocker.patch("carta.wcs_overlay.Global._header_sky_system", return_value=header)
+        mocker.patch("carta.image.Image._header_sky_system", return_value=header)
         return mocker.patch.object(image, "_world_settings", return_value=(x_fmt, y_fmt, system))
 
     return func
@@ -576,13 +576,29 @@ def test_to_world_coordinate_points_invalid(image):
     assert "not a pair of finite numbers" in str(e.value)
 
 
-def test_world_settings(image, mocker):
+def shown(mocker, image, system, formats=("d", "d")):
+    """An image with WCS information which the frontend shows in this system."""
     mocker.patch("carta.image.Image.valid_wcs", new_callable=mocker.PropertyMock, return_value=True)
-    mocker.patch("carta.wcs_overlay.Numbers.format", new_callable=mocker.PropertyMock, return_value=(NF.HMS, NF.DMS))
-    mocker.patch(
-        "carta.wcs_overlay.Global.effective_coordinate_system", new_callable=mocker.PropertyMock, return_value=CS.FK5
-    )
+    value = {"shownSky.system": system, "shownFormats": {"x": formats[0], "y": formats[1]}}
+    return mocker.patch.object(image.session, "get_value", return_value=value)
+
+
+def test_world_settings_are_those_of_the_image(image, mocker):
+    get_value = shown(mocker, image, "FK5", ("hms", "dms"))
     assert image._world_settings() == (NF.HMS, NF.DMS, CS.FK5)
+    get_value.assert_called_once_with("frameMap[0]", return_path=["shownSky.system", "shownFormats"])
+
+
+def test_header_sky_system_is_that_of_the_image(image, mocker):
+    sky = {
+        "system": "FK4",
+        "defaultSystem": "FK5",
+        "defaultEquinox": "1975.0007435379207",
+        "defaultEpoch": "1975.0",
+    }
+    get_value = mocker.patch.object(image, "get_value", return_value=sky)
+    assert image._header_sky_system() == ("FK5", "1975.0007435379207", "1975.0")
+    get_value.assert_called_once_with("shownSky")
 
 
 def test_world_settings_without_wcs(image, mocker):
@@ -592,10 +608,7 @@ def test_world_settings_without_wcs(image, mocker):
 
 
 def test_world_settings_with_image_coordinate_system(image, mocker):
-    mocker.patch("carta.image.Image.valid_wcs", new_callable=mocker.PropertyMock, return_value=True)
-    mocker.patch(
-        "carta.wcs_overlay.Global.effective_coordinate_system", new_callable=mocker.PropertyMock, return_value=CS.IMAGE
-    )
+    shown(mocker, image, "CARTESIAN")
     with pytest.raises(CartaValidationFailed, match="coordinate system is image coordinates"):
         image._world_settings()
 
@@ -934,17 +947,11 @@ def test_to_world_coordinate_points_refuses_points_without_world_position(
         image.to_world_coordinate_points([(1, 2), (3, 4)], output=output)
 
 
-@pytest.mark.parametrize(
-    "system,formats", [(None, (NF.DEGREES, NF.DEGREES)), (CS.ICRS, ValueError("None is not a valid NumberFormat"))]
-)
-def test_world_settings_without_session_wcs_settings(image, mocker, system, formats):
-    mocker.patch("carta.image.Image.valid_wcs", new_callable=mocker.PropertyMock, return_value=True)
-    mocker.patch(
-        "carta.wcs_overlay.Global.effective_coordinate_system", new_callable=mocker.PropertyMock, return_value=system
-    )
-    kwargs = {"side_effect": formats} if isinstance(formats, Exception) else {"return_value": formats}
-    mocker.patch("carta.wcs_overlay.Numbers.format", new_callable=mocker.PropertyMock, **kwargs)
-    with pytest.raises(CartaValidationFailed, match="no world coordinate settings"):
+def test_world_settings_with_an_unknown_system(image, mocker):
+    shown(mocker, image, "SUPERGALACTIC")
+    with pytest.raises(
+        CartaValidationFailed, match="does not support the coordinate system of this image, SUPERGALACTIC"
+    ):
         image._world_settings()
 
 

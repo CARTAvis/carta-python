@@ -18,6 +18,7 @@ from .constants import (
     FileType,
     FrequencyUnit,
     ImageType,
+    NumberFormat,
     Polarization,
     RegionType,
     SpatialAxis,
@@ -1565,7 +1566,7 @@ class Image(View, BasePathMixin):
         return value
 
     def _world_settings(self):
-        """The number formats and the coordinate system which the frontend uses for world coordinates.
+        """The number formats and the coordinate system which the frontend uses for the world coordinates of this image.
 
         Returns
         -------
@@ -1573,8 +1574,8 @@ class Image(View, BasePathMixin):
             The X number format.
         a member of :obj:`carta.constants.NumberFormat`
             The Y number format.
-        a member of :obj:`carta.constants.CoordinateSystem` or ``None``
-            The coordinate system, or ``None`` if the frontend has none.
+        a member of :obj:`carta.constants.CoordinateSystem`
+            The coordinate system.
 
         Raises
         ------
@@ -1585,32 +1586,44 @@ class Image(View, BasePathMixin):
             raise CartaValidationFailed(
                 "This image has no valid WCS information, so world coordinates cannot be used. Use image coordinates in pixels instead."
             )
-        system = self.session.wcs.global_.effective_coordinate_system
+        shown = self.session.get_value(f"frameMap[{self.image_id}]", return_path=["shownSky.system", "shownFormats"])
+        try:
+            system = CoordinateSystem(shown["shownSky.system"])
+        except ValueError as e:
+            raise CartaValidationFailed(
+                f"carta-python does not support the coordinate system of this image, {shown['shownSky.system']}. "
+                "Set a sky coordinate system with session.wcs.global_.set_coordinate_system(), or use image coordinates in pixels."
+            ) from e
         if system == CoordinateSystem.IMAGE:
             # The frontend keeps converting with the previous sky system, so the values could not be labelled correctly.
             raise CartaValidationFailed(
                 "The session's coordinate system is image coordinates, so world coordinates cannot be used. "
                 "Set a sky coordinate system with session.wcs.global_.set_coordinate_system(), or use image coordinates in pixels."
             )
-        try:
-            format_x, format_y = self.session.wcs.numbers.format
-        except ValueError:
-            format_x = format_y = None
-        if system is None or format_x is None or format_y is None:
-            # The frontend keeps one set of WCS settings for the session, and clears it when an image without WCS is loaded.
-            raise CartaValidationFailed(
-                "The session has no world coordinate settings, although this image has WCS information. "
-                "This happens after an image without WCS information is opened, or when the image's coordinate system is not one carta-python supports. "
-                "Open images without WCS information before the images with WCS information, or close them and then open an image with WCS information again; "
-                "closing them alone does not always restore the settings. Image coordinates in pixels still work. "
-                "See https://github.com/CARTAvis/carta-frontend/issues/3108."
-            )
+        format_x, format_y = (NumberFormat(shown["shownFormats"][axis]) for axis in ("x", "y"))
         return format_x, format_y, system
+
+    def _header_sky_system(self):
+        """The sky coordinate system, equinox and epoch of the header which counts for this image.
+
+        The frontend uses this equinox and epoch for conversions in the header's own system.
+
+        Returns
+        -------
+        string
+            The coordinate system, such as ``"FK5"``.
+        string
+            The equinox, as AST reports it.
+        string
+            The epoch, as AST reports it.
+        """
+        sky = self.get_value("shownSky")
+        return sky["defaultSystem"], sky["defaultEquinox"], sky["defaultEpoch"]
 
     def _sky_frame(self, system):
         """The astropy frame which matches the frontend's conversions in a coordinate system.
 
-        The frontend keeps one header system, equinox and epoch for the session, usually from the header of the image with WCS information which was loaded last, and uses them for every image. When the system is that header system, it uses the header's equinox, and for FK4 also its epoch; otherwise J2000 for FK5 and B1950 for FK4.
+        In AUTO, the frontend uses the system, equinox and epoch from the header of the image, or of the image to which it is matched spatially. For a system which was set for the session, it compares with the header of the image with WCS information which was loaded last. When the system is that header system, it uses the header's equinox, and for FK4 also its epoch; otherwise J2000 for FK5 and B1950 for FK4.
 
         Parameters
         ----------
@@ -1625,7 +1638,7 @@ class Image(View, BasePathMixin):
         name = _ASTROPY_FRAMES.get(_system_name(system))
         if name not in ("fk5", "fk4"):
             return None if name is None else _astropy_frame(name)
-        header_system, equinox, epoch = self.session.wcs.global_._header_sky_system()
+        header_system, equinox, epoch = self._header_sky_system()
         if _system_name(header_system) != _system_name(system):
             return _astropy_frame(name)
         return _astropy_frame(name, equinox, epoch)

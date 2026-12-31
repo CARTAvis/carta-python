@@ -447,24 +447,20 @@ def test_numbers_set_format_invalid(overlay, x, y):
     assert "Invalid function parameter" in str(e.value)
 
 
-def test_numbers_format(overlay, component_get_value, mocker):
-    numbers_get_value = component_get_value(O.NUMBERS)
-    numbers_get_value.side_effect = [NF.DEGREES, NF.DEGREES]
-    x, y = overlay.numbers.format
-    numbers_get_value.assert_has_calls(
-        [
-            mocker.call("formatTypeX"),
-            mocker.call("formatTypeY"),
-        ]
-    )
-    assert isinstance(x, NF)
-    assert isinstance(y, NF)
-
-
-def test_numbers_format_without_wcs(overlay, component_get_value):
-    numbers_get_value = component_get_value(O.NUMBERS)
-    numbers_get_value.side_effect = [None, None]
-    assert overlay.numbers.format == (None, None)
+@pytest.mark.parametrize(
+    "active,last,expected",
+    [
+        ({"x": "d", "y": "d"}, ("hms", "dms"), (NF.DEGREES, NF.DEGREES)),
+        # The active image has no sky coordinates.
+        (None, ("hms", "dms"), (NF.HMS, NF.DMS)),
+        (None, (None, None), (None, None)),
+    ],
+)
+def test_numbers_format_is_that_of_the_active_image(overlay, session, mocker, active, last, expected):
+    values = {"active": active, "last_x": last[0], "last_y": last[1]}
+    get_value = mocker.patch.object(session, "get_value", return_value=values)
+    assert overlay.numbers.format == expected
+    assert get_value.call_args.args == ("@app",)
 
 
 def test_numbers_precision(overlay, component_get_value):
@@ -798,11 +794,21 @@ def test_image_colorbar_label_set_text_validates_string(image, mock_call_action)
     image_call_action.assert_not_called()
 
 
-@pytest.mark.parametrize("value,expected", [("ICRS", CS.ICRS), ("GALACTIC", CS.GALACTIC), (None, None)])
-def test_global_effective_coordinate_system(overlay, component_get_value, value, expected):
-    mock_get_value = component_get_value(O.GLOBAL, value)
-    assert overlay.global_.effective_coordinate_system == expected
-    mock_get_value.assert_called_with("explicitSystem")
+@pytest.mark.parametrize(
+    "active,last,expected",
+    [
+        ("GALACTIC", "ICRS", CS.GALACTIC),
+        # The active image has no sky coordinates.
+        (None, "ICRS", CS.ICRS),
+        (None, None, None),
+    ],
+)
+def test_global_effective_coordinate_system_is_that_of_the_active_image(
+    overlay, session, mocker, active, last, expected
+):
+    get_value = mocker.patch.object(session, "get_value", return_value={"active": active, "last": last})
+    assert overlay.global_.effective_coordinate_system is expected
+    assert get_value.call_args.args == ("@app",)
 
 
 def test_global_settings_is_global_component(overlay):
@@ -810,13 +816,6 @@ def test_global_settings_is_global_component(overlay):
 
     assert isinstance(overlay.global_settings, Global)
     assert overlay.global_settings is overlay.global_
-
-
-def test_header_sky_system_reads_the_frontend_defaults(session, mocker):
-    values = {"defaultSystem": "FK5", "defaultEquinox": "1975.0007435379207", "defaultEpoch": "1975.0"}
-    get_value = mocker.patch.object(session.wcs.global_, "get_value", side_effect=values.__getitem__)
-    assert session.wcs.global_._header_sky_system() == ("FK5", "1975.0007435379207", "1975.0")
-    assert get_value.call_count == 3
 
 
 @pytest.mark.parametrize("method_name", ["call_action", "get_value"])

@@ -639,36 +639,23 @@ class Global(HasColor, OverlayComponent):
 
     @property
     def effective_coordinate_system(self) -> CoordinateSystem | None:
-        """The coordinate system which the frontend uses for world coordinates.
+        """The coordinate system in which the active image is shown.
 
-        This is the same as :obj:`carta.wcs_overlay.Global.coordinate_system`, except that :obj:`carta.constants.CoordinateSystem.AUTO` is replaced by a system such as :obj:`carta.constants.CoordinateSystem.ICRS`. In AUTO, the frontend uses the system from the header which gives the session's WCS settings, usually that of the image with WCS information which was loaded last, not of the active image. This is ``None`` when the session has no WCS settings, for example after an image without WCS information is loaded (see `CARTAvis/carta-frontend#3108 <https://github.com/CARTAvis/carta-frontend/issues/3108>`_).
+        This is the same as :obj:`carta.wcs_overlay.Global.coordinate_system`, except that :obj:`carta.constants.CoordinateSystem.AUTO` is replaced by a system such as :obj:`carta.constants.CoordinateSystem.ICRS`. In AUTO, each image is shown in the system of its own file, or of the image to which it is matched spatially, so another image can have another system. If the active image has no sky coordinates, this is the system of the image with WCS information which was loaded last.
 
         Returns
         -------
         a member of :obj:`carta.constants.CoordinateSystem` or ``None``
-            The coordinate system, or ``None`` if the frontend has none, for example when no image is open.
+            The coordinate system, or ``None`` if no open image has WCS information.
         """
-        system = self.get_value("explicitSystem")
+        systems = self.session.get_value(
+            "@app",
+            return_path={"active": "activeFrame.shownSky.system?", "last": "overlaySettings.global.explicitSystem?"},
+        )
         try:
-            return CoordinateSystem(system)
+            return CoordinateSystem(systems["active"] or systems["last"])
         except ValueError:
             return None
-
-    def _header_sky_system(self):
-        """The sky coordinate system, equinox and epoch from the header of the last image loaded.
-
-        The frontend uses this equinox and epoch for conversions in the header's own system.
-
-        Returns
-        -------
-        string or ``None``
-            The coordinate system, such as ``"FK5"``.
-        string or ``None``
-            The equinox, as AST reports it.
-        string or ``None``
-            The epoch, as AST reports it.
-        """
-        return self.get_value("defaultSystem"), self.get_value("defaultEquinox"), self.get_value("defaultEpoch")
 
     @property
     def labelling(self) -> LabelType:
@@ -865,9 +852,9 @@ class Numbers(HasCustomColor, HasFont, HasVisibility, HasCustomPrecision, Overla
     def format(self) -> tuple[NumberFormat | None, NumberFormat | None]:
         """The X and Y number format.
 
-        If the image has no WCS information, both the X and Y formats will be ``None``.
+        If no open image has WCS information, both the X and Y formats will be ``None``.
 
-        If a custom number format is not set, this returns the default format set by the coordinate system.
+        If a custom number format is not set, this returns the default format for the coordinate system of the active image. In AUTO, another image can have another system and format. If the active image has no sky coordinates, this is the format of the image with WCS information which was loaded last.
 
         Returns
         -------
@@ -876,8 +863,16 @@ class Numbers(HasCustomColor, HasFont, HasVisibility, HasCustomPrecision, Overla
         a member of :obj:`carta.constants.NumberFormat` or ``None``
             The Y format.
         """
-        format_x = self.get_value("formatTypeX")
-        format_y = self.get_value("formatTypeY")
+        formats = self.session.get_value(
+            "@app",
+            return_path={
+                "active": "activeFrame.shownFormats?",
+                "last_x": "overlaySettings.numbers.formatTypeX?",
+                "last_y": "overlaySettings.numbers.formatTypeY?",
+            },
+        )
+        active = formats["active"] or {"x": formats["last_x"], "y": formats["last_y"]}
+        format_x, format_y = active["x"], active["y"]
         return (
             None if format_x is None else NumberFormat(format_x),
             None if format_y is None else NumberFormat(format_y),

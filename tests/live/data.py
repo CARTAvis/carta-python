@@ -52,6 +52,7 @@ FILES = (
     "swapped.fits",
     "matching-cube.fits",
     "no-wcs.fits",
+    "galactic.fits",
     "catalog.vot",
 )
 """The files which :obj:`write_all` writes."""
@@ -140,6 +141,17 @@ def write_image(path):
     fits.PrimaryHDU(data, _header(fits)).writeto(path, overwrite=True)
 
 
+def write_galactic_image(path):
+    """Write a 2D image with the galactic coordinates (30, 5) in its middle."""
+    from astropy.io import fits
+
+    header = _header(fits)
+    del header["RADESYS"]
+    _axis(header, 1, "GLON-SIN", 30.0, -0.1 / 3600, (WIDTH + 1) / 2, "deg")
+    _axis(header, 2, "GLAT-SIN", 5.0, 0.1 / 3600, (HEIGHT + 1) / 2, "deg")
+    fits.PrimaryHDU(_source(WIDTH, HEIGHT, 1)[0, 0], header).writeto(path, overwrite=True)
+
+
 def write_image_without_wcs(path):
     """Write a 2D image with a Gaussian source and no world coordinates."""
     from astropy.io import fits
@@ -203,4 +215,5 @@ def write_all(folder):
     write_swapped(folder / "swapped.fits")
     write_cube(folder / "matching-cube.fits", shift=MATCHING_SHIFT)
     write_image_without_wcs(folder / "no-wcs.fits")
+    write_galactic_image(folder / "galactic.fits")
     write_catalog(folder / "catalog.vot")

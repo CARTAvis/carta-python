@@ -830,14 +830,17 @@ Other changes to the accepted values:
   read as 10 degrees when the number format was degrees. A longitude of 360
   degrees or more is refused;
 * a :obj:`carta.units.WorldValue` must be given for its own axis and in the
-  session's coordinate system;
-* an astropy ``SkyCoord`` is converted to the session's system with the
-  equinox which CARTA uses. CARTA keeps one header system, equinox and epoch
-  for every image, usually from the image with WCS information which was
-  loaded last.
-  When the session's system is that header system, it uses the header's
-  equinox (and, for FK4, its epoch); otherwise J2000 for FK5 and B1950 for
-  FK4. ``SkyCoord`` objects returned with ``output="skycoord"`` use the same
+  coordinate system in which the image is shown. With
+  ``CoordinateSystem.AUTO``, that is the system of the image's own file, or of
+  the image to which it is matched spatially, so two images can have different
+  systems. ``session.wcs.global_.effective_coordinate_system`` and
+  ``session.wcs.numbers.format`` are those of the active image;
+* an astropy ``SkyCoord`` is converted to the system of the image with the
+  equinox which CARTA uses. With ``CoordinateSystem.AUTO``, that is the
+  equinox (and, for FK4, the epoch) of the file. If a system is set for the
+  session, it is the equinox of the image with WCS information which was
+  loaded last when that image has the same system, and otherwise J2000 for
+  FK5 and B1950 for FK4. ``SkyCoord`` objects returned with ``output="skycoord"`` use the same
   frame;
 * the strings returned with ``output="strings"`` have no unit when the number
   format is degrees, so pass the default ``WorldValue`` objects to other
@@ -1033,14 +1036,6 @@ Known CARTA issues
 These are problems in the CARTA frontend which affect scripts. carta-python
 raises an error instead of giving a wrong result.
 
-* After an image without WCS information is opened, the session has no
-  coordinate system or number format, so world coordinates cannot be used for
-  any image (`CARTAvis/carta-frontend#3108
-  <https://github.com/CARTAvis/carta-frontend/issues/3108>`_). Open images
-  without WCS information before the images with WCS information, or close
-  them and then open an image with WCS information again. Closing them alone
-  does not always restore the settings. Image coordinates in pixels still
-  work.
 * The frontend draws a blank or empty image without an error when the
   canvas is larger than the browser can draw (`CARTAvis/carta-frontend#3109
   <https://github.com/CARTAvis/carta-frontend/issues/3109>`_).
