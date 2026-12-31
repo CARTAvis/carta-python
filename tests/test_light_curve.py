@@ -38,6 +38,7 @@ RESULT = {
     "statistic": None,
     "stokes": "I",
     "isBackgroundFitted": False,
+    "nearbyRegionIds": [],
     "position": {"x": 10, "y": 20.5},
     "numPositionTimes": 2,
     "notes": ["The images have different frequencies."],
@@ -109,6 +110,22 @@ def test_the_settings(region, action, mock_property, kwargs, settings):
     job = region.light_curve(**kwargs, wait=False)
     assert isinstance(job, ScriptingJob)
     assert action.call_args.args == ("scripting.startLightCurve", 0, 3, settings)
+
+
+def test_nearby_regions(session, region, action, image, mocker):
+    action.return_value = {"id": 7, "status": "running"}
+    others = [Region(image.regions, 5), Region(image.regions, 4)]
+    region.light_curve("point source", nearby=others, wait=False)
+    assert action.call_args.args[3]["nearbyRegionIds"] == [5, 4]
+    with pytest.raises(CartaValidationFailed, match="Only the method 'point source' has nearby"):
+        region.light_curve("region", nearby=others)
+    with pytest.raises(CartaValidationFailed, match="another session"):
+        region.light_curve("point source", nearby=[Region(Image(Session(0, None), 0).regions, 3)])
+    mocker.patch("carta.widgets.Widget._from_frontend")
+    curve = LightCurve._from_frontend({**RESULT, "nearbyRegionIds": [5, 4], "position": None}, session)
+    curve.show()
+    assert action.call_args.args[3]["nearbyRegionIds"] == [5, 4]
+    assert curve.to_dict()["nearby_region_ids"] == [5, 4]
 
 
 def test_chosen_images(session, region, action):

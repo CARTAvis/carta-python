@@ -2440,6 +2440,7 @@ class Image(View, BasePathMixin):
         channel: int | None = None,
         background: Literal[0, "fit"] = 0,
         position: Literal["automatic", "region center"] = "automatic",
+        nearby: Collection[Region] = (),
         wait: Literal[True] = True,
         timeout: float | None = None,
     ) -> LightCurve: ...
@@ -2455,6 +2456,7 @@ class Image(View, BasePathMixin):
         channel: int | None = None,
         background: Literal[0, "fit"] = 0,
         position: Literal["automatic", "region center"] = "automatic",
+        nearby: Collection[Region] = (),
         wait: Literal[False],
         timeout: float | None = None,
     ) -> ScriptingJob: ...
@@ -2470,6 +2472,7 @@ class Image(View, BasePathMixin):
         channel: int | None = None,
         background: Literal[0, "fit"] = 0,
         position: Literal["automatic", "region center"] = "automatic",
+        nearby: Collection[Region] = (),
         wait: bool = True,
         timeout: float | None = None,
     ) -> LightCurve | ScriptingJob: ...
@@ -2490,6 +2493,7 @@ class Image(View, BasePathMixin):
         NoneOr(Number(0, interval=Number.INCLUDE_MIN, step=1)),
         OneOf(0, "fit"),
         OneOf("automatic", "region center"),
+        IterableOf(InstanceOf(Region), unordered=True),
         Boolean(),
         NoneOr(Number.POSITIVE),
     )
@@ -2504,6 +2508,7 @@ class Image(View, BasePathMixin):
         channel: int | None = None,
         background: Literal[0, "fit"] = 0,
         position: Literal["automatic", "region center"] = "automatic",
+        nearby: Collection[Region] = (),
         wait: bool = True,
         timeout: float | None = None,
     ) -> LightCurve | ScriptingJob:
@@ -2531,9 +2536,11 @@ class Image(View, BasePathMixin):
             The background for the method ``"point source"``: 0 (the default), or ``"fit"`` to fit a constant in each image too.
         position : {7}
             Where the source is, for the method ``"point source"``. ``"automatic"`` (the default) finds it in the region from all images in which it is bright enough, and measures each time at this one position on the sky. If it is too faint in all images, the center of the region is used, and the ``notes`` of the light curve say so. ``"region center"`` always uses the center of the region, for a source whose position you know. A point region is the position itself.
-        wait : {8}
+        nearby : {8}
+            Regions of this image which mark what is near the source and does not belong to it, for the method ``"point source"``. A point region is another point source: its brightness is fitted together with that of the source. The pixels of a region with an area are left out. Neither counts as noise. By default there are none.
+        wait : {9}
             Whether to wait for the light curve. The default is ``True``.
-        timeout : {9}
+        timeout : {10}
             The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
 
         Returns
@@ -2563,6 +2570,9 @@ class Image(View, BasePathMixin):
             raise CartaValidationFailed("Only the method 'point source' fits a background.")
         if not is_point_source and position != "automatic":
             raise CartaValidationFailed("Only the method 'point source' has a position.")
+        nearby_ids = [self._region_id(other) for other in nearby]
+        if nearby_ids and not is_point_source:
+            raise CartaValidationFailed("Only the method 'point source' has nearby regions.")
         if images is not None:
             if not all(isinstance(image, Image) for image in images):
                 raise CartaValidationFailed("A color blending has no light curve. Give its images.")
@@ -2573,6 +2583,8 @@ class Image(View, BasePathMixin):
         if is_point_source:
             settings["isBackgroundFitted"] = background == "fit"
             settings["isPositionFitted"] = position == "automatic"
+            if nearby_ids:
+                settings["nearbyRegionIds"] = nearby_ids
         else:
             settings["statistic"] = str(Statistic.FLUX_DENSITY if statistic is None else Statistic(statistic))
         if images is not None:

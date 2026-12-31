@@ -1436,6 +1436,7 @@ class Region(BasePathMixin):
         channel: int | None = None,
         background: Literal[0, "fit"] = 0,
         position: Literal["automatic", "region center"] = "automatic",
+        nearby: Collection[Region] = (),
         wait: Literal[True] = True,
         timeout: float | None = None,
     ) -> LightCurve: ...
@@ -1450,6 +1451,7 @@ class Region(BasePathMixin):
         channel: int | None = None,
         background: Literal[0, "fit"] = 0,
         position: Literal["automatic", "region center"] = "automatic",
+        nearby: Collection[Region] = (),
         wait: Literal[False],
         timeout: float | None = None,
     ) -> ScriptingJob: ...
@@ -1464,6 +1466,7 @@ class Region(BasePathMixin):
         channel: int | None = None,
         background: Literal[0, "fit"] = 0,
         position: Literal["automatic", "region center"] = "automatic",
+        nearby: Collection[Region] = (),
         wait: bool = True,
         timeout: float | None = None,
     ) -> LightCurve | ScriptingJob: ...
@@ -1478,6 +1481,7 @@ class Region(BasePathMixin):
         channel: int | None = None,
         background: Literal[0, "fit"] = 0,
         position: Literal["automatic", "region center"] = "automatic",
+        nearby: Collection[Region] = (),
         wait: bool = True,
         timeout: float | None = None,
     ) -> LightCurve | ScriptingJob:
@@ -1499,6 +1503,7 @@ class Region(BasePathMixin):
             channel=channel,
             background=background,
             position=position,
+            nearby=nearby,
             wait=wait,
             timeout=timeout,
         )

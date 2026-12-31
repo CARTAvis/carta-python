@@ -769,6 +769,8 @@ class LightCurve:
         The statistic of the region which each value is, or ``None`` for the method ``"point source"``.
     background : 0 or ``"fit"`` or None
         The background below a point source: 0, or ``"fit"`` if a constant was fitted in each image. It is ``None`` for the method ``"region"``.
+    nearby_region_ids : tuple of integers
+        The IDs of the regions which were given as *nearby*. It is empty if there were none.
     polarization : :obj:`carta.constants.Polarization` or None
         The polarization of all points, or ``None`` if the images have no polarization axis.
     unit : string
@@ -788,6 +790,7 @@ class LightCurve:
     method: str
     statistic: Statistic | str | None
     background: Literal[0, "fit"] | None
+    nearby_region_ids: tuple[int, ...]
     polarization: Polarization | None
     unit: str
     position: tuple[WorldValue, WorldValue] | None
@@ -834,6 +837,7 @@ class LightCurve:
                 method="point source" if is_point_source else "region",
                 statistic=None if is_point_source else _statistic(result["statistic"]),
                 background=("fit" if result["isBackgroundFitted"] else 0) if is_point_source else None,
+                nearby_region_ids=tuple(result["nearbyRegionIds"]),
                 polarization=_polarization(result["stokes"]),
                 unit=unit,
                 position=None,
@@ -940,6 +944,8 @@ class LightCurve:
         if self.background is not None:
             settings["isBackgroundFitted"] = self.background == "fit"
             settings["isPositionFitted"] = self.num_position_times is not None
+        if self.nearby_region_ids:
+            settings["nearbyRegionIds"] = list(self.nearby_region_ids)
         session = self._session
         raw = session.call_action(
             "scripting.showLightCurve", self.image_id, self.region_id, settings, response_expected=True
@@ -960,6 +966,7 @@ class LightCurve:
             "method": self.method,
             "statistic": None if self.statistic is None else str(self.statistic),
             "background": self.background,
+            "nearby_region_ids": list(self.nearby_region_ids),
             "polarization": None if self.polarization is None else self.polarization.name,
             "unit": self.unit,
             "position": None if self.position is None else [str(v) for v in self.position],

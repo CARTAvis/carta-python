@@ -64,11 +64,13 @@ _BY_ACTION = {
         "settings.fileIds": "images",
         "settings.isBackgroundFitted": "background",
         "settings.isPositionFitted": "position",
+        "settings.nearbyRegionIds": "nearby",
     },
     "showLightCurve": {
         "settings.fileIds": "images",
         "settings.isBackgroundFitted": "background",
         "settings.isPositionFitted": "position",
+        "settings.nearbyRegionIds": "nearby",
     },
     "startAnimation": {"settings.axis": "mode"},
     "getFileAxes": {"directory": "path", "file": "path"},
