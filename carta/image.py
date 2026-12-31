@@ -103,6 +103,7 @@ from .results import (
     SpatialProfile,
     SpectralProfile,
     _LIGHT_CURVE_METHODS,
+    _aperture_settings,
     _polarization_name,
 )
 from .generation import CHANNEL_RANGE, MomentImages, PvImages, _channel_range
@@ -117,8 +118,8 @@ if TYPE_CHECKING:
     from .session import Session
 
 
-LIGHT_CURVE_STATISTICS = (Statistic.FLUX_DENSITY, Statistic.SUM, Statistic.MEAN, Statistic.MAX)
-"""The statistics of a region which a light curve can have."""
+LIGHT_CURVE_STATISTICS = (Statistic.MEAN, Statistic.MAX)
+"""The statistics of a region which a light curve can have. The method ``"aperture"`` gives the sum and the flux density."""
 
 _FREQUENCY_UNITS = ((FrequencyUnit.GHZ, 1e9), (FrequencyUnit.MHZ, 1e6), (FrequencyUnit.KHZ, 1e3))
 """The frequency units of the rest frequency field, with their factors to Hz, largest first."""
@@ -2432,13 +2433,16 @@ class Image(View, BasePathMixin):
     def light_curve(
         self,
         region: Region,
-        method: Literal["point source", "region"],
+        method: Literal["point source", "aperture", "region"],
         *,
         statistic: Statistic | None = None,
         images: Collection[Image] | None = None,
         polarization: Polarization | None = None,
         channel: int | None = None,
-        background: Literal[0, "fit"] = 0,
+        background: Literal[0, "fit", "ring"] | Region | None = None,
+        ring: tuple[float, float] | None = None,
+        background_statistic: Literal["median", "mean"] = "median",
+        gain: float | None = None,
         position: Literal["automatic", "region center"] = "automatic",
         nearby: Collection[Region] = (),
         wait: Literal[True] = True,
@@ -2448,13 +2452,16 @@ class Image(View, BasePathMixin):
     def light_curve(
         self,
         region: Region,
-        method: Literal["point source", "region"],
+        method: Literal["point source", "aperture", "region"],
         *,
         statistic: Statistic | None = None,
         images: Collection[Image] | None = None,
         polarization: Polarization | None = None,
         channel: int | None = None,
-        background: Literal[0, "fit"] = 0,
+        background: Literal[0, "fit", "ring"] | Region | None = None,
+        ring: tuple[float, float] | None = None,
+        background_statistic: Literal["median", "mean"] = "median",
+        gain: float | None = None,
         position: Literal["automatic", "region center"] = "automatic",
         nearby: Collection[Region] = (),
         wait: Literal[False],
@@ -2464,13 +2471,16 @@ class Image(View, BasePathMixin):
     def light_curve(
         self,
         region: Region,
-        method: Literal["point source", "region"],
+        method: Literal["point source", "aperture", "region"],
         *,
         statistic: Statistic | None = None,
         images: Collection[Image] | None = None,
         polarization: Polarization | None = None,
         channel: int | None = None,
-        background: Literal[0, "fit"] = 0,
+        background: Literal[0, "fit", "ring"] | Region | None = None,
+        ring: tuple[float, float] | None = None,
+        background_statistic: Literal["median", "mean"] = "median",
+        gain: float | None = None,
         position: Literal["automatic", "region center"] = "automatic",
         nearby: Collection[Region] = (),
         wait: bool = True,
@@ -2491,7 +2501,10 @@ class Image(View, BasePathMixin):
         ),
         NoneOr(Constant(Polarization)),
         NoneOr(Number(0, interval=Number.INCLUDE_MIN, step=1)),
-        OneOf(0, "fit"),
+        NoneOr(Union(OneOf(0, "fit", "ring"), InstanceOf(Region))),
+        NoneOr(IterableOf(Number(1, 20), min_size=2, max_size=2)),
+        OneOf("median", "mean"),
+        NoneOr(Number.POSITIVE),
         OneOf("automatic", "region center"),
         IterableOf(InstanceOf(Region), unordered=True),
         Boolean(),
@@ -2500,13 +2513,16 @@ class Image(View, BasePathMixin):
     def light_curve(
         self,
         region: Region,
-        method: Literal["point source", "region"] | None = None,
+        method: Literal["point source", "aperture", "region"] | None = None,
         *,
         statistic: Statistic | None = None,
         images: Collection[Image] | None = None,
         polarization: Polarization | None = None,
         channel: int | None = None,
-        background: Literal[0, "fit"] = 0,
+        background: Literal[0, "fit", "ring"] | Region | None = None,
+        ring: tuple[float, float] | None = None,
+        background_statistic: Literal["median", "mean"] = "median",
+        gain: float | None = None,
         position: Literal["automatic", "region center"] = "automatic",
         nearby: Collection[Region] = (),
         wait: bool = True,
@@ -2523,24 +2539,30 @@ class Image(View, BasePathMixin):
         region : {0}
             A point, rectangle, ellipse, annulus or polygon region of this image, or of the image which it is spatially matched to.
         method : {1}
-            How to measure; it must be given. ``"point source"`` fits the brightness of a source with the shape of the beam of each image, at one position in the region, and gives the errors from the noise around it. An extended source looks too faint with it. ``"region"`` computes a statistic of the pixels in the region, without errors.
+            How to measure; it must be given. ``"point source"`` fits the brightness of a source with the shape of the beam of each image, at one position in the region, and gives the errors from the noise around it. An extended source looks too faint with it. ``"aperture"`` adds the pixels in the region, also for an extended source or for an image without a beam, takes out the *background*, and gives errors. A pixel on the edge counts with the part inside, so the sum can differ a little from that of :obj:`carta.image.Image.statistics`. For a point region, the aperture is an ellipse with radii of 1.5 beams. ``"region"`` computes the mean or the maximum of the pixels in the region, without errors.
         statistic : {2}
-            The statistic for the method ``"region"``. The default is :obj:`carta.constants.Statistic.FLUX_DENSITY`.
+            The statistic for the method ``"region"``. The default is :obj:`carta.constants.Statistic.MEAN`.
         images : {3}
             The open images to measure, in any order. An image with a time axis gives a point for each of its times. The default is the time series of the session (see :obj:`carta.session.Session.set_time_series`) if this image is in it, or else the time axis of this image.
         polarization : {4}
-            The polarization of all images. The default is the polarization which this image shows. A point source cannot be measured in a computed polarization, such as the linear polarized intensity.
+            The polarization of all images. The default is the polarization which this image shows. A point source and an aperture cannot be measured in a computed polarization, such as the linear polarized intensity, because its noise is not around 0. Measure Q and U instead.
         channel : {5}
             The channel of this image. The images which are spectrally matched to it use the matched channel, and the others the channel which they show. By default each image uses the channel which it shows.
         background : {6}
-            The background for the method ``"point source"``: 0 (the default), or ``"fit"`` to fit a constant in each image too.
-        position : {7}
-            Where the source is, for the method ``"point source"``. ``"automatic"`` (the default) finds it in the region from all images in which it is bright enough, and measures each time at this one position on the sky. If it is too faint in all images, the center of the region is used, and the ``notes`` of the light curve say so. ``"region center"`` always uses the center of the region, for a source whose position you know. A point region is the position itself.
-        nearby : {8}
-            Regions of this image which mark what is near the source and does not belong to it, for the method ``"point source"``. A point region is another point source: its brightness is fitted together with that of the source, and also its place, up to half a beam from the point, if *position* is ``"automatic"``. The pixels of a region with an area are left out. Neither counts as noise. By default there are none.
-        wait : {9}
+            What is taken out of the brightness. For the method ``"point source"``: 0 (the default), or ``"fit"`` to fit a constant in each image too. For the method ``"aperture"``: ``"ring"`` for the pixels around the region, another region of this image with an area, such as an annulus, or 0 for nothing. The default is 0 if all images have a beam, because a ring can add brightness to the images of an interferometer, and else ``"ring"``.
+        ring : {7}
+            Where the ring around the region begins and ends for the method ``"aperture"``, in sizes of the region, from 1 to 20. The default is 1.5 to 2.5, or more if that has less than the area of 20 beams. The errors come from the noise in it, also if the background is 0.
+        background_statistic : {8}
+            How the level of the background is measured for the method ``"aperture"``: ``"median"`` (the default) of the pixels which are not more than 3 sigma away, or ``"mean"`` of all pixels, for images where most pixels have the same value.
+        gain : {9}
+            The electrons for one unit of the image, for the method ``"aperture"``. With it, the errors have the noise of the photons of the source. Without it, they are too small for a bright source in an image of a camera. The header of the image is not used.
+        position : {10}
+            Where the source is, for the methods ``"point source"`` and ``"aperture"``. ``"automatic"`` (the default) finds it in the region from all images in which it is bright enough, and measures each time at this one position on the sky. If it is too faint in all images, the center of the region is used, and the ``notes`` of the light curve say so. ``"region center"`` always uses the center of the region, for a source whose position you know. A point region is the position itself.
+        nearby : {11}
+            Regions of this image which mark what is near the source and does not belong to it. For the method ``"aperture"``, the pixels of these regions, which must have an area, are left out of the background. For the method ``"point source"``, a point region is another point source: its brightness is fitted together with that of the source, and also its place, up to half a beam from the point, if *position* is ``"automatic"``. The pixels of a region with an area are left out. Neither counts as noise. By default there are none.
+        wait : {12}
             Whether to wait for the light curve. The default is ``True``.
-        timeout : {10}
+        timeout : {13}
             The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
 
         Returns
@@ -2561,18 +2583,28 @@ class Image(View, BasePathMixin):
         """
         if method is None:
             raise CartaValidationFailed(
-                "Choose the method of the light curve: 'point source' for a source which is not larger than the beam, or 'region' for a statistic of the pixels in the region."
+                "Choose the method of the light curve: 'point source' for a source which is not larger than the beam, 'aperture' for the sum in the region, or 'region' for a statistic of its pixels."
             )
-        is_point_source = method == "point source"
-        if is_point_source and statistic is not None:
-            raise CartaValidationFailed("The method 'point source' has no statistic. Use the method 'region' for one.")
-        if not is_point_source and background != 0:
+        if method != "region" and statistic is not None:
+            raise CartaValidationFailed(f"The method '{method}' has no statistic. Use the method 'region' for one.")
+        if method == "region" and background is not None:
+            raise CartaValidationFailed("The method 'region' has no background. Use the method 'aperture' for one.")
+        if method == "point source" and background not in (None, 0, "fit"):
+            raise CartaValidationFailed("The background of a point source is 0 or 'fit'.")
+        if method == "aperture" and background == "fit":
             raise CartaValidationFailed("Only the method 'point source' fits a background.")
-        if not is_point_source and position != "automatic":
-            raise CartaValidationFailed("Only the method 'point source' has a position.")
+        if method != "aperture" and (ring is not None or background_statistic != "median" or gain is not None):
+            raise CartaValidationFailed("Only the method 'aperture' has a ring, a background statistic and a gain.")
+        background_region_id = self._region_id(background) if isinstance(background, Region) else None
+        if ring is not None and background_region_id is not None:
+            raise CartaValidationFailed("Give a ring or a region for the background, and not both.")
+        if ring is not None and ring[0] >= ring[1]:
+            raise CartaValidationFailed("The ring must end farther out than it begins.")
+        if method == "region" and position != "automatic":
+            raise CartaValidationFailed("The method 'region' has no position.")
         nearby_ids = [self._region_id(other) for other in nearby]
-        if nearby_ids and not is_point_source:
-            raise CartaValidationFailed("Only the method 'point source' has nearby regions.")
+        if nearby_ids and method == "region":
+            raise CartaValidationFailed("The method 'region' has no nearby regions.")
         if images is not None:
             if not all(isinstance(image, Image) for image in images):
                 raise CartaValidationFailed("A color blending has no light curve. Give its images.")
@@ -2580,13 +2612,17 @@ class Image(View, BasePathMixin):
                 raise CartaValidationFailed("The images must belong to the session of this image.")
         region_id = self._region_id(region)
         settings = {"method": _LIGHT_CURVE_METHODS[method], **self._plane_settings(channel, polarization)}
-        if is_point_source:
+        if method == "point source":
             settings["isBackgroundFitted"] = background == "fit"
+        if method == "aperture":
+            kind = background if background_region_id is None else "region"
+            settings.update(_aperture_settings(kind, background_region_id, ring, background_statistic, gain))
+        if method != "region":
             settings["isPositionFitted"] = position == "automatic"
             if nearby_ids:
                 settings["nearbyRegionIds"] = nearby_ids
         else:
-            settings["statistic"] = str(Statistic.FLUX_DENSITY if statistic is None else Statistic(statistic))
+            settings["statistic"] = str(Statistic.MEAN if statistic is None else Statistic(statistic))
         if images is not None:
             settings["fileIds"] = [image.image_id for image in images]
         state = self.session.call_action(

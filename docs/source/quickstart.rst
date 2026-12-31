@@ -861,8 +861,9 @@ Light curves
 
 ``region.light_curve`` measures how the brightness of a source changes with time, in the images of a time series or in a cube with a time axis. The region has the same place on the sky in each image. You choose the method:
 
-* ``"point source"`` is for a source which is not larger than the beam. It fits the brightness of a source with the shape of the beam of each image, at the center of the region, and gives errors.
-* ``"region"`` is for an extended source. It computes a statistic of the pixels in the region: the flux density (the default), the sum, the mean or the maximum. It gives no errors.
+* ``"point source"`` is for a source which is not larger than the beam. It fits the brightness of a source with the shape of the beam of each image, at one position in the region, and gives errors.
+* ``"aperture"`` is the sum in the region, for an extended source or for an image without a beam. It takes out the background, which is a ring around the region by default if an image has no beam, and gives errors. *background* can also be another region, or 0, and *gain* adds the noise of the photons.
+* ``"region"`` is the mean (the default) or the maximum of the pixels in the region. It gives no errors.
 
 .. code-block:: python
 
@@ -875,7 +876,10 @@ Light curves
     plt.ylabel(f"Flux density ({curve.unit})")
 
     # an extended source, without a time series
-    curve = source.light_curve(method="region", images=[first, second])
+    curve = source.light_curve(method="aperture", images=[first, second])
+
+    # stars in images of a camera, with a sky around them
+    curve = source.light_curve(method="aperture", background="ring", ring=(2, 3), gain=6.2)
 
     # where each point comes from, and why it has no value
     for point in curve:

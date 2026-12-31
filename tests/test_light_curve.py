@@ -93,15 +93,34 @@ def test_a_point_source(region, action, world, mocker):
 @pytest.mark.parametrize(
     "kwargs,settings",
     [
-        ({"method": "region"}, {"method": "statistics", "statistic": "FluxDensity"}),
-        ({"method": "region", "statistic": S.MEAN}, {"method": "statistics", "statistic": "Mean"}),
+        ({"method": "region"}, {"method": "statistics", "statistic": "Mean"}),
+        ({"method": "region", "statistic": S.MAX}, {"method": "statistics", "statistic": "Max"}),
+        (
+            {"method": "aperture"},
+            {"method": "aperture", "backgroundStatistic": "median", "isPositionFitted": True},
+        ),
+        (
+            {"method": "aperture", "background": 0, "position": "region center"},
+            {"method": "aperture", "background": "none", "backgroundStatistic": "median", "isPositionFitted": False},
+        ),
+        (
+            {"method": "aperture", "background": "ring", "ring": (2, 3), "background_statistic": "mean", "gain": 6.2},
+            {
+                "method": "aperture",
+                "background": "ring",
+                "backgroundRing": [2, 3],
+                "backgroundStatistic": "mean",
+                "gain": 6.2,
+                "isPositionFitted": True,
+            },
+        ),
         (
             {"method": "point source", "background": "fit", "position": "region center"},
             {"method": "pointSource", "isBackgroundFitted": True, "isPositionFitted": False},
         ),
         (
             {"method": "region", "polarization": Pol.PLINEAR, "channel": 4},
-            {"method": "statistics", "statistic": "FluxDensity", "stokes": "Plinear", "channel": 4},
+            {"method": "statistics", "statistic": "Mean", "stokes": "Plinear", "channel": 4},
         ),
     ],
 )
@@ -118,7 +137,7 @@ def test_nearby_regions(session, region, action, image, mocker):
     others = [Region(image.regions, 5), Region(image.regions, 4)]
     region.light_curve("point source", nearby=others, wait=False)
     assert action.call_args.args[3]["nearbyRegionIds"] == [5, 4]
-    with pytest.raises(CartaValidationFailed, match="Only the method 'point source' has nearby"):
+    with pytest.raises(CartaValidationFailed, match="The method 'region' has no nearby"):
         region.light_curve("region", nearby=others)
     with pytest.raises(CartaValidationFailed, match="another session"):
         region.light_curve("point source", nearby=[Region(Image(Session(0, None), 0).regions, 3)])
@@ -127,6 +146,17 @@ def test_nearby_regions(session, region, action, image, mocker):
     curve.show()
     assert action.call_args.args[3]["nearbyRegionIds"] == [5, 4]
     assert curve.to_dict()["nearby_region_ids"] == [5, 4]
+
+
+def test_a_region_as_the_background(session, region, action, image):
+    action.return_value = {"id": 7, "status": "running"}
+    region.light_curve("aperture", background=Region(image.regions, 5), wait=False)
+    settings = action.call_args.args[3]
+    assert (settings["background"], settings["backgroundRegionId"]) == ("region", 5)
+    with pytest.raises(CartaValidationFailed, match="not both"):
+        region.light_curve("aperture", background=Region(image.regions, 5), ring=(2, 3))
+    with pytest.raises(CartaValidationFailed, match="another session"):
+        region.light_curve("aperture", background=Region(Image(Session(0, None), 0).regions, 5))
 
 
 def test_chosen_images(session, region, action):
@@ -145,12 +175,21 @@ def test_the_method_must_be_given(image, region, action):
 @pytest.mark.parametrize(
     "kwargs,message",
     [
-        ({"method": "aperture"}, "point source, region"),
+        ({"method": "photometry"}, "point source, aperture, region"),
+        ({"method": "aperture", "statistic": S.MEAN}, "no statistic"),
+        ({"method": "aperture", "background": "fit"}, "Only the method 'point source'"),
+        ({"method": "point source", "background": "ring"}, "0 or 'fit'"),
+        ({"method": "point source", "gain": 2}, "Only the method 'aperture'"),
+        ({"method": "region", "ring": (2, 3)}, "Only the method 'aperture'"),
+        ({"method": "aperture", "ring": (0.5, 3)}, "0.5"),
+        ({"method": "aperture", "ring": (3, 2)}, "farther out"),
+        ({"method": "aperture", "gain": 0}, "must be greater"),
+        ({"method": "region", "statistic": S.SUM}, "Statistic.MEAN"),
         ({"method": "point source", "statistic": S.MEAN}, "no statistic"),
-        ({"method": "region", "statistic": S.RMS}, "Statistic.FLUX_DENSITY"),
-        ({"method": "region", "background": "fit"}, "Only the method 'point source'"),
-        ({"method": "point source", "background": 0.1}, "one of 0, fit"),
-        ({"method": "region", "position": "region center"}, "Only the method 'point source'"),
+        ({"method": "region", "statistic": S.RMS}, "Statistic.MEAN"),
+        ({"method": "region", "background": "fit"}, "has no background"),
+        ({"method": "point source", "background": 0.1}, "0, fit, ring"),
+        ({"method": "region", "position": "region center"}, "has no position"),
         ({"method": "point source", "position": "brightest"}, "one of automatic, region center"),
         ({"method": "point source", "images": []}, "at least 1"),
         ({"method": "point source", "images": ["a.fits"]}, "Image"),
@@ -213,6 +252,40 @@ def test_statistics_of_a_region(session, world):
     curve = LightCurve._from_frontend(raw, session)
     assert (curve.method, curve.statistic, curve.background) == ("region", S.MEAN, None)
     assert curve.polarization is None
+
+
+APERTURE = {
+    "background": "region",
+    "backgroundRing": None,
+    "backgroundRegionId": 5,
+    "backgroundStatistic": "mean",
+    "gain": 6.2,
+}
+
+
+def test_an_aperture(session, world, action, mocker):
+    curve = LightCurve._from_frontend({**RESULT, "method": "aperture", "aperture": APERTURE}, session)
+    assert (curve.method, curve.statistic, curve.background, curve.background_region_id) == (
+        "aperture",
+        None,
+        "region",
+        5,
+    )
+    assert (curve.ring, curve.background_statistic, curve.gain) == (None, "mean", 6.2)
+    assert curve.to_dict()["background_region_id"] == 5
+    mocker.patch("carta.widgets.Widget._from_frontend")
+    curve.show()
+    settings = action.call_args.args[3]
+    expected = {name: value for name, value in APERTURE.items() if value is not None}
+    assert {name: settings[name] for name in expected} == expected
+    assert settings["isPositionFitted"] is True
+    assert "isBackgroundFitted" not in settings
+
+    ring = {**APERTURE, "background": "none", "backgroundRing": [2, 3], "backgroundRegionId": None}
+    curve = LightCurve._from_frontend({**RESULT, "method": "aperture", "aperture": ring}, session)
+    assert (curve.background, curve.ring, curve.to_dict()["ring"]) == (0, (2, 3), [2, 3])
+    curve.show()
+    assert action.call_args.args[3]["background"] == "none"
 
 
 def test_a_value_in_another_unit(session, world):
@@ -299,7 +372,7 @@ def test_show(session, curve, action, mocker):
 
 def test_show_a_statistic(session, world, action, mocker):
     mocker.patch("carta.widgets.Widget._from_frontend")
-    raw = {**RESULT, "method": "statistics", "statistic": "Sum", "stokes": None}
+    raw = {**RESULT, "method": "statistics", "statistic": "Max", "stokes": None}
     LightCurve._from_frontend(raw, session).show(floating=True)
-    settings = {"method": "statistics", "stokes": None, "fileIds": [5, 2], "isFloating": True, "statistic": "Sum"}
+    settings = {"method": "statistics", "stokes": None, "fileIds": [5, 2], "isFloating": True, "statistic": "Max"}
     assert action.call_args.args[3] == settings

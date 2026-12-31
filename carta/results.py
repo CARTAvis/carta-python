@@ -35,7 +35,21 @@ _POLARIZATION_NAMES = {
     Polarization.PANGLE: "Pangle",
 }
 # The names of the methods of a light curve in the scripting store of the frontend.
-_LIGHT_CURVE_METHODS = {"point source": "pointSource", "region": "statistics"}
+_LIGHT_CURVE_METHODS = {"point source": "pointSource", "aperture": "aperture", "region": "statistics"}
+
+
+def _aperture_settings(background: Any, region_id: Any, ring: Any, statistic: Any, gain: Any) -> dict[str, Any]:
+    """Return the settings of an aperture for the frontend, which chooses the background and the ring if they are ``None``."""
+    settings = {
+        "background": "none" if background == 0 else background,
+        "backgroundRegionId": region_id,
+        "backgroundRing": None if ring is None else list(ring),
+        "backgroundStatistic": statistic,
+        "gain": gain,
+    }
+    return {name: value for name, value in settings.items() if value is not None}
+
+
 _POLARIZATIONS_BY_NAME = {_POLARIZATION_NAMES.get(p, p.name): p for p in Polarization}
 
 
@@ -764,11 +778,19 @@ class LightCurve:
     region_id : integer
         The ID of the region.
     method : string
-        How the values were measured: ``"point source"`` or ``"region"``.
+        How the values were measured: ``"point source"``, ``"aperture"`` or ``"region"``.
     statistic : :obj:`carta.constants.Statistic` or None
-        The statistic of the region which each value is, or ``None`` for the method ``"point source"``.
-    background : 0 or ``"fit"`` or None
-        The background below a point source: 0, or ``"fit"`` if a constant was fitted in each image. It is ``None`` for the method ``"region"``.
+        The statistic of the region which each value is, or ``None`` for the other methods.
+    background : 0 or string or None
+        The background which was taken out: 0 for none, ``"fit"`` if a constant was fitted with a point source, or for an aperture ``"ring"`` or ``"region"``. It is ``None`` for the method ``"region"``.
+    background_region_id : integer or None
+        The ID of the region which was given as the background of an aperture, or ``None``.
+    ring : tuple of two numbers or None
+        Where the ring around an aperture begins and ends, in sizes of the region, as it was given. It is ``None`` for the usual ring, and if there is none.
+    background_statistic : string or None
+        How the level of the background of an aperture was measured: ``"median"`` or ``"mean"``. It is ``None`` for the other methods.
+    gain : float or None
+        The gain which was given for an aperture, in electrons for one unit of the image, or ``None``.
     nearby_region_ids : tuple of integers
         The IDs of the regions which were given as *nearby*. It is empty if there were none.
     polarization : :obj:`carta.constants.Polarization` or None
@@ -776,7 +798,7 @@ class LightCurve:
     unit : string
         The unit of the values and the errors, such as ``"Jy"``. It is empty if no time could be measured.
     position : tuple of two :obj:`carta.units.WorldValue` or None
-        Where a point source was measured on the sky, or the center of the region for the method ``"region"``. It is ``None`` if the image has no coordinates of the sky or the session shows image coordinates.
+        Where the source was measured on the sky, or the center of the region for the method ``"region"``. It is ``None`` if the image has no coordinates of the sky or the session shows image coordinates.
     num_position_times : integer or None
         How many times the position was found from. It is 0 if the source was too faint at all times, so that the position is the center of the region, and ``None`` if the position was not looked for.
     points : tuple of :obj:`carta.results.LightCurvePoint`
@@ -789,7 +811,11 @@ class LightCurve:
     region_id: int
     method: str
     statistic: Statistic | str | None
-    background: Literal[0, "fit"] | None
+    background: Literal[0, "fit", "ring", "region"] | None
+    background_region_id: int | None
+    ring: tuple[float, float] | None
+    background_statistic: Literal["median", "mean"] | None
+    gain: float | None
     nearby_region_ids: tuple[int, ...]
     polarization: Polarization | None
     unit: str
@@ -806,7 +832,15 @@ class LightCurve:
         from .image import Image
 
         def read(result):
-            is_point_source = {"pointSource": True, "statistics": False}[result["method"]]
+            method = {name: key for key, name in _LIGHT_CURVE_METHODS.items()}[result["method"]]
+            aperture = result["aperture"] if method == "aperture" else {}
+            if method == "point source":
+                background = "fit" if result["isBackgroundFitted"] else 0
+            elif method == "aperture":
+                background = {"none": 0, "ring": "ring", "region": "region"}[aperture["background"]]
+            else:
+                background = None
+            ring = aperture.get("backgroundRing")
             # Values in another unit cannot be compared, so they are not in the light curve.
             unit = next((p["unit"] for p in result["points"] if p["value"] is not None), "")
             images = {p["fileId"]: Image(session, int(p["fileId"])) for p in result["points"]}
@@ -835,9 +869,13 @@ class LightCurve:
             return cls(
                 image_id=result["fileId"],
                 region_id=result["regionId"],
-                method="point source" if is_point_source else "region",
-                statistic=None if is_point_source else _statistic(result["statistic"]),
-                background=("fit" if result["isBackgroundFitted"] else 0) if is_point_source else None,
+                method=method,
+                statistic=_statistic(result["statistic"]) if method == "region" else None,
+                background=background,
+                background_region_id=aperture.get("backgroundRegionId"),
+                ring=None if ring is None else (float(ring[0]), float(ring[1])),
+                background_statistic=aperture.get("backgroundStatistic"),
+                gain=aperture.get("gain"),
                 nearby_region_ids=tuple(result["nearbyRegionIds"]),
                 polarization=_polarization(result["stokes"]),
                 unit=unit,
@@ -943,8 +981,15 @@ class LightCurve:
         }
         if self.statistic is not None:
             settings["statistic"] = str(self.statistic)
-        if self.background is not None:
+        if self.method == "point source":
             settings["isBackgroundFitted"] = self.background == "fit"
+        if self.method == "aperture":
+            settings.update(
+                _aperture_settings(
+                    self.background, self.background_region_id, self.ring, self.background_statistic, self.gain
+                )
+            )
+        if self.method != "region":
             settings["isPositionFitted"] = self._is_position_fitted
         if self.nearby_region_ids:
             settings["nearbyRegionIds"] = list(self.nearby_region_ids)
@@ -968,6 +1013,10 @@ class LightCurve:
             "method": self.method,
             "statistic": None if self.statistic is None else str(self.statistic),
             "background": self.background,
+            "background_region_id": self.background_region_id,
+            "ring": None if self.ring is None else list(self.ring),
+            "background_statistic": self.background_statistic,
+            "gain": self.gain,
             "nearby_region_ids": list(self.nearby_region_ids),
             "polarization": None if self.polarization is None else self.polarization.name,
             "unit": self.unit,

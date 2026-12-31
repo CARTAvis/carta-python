@@ -32,7 +32,7 @@ def sky(flux, beam, background=0.0, seed=0):
 
 @pytest.fixture
 def write(live_data, request):
-    """Write a FITS image with a beam (in arcsec), and return its name. The first axis of the data is the frequency."""
+    """Write a FITS image with a beam (in arcsec, or None), and return its name. The first axis of the data is the frequency."""
 
     def func(name, data, beam, frequency=1.4e9, dec=2.0, axes=(), **cards):
         header = fits.Header()
@@ -41,7 +41,9 @@ def write(live_data, request):
             header[f"CTYPE{i}"], header[f"CRVAL{i}"], header[f"CDELT{i}"] = kind, value, step
             header[f"CRPIX{i}"], header[f"CUNIT{i}"] = pixel, unit
         header.update({"BUNIT": "Jy/beam", "SPECSYS": "LSRK", "RADESYS": "ICRS", "TIMESYS": "UTC"})
-        header.update({"BMAJ": beam / 3600, "BMIN": beam / 3600, "BPA": 0.0, **cards})
+        if beam is not None:
+            header.update({"BMAJ": beam / 3600, "BMIN": beam / 3600, "BPA": 0.0})
+        header.update(cards)
         path = live_data / name
         request.addfinalizer(lambda: path.unlink(missing_ok=True))
         fits.writeto(path, np.asarray(data, "f4"), header, overwrite=True)
@@ -115,10 +117,10 @@ def test_another_region_of_images_without_a_time_series(session, epochs, source)
     first, cube, second = epochs
     curve = source.light_curve("region", images=[second, first])
     assert [p.image for p in curve] == [first, second]
-    assert (curve.method, curve.statistic, curve.unit) == ("region", Statistic.FLUX_DENSITY, "Jy")
+    assert (curve.method, curve.statistic, curve.unit) == ("region", Statistic.MEAN, "Jy/beam")
     # The regions of images which are not matched belong to one image.
     regions = [source, second.regions.add_ellipse(SOURCE, (12, 12))]
-    expected = [region.statistics()[Statistic.FLUX_DENSITY] for region in regions]
+    expected = [region.statistics()[Statistic.MEAN] for region in regions]
     np.testing.assert_allclose(curve.values, expected, rtol=1e-6)
     assert np.isnan(curve.errors).all()
     assert session.time_series == []
@@ -127,6 +129,48 @@ def test_another_region_of_images_without_a_time_series(session, epochs, source)
     assert curve.indices == (0, 1)
     assert curve.unit == "Jy/beam"
     assert curve[0].value == pytest.approx(0.004, rel=0.05)
+
+
+def test_an_aperture(session, epochs, source):
+    first, _, second = epochs
+    # All images have a beam, so nothing is taken out.
+    curve = source.light_curve("aperture", images=[first, second])
+    assert (curve.method, curve.background, curve.ring, curve.unit) == ("aperture", 0, None, "Jy")
+    # An error has the noise of all pixels in the region, and not only that of one beam.
+    np.testing.assert_array_less(np.abs(curve.values - [0.010, 0.012]), 5 * curve.errors)
+    assert (curve.errors > NOISE).all()
+
+
+def test_the_background_of_an_aperture(session, write):
+    # A star without a beam, in electrons, on a sky
+    sigma, sky_level, flux = 2, 100, 20000
+    y, x = np.indices(SHAPE)
+    star = np.exp(-((x - SOURCE[0]) ** 2 + (y - SOURCE[1]) ** 2) / (2 * sigma**2)) / (2 * np.pi * sigma**2)
+    data = sky_level + flux * star + np.random.default_rng(1).normal(0, 3, SHAPE)
+    name = write("lc_star.fits", [data], None, **{"MJD-OBS": MJD, "BUNIT": "electron"})
+    image = session.open_image(name)
+    region = image.regions.add_ellipse((SOURCE[0] + 1, SOURCE[1]), (9, 9))
+    curve = region.light_curve("aperture", images=[image])
+    assert (curve.background, curve.background_statistic, curve.gain, curve.unit) == (
+        "ring",
+        "median",
+        None,
+        "electron",
+    )
+    assert curve[0].value == pytest.approx(flux, abs=5 * curve[0].error)
+    assert any("gain" in note for note in curve.notes)
+
+    with_gain = region.light_curve("aperture", images=[image], gain=1, ring=(2, 3))
+    assert (with_gain.ring, with_gain.gain) == ((2, 3), 1)
+    # The noise of the photons is the square root of their number.
+    assert with_gain[0].error == pytest.approx(math.hypot(curve[0].error, flux**0.5), rel=0.05)
+
+    empty = image.regions.add_ellipse((80, 80), (10, 10))
+    curve = region.light_curve("aperture", images=[image], background=empty)
+    assert (curve.background, curve.background_region_id) == ("region", empty.region_id)
+    assert curve[0].value == pytest.approx(flux, abs=5 * curve[0].error)
+    curve = region.light_curve("aperture", images=[image], background=0)
+    assert curve[0].value == pytest.approx(flux + sky_level * math.pi * 81, rel=0.01)
 
 
 def test_the_times_of_the_image_of_the_region(epochs):
@@ -203,6 +247,8 @@ def test_polarizations(session, write):
     with pytest.raises(CartaJobFailed) as error:
         region.light_curve("point source", images=[image], polarization=Pol.PLINEAR)
     assert error.value.frontend_message
+    with pytest.raises(CartaJobFailed, match="Measure Q and U"):
+        region.light_curve("aperture", images=[image], polarization=Pol.PLINEAR)
     curve = region.light_curve("region", statistic=Statistic.MAX, images=[image], polarization=Pol.PLINEAR)
     assert curve[0].value == pytest.approx(0.005, rel=0.05)
 

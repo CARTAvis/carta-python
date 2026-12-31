@@ -1428,13 +1428,16 @@ class Region(BasePathMixin):
     @overload
     def light_curve(
         self,
-        method: Literal["point source", "region"],
+        method: Literal["point source", "aperture", "region"],
         *,
         statistic: Statistic | None = None,
         images: Collection[Image] | None = None,
         polarization: Polarization | None = None,
         channel: int | None = None,
-        background: Literal[0, "fit"] = 0,
+        background: Literal[0, "fit", "ring"] | Region | None = None,
+        ring: tuple[float, float] | None = None,
+        background_statistic: Literal["median", "mean"] = "median",
+        gain: float | None = None,
         position: Literal["automatic", "region center"] = "automatic",
         nearby: Collection[Region] = (),
         wait: Literal[True] = True,
@@ -1443,13 +1446,16 @@ class Region(BasePathMixin):
     @overload
     def light_curve(
         self,
-        method: Literal["point source", "region"],
+        method: Literal["point source", "aperture", "region"],
         *,
         statistic: Statistic | None = None,
         images: Collection[Image] | None = None,
         polarization: Polarization | None = None,
         channel: int | None = None,
-        background: Literal[0, "fit"] = 0,
+        background: Literal[0, "fit", "ring"] | Region | None = None,
+        ring: tuple[float, float] | None = None,
+        background_statistic: Literal["median", "mean"] = "median",
+        gain: float | None = None,
         position: Literal["automatic", "region center"] = "automatic",
         nearby: Collection[Region] = (),
         wait: Literal[False],
@@ -1458,13 +1464,16 @@ class Region(BasePathMixin):
     @overload
     def light_curve(
         self,
-        method: Literal["point source", "region"],
+        method: Literal["point source", "aperture", "region"],
         *,
         statistic: Statistic | None = None,
         images: Collection[Image] | None = None,
         polarization: Polarization | None = None,
         channel: int | None = None,
-        background: Literal[0, "fit"] = 0,
+        background: Literal[0, "fit", "ring"] | Region | None = None,
+        ring: tuple[float, float] | None = None,
+        background_statistic: Literal["median", "mean"] = "median",
+        gain: float | None = None,
         position: Literal["automatic", "region center"] = "automatic",
         nearby: Collection[Region] = (),
         wait: bool = True,
@@ -1473,13 +1482,16 @@ class Region(BasePathMixin):
 
     def light_curve(
         self,
-        method: Literal["point source", "region"] | None = None,
+        method: Literal["point source", "aperture", "region"] | None = None,
         *,
         statistic: Statistic | None = None,
         images: Collection[Image] | None = None,
         polarization: Polarization | None = None,
         channel: int | None = None,
-        background: Literal[0, "fit"] = 0,
+        background: Literal[0, "fit", "ring"] | Region | None = None,
+        ring: tuple[float, float] | None = None,
+        background_statistic: Literal["median", "mean"] = "median",
+        gain: float | None = None,
         position: Literal["automatic", "region center"] = "automatic",
         nearby: Collection[Region] = (),
         wait: bool = True,
@@ -1487,7 +1499,7 @@ class Region(BasePathMixin):
     ) -> LightCurve | ScriptingJob:
         """Measure how the brightness of the source in this region changes with time.
 
-        This is :obj:`carta.image.Image.light_curve` of the image of this region set, with this region. See it for the parameters and the exceptions. The *method* must be given: ``"point source"`` or ``"region"``.
+        This is :obj:`carta.image.Image.light_curve` of the image of this region set, with this region. See it for the parameters and the exceptions. The *method* must be given: ``"point source"``, ``"aperture"`` or ``"region"``.
 
         Returns
         -------
@@ -1502,6 +1514,9 @@ class Region(BasePathMixin):
             polarization=polarization,
             channel=channel,
             background=background,
+            ring=ring,
+            background_statistic=background_statistic,
+            gain=gain,
             position=position,
             nearby=nearby,
             wait=wait,
