@@ -59,7 +59,7 @@ _FORWARDED: dict[str, str] = {
     "carta.region.Region.statistics": "carta.image.Image.statistics",
     "carta.region.Region.spectral_profile": "carta.image.Image.spectral_profile",
     "carta.region.Region.spatial_profile": "carta.image.Image.spatial_profile",
-    "carta.region.Region.light_curve": "carta.image.Image.light_curve",
+    "carta.region.Region.photometry": "carta.image.Image.photometry",
     "carta.region.Region.histogram": "carta.image.Image.histogram",
     "carta.region.Region.fit_gaussians": "carta.image.Image.fit_gaussians",
 }

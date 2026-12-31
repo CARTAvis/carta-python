@@ -97,12 +97,12 @@ from .lines import LineList, _search
 from .catalog import ImageCatalogs
 from .results import (
     Histogram,
-    LightCurve,
+    Photometry,
     PixelValue,
     RegionStatistics,
     SpatialProfile,
     SpectralProfile,
-    _LIGHT_CURVE_METHODS,
+    _PHOTOMETRY_METHODS,
     _aperture_settings,
     _polarization_name,
 )
@@ -118,8 +118,8 @@ if TYPE_CHECKING:
     from .session import Session
 
 
-LIGHT_CURVE_STATISTICS = (Statistic.MEAN, Statistic.MAX)
-"""The statistics of a region which a light curve can have. The method ``"aperture"`` gives the sum and the flux density."""
+PHOTOMETRY_STATISTICS = (Statistic.MEAN, Statistic.MAX)
+"""The statistics of a region which :obj:`carta.image.Image.photometry` can measure. The method ``"aperture"`` gives the sum and the flux density."""
 
 _FREQUENCY_UNITS = ((FrequencyUnit.GHZ, 1e9), (FrequencyUnit.MHZ, 1e6), (FrequencyUnit.KHZ, 1e3))
 """The frequency units of the rest frequency field, with their factors to Hz, largest first."""
@@ -2430,7 +2430,7 @@ class Image(View, BasePathMixin):
         return finish(job, wait, timeout)
 
     @overload
-    def light_curve(
+    def photometry(
         self,
         region: Region,
         method: Literal["point source", "aperture", "region"],
@@ -2447,9 +2447,9 @@ class Image(View, BasePathMixin):
         nearby: Collection[Region] = (),
         wait: Literal[True] = True,
         timeout: float | None = None,
-    ) -> LightCurve: ...
+    ) -> Photometry: ...
     @overload
-    def light_curve(
+    def photometry(
         self,
         region: Region,
         method: Literal["point source", "aperture", "region"],
@@ -2468,7 +2468,7 @@ class Image(View, BasePathMixin):
         timeout: float | None = None,
     ) -> ScriptingJob: ...
     @overload
-    def light_curve(
+    def photometry(
         self,
         region: Region,
         method: Literal["point source", "aperture", "region"],
@@ -2485,12 +2485,12 @@ class Image(View, BasePathMixin):
         nearby: Collection[Region] = (),
         wait: bool = True,
         timeout: float | None = None,
-    ) -> LightCurve | ScriptingJob: ...
+    ) -> Photometry | ScriptingJob: ...
 
     @validate(
         InstanceOf(Region),
-        NoneOr(OneOf(*_LIGHT_CURVE_METHODS)),
-        NoneOr(Constant(Statistic, exclude=[s for s in Statistic if s not in LIGHT_CURVE_STATISTICS])),
+        NoneOr(OneOf(*_PHOTOMETRY_METHODS)),
+        NoneOr(Constant(Statistic, exclude=[s for s in Statistic if s not in PHOTOMETRY_STATISTICS])),
         # The class Image does not exist yet here, so the method checks that the views are images.
         NoneOr(
             IterableOf(
@@ -2510,7 +2510,7 @@ class Image(View, BasePathMixin):
         Boolean(),
         NoneOr(Number.POSITIVE),
     )
-    def light_curve(
+    def photometry(
         self,
         region: Region,
         method: Literal["point source", "aperture", "region"] | None = None,
@@ -2527,10 +2527,12 @@ class Image(View, BasePathMixin):
         nearby: Collection[Region] = (),
         wait: bool = True,
         timeout: float | None = None,
-    ) -> LightCurve | ScriptingJob:
-        """Measure how the brightness of a source changes with time.
+    ) -> Photometry | ScriptingJob:
+        """Measure the brightness of a source, in one image or at several times.
 
-        CARTA measures in the backend, as the light curve widget of the GUI does, but no widget needs to be open, and the images do not move to another time.
+        One image without a time axis gives one value. The images of a time series, or an image with a time axis, give a value for each time: a light curve.
+
+        CARTA measures in the backend, as the photometry widget of the GUI does, but no widget needs to be open, and the images do not move to another time.
 
         The region has the same place on the sky in each image. It does not follow a source which moves.
 
@@ -2543,7 +2545,7 @@ class Image(View, BasePathMixin):
         statistic : {2}
             The statistic for the method ``"region"``. The default is :obj:`carta.constants.Statistic.MEAN`.
         images : {3}
-            The open images to measure, in any order. An image with a time axis gives a point for each of its times. The default is the time series of the session (see :obj:`carta.session.Session.set_time_series`) if this image is in it, or else the time axis of this image.
+            The open images to measure, in any order. An image with a time axis gives a point for each of its times. The default is the time series of the session (see :obj:`carta.session.Session.set_time_series`) if this image is in it, or else this image, at all of its times. ``[image]`` measures only this image, also if it is in the time series. Several images need times.
         polarization : {4}
             The polarization of all images. The default is the polarization which this image shows. A point source and an aperture cannot be measured in a computed polarization, such as the linear polarized intensity, because its noise is not around 0. Measure Q and U instead.
         channel : {5}
@@ -2557,33 +2559,33 @@ class Image(View, BasePathMixin):
         gain : {9}
             The electrons for one unit of the image, for the method ``"aperture"``. With it, the errors have the noise of the photons of the source. Without it, they are too small for a bright source in an image of a camera. The header of the image is not used.
         position : {10}
-            Where the source is, for the methods ``"point source"`` and ``"aperture"``. ``"automatic"`` (the default) finds it in the region from all images in which it is bright enough, and measures each time at this one position on the sky. If it is too faint in all images, the center of the region is used, and the ``notes`` of the light curve say so. ``"region center"`` always uses the center of the region, for a source whose position you know. A point region is the position itself.
+            Where the source is, for the methods ``"point source"`` and ``"aperture"``. ``"automatic"`` (the default) finds it in the region from all images in which it is bright enough, and measures each time at this one position on the sky. If it is too faint in all images, the center of the region is used, and the ``notes`` of the result say so. ``"region center"`` always uses the center of the region, for a source whose position you know. A point region is the position itself.
         nearby : {11}
             Regions of this image which mark what is near the source and does not belong to it. For the method ``"aperture"``, the pixels of these regions, which must have an area, are left out of the background. For the method ``"point source"``, a point region is another point source: its brightness is fitted together with that of the source, and also its place, up to half a beam from the point, if *position* is ``"automatic"``. The pixels of a region with an area are left out. Neither counts as noise. By default there are none.
         wait : {12}
-            Whether to wait for the light curve. The default is ``True``.
+            Whether to wait for the result. The default is ``True``.
         timeout : {13}
             The longest time to wait, in seconds, if *wait* is ``True``. By default there is no limit.
 
         Returns
         -------
-        :obj:`carta.results.LightCurve` or :obj:`carta.jobs.ScriptingJob`
-            The light curve if *wait* is ``True``, otherwise the job, whose :obj:`carta.jobs.Job.wait` returns it.
+        :obj:`carta.results.Photometry` or :obj:`carta.jobs.ScriptingJob`
+            The result if *wait* is ``True``, otherwise the job, whose :obj:`carta.jobs.Job.wait` returns it.
 
         Raises
         ------
         CartaValidationFailed
-            If no method is given, if the statistic, the background or the position does not belong to the method, if the region or an image belongs to another session, if there is no time to measure, or if an image does not have a time.
+            If no method is given, if the statistic, the background or the position does not belong to the method, if the region or an image belongs to another session, or if one of several images does not have a time.
         CartaActionFailed
             If the frontend cannot start the job, for example if an image or the region was closed.
         CartaJobFailed
             If the job fails, for example because an image was closed. The exception's ``reason`` says why, such as ``"image_closed"``. A single time which cannot be measured does not make the job fail: its point has a ``problem``.
         CartaJobTimeout
-            If the light curve is not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
+            If the result is not ready after *timeout* seconds. The job is not cancelled; it is the ``job`` attribute of the exception.
         """
         if method is None:
             raise CartaValidationFailed(
-                "Choose the method of the light curve: 'point source' for a source which is not larger than the beam, 'aperture' for the sum in the region, or 'region' for a statistic of its pixels."
+                "Choose the method of the photometry: 'point source' for a source which is not larger than the beam, 'aperture' for the sum in the region, or 'region' for a statistic of its pixels."
             )
         if method != "region" and statistic is not None:
             raise CartaValidationFailed(f"The method '{method}' has no statistic. Use the method 'region' for one.")
@@ -2607,11 +2609,11 @@ class Image(View, BasePathMixin):
             raise CartaValidationFailed("The method 'region' has no nearby regions.")
         if images is not None:
             if not all(isinstance(image, Image) for image in images):
-                raise CartaValidationFailed("A color blending has no light curve. Give its images.")
+                raise CartaValidationFailed("A color blending has no photometry. Give its images.")
             if any(image.session is not self.session for image in images):
                 raise CartaValidationFailed("The images must belong to the session of this image.")
         region_id = self._region_id(region)
-        settings = {"method": _LIGHT_CURVE_METHODS[method], **self._plane_settings(channel, polarization)}
+        settings = {"method": _PHOTOMETRY_METHODS[method], **self._plane_settings(channel, polarization)}
         if method == "point source":
             settings["isBackgroundFitted"] = background == "fit"
         if method == "aperture":
@@ -2626,13 +2628,13 @@ class Image(View, BasePathMixin):
         if images is not None:
             settings["fileIds"] = [image.image_id for image in images]
         state = self.session.call_action(
-            "scripting.startLightCurve", self.image_id, region_id, settings, response_expected=True
+            "scripting.startPhotometry", self.image_id, region_id, settings, response_expected=True
         )
         job = ScriptingJob(
             self.session,
             _scripting_job_id(state),
-            "light curve",
-            convert_result=lambda result: LightCurve._from_frontend(result, self.session),
+            "photometry",
+            convert_result=lambda result: Photometry._from_frontend(result, self.session),
             delete_when_done=True,
         )
         return finish(job, wait, timeout)

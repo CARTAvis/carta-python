@@ -7,7 +7,7 @@ from carta.constants import Polarization as Pol, SpatialAxis, Statistic as S
 from carta.image import Image
 from carta.jobs import ScriptingJob
 from carta.region import Region
-from carta.results import LightCurve, LightCurvePoint
+from carta.results import Photometry, PhotometryPoint
 from carta.session import Session
 from carta.units import WorldValue
 from carta.util import CartaActionFailed, CartaBadResponse, CartaValidationFailed
@@ -70,7 +70,7 @@ def world(mocker):
 
 @pytest.fixture
 def curve(session, world):
-    return LightCurve._from_frontend(RESULT, session)
+    return Photometry._from_frontend(RESULT, session)
 
 
 # THE REQUEST
@@ -83,10 +83,10 @@ def test_a_point_source(region, action, world, mocker):
         {"id": 7, "status": "done", "progress": 1, "error": None, "reason": None, "result": RESULT},
         None,
     ]
-    curve = region.light_curve(method="point source")
+    curve = region.photometry(method="point source")
     settings = {"method": "pointSource", "isBackgroundFitted": False, "isPositionFitted": True}
-    assert action.call_args_list[0].args == ("scripting.startLightCurve", 0, 3, settings)
-    assert isinstance(curve, LightCurve)
+    assert action.call_args_list[0].args == ("scripting.startPhotometry", 0, 3, settings)
+    assert isinstance(curve, Photometry)
     assert len(curve) == 3
 
 
@@ -127,22 +127,22 @@ def test_a_point_source(region, action, world, mocker):
 def test_the_settings(region, action, mock_property, kwargs, settings):
     mock_property("carta.image.Image")("depth", 10)
     action.return_value = {"id": 7, "status": "running"}
-    job = region.light_curve(**kwargs, wait=False)
+    job = region.photometry(**kwargs, wait=False)
     assert isinstance(job, ScriptingJob)
-    assert action.call_args.args == ("scripting.startLightCurve", 0, 3, settings)
+    assert action.call_args.args == ("scripting.startPhotometry", 0, 3, settings)
 
 
 def test_nearby_regions(session, region, action, image, mocker):
     action.return_value = {"id": 7, "status": "running"}
     others = [Region(image.regions, 5), Region(image.regions, 4)]
-    region.light_curve("point source", nearby=others, wait=False)
+    region.photometry("point source", nearby=others, wait=False)
     assert action.call_args.args[3]["nearbyRegionIds"] == [5, 4]
     with pytest.raises(CartaValidationFailed, match="The method 'region' has no nearby"):
-        region.light_curve("region", nearby=others)
+        region.photometry("region", nearby=others)
     with pytest.raises(CartaValidationFailed, match="another session"):
-        region.light_curve("point source", nearby=[Region(Image(Session(0, None), 0).regions, 3)])
+        region.photometry("point source", nearby=[Region(Image(Session(0, None), 0).regions, 3)])
     mocker.patch("carta.widgets.Widget._from_frontend")
-    curve = LightCurve._from_frontend({**RESULT, "nearbyRegionIds": [5, 4], "position": None}, session)
+    curve = Photometry._from_frontend({**RESULT, "nearbyRegionIds": [5, 4], "position": None}, session)
     curve.show()
     assert action.call_args.args[3]["nearbyRegionIds"] == [5, 4]
     assert curve.to_dict()["nearby_region_ids"] == [5, 4]
@@ -150,23 +150,23 @@ def test_nearby_regions(session, region, action, image, mocker):
 
 def test_a_region_as_the_background(session, region, action, image):
     action.return_value = {"id": 7, "status": "running"}
-    region.light_curve("aperture", background=Region(image.regions, 5), wait=False)
+    region.photometry("aperture", background=Region(image.regions, 5), wait=False)
     settings = action.call_args.args[3]
     assert (settings["background"], settings["backgroundRegionId"]) == ("region", 5)
     with pytest.raises(CartaValidationFailed, match="not both"):
-        region.light_curve("aperture", background=Region(image.regions, 5), ring=(2, 3))
+        region.photometry("aperture", background=Region(image.regions, 5), ring=(2, 3))
     with pytest.raises(CartaValidationFailed, match="another session"):
-        region.light_curve("aperture", background=Region(Image(Session(0, None), 0).regions, 5))
+        region.photometry("aperture", background=Region(Image(Session(0, None), 0).regions, 5))
 
 
 def test_chosen_images(session, region, action):
     action.return_value = {"id": 7, "status": "running"}
-    region.light_curve("region", images=[Image(session, 5), Image(session, 2)], wait=False)
+    region.photometry("region", images=[Image(session, 5), Image(session, 2)], wait=False)
     assert action.call_args.args[3]["fileIds"] == [5, 2]
 
 
 def test_the_method_must_be_given(image, region, action):
-    for call in (region.light_curve, lambda: image.light_curve(region)):
+    for call in (region.photometry, lambda: image.photometry(region)):
         with pytest.raises(CartaValidationFailed, match="'point source' .* 'region'"):
             call()
     action.assert_not_called()
@@ -198,21 +198,21 @@ def test_the_method_must_be_given(image, region, action):
 )
 def test_wrong_arguments(region, action, kwargs, message):
     with pytest.raises(CartaValidationFailed, match=message):
-        region.light_curve(**kwargs)
+        region.photometry(**kwargs)
     action.assert_not_called()
 
 
 def test_images_which_cannot_be_measured(session, region, action):
     with pytest.raises(CartaValidationFailed, match="color blending"):
-        region.light_curve("region", images=[ColorBlending(session, 1)])
+        region.photometry("region", images=[ColorBlending(session, 1)])
     with pytest.raises(CartaValidationFailed, match="belong to the session"):
-        region.light_curve("region", images=[Image(Session(0, None), 1)])
+        region.photometry("region", images=[Image(Session(0, None), 1)])
     action.assert_not_called()
 
 
 def test_a_region_of_another_session(image, action):
     with pytest.raises(CartaValidationFailed, match="another session"):
-        image.light_curve(Region(Image(Session(0, None), 0).regions, 3), "region")
+        image.photometry(Region(Image(Session(0, None), 0).regions, 3), "region")
     action.assert_not_called()
 
 
@@ -228,7 +228,7 @@ def test_the_points(session, curve, world):
 
     first, second, third = curve
     image = Image(session, 5)
-    assert first == LightCurvePoint(image, "a.fits", None, NOON, 61353.5, 0, 1.4e9, 0.01, 0.001, None)
+    assert first == PhotometryPoint(image, "a.fits", None, NOON, 61353.5, 0, 1.4e9, 0.01, 0.001, None)
     assert (second.image, second.index, second.value, second.error) == (Image(session, 2), 1, -0.002, None)
     assert (third.value, third.problem) == (None, "The position is outside of the image")
     assert curve[-1] is third
@@ -249,7 +249,7 @@ def test_the_arrays(curve):
 
 def test_statistics_of_a_region(session, world):
     raw = {**RESULT, "method": "statistics", "statistic": "Mean", "stokes": None}
-    curve = LightCurve._from_frontend(raw, session)
+    curve = Photometry._from_frontend(raw, session)
     assert (curve.method, curve.statistic, curve.background) == ("region", S.MEAN, None)
     assert curve.polarization is None
 
@@ -264,7 +264,7 @@ APERTURE = {
 
 
 def test_an_aperture(session, world, action, mocker):
-    curve = LightCurve._from_frontend({**RESULT, "method": "aperture", "aperture": APERTURE}, session)
+    curve = Photometry._from_frontend({**RESULT, "method": "aperture", "aperture": APERTURE}, session)
     assert (curve.method, curve.statistic, curve.background, curve.background_region_id) == (
         "aperture",
         None,
@@ -282,7 +282,7 @@ def test_an_aperture(session, world, action, mocker):
     assert "isBackgroundFitted" not in settings
 
     ring = {**APERTURE, "background": "none", "backgroundRing": [2, 3], "backgroundRegionId": None}
-    curve = LightCurve._from_frontend({**RESULT, "method": "aperture", "aperture": ring}, session)
+    curve = Photometry._from_frontend({**RESULT, "method": "aperture", "aperture": ring}, session)
     assert (curve.background, curve.ring, curve.to_dict()["ring"]) == (0, (2, 3), [2, 3])
     curve.show()
     assert action.call_args.args[3]["background"] == "none"
@@ -290,31 +290,31 @@ def test_an_aperture(session, world, action, mocker):
 
 def test_a_value_in_another_unit(session, world):
     points = [point(value=None, unit="", problem="No beam"), point(), point(value=2, unit="K")]
-    curve = LightCurve._from_frontend({**RESULT, "points": points}, session)
+    curve = Photometry._from_frontend({**RESULT, "points": points}, session)
     assert curve.unit == "Jy"
     assert [p.value for p in curve] == [None, 0.01, None]
-    assert (curve[2].error, curve[2].problem) == (None, "The value, 2 K, is not in the unit of the light curve, Jy")
+    assert (curve[2].error, curve[2].problem) == (None, "The value, 2 K, is not in the unit of the result, Jy")
 
 
 def test_nothing_could_be_measured(session, world):
-    curve = LightCurve._from_frontend({**RESULT, "points": [point(value=None, unit="")]}, session)
+    curve = Photometry._from_frontend({**RESULT, "points": [point(value=None, unit="")]}, session)
     assert (curve.unit, curve[0].value) == ("", None)
 
 
 def test_times_without_a_date(session, world):
-    curve = LightCurve._from_frontend({**RESULT, "points": [point(mjdUtc=None, timeIndex=0, channel=None)]}, session)
+    curve = Photometry._from_frontend({**RESULT, "points": [point(mjdUtc=None, timeIndex=0, channel=None)]}, session)
     assert (curve[0].time, curve[0].mjd, curve[0].channel) == (None, None, None)
 
 
 def test_a_position_outside_of_the_image_of_the_region(session, world):
-    assert LightCurve._from_frontend({**RESULT, "position": None}, session).position is None
+    assert Photometry._from_frontend({**RESULT, "position": None}, session).position is None
     world.assert_not_called()
 
 
 @pytest.mark.parametrize("error", [CartaValidationFailed("no sky"), CartaActionFailed("closed")])
 def test_no_position_on_the_sky(session, world, error):
     world.side_effect = error
-    assert LightCurve._from_frontend(RESULT, session).position is None
+    assert Photometry._from_frontend(RESULT, session).position is None
 
 
 @pytest.mark.parametrize(
@@ -322,8 +322,8 @@ def test_no_position_on_the_sky(session, world, error):
     [None, {}, {**RESULT, "method": "aperture"}, {**RESULT, "points": [{}]}, {**RESULT, "position": {"x": 1}}],
 )
 def test_a_result_that_cannot_be_read(session, world, result):
-    with pytest.raises(CartaBadResponse, match="light curve"):
-        LightCurve._from_frontend(result, session)
+    with pytest.raises(CartaBadResponse, match="photometry"):
+        Photometry._from_frontend(result, session)
 
 
 def test_to_dict(curve):
@@ -344,7 +344,7 @@ def test_to_astropy(session, world, tmp_path):
     from astropy.table import QTable
 
     points = [*RESULT["points"], point(mjdUtc=None)]
-    table = LightCurve._from_frontend({**RESULT, "points": points}, session).to_astropy()
+    table = Photometry._from_frontend({**RESULT, "points": points}, session).to_astropy()
     path = tmp_path / "curve.ecsv"
     table.write(path)
     for t in (table, QTable.read(path)):
@@ -356,9 +356,10 @@ def test_to_astropy(session, world, tmp_path):
         assert t.meta["method"] == "point source"
 
 
-def test_show(session, curve, action, mocker):
+@pytest.mark.parametrize("name,action_name", [("show", "showPhotometry"), ("show_light_curve", "showLightCurve")])
+def test_show(session, curve, action, mocker, name, action_name):
     widget = mocker.patch("carta.widgets.Widget._from_frontend")
-    assert curve.show() is widget.return_value
+    assert getattr(curve, name)() is widget.return_value
     settings = {
         "method": "pointSource",
         "stokes": "I",
@@ -367,12 +368,12 @@ def test_show(session, curve, action, mocker):
         "isBackgroundFitted": False,
         "isPositionFitted": True,
     }
-    action.assert_called_once_with("scripting.showLightCurve", 0, 3, settings, response_expected=True)
+    action.assert_called_once_with(f"scripting.{action_name}", 0, 3, settings, response_expected=True)
 
 
 def test_show_a_statistic(session, world, action, mocker):
     mocker.patch("carta.widgets.Widget._from_frontend")
     raw = {**RESULT, "method": "statistics", "statistic": "Max", "stokes": None}
-    LightCurve._from_frontend(raw, session).show(floating=True)
+    Photometry._from_frontend(raw, session).show(floating=True)
     settings = {"method": "statistics", "stokes": None, "fileIds": [5, 2], "isFloating": True, "statistic": "Max"}
     assert action.call_args.args[3] == settings

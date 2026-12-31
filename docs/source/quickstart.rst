@@ -856,43 +856,56 @@ Statistics, spectra and histograms
 
 The rms of the whole image includes the emission, so measure the noise in a region without emission. ``image.pixel_value`` sends one request for each pixel, so it is meant for a few pixels; read the file with astropy for more. The statistics do not include the positions of the minimum and maximum, which the GUI shows.
 
-Light curves
-------------
+Photometry
+----------
 
-``region.light_curve`` measures how the brightness of a source changes with time, in the images of a time series or in a cube with a time axis. The region has the same place on the sky in each image. You choose the method:
+``region.photometry`` measures the brightness of the source in a region. You choose the method:
 
 * ``"point source"`` is for a source which is not larger than the beam. It fits the brightness of a source with the shape of the beam of each image, at one position in the region, and gives errors.
 * ``"aperture"`` is the sum in the region, for an extended source or for an image without a beam. It takes out the background, which is a ring around the region by default if an image has no beam, and gives errors. *background* can also be another region, or 0, and *gain* adds the noise of the photons.
 * ``"region"`` is the mean (the default) or the maximum of the pixels in the region. It gives no errors.
 
+One image gives one value:
+
+.. code-block:: python
+
+    source = img.regions.add_ellipse(("17:45:40.0", "-29:00:28"), ('1"', '1"'))
+    result = source.photometry(method="point source")
+    print(result[0].value, result[0].error, result.unit)
+
+    # a star in an image of a camera, with a sky around it
+    result = source.photometry(method="aperture", background="ring", ring=(2, 3), gain=6.2)
+
+    # what can make the result misleading, such as an aperture outside of the image
+    for note in result.notes:
+        print(note)
+
+    # show it to the user in the photometry widget
+    result.show()
+
+The images of a time series, or a cube with a time axis, give a value for each time: a light curve. The region has the same place on the sky in each image.
+
 .. code-block:: python
 
     session.set_time_series([first, second, time_cube])
     source = first.regions.add_ellipse(("17:45:40.0", "-29:00:28"), ('1"', '1"'))
-    curve = source.light_curve(method="point source")
+    curve = source.photometry(method="point source")
 
     import matplotlib.pyplot as plt
     plt.errorbar(curve.times, curve.values, curve.errors, fmt="o")
     plt.ylabel(f"Flux density ({curve.unit})")
 
-    # an extended source, without a time series
-    curve = source.light_curve(method="aperture", images=[first, second])
-
-    # stars in images of a camera, with a sky around them
-    curve = source.light_curve(method="aperture", background="ring", ring=(2, 3), gain=6.2)
+    # images which are not the time series
+    curve = source.photometry(method="aperture", images=[first, second])
 
     # where each point comes from, and why it has no value
     for point in curve:
         print(point.time, point.value, point.error, point.file_name, point.index, point.problem)
 
-    # what can make the light curve misleading, such as different frequencies
-    for note in curve.notes:
-        print(note)
-
     # an astropy table with units and times
-    curve.to_astropy().write("light_curve.ecsv")
+    curve.to_astropy().write("photometry.ecsv")
 
-A faint source can have a value below 0, because of the noise; keep such values for averages and fits. The errors are from the noise in each image, and do not include the uncertainty of the flux calibration. All points have the polarization which the image of the region shows, or the one which you give. ``curve.show()`` shows the light curve to the user in a light curve widget, if its images are the time series.
+A faint source can have a value below 0, because of the noise; keep such values for averages and fits. The errors are from the noise in each image, and do not include the uncertainty of the flux calibration. All points have the polarization which the image of the region shows, or the one which you give. ``curve.show_light_curve()`` shows the user how the brightness changes in a light curve widget, if the images are the time series.
 
 PV previews
 -----------

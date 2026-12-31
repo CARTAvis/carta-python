@@ -119,7 +119,7 @@ What it can do
    * - ``open_catalog``
      - Opens a catalog and draws its sources
      - changes
-   * - ``get_statistics``, ``get_spectrum``, ``fit_gaussians``, ``measure_light_curve``
+   * - ``get_statistics``, ``get_spectrum``, ``fit_gaussians``, ``measure_photometry``
      - Measure an image or a region
      - reads
    * - ``make_moments``, ``make_pv``

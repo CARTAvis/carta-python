@@ -68,7 +68,7 @@ if TYPE_CHECKING:
     from .image import Image
     from .jobs import ScriptingJob
     from .fitting import Gaussian, ImageFit
-    from .results import Histogram, LightCurve, RegionStatistics, SpatialProfile, SpectralProfile
+    from .results import Histogram, Photometry, RegionStatistics, SpatialProfile, SpectralProfile
     from .units import WorldValue
 
 
@@ -1426,7 +1426,7 @@ class Region(BasePathMixin):
         )
 
     @overload
-    def light_curve(
+    def photometry(
         self,
         method: Literal["point source", "aperture", "region"],
         *,
@@ -1442,9 +1442,9 @@ class Region(BasePathMixin):
         nearby: Collection[Region] = (),
         wait: Literal[True] = True,
         timeout: float | None = None,
-    ) -> LightCurve: ...
+    ) -> Photometry: ...
     @overload
-    def light_curve(
+    def photometry(
         self,
         method: Literal["point source", "aperture", "region"],
         *,
@@ -1462,7 +1462,7 @@ class Region(BasePathMixin):
         timeout: float | None = None,
     ) -> ScriptingJob: ...
     @overload
-    def light_curve(
+    def photometry(
         self,
         method: Literal["point source", "aperture", "region"],
         *,
@@ -1478,9 +1478,9 @@ class Region(BasePathMixin):
         nearby: Collection[Region] = (),
         wait: bool = True,
         timeout: float | None = None,
-    ) -> LightCurve | ScriptingJob: ...
+    ) -> Photometry | ScriptingJob: ...
 
-    def light_curve(
+    def photometry(
         self,
         method: Literal["point source", "aperture", "region"] | None = None,
         *,
@@ -1496,17 +1496,17 @@ class Region(BasePathMixin):
         nearby: Collection[Region] = (),
         wait: bool = True,
         timeout: float | None = None,
-    ) -> LightCurve | ScriptingJob:
-        """Measure how the brightness of the source in this region changes with time.
+    ) -> Photometry | ScriptingJob:
+        """Measure the brightness of the source in this region, in one image or at several times.
 
-        This is :obj:`carta.image.Image.light_curve` of the image of this region set, with this region. See it for the parameters and the exceptions. The *method* must be given: ``"point source"``, ``"aperture"`` or ``"region"``.
+        This is :obj:`carta.image.Image.photometry` of the image of this region set, with this region. See it for the parameters and the exceptions. The *method* must be given: ``"point source"``, ``"aperture"`` or ``"region"``.
 
         Returns
         -------
-        :obj:`carta.results.LightCurve` or :obj:`carta.jobs.ScriptingJob`
-            The light curve if *wait* is ``True``, otherwise the job.
+        :obj:`carta.results.Photometry` or :obj:`carta.jobs.ScriptingJob`
+            The result if *wait* is ``True``, otherwise the job.
         """
-        return self.region_set.image.light_curve(
+        return self.region_set.image.photometry(
             self,
             method,
             statistic=statistic,

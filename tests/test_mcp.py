@@ -232,7 +232,7 @@ def test_the_tools_and_their_hints(server):
     destructive = {name for name, tool in tools.items() if tool.annotations.destructive_hint}
     assert reads == {
         "get_state", "take_screenshot", "get_changes", "list_files", "get_statistics", "get_spectrum",
-        "fit_gaussians", "measure_light_curve", "search_capabilities",
+        "fit_gaussians", "measure_photometry", "search_capabilities",
     }  # fmt: skip
     asks_first = {"close_carta", "open_workspace", "call_method", "change_preferences"}
     assert destructive == {"export_figure", "save_image", "save_workspace"} | asks_first

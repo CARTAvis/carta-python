@@ -11,7 +11,7 @@ from carta.generation import MomentImages, PvImages
 from carta.image import Image
 from carta.raster import Raster
 from carta.region import AnnularRegion, RegionSet, CompassAnnotation, RulerAnnotation
-from carta.results import LightCurve
+from carta.results import Photometry
 from carta.session import Session
 from carta.token import BackendToken
 from carta.protocol import Protocol
@@ -44,9 +44,10 @@ METHODS = {
     "openImageWithAxes": Session.open_image,
     "getFileAxes": Session.file_axes,
     "setTimeSeries": Session.set_time_series,
-    "startLightCurve": Image.light_curve,
-    # The images are those which the light curve was measured in.
-    "showLightCurve": (LightCurve.show, Image.light_curve),
+    "startPhotometry": Image.photometry,
+    # The images are those which were measured.
+    "showPhotometry": (Photometry.show, Image.photometry),
+    "showLightCurve": (Photometry.show_light_curve, Image.photometry),
     "startAnimation": (Animator.play, Animator.start),
     "setScaleBar": Image.add_scale_bar,
     "setSpectralSystem": Image.set_spectral_system,

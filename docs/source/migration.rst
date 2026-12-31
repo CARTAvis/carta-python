@@ -206,8 +206,8 @@ What's new in 2.0
   ``Session.open_image`` can use the axes in another way, for example time as
   the channels.
 * ``Session.set_time_series`` makes open images a time series, and
-  ``Session.animator`` plays it. ``Region.light_curve`` measures the brightness
-  of a source at each of the times, and finds the position of a point source in
+  ``Session.animator`` plays it. ``Region.photometry`` measures the brightness
+  of a source, in one image or at each of the times, and finds the position of a point source in
   the region. *nearby* takes the regions of other sources near it. The method
   ``"aperture"`` is the sum in the region without the background around it.
 * ``Image.add_scale_bar`` shows a scale bar, and ``Image.set_offset_coordinates``

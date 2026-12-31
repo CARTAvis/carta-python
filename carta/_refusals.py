@@ -60,7 +60,16 @@ _BY_ACTION = {
     "setMask": {"settings.hides": "hide"},
     "openImageWithAxes": {"directory": "path", "file": "path"},
     "setTimeSeries": {"fileIds": "images"},
-    "startLightCurve": {
+    "startPhotometry": {
+        "settings.fileIds": "images",
+        "settings.isBackgroundFitted": "background",
+        "settings.isPositionFitted": "position",
+        "settings.nearbyRegionIds": "nearby",
+        "settings.backgroundRing": "ring",
+        "settings.backgroundRegionId": "background",
+        "settings.backgroundStatistic": "background_statistic",
+    },
+    "showPhotometry": {
         "settings.fileIds": "images",
         "settings.isBackgroundFitted": "background",
         "settings.isPositionFitted": "position",

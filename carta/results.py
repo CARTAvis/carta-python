@@ -1,6 +1,6 @@
 """This module provides the analysis results which CARTA computes, such as the statistics of a region and spectral profiles, as Python data.
 
-The results are returned by methods such as :obj:`carta.image.Image.statistics`, :obj:`carta.image.Image.spectral_profile`, :obj:`carta.image.Image.spatial_profile`, :obj:`carta.image.Image.histogram` and :obj:`carta.image.Image.light_curve`; they should not be instantiated directly.
+The results are returned by methods such as :obj:`carta.image.Image.statistics`, :obj:`carta.image.Image.spectral_profile`, :obj:`carta.image.Image.spatial_profile`, :obj:`carta.image.Image.histogram` and :obj:`carta.image.Image.photometry`; they should not be instantiated directly.
 
 Arrays are numpy arrays when numpy is installed, and lists otherwise. In a numpy array a missing or NaN value is ``nan``; in a list it is ``None``. With the ``astropy`` extra, ``to_astropy()`` returns the values with their units.
 """
@@ -34,8 +34,8 @@ _POLARIZATION_NAMES = {
     Polarization.PFLINEAR: "PFlinear",
     Polarization.PANGLE: "Pangle",
 }
-# The names of the methods of a light curve in the scripting store of the frontend.
-_LIGHT_CURVE_METHODS = {"point source": "pointSource", "aperture": "aperture", "region": "statistics"}
+# The names of the methods of photometry in the scripting store of the frontend.
+_PHOTOMETRY_METHODS = {"point source": "pointSource", "aperture": "aperture", "region": "statistics"}
 
 
 def _aperture_settings(background: Any, region_id: Any, ring: Any, statistic: Any, gain: Any) -> dict[str, Any]:
@@ -724,8 +724,8 @@ class Histogram:
 
 
 @dataclass(frozen=True)
-class LightCurvePoint:
-    """The measurement of one image at one time. See :obj:`carta.results.LightCurve`.
+class PhotometryPoint:
+    """The measurement of one image at one time. See :obj:`carta.results.Photometry`.
 
     Attributes
     ----------
@@ -744,7 +744,7 @@ class LightCurvePoint:
     frequency : float or None
         The frequency in Hz, in the rest frame of the file, or ``None`` if the file does not give it.
     value : float or None
-        The value, in the unit of the light curve, or ``None`` if it could not be measured. A faint source can have a value below 0, because of the noise.
+        The value, in the unit of the result, or ``None`` if it could not be measured. A faint source can have a value below 0, because of the noise.
     error : float or None
         The standard deviation of the value from the noise, or ``None`` if there is none.
     problem : string or None
@@ -764,10 +764,10 @@ class LightCurvePoint:
 
 
 @dataclass(frozen=True, eq=False)
-class LightCurve:
-    """The brightness of a source, or a statistic of a region, at different times.
+class Photometry:
+    """The brightness of a source, or a statistic of a region, in one image or at different times.
 
-    The points are sorted by time. ``for point in curve`` and ``curve[0]`` give a :obj:`carta.results.LightCurvePoint`; the properties, such as :obj:`carta.results.LightCurve.values`, give one quantity of all points. A time which could not be measured stays in the light curve: its value is missing, and its ``problem`` says why.
+    One image without a time axis gives one point: ``result[0].value`` and ``result[0].error``. The others are sorted by time. ``for point in result`` and ``result[0]`` give a :obj:`carta.results.PhotometryPoint`; the properties, such as :obj:`carta.results.Photometry.values`, give one quantity of all points. A time which could not be measured stays in the result: its value is missing, and its ``problem`` says why.
 
     The errors are from the noise in each image. The uncertainty of the flux calibration is not included.
 
@@ -801,10 +801,10 @@ class LightCurve:
         Where the source was measured on the sky, or the center of the region for the method ``"region"``. It is ``None`` if the image has no coordinates of the sky or the session shows image coordinates.
     num_position_times : integer or None
         How many times the position was found from. It is 0 if the source was too faint at all times, so that the position is the center of the region, and ``None`` if the position was not looked for.
-    points : tuple of :obj:`carta.results.LightCurvePoint`
+    points : tuple of :obj:`carta.results.PhotometryPoint`
         The points.
     notes : tuple of strings
-        What can make the light curve misleading, for example different frequencies.
+        What can make the result misleading, for example different frequencies.
     """
 
     image_id: int
@@ -821,18 +821,18 @@ class LightCurve:
     unit: str
     position: tuple[WorldValue, WorldValue] | None
     num_position_times: int | None
-    points: tuple[LightCurvePoint, ...] = field(repr=False)
+    points: tuple[PhotometryPoint, ...] = field(repr=False)
     notes: tuple[str, ...]
     _is_position_fitted: bool = field(repr=False)
     _session: Session = field(repr=False, compare=False)
 
     @classmethod
-    def _from_frontend(cls, result: Any, session: Session) -> LightCurve:
+    def _from_frontend(cls, result: Any, session: Session) -> Photometry:
         from .axes import _time_of_mjd
         from .image import Image
 
         def read(result):
-            method = {name: key for key, name in _LIGHT_CURVE_METHODS.items()}[result["method"]]
+            method = {name: key for key, name in _PHOTOMETRY_METHODS.items()}[result["method"]]
             aperture = result["aperture"] if method == "aperture" else {}
             if method == "point source":
                 background = "fit" if result["isBackgroundFitted"] else 0
@@ -841,19 +841,17 @@ class LightCurve:
             else:
                 background = None
             ring = aperture.get("backgroundRing")
-            # Values in another unit cannot be compared, so they are not in the light curve.
+            # Values in another unit cannot be compared, so they are not in the result.
             unit = next((p["unit"] for p in result["points"] if p["value"] is not None), "")
             images = {p["fileId"]: Image(session, int(p["fileId"])) for p in result["points"]}
             points = []
             for p in result["points"]:
                 value, error, problem, mjd = p["value"], p["error"], p["problem"], p["mjdUtc"]
                 if value is not None and p["unit"] != unit:
-                    problem = (
-                        f"The value, {value:g} {p['unit']}, is not in the unit of the light curve, {unit or 'none'}"
-                    )
+                    problem = f"The value, {value:g} {p['unit']}, is not in the unit of the result, {unit or 'none'}"
                     value = error = None
                 points.append(
-                    LightCurvePoint(
+                    PhotometryPoint(
                         image=images[p["fileId"]],
                         file_name=p["fileName"],
                         index=p["timeIndex"],
@@ -887,25 +885,25 @@ class LightCurve:
                 _session=session,
             ), result["position"] and (float(result["position"]["x"]), float(result["position"]["y"]))
 
-        curve, pixel = _read("light curve", read, result)
+        measured, pixel = _read("photometry", read, result)
         if pixel is None:
-            return curve
+            return measured
         try:
-            [position] = Image(session, curve.image_id).to_world_coordinate_points([pixel])
+            [position] = Image(session, measured.image_id).to_world_coordinate_points([pixel])
         except (CartaValidationFailed, CartaActionFailed):
             # The image has no coordinates of the sky, or was closed.
-            return curve
-        return replace(curve, position=position)
+            return measured
+        return replace(measured, position=position)
 
     def __len__(self) -> int:
         """The number of points."""
         return len(self.points)
 
-    def __iter__(self) -> Iterator[LightCurvePoint]:
+    def __iter__(self) -> Iterator[PhotometryPoint]:
         """Go through the points, in the order of time."""
         return iter(self.points)
 
-    def __getitem__(self, index: int) -> LightCurvePoint:
+    def __getitem__(self, index: int) -> PhotometryPoint:
         """The point with an index, from 0."""
         return self.points[index]
 
@@ -921,7 +919,7 @@ class LightCurve:
 
     @property
     def values(self) -> Any:
-        """The value of each point, as an array, in the unit of the light curve. A time which could not be measured has ``nan``."""
+        """The value of each point, as an array, in the unit of the result. A time which could not be measured has ``nan``."""
         return _array(p.value for p in self.points)
 
     @property
@@ -950,9 +948,9 @@ class LightCurve:
         return _array(p.frequency for p in self.points)
 
     def show(self, *, floating: bool = False) -> Widget:
-        """Show the user this light curve in a new light curve widget.
+        """Show the user this source in the photometry widget.
 
-        The widget measures the region as it is now, over the time series of the session, or over the times of the active image. So it can show a light curve of the images of the time series (see :obj:`carta.session.Session.set_time_series`), or of one image with a time axis. If another image is active, one of the light curve becomes active.
+        If the widget is open, it comes to the front, and has this source too. It measures the region as it is now, in the active image, or over the time series of the session (see :obj:`carta.session.Session.set_time_series`) if the active image is in it. So it can show the result for one image, or for the images of the time series. If another image is active, one of those which were measured becomes active.
 
         Parameters
         ----------
@@ -973,8 +971,53 @@ class LightCurve:
         """
         from .widgets import Widget
 
+        session = self._session
+        raw = session.call_action(
+            "scripting.showPhotometry",
+            self.image_id,
+            self.region_id,
+            self._show_settings(floating),
+            response_expected=True,
+        )
+        return Widget._from_frontend(session, raw)
+
+    def show_light_curve(self, *, floating: bool = False) -> Widget:
+        """Show the user how the brightness changes with time, in a new light curve widget.
+
+        The widget measures the region as it is now, over the time series of the session, or over the times of the active image. So it can show the result for the images of the time series (see :obj:`carta.session.Session.set_time_series`), or for one image with a time axis. If another image is active, one of those which were measured becomes active.
+
+        Parameters
+        ----------
+        floating : bool
+            Whether to open the widget where the menu of the GUI opens it, above the layout, where it can cover the image. By default it is beside the image.
+
+        Returns
+        -------
+        :obj:`carta.widgets.Widget`
+            The widget.
+
+        Raises
+        ------
+        CartaValidationFailed
+            If the images are not those which the widget would show. Make them the time series first.
+        CartaActionFailed
+            If an image or the region is not there any more.
+        """
+        from .widgets import Widget
+
+        session = self._session
+        raw = session.call_action(
+            "scripting.showLightCurve",
+            self.image_id,
+            self.region_id,
+            self._show_settings(floating),
+            response_expected=True,
+        )
+        return Widget._from_frontend(session, raw)
+
+    def _show_settings(self, floating: bool) -> dict[str, Any]:
         settings: dict[str, Any] = {
-            "method": _LIGHT_CURVE_METHODS[self.method],
+            "method": _PHOTOMETRY_METHODS[self.method],
             "stokes": None if self.polarization is None else _polarization_name(self.polarization),
             "fileIds": list(dict.fromkeys(p.image.image_id for p in self.points)),
             "isFloating": bool(floating),
@@ -993,14 +1036,10 @@ class LightCurve:
             settings["isPositionFitted"] = self._is_position_fitted
         if self.nearby_region_ids:
             settings["nearbyRegionIds"] = list(self.nearby_region_ids)
-        session = self._session
-        raw = session.call_action(
-            "scripting.showLightCurve", self.image_id, self.region_id, settings, response_expected=True
-        )
-        return Widget._from_frontend(session, raw)
+        return settings
 
     def to_dict(self) -> dict[str, Any]:
-        """Return the light curve as a dictionary of plain values.
+        """Return the result as a dictionary of plain values.
 
         Returns
         -------
@@ -1036,7 +1075,7 @@ class LightCurve:
         }
 
     def to_astropy(self) -> QTable:
-        """Return the light curve as an astropy table.
+        """Return the result as an astropy table.
 
         Returns
         -------

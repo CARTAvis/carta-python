@@ -1194,7 +1194,7 @@ class CartaTools:
 
         return await self._run(context, work)
 
-    async def measure_light_curve(
+    async def measure_photometry(
         self,
         context: Context,
         region_id: Annotated[int, Field(description="The ID of a region around the source.", ge=1)],
@@ -1207,16 +1207,18 @@ class CartaTools:
         image_id: ImageID = None,
         image_ids: Annotated[
             list[int] | None,
-            Field(description="Images of different times. By default the time series, or the time axis of the image."),
+            Field(
+                description="Images of different times. By default the time series if the image is in it, or else the image, at all of its times."
+            ),
         ] = None,
         statistic: Annotated[str | None, Field(description="For the method region: mean or max.")] = None,
     ) -> Any:
-        """Measure how the brightness of a source changes with time."""
+        """Measure the brightness of a source, in one image or at several times."""
 
         def work(call):
             image = self._image(image_id)
             return call.wait(
-                image.light_curve(
+                image.photometry(
                     self._region(image, region_id),
                     method,
                     statistic=methods.member(Statistic, statistic),
@@ -1659,7 +1661,7 @@ TOOLS = {
     "get_statistics": READS,
     "get_spectrum": READS,
     "fit_gaussians": READS,
-    "measure_light_curve": READS,
+    "measure_photometry": READS,
     "make_moments": CHANGES,
     "make_pv": CHANGES,
     "export_figure": WRITES,

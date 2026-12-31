@@ -46,7 +46,7 @@ _ALLOWED_TEXT = {
         set_mask clear_mask set_axis_index axis_values times set_channel find_channel set_polarization
         set_spectral_system set_spectral_coordinate set_rest_frequency reset_rest_frequency export_channels
         from_world_coordinate_points to_world_coordinate_points from_angular_size from_angular_size_points
-        to_angular_size_points save statistics spectral_profile spatial_profile light_curve histogram pixel_value
+        to_angular_size_points save statistics spectral_profile spatial_profile photometry histogram pixel_value
         search_lines fit_gaussians close
         file_name directory header shape width height depth num_polarizations ndim polarizations unit restoring_beam
         rest_frequency is_spatial_reference spatial_matching is_spectral_reference spectral_matching
@@ -66,7 +66,7 @@ _ALLOWED_TEXT = {
     "HasSizeMixin": "scale set_line_style set_size line_width dash_length size wcs_size",
     "Region": """
         set_center translate set_control_point set_control_points set_name set_color lock unlock focus export_to delete
-        statistics spectral_profile spatial_profile light_curve histogram fit_gaussians
+        statistics spectral_profile spatial_profile photometry histogram fit_gaussians
         region_type center wcs_center control_points name color
         """,
     "CompassAnnotation": """
