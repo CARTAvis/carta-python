@@ -34,8 +34,13 @@ _POLARIZATION_NAMES = {
     Polarization.PFLINEAR: "PFlinear",
     Polarization.PANGLE: "Pangle",
 }
-# The names of the methods of photometry in the scripting store of the frontend.
-_PHOTOMETRY_METHODS = {"point source": "pointSource", "aperture": "aperture", "region": "statistics"}
+# The settings of the frontend for the methods of photometry.
+_PHOTOMETRY_METHODS = {
+    "point source": {"method": "pointSource"},
+    "aperture": {"method": "aperture"},
+    "mean": {"method": "statistics", "statistic": "Mean"},
+    "maximum": {"method": "statistics", "statistic": "Max"},
+}
 
 
 def _aperture_settings(background: Any, region_id: Any, ring: Any, statistic: Any, gain: Any) -> dict[str, Any]:
@@ -765,9 +770,9 @@ class PhotometryPoint:
 
 @dataclass(frozen=True, eq=False)
 class Photometry:
-    """The brightness of a source, or a statistic of a region, in one image or at different times.
+    """The brightness of a source, or the mean or the maximum of a region, in one image or at different times.
 
-    One image without a time axis gives one point: ``result[0].value`` and ``result[0].error``. The others are sorted by time. ``for point in result`` and ``result[0]`` give a :obj:`carta.results.PhotometryPoint`; the properties, such as :obj:`carta.results.Photometry.values`, give one quantity of all points. A time which could not be measured stays in the result: its value is missing, and its ``problem`` says why.
+    One image without a time axis gives one point: ``phot[0].value`` and ``phot[0].error``. The others are sorted by time. ``for point in phot`` and ``phot[0]`` give a :obj:`carta.results.PhotometryPoint`; the properties, such as :obj:`carta.results.Photometry.values`, give one quantity of all points. A time which could not be measured stays in the result: its value is missing, and its ``problem`` says why.
 
     The errors are from the noise in each image. The uncertainty of the flux calibration is not included.
 
@@ -778,11 +783,9 @@ class Photometry:
     region_id : integer
         The ID of the region.
     method : string
-        How the values were measured: ``"point source"``, ``"aperture"`` or ``"region"``.
-    statistic : :obj:`carta.constants.Statistic` or None
-        The statistic of the region which each value is, or ``None`` for the other methods.
+        How the values were measured: ``"point source"``, ``"aperture"``, ``"mean"`` or ``"maximum"``.
     background : 0 or string or None
-        The background which was taken out: 0 for none, ``"fit"`` if a constant was fitted with a point source, or for an aperture ``"ring"`` or ``"region"``. It is ``None`` for the method ``"region"``.
+        The background which was taken out: 0 for none, ``"fit"`` if a constant was fitted with a point source, or for an aperture ``"ring"`` or ``"region"``. It is ``None`` for the methods ``"mean"`` and ``"maximum"``.
     background_region_id : integer or None
         The ID of the region which was given as the background of an aperture, or ``None``.
     ring : tuple of two numbers or None
@@ -798,7 +801,7 @@ class Photometry:
     unit : string
         The unit of the values and the errors, such as ``"Jy"``. It is empty if no time could be measured.
     position : tuple of two :obj:`carta.units.WorldValue` or None
-        Where the source was measured on the sky, or the center of the region for the method ``"region"``. It is ``None`` if the image has no coordinates of the sky or the session shows image coordinates.
+        Where the source was measured on the sky, or the center of the region for the methods ``"mean"`` and ``"maximum"``. It is ``None`` if the image has no coordinates of the sky or the session shows image coordinates.
     num_position_times : integer or None
         How many times the position was found from. It is 0 if the source was too faint at all times, so that the position is the center of the region, and ``None`` if the position was not looked for.
     points : tuple of :obj:`carta.results.PhotometryPoint`
@@ -809,8 +812,7 @@ class Photometry:
 
     image_id: int
     region_id: int
-    method: str
-    statistic: Statistic | str | None
+    method: Literal["point source", "aperture", "mean", "maximum"]
     background: Literal[0, "fit", "ring", "region"] | None
     background_region_id: int | None
     ring: tuple[float, float] | None
@@ -832,7 +834,11 @@ class Photometry:
         from .image import Image
 
         def read(result):
-            method = {name: key for key, name in _PHOTOMETRY_METHODS.items()}[result["method"]]
+            [method] = [
+                name
+                for name, settings in _PHOTOMETRY_METHODS.items()
+                if all(result[key] == value for key, value in settings.items())
+            ]
             aperture = result["aperture"] if method == "aperture" else {}
             if method == "point source":
                 background = "fit" if result["isBackgroundFitted"] else 0
@@ -868,7 +874,6 @@ class Photometry:
                 image_id=result["fileId"],
                 region_id=result["regionId"],
                 method=method,
-                statistic=_statistic(result["statistic"]) if method == "region" else None,
                 background=background,
                 background_region_id=aperture.get("backgroundRegionId"),
                 ring=None if ring is None else (float(ring[0]), float(ring[1])),
@@ -924,7 +929,7 @@ class Photometry:
 
     @property
     def errors(self) -> Any:
-        """The standard deviation of each value from the noise, as an array. It is ``nan`` for each point of the method ``"region"``."""
+        """The standard deviation of each value from the noise, as an array. It is ``nan`` for each point of the methods ``"mean"`` and ``"maximum"``."""
         return _array(p.error for p in self.points)
 
     @property
@@ -1017,13 +1022,11 @@ class Photometry:
 
     def _show_settings(self, floating: bool) -> dict[str, Any]:
         settings: dict[str, Any] = {
-            "method": _PHOTOMETRY_METHODS[self.method],
+            **_PHOTOMETRY_METHODS[self.method],
             "stokes": None if self.polarization is None else _polarization_name(self.polarization),
             "fileIds": list(dict.fromkeys(p.image.image_id for p in self.points)),
             "isFloating": bool(floating),
         }
-        if self.statistic is not None:
-            settings["statistic"] = str(self.statistic)
         if self.method == "point source":
             settings["isBackgroundFitted"] = self.background == "fit"
         if self.method == "aperture":
@@ -1032,7 +1035,7 @@ class Photometry:
                     self.background, self.background_region_id, self.ring, self.background_statistic, self.gain
                 )
             )
-        if self.method != "region":
+        if self.method in ("point source", "aperture"):
             settings["isPositionFitted"] = self._is_position_fitted
         if self.nearby_region_ids:
             settings["nearbyRegionIds"] = list(self.nearby_region_ids)
@@ -1050,7 +1053,6 @@ class Photometry:
             "image_id": self.image_id,
             "region_id": self.region_id,
             "method": self.method,
-            "statistic": None if self.statistic is None else str(self.statistic),
             "background": self.background,
             "background_region_id": self.background_region_id,
             "ring": None if self.ring is None else list(self.ring),
@@ -1112,7 +1114,6 @@ class Photometry:
                 key: settings[key]
                 for key in (
                     "method",
-                    "statistic",
                     "background",
                     "polarization",
                     "position",

@@ -61,7 +61,7 @@ def test_query_simbad_by_name(session, mirrors):
     assert isinstance(catalog, Catalog) and image.catalogs.list() == [catalog]
     description = catalog.describe()
     assert description["type"] == "simbad" and description["numRows"] == 20
-    catalog.remove()
+    catalog.close()
 
 
 def test_query_simbad_finds_nothing_in_an_empty_area(session, mirrors):
@@ -90,4 +90,4 @@ def test_query_vizier(session, mirrors):
     [catalog] = query
     description = catalog.describe()
     assert description["type"] == "vizier" and description["numRows"] == 30
-    catalog.remove()
+    catalog.close()

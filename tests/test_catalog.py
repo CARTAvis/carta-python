@@ -217,8 +217,8 @@ def test_set_style_invalid(catalog, session_call_action, kwargs):
     session_call_action.assert_not_called()
 
 
-def test_remove(catalog, session_call_action):
-    catalog.remove()
+def test_close(catalog, session_call_action):
+    catalog.close()
     assert session_call_action.call_args.args == ("scripting.removeCatalog", 2)
 
 

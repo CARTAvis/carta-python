@@ -1230,7 +1230,7 @@ class Region(BasePathMixin):
         """Unlock this region."""
         self.call_action("setLocked", False)
 
-    def focus(self) -> None:
+    def center_view(self) -> None:
         """Center the image view on this region."""
         self.call_action("focusCenter")
 
@@ -1428,9 +1428,8 @@ class Region(BasePathMixin):
     @overload
     def photometry(
         self,
-        method: Literal["point source", "aperture", "region"],
+        method: Literal["point source", "aperture", "mean", "maximum"],
         *,
-        statistic: Statistic | None = None,
         images: Collection[Image] | None = None,
         polarization: Polarization | None = None,
         channel: int | None = None,
@@ -1446,9 +1445,8 @@ class Region(BasePathMixin):
     @overload
     def photometry(
         self,
-        method: Literal["point source", "aperture", "region"],
+        method: Literal["point source", "aperture", "mean", "maximum"],
         *,
-        statistic: Statistic | None = None,
         images: Collection[Image] | None = None,
         polarization: Polarization | None = None,
         channel: int | None = None,
@@ -1464,9 +1462,8 @@ class Region(BasePathMixin):
     @overload
     def photometry(
         self,
-        method: Literal["point source", "aperture", "region"],
+        method: Literal["point source", "aperture", "mean", "maximum"],
         *,
-        statistic: Statistic | None = None,
         images: Collection[Image] | None = None,
         polarization: Polarization | None = None,
         channel: int | None = None,
@@ -1482,9 +1479,8 @@ class Region(BasePathMixin):
 
     def photometry(
         self,
-        method: Literal["point source", "aperture", "region"] | None = None,
+        method: Literal["point source", "aperture", "mean", "maximum"] | None = None,
         *,
-        statistic: Statistic | None = None,
         images: Collection[Image] | None = None,
         polarization: Polarization | None = None,
         channel: int | None = None,
@@ -1499,7 +1495,7 @@ class Region(BasePathMixin):
     ) -> Photometry | ScriptingJob:
         """Measure the brightness of the source in this region, in one image or at several times.
 
-        This is :obj:`carta.image.Image.photometry` of the image of this region set, with this region. See it for the parameters and the exceptions. The *method* must be given: ``"point source"``, ``"aperture"`` or ``"region"``.
+        This is :obj:`carta.image.Image.photometry` of the image of this region set, with this region. See it for the parameters and the exceptions. The *method* must be given: ``"point source"``, ``"aperture"``, ``"mean"`` or ``"maximum"``.
 
         Returns
         -------
@@ -1509,7 +1505,6 @@ class Region(BasePathMixin):
         return self.region_set.image.photometry(
             self,
             method,
-            statistic=statistic,
             images=images,
             polarization=polarization,
             channel=channel,

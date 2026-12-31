@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import pytest
 
 from carta.color_blending import ColorBlending
-from carta.constants import Polarization as Pol, SpatialAxis, Statistic as S
+from carta.constants import Polarization as Pol, SpatialAxis
 from carta.image import Image
 from carta.jobs import ScriptingJob
 from carta.region import Region
@@ -93,8 +93,8 @@ def test_a_point_source(region, action, world, mocker):
 @pytest.mark.parametrize(
     "kwargs,settings",
     [
-        ({"method": "region"}, {"method": "statistics", "statistic": "Mean"}),
-        ({"method": "region", "statistic": S.MAX}, {"method": "statistics", "statistic": "Max"}),
+        ({"method": "mean"}, {"method": "statistics", "statistic": "Mean"}),
+        ({"method": "maximum"}, {"method": "statistics", "statistic": "Max"}),
         (
             {"method": "aperture"},
             {"method": "aperture", "backgroundStatistic": "median", "isPositionFitted": True},
@@ -119,7 +119,7 @@ def test_a_point_source(region, action, world, mocker):
             {"method": "pointSource", "isBackgroundFitted": True, "isPositionFitted": False},
         ),
         (
-            {"method": "region", "polarization": Pol.PLINEAR, "channel": 4},
+            {"method": "mean", "polarization": Pol.PLINEAR, "channel": 4},
             {"method": "statistics", "statistic": "Mean", "stokes": "Plinear", "channel": 4},
         ),
     ],
@@ -137,8 +137,8 @@ def test_nearby_regions(session, region, action, image, mocker):
     others = [Region(image.regions, 5), Region(image.regions, 4)]
     region.photometry("point source", nearby=others, wait=False)
     assert action.call_args.args[3]["nearbyRegionIds"] == [5, 4]
-    with pytest.raises(CartaValidationFailed, match="The method 'region' has no nearby"):
-        region.photometry("region", nearby=others)
+    with pytest.raises(CartaValidationFailed, match="The method 'mean' has no nearby"):
+        region.photometry("mean", nearby=others)
     with pytest.raises(CartaValidationFailed, match="another session"):
         region.photometry("point source", nearby=[Region(Image(Session(0, None), 0).regions, 3)])
     mocker.patch("carta.widgets.Widget._from_frontend")
@@ -161,13 +161,13 @@ def test_a_region_as_the_background(session, region, action, image):
 
 def test_chosen_images(session, region, action):
     action.return_value = {"id": 7, "status": "running"}
-    region.photometry("region", images=[Image(session, 5), Image(session, 2)], wait=False)
+    region.photometry("mean", images=[Image(session, 5), Image(session, 2)], wait=False)
     assert action.call_args.args[3]["fileIds"] == [5, 2]
 
 
 def test_the_method_must_be_given(image, region, action):
     for call in (region.photometry, lambda: image.photometry(region)):
-        with pytest.raises(CartaValidationFailed, match="'point source' .* 'region'"):
+        with pytest.raises(CartaValidationFailed, match="'point source' .* 'maximum'"):
             call()
     action.assert_not_called()
 
@@ -175,21 +175,17 @@ def test_the_method_must_be_given(image, region, action):
 @pytest.mark.parametrize(
     "kwargs,message",
     [
-        ({"method": "photometry"}, "point source, aperture, region"),
-        ({"method": "aperture", "statistic": S.MEAN}, "no statistic"),
+        ({"method": "region"}, "point source, aperture, mean, maximum"),
         ({"method": "aperture", "background": "fit"}, "Only the method 'point source'"),
         ({"method": "point source", "background": "ring"}, "0 or 'fit'"),
         ({"method": "point source", "gain": 2}, "Only the method 'aperture'"),
-        ({"method": "region", "ring": (2, 3)}, "Only the method 'aperture'"),
+        ({"method": "mean", "ring": (2, 3)}, "Only the method 'aperture'"),
         ({"method": "aperture", "ring": (0.5, 3)}, "0.5"),
         ({"method": "aperture", "ring": (3, 2)}, "farther out"),
         ({"method": "aperture", "gain": 0}, "must be greater"),
-        ({"method": "region", "statistic": S.SUM}, "Statistic.MEAN"),
-        ({"method": "point source", "statistic": S.MEAN}, "no statistic"),
-        ({"method": "region", "statistic": S.RMS}, "Statistic.MEAN"),
-        ({"method": "region", "background": "fit"}, "has no background"),
+        ({"method": "maximum", "background": "fit"}, "has no background"),
         ({"method": "point source", "background": 0.1}, "0, fit, ring"),
-        ({"method": "region", "position": "region center"}, "has no position"),
+        ({"method": "mean", "position": "region center"}, "has no position"),
         ({"method": "point source", "position": "brightest"}, "one of automatic, region center"),
         ({"method": "point source", "images": []}, "at least 1"),
         ({"method": "point source", "images": ["a.fits"]}, "Image"),
@@ -204,15 +200,15 @@ def test_wrong_arguments(region, action, kwargs, message):
 
 def test_images_which_cannot_be_measured(session, region, action):
     with pytest.raises(CartaValidationFailed, match="color blending"):
-        region.photometry("region", images=[ColorBlending(session, 1)])
+        region.photometry("mean", images=[ColorBlending(session, 1)])
     with pytest.raises(CartaValidationFailed, match="belong to the session"):
-        region.photometry("region", images=[Image(Session(0, None), 1)])
+        region.photometry("mean", images=[Image(Session(0, None), 1)])
     action.assert_not_called()
 
 
 def test_a_region_of_another_session(image, action):
     with pytest.raises(CartaValidationFailed, match="another session"):
-        image.photometry(Region(Image(Session(0, None), 0).regions, 3), "region")
+        image.photometry(Region(Image(Session(0, None), 0).regions, 3), "mean")
     action.assert_not_called()
 
 
@@ -220,7 +216,7 @@ def test_a_region_of_another_session(image, action):
 
 
 def test_the_points(session, curve, world):
-    assert (curve.method, curve.statistic, curve.background) == ("point source", None, 0)
+    assert (curve.method, curve.background) == ("point source", 0)
     assert (curve.image_id, curve.region_id, curve.polarization, curve.unit) == (0, 3, Pol.I, "Jy")
     world.assert_called_once_with([(10, 20.5)])
     assert (curve.position, curve.num_position_times) == (world.return_value[0], 2)
@@ -247,10 +243,11 @@ def test_the_arrays(curve):
     np.testing.assert_array_equal(curve.mjd, [61353.5, 61354, 61353.5])
 
 
-def test_statistics_of_a_region(session, world):
-    raw = {**RESULT, "method": "statistics", "statistic": "Mean", "stokes": None}
+@pytest.mark.parametrize("statistic,method", [("Mean", "mean"), ("Max", "maximum")])
+def test_statistics_of_a_region(session, world, statistic, method):
+    raw = {**RESULT, "method": "statistics", "statistic": statistic, "stokes": None}
     curve = Photometry._from_frontend(raw, session)
-    assert (curve.method, curve.statistic, curve.background) == ("region", S.MEAN, None)
+    assert (curve.method, curve.background) == (method, None)
     assert curve.polarization is None
 
 
@@ -265,9 +262,8 @@ APERTURE = {
 
 def test_an_aperture(session, world, action, mocker):
     curve = Photometry._from_frontend({**RESULT, "method": "aperture", "aperture": APERTURE}, session)
-    assert (curve.method, curve.statistic, curve.background, curve.background_region_id) == (
+    assert (curve.method, curve.background, curve.background_region_id) == (
         "aperture",
-        None,
         "region",
         5,
     )

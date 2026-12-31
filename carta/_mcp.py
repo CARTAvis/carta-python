@@ -1199,9 +1199,9 @@ class CartaTools:
         context: Context,
         region_id: Annotated[int, Field(description="The ID of a region around the source.", ge=1)],
         method: Annotated[
-            Literal["point source", "aperture", "region"],
+            Literal["point source", "aperture", "mean", "maximum"],
             Field(
-                description='"point source" finds a source with the shape of the beam in the region, fits it and gives errors. "aperture" adds the pixels in the region, for an extended source or an image without a beam, and gives errors. "region" is the mean or the maximum of the pixels, without errors.'
+                description='"point source" finds a source with the shape of the beam in the region, fits it and gives errors. "aperture" adds the pixels in the region, for an extended source or an image without a beam, and gives errors. "mean" and "maximum" are those of the pixels, without errors.'
             ),
         ],
         image_id: ImageID = None,
@@ -1211,7 +1211,6 @@ class CartaTools:
                 description="Images of different times. By default the time series if the image is in it, or else the image, at all of its times."
             ),
         ] = None,
-        statistic: Annotated[str | None, Field(description="For the method region: mean or max.")] = None,
     ) -> Any:
         """Measure the brightness of a source, in one image or at several times."""
 
@@ -1221,7 +1220,6 @@ class CartaTools:
                 image.photometry(
                     self._region(image, region_id),
                     method,
-                    statistic=methods.member(Statistic, statistic),
                     images=None if image_ids is None else [self._image(i) for i in image_ids],
                     wait=False,
                 )

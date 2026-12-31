@@ -65,7 +65,7 @@ _ALLOWED_TEXT = {
     "HasSemiAxesMixin": "set_semi_axes set_size semi_axes wcs_semi_axes size wcs_size",
     "HasSizeMixin": "scale set_line_style set_size line_width dash_length size wcs_size",
     "Region": """
-        set_center translate set_control_point set_control_points set_name set_color lock unlock focus export_to delete
+        set_center translate set_control_point set_control_points set_name set_color lock unlock center_view export_to delete
         statistics spectral_profile spatial_profile photometry histogram fit_gaussians
         region_type center wcs_center control_points name color
         """,
@@ -144,7 +144,7 @@ _ALLOWED_TEXT = {
         file_name alphas depth raster_visible contour_visible vector_overlay_visible
         """,
     "Catalog": """
-        describe plot set_style read_rows save select show_table show_scatter_plot show_histogram remove
+        describe plot set_style read_rows save select show_table show_scatter_plot show_histogram close
         name num_rows columns filters num_matching_rows num_drawn style shape selected_rows
         """,
     "ImageCatalogs": "list load add query",
@@ -585,7 +585,7 @@ REMOVES = {
     ("Region", "delete"): "region",
     ("Image", "close"): "image",
     ("ColorBlending", "close"): "color blending",
-    ("Catalog", "remove"): "catalog",
+    ("Catalog", "close"): "catalog",
 }
 """Methods which remove their object, with its kind in :obj:`carta.session.Session.added`."""
 REMOVES_SEVERAL = {("RegionSet", "clear"): "region", ("DerivedImages", "close_all"): "image"}

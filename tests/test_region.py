@@ -1264,10 +1264,10 @@ def test_unlock(region, call_action):
     mock_call.assert_called_with("setLocked", False)
 
 
-def test_focus(region, call_action):
+def test_center_view(region, call_action):
     reg = region()
     mock_call = call_action(reg)
-    reg.focus()
+    reg.center_view()
     mock_call.assert_called_with("focusCenter")
 
 

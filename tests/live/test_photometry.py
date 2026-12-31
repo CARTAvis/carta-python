@@ -115,9 +115,9 @@ def test_a_point_source_in_a_time_series(session, epochs, source):
 
 def test_another_region_of_images_without_a_time_series(session, epochs, source):
     first, cube, second = epochs
-    curve = source.photometry("region", images=[second, first])
+    curve = source.photometry("mean", images=[second, first])
     assert [p.image for p in curve] == [first, second]
-    assert (curve.method, curve.statistic, curve.unit) == ("region", Statistic.MEAN, "Jy/beam")
+    assert (curve.method, curve.unit) == ("mean", "Jy/beam")
     # The regions of images which are not matched belong to one image.
     regions = [source, second.regions.add_ellipse(SOURCE, (12, 12))]
     expected = [region.statistics()[Statistic.MEAN] for region in regions]
@@ -125,7 +125,7 @@ def test_another_region_of_images_without_a_time_series(session, epochs, source)
     assert np.isnan(curve.errors).all()
     assert session.time_series == []
 
-    curve = source.photometry("region", statistic=Statistic.MAX, images=[cube])
+    curve = source.photometry("maximum", images=[cube])
     assert curve.indices == (0, 1)
     assert curve.unit == "Jy/beam"
     assert curve[0].value == pytest.approx(0.004, rel=0.05)
@@ -249,14 +249,14 @@ def test_polarizations(session, write):
     assert error.value.frontend_message
     with pytest.raises(CartaJobFailed, match="Measure Q and U"):
         region.photometry("aperture", images=[image], polarization=Pol.PLINEAR)
-    curve = region.photometry("region", statistic=Statistic.MAX, images=[image], polarization=Pol.PLINEAR)
+    curve = region.photometry("maximum", images=[image], polarization=Pol.PLINEAR)
     assert curve[0].value == pytest.approx(0.005, rel=0.05)
 
 
 def test_a_mask_makes_a_note(epochs, source):
     first = epochs[0]
     first.set_mask(3 * NOISE)
-    curve = source.photometry("region", images=[first])
+    curve = source.photometry("mean", images=[first])
     assert any("mask" in note for note in curve.notes)
 
 
@@ -314,4 +314,4 @@ def test_show_light_curve(session, epochs, source, request):
 def test_a_closed_region(epochs, source):
     source.delete()
     with pytest.raises((CartaActionFailed, CartaValidationFailed)):
-        source.photometry("region", images=[epochs[0]])
+        source.photometry("mean", images=[epochs[0]])

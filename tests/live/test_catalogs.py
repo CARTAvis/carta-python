@@ -15,7 +15,7 @@ def catalog(session):
     catalog = image.catalogs.load("catalog.vot")
     yield catalog
     if catalog in image.catalogs.list():
-        catalog.remove()
+        catalog.close()
 
 
 def test_load_a_catalog(session, catalog):
@@ -80,7 +80,7 @@ def test_catalog_style(catalog):
 
 def test_remove_a_catalog(session, catalog):
     image = session.images()[0]
-    catalog.remove()
+    catalog.close()
     assert image.catalogs.list() == []
     with pytest.raises(CartaActionFailed, match="There is no catalog"):
         catalog.describe()
@@ -102,7 +102,7 @@ def table(session):
     image = session.open_image("image.fits")
     stars = image.catalogs.load("catalog.vot")
     columns = stars.read_rows(columns=["RA", "DEC"]).columns
-    stars.remove()
+    stars.close()
     ra, dec = columns["RA"], columns["DEC"]
     n = len(ra)
     table = image.catalogs.add(
@@ -119,7 +119,7 @@ def table(session):
     )
     yield table
     if table in image.catalogs.list():
-        table.remove()
+        table.close()
 
 
 def test_add_a_table(session, table):
@@ -175,14 +175,14 @@ def check_restored(session):
     assert restored.read_rows(selected=True, columns=["ID"]).columns == {"ID": [BIG_ID + 2]}
     assert restored.read_rows(columns=["Star"]).columns["Star"][:2] == [True, False]
     assert [column.unit for column in restored.columns][:3] == ["", "deg", "deg"]
-    restored.remove()
+    restored.close()
 
 
 def test_a_workspace_keeps_a_table(session, table):
     table.plot(filters={"Flux": ">1"})
     table.select([2])
     assert session.save_workspace("live-table", overwrite=True) == []
-    table.remove()
+    table.close()
     try:
         assert session.load_workspace("live-table", timeout=60).issues == []
         check_restored(session)
@@ -194,7 +194,7 @@ def test_an_exported_workspace_has_the_table(session, table, tmp_path):
     table.plot(filters={"Flux": ">1"})
     table.select([2])
     session.export_workspace(tmp_path / "table.json")
-    table.remove()
+    table.close()
     # Another person, who has only the file
     assert session.import_workspace(tmp_path / "table.json", timeout=60).issues == []
     check_restored(session)
@@ -216,12 +216,12 @@ def test_save_a_catalog_on_the_server(session, table, tmp_path):
     with pytest.raises(CartaActionFailed) as refused:
         opened.save("again.vot")
     assert refused.value.reason == "unsupported_catalog"
-    opened.remove()
+    opened.close()
 
     assert table.save("saved.vot", "selected", overwrite=True) == 1
     opened = image.catalogs.load("saved.vot")
     assert opened.read_rows().columns["ID"] == [BIG_ID + 2]
-    opened.remove()
+    opened.close()
 
 
 def test_a_catalog_as_an_astropy_table(table):

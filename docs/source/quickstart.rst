@@ -863,25 +863,25 @@ Photometry
 
 * ``"point source"`` is for a source which is not larger than the beam. It fits the brightness of a source with the shape of the beam of each image, at one position in the region, and gives errors.
 * ``"aperture"`` is the sum in the region, for an extended source or for an image without a beam. It takes out the background, which is a ring around the region by default if an image has no beam, and gives errors. *background* can also be another region, or 0, and *gain* adds the noise of the photons.
-* ``"region"`` is the mean (the default) or the maximum of the pixels in the region. It gives no errors.
+* ``"mean"`` and ``"maximum"`` are those of the pixels in the region. They give no errors.
 
 One image gives one value:
 
 .. code-block:: python
 
     source = img.regions.add_ellipse(("17:45:40.0", "-29:00:28"), ('1"', '1"'))
-    result = source.photometry(method="point source")
-    print(result[0].value, result[0].error, result.unit)
+    phot = source.photometry(method="point source")
+    print(phot[0].value, phot[0].error, phot.unit)
 
     # a star in an image of a camera, with a sky around it
-    result = source.photometry(method="aperture", background="ring", ring=(2, 3), gain=6.2)
+    phot = source.photometry(method="aperture", background="ring", ring=(2, 3), gain=6.2)
 
     # what can make the result misleading, such as an aperture outside of the image
-    for note in result.notes:
+    for note in phot.notes:
         print(note)
 
     # show it to the user in the photometry widget
-    result.show()
+    phot.show()
 
 The images of a time series, or a cube with a time axis, give a value for each time: a light curve. The region has the same place on the sky in each image.
 
@@ -1018,7 +1018,7 @@ Catalog overlays
     catalog.set_style(size=5, size_unit="arcsec")  # a fixed size on the sky
     catalog.set_style(size_column="Jmag")  # sizes scaled from a column
     session.export_png("sources.png")
-    catalog.remove()
+    catalog.close()  # also removes its markers
 
 A filter of a number can be ``"<12"``, ``">=3"``, ``"==2"`` or ``"!=2"``, or a range. Two dots leave out both ends of the range, and three dots include them: ``"11..13"`` is more than 11 and less than 13, and ``"11...13"`` is from 11 to 13. A filter of a text column is a text which the values contain.
 

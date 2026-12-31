@@ -851,7 +851,7 @@ class Catalog:
             isFloating=bool(floating),
         )
 
-    def remove(self) -> None:
+    def close(self) -> None:
         """Close the catalog and remove its markers."""
         self.session.call_action("scripting.removeCatalog", self.catalog_id)
 
