@@ -270,6 +270,7 @@ class Session:
         self._browser = browser
         self._backend = backend
         self._alerts_shown = True
+        self._last_alert_id = 0
         self._alert_hiding = _AlertHiding(self)
 
         # Sub-objects grouping related functions
@@ -3216,19 +3217,20 @@ class Session:
         Parameters
         ----------
         after_id : {0}
-            Return the alerts with a larger ID than this. By default the alerts since the previous call are returned.
+            Return the alerts with a larger ID than this. By default the alerts since the previous call of this session object are returned, and by the first call all which CARTA has kept. Other scripts do not change this.
 
-            The frontend keeps one "previous call" pointer for the session, which every call moves to the latest alert, also a call with *after_id*. So alerts which a large *after_id* skips are not returned by the next call without it. Every client of the session, such as another script, shares the pointer.
+            A call with *after_id* counts as the previous call too, so alerts which a large *after_id* skips are not returned by the next call without it.
 
         Returns
         -------
         list of :obj:`carta.alerts.Alert`
             The alerts, oldest first.
         """
-        options = {} if after_id is None else {"afterId": after_id}
+        options = {"afterId": self._last_alert_id if after_id is None else after_id}
         result = self.call_action("scripting.alerts", options, response_expected=True)
         try:
             notices = list(result["notices"])
+            self._last_alert_id = int(result["lastId"])
         except (KeyError, TypeError) as e:
             raise CartaBadResponse(f"The frontend returned alerts which cannot be read: {result!r}.") from e
         return [Alert._from_frontend(notice) for notice in notices]

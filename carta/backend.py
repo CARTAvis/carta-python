@@ -73,7 +73,7 @@ _STOP_SIGNAL_WAIT = 2
 
 def _start_process(cmd, cwd):
     """Start the backend in a new process group, so that it can be stopped together with its child processes."""
-    return subprocess.Popen(cmd, stdout=subprocess.PIPE, cwd=cwd, process_group=0)
+    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, process_group=0)
 
 
 def _stop_process(proc, timeout):
@@ -146,7 +146,7 @@ class Backend:
     output : :obj:`collections.deque` of strings
         The most recent output of the backend process, split into lines, terminated by newline characters. At most :obj:`carta.backend.Backend.MAX_OUTPUT_LINES` lines are kept. The output is read in a background thread for as long as the process runs, so that the process never blocks on a full pipe. While the process is running, take a copy with ``list(backend.output)`` before looping over the lines, because a ``for`` loop over the deque fails if a line is added during the loop.
     errors : :obj:`collections.deque` of strings
-        The most recent error output of the backend process, split into lines, terminated by newline characters. At most :obj:`carta.backend.Backend.MAX_ERROR_LINES` lines are kept. As with ``output``, take a copy before looping over the lines while the process is running.
+        The most recent errors of the backend process, from its log and its standard error stream, split into lines, terminated by newline characters. At most :obj:`carta.backend.Backend.MAX_ERROR_LINES` lines are kept. As with ``output``, take a copy before looping over the lines while the process is running.
     last_session_id : string
         The ID of the last session connected to this backend process, parsed from the process output. This is likely to be the default session automatically created in the user's browser on startup, if this functionality was not suppressed with the ``--no_browser`` flag. This value is used by the :obj:`carta.session.Session.start_and_interact` method, which connects to this default session. It is not used by the session creation methods which use a wrapper-controlled headless browser, as those parse the session ID from the browser session.
     frontend_url_timeout : integer
@@ -184,11 +184,13 @@ class Backend:
         self.token = token
         # A generator would be used up by the check below.
         params = tuple(params)
-        self.debug_no_auth = "--debug_no_auth" in params
+        # CARTA reads an option with either kind of dash.
+        self.debug_no_auth = any(str(param).replace("-", "_") == "__debug_no_auth" for param in params)
         self.output = deque(maxlen=self.MAX_OUTPUT_LINES)
         self.errors = deque(maxlen=self.MAX_ERROR_LINES)
         self.last_session_id = None
         self._reader = None
+        self._error_reader = None
         self._found_frontend_url = None
         self._found_session_id = None
         self._frontend_url_event = threading.Event()
@@ -228,6 +230,16 @@ class Backend:
         finally:
             stream.close()
 
+    def _read_errors(self, stream):
+        """Read the error output of the process in a thread of its own. A backend which refuses its options says why only there."""
+        try:
+            for raw_line in iter(stream.readline, b""):
+                line = raw_line.decode(errors="replace")
+                self.output.append(line)
+                self.errors.append(line)
+        finally:
+            stream.close()
+
     def _wait_for(self, event, timeout):
         """Wait until an event is set, the timeout passes or the process exits.
 
@@ -243,6 +255,7 @@ class Backend:
             if self.proc.poll() is not None:
                 # Let the reader collect the last output, so that errors are complete.
                 self._reader.join(timeout=1)
+                self._error_reader.join(timeout=1)
                 return False
             if done:
                 return True
@@ -287,6 +300,10 @@ class Backend:
             target=self._read_output, args=(self.proc.stdout,), name="carta-backend-output", daemon=True
         )
         self._reader.start()
+        self._error_reader = threading.Thread(
+            target=self._read_errors, args=(self.proc.stderr,), name="carta-backend-errors", daemon=True
+        )
+        self._error_reader.start()
 
         if not self._wait_for(self._frontend_url_event, self.frontend_url_timeout):
             return False
@@ -324,6 +341,8 @@ class Backend:
             _stop_process(self.proc, timeout)
         if self._reader is not None:
             self._reader.join(timeout=1)
+        if self._error_reader is not None:
+            self._error_reader.join(timeout=1)
 
 
 def _stop_after_error(backend):

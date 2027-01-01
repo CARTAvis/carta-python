@@ -2177,7 +2177,7 @@ def test_alerts(session, call_action):
 
     call_action.return_value = {"lastId": 4, "notices": [NOTICE]}
     [alert] = session.alerts()
-    call_action.assert_called_once_with("scripting.alerts", {}, response_expected=True)
+    call_action.assert_called_once_with("scripting.alerts", {"afterId": 0}, response_expected=True)
     assert isinstance(alert, Alert)
     assert (alert.alert_id, alert.kind, alert.level, alert.text, alert.shown) == (
         4,
@@ -2187,6 +2187,14 @@ def test_alerts(session, call_action):
         False,
     )
     assert alert.time.year == 2025 and alert.time.utcoffset().total_seconds() == 0
+
+
+def test_alerts_since_the_previous_call_of_this_object(session, call_action):
+    """Another script must not take the alerts away."""
+    call_action.return_value = {"lastId": 4, "notices": [NOTICE]}
+    session.alerts()
+    session.alerts()
+    assert call_action.call_args.args[1] == {"afterId": 4}
 
 
 def test_alerts_after_id(session, call_action):

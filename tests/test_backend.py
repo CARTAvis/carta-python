@@ -29,7 +29,7 @@ def launch_home(tmp_path, mocker, monkeypatch):
 @pytest.fixture
 def popen(mocker):
     process = mocker.Mock()
-    process.stdout.readline.return_value = b""
+    process.stdout.readline.return_value = process.stderr.readline.return_value = b""
     process.poll.return_value = 0
     return mocker.patch("carta.backend.subprocess.Popen", return_value=process)
 
@@ -76,6 +76,7 @@ def test_start_resolves_macos_executable(command, launch_home, popen, monkeypatc
     popen.assert_called_once_with(
         (str(executable), "--enable_scripting", "--verbosity", "5"),
         stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         cwd=launch_home,
         process_group=0,
     )
@@ -118,6 +119,7 @@ def test_start_finds_macos_app(launch_home, popen):
     popen.assert_called_once_with(
         (str(system_app), "--enable_scripting"),
         stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         cwd=launch_home,
         process_group=0,
     )
@@ -239,7 +241,9 @@ def test_start_preserves_other_launch_commands(
     assert backend.start() is False
 
     resolve.assert_not_called()
-    popen.assert_called_once_with(expected, stdout=subprocess.PIPE, cwd=launch_home, process_group=0)
+    popen.assert_called_once_with(
+        expected, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=launch_home, process_group=0
+    )
 
 
 @pytest.mark.parametrize("platform,remote_host", [("linux", None), ("darwin", "server")])
@@ -292,6 +296,9 @@ if mode == "flood":
 if mode == "error_exit":
     out.write(b"[error] bad thing\\n")
     sys.exit(1)
+if mode == "wrong_option":
+    sys.stderr.write("error: unexpected argument '--x' found\\n")
+    sys.exit(2)
 if mode == "crlf":
     out.write(b"[info] CARTA is accessible at http://localhost:3002/?token=abc\\r\\n")
     out.flush()
@@ -406,6 +413,7 @@ def test_start_returns_false_when_backend_exits_after_printing_url(mocker, launc
         return next(lines, b"")
 
     process.stdout.readline.side_effect = readline
+    process.stderr.readline.return_value = b""
     # The process has exited by the time the frontend URL is seen
     process.poll.side_effect = lambda: 1 if backend._frontend_url_event.is_set() else None
     mocker.patch("carta.backend.subprocess.Popen", return_value=process)
@@ -569,3 +577,14 @@ def test_stop_refuses_invalid_timeout(mocker, timeout):
         backend.stop(timeout=timeout)
 
     killpg.assert_not_called()
+
+
+def test_a_backend_which_refuses_its_options_says_why(fake_backend):
+    backend = fake_backend("wrong_option")
+    assert backend.start() is False
+    assert list(backend.errors) == ["error: unexpected argument '--x' found\n"]
+
+
+def test_debug_no_auth_with_dashes():
+    assert Backend(["--debug-no-auth"]).debug_no_auth
+    assert not Backend(["--debug-no-authority"]).debug_no_auth

@@ -1384,8 +1384,7 @@ class Image(View, BasePathMixin):
         hz = _positive_frequency(value, "rest frequency")
         # The GUI shows the value in the largest unit in which it is at least 1, as a user would type it.
         unit, factor = next(((u, f) for u, f in _FREQUENCY_UNITS if hz >= f), (FrequencyUnit.HZ, 1))
-        self.call_action("restFreqStore.setCustomUnit", unit)
-        self.call_action("restFreqStore.setCustomVal", hz / factor)
+        self.call_action("restFreqStore.setCustomRestFreq", hz / factor, unit)
 
     def reset_rest_frequency(self) -> None:
         """Reset the rest frequency of this image to the value in the image header."""

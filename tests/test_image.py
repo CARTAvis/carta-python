@@ -1438,11 +1438,9 @@ def test_set_channel_does_not_set_a_channel_it_cannot_find(image, property_, cal
         (5, FU.HZ, 5),
     ],
 )
-def test_set_rest_frequency(mocker, image, call_action, value, expected_unit, expected_value):
+def test_set_rest_frequency(image, call_action, value, expected_unit, expected_value):
     image.set_rest_frequency(value)
-    assert call_action.call_args_list[0] == mocker.call("restFreqStore.setCustomUnit", expected_unit)
-    assert call_action.call_args_list[1].args[0] == "restFreqStore.setCustomVal"
-    assert call_action.call_args_list[1].args[1] == pytest.approx(expected_value)
+    call_action.assert_called_once_with("restFreqStore.setCustomRestFreq", pytest.approx(expected_value), expected_unit)
 
 
 @pytest.mark.parametrize("value", [0, -1, "-1 GHz", "230 km/s"])
