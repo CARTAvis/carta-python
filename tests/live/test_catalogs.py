@@ -229,3 +229,12 @@ def test_a_catalog_as_an_astropy_table(table):
     values = table.to_astropy()
     assert values["ID"].tolist() == [BIG_ID + i for i in range(data.CATALOG_ROWS)]
     assert str(values["RA"].unit) == "deg" and values.meta["name"] == "My sources"
+
+
+def test_a_table_with_missing_values_comes_back_as_it_was(session):
+    image = session.open_image("cube.fits")
+    table = {"ID": [BIG_ID, float("nan"), 3], "Name": ["a", None, ""], "RA": [1.0, 2.0, 3.0]}
+    catalog = image.catalogs.add(table)
+    columns = catalog.read_rows().columns
+    assert columns["ID"] == [BIG_ID, None, 3]
+    assert columns["Name"] == ["a", None, ""]

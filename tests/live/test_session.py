@@ -19,9 +19,10 @@ def test_version(session):
     assert session.carta_version
 
 
-def test_viewer_grid(session):
-    # The grid and the mode are the user's preferences, so they are restored after the test.
-    grid, mode = session.viewer_grid, session.viewer_mode
+def test_viewer_grid_is_for_this_session_only(session):
+    names = ["imageMultiPanelEnabled", "imagePanelRows", "imagePanelColumns", "imagePanelMode"]
+    session.open_image("cube.fits")
+    grid = session.viewer_grid
     try:
         session.set_viewer_grid(2, 3, GridMode.FIXED)
         assert session.viewer_grid == (2, 3, GridMode.FIXED)
@@ -29,8 +30,8 @@ def test_viewer_grid(session):
         session.set_viewer_mode(PanelMode.SINGLE)
         assert session.viewer_mode is PanelMode.SINGLE
     finally:
-        session.set_viewer_grid(*grid)
-        session.set_viewer_mode(mode)
+        session.preferences.reset(names, session_only=True)
+    assert session.viewer_grid == grid
 
 
 def test_open_cube(session):
