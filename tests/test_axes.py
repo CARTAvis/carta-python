@@ -42,28 +42,30 @@ def values(action):
 
 def test_open_image_with_axes(session, action, mocker):
     mocker.patch.object(session, "resolve_file_path", lambda path: f"/data/{path}")
-    action.return_value = 5
+    action.side_effect = [{"id": 7}, {"status": "done", "result": {"fileId": 5}}, None]
     axes = {"x": "frequency", "y": "time", "channel": None}
     image = session.open_image("sub/cube.fits", append=True, axes=axes, axis_indices={"ra": 3})
     assert image.image_id == 5
     settings = {
+        "directory": "/data/sub",
+        "file": "cube.fits",
+        "hdu": "",
+        "isExpression": False,
         "append": True,
         "makeActive": True,
         "updateDirectory": False,
         "axes": axes,
         "axisIndices": {"ra": 3},
     }
-    action.assert_called_once_with(
-        "scripting.openImageWithAxes", "/data/sub", "cube.fits", "", settings, return_path="fileId"
-    )
+    assert action.call_args_list[0].args == ("scripting.startOpenImage", settings)
 
 
 @pytest.mark.parametrize("kwargs", [{}, {"axes": {}}, {"axis_indices": {}}, {"axes": None, "axis_indices": None}])
 def test_open_image_without_axes_is_as_before(session, action, mocker, kwargs):
     mocker.patch.object(session, "resolve_file_path", lambda path: path)
-    action.return_value = 5
+    action.side_effect = [{"id": 7}, {"status": "done", "result": {"fileId": 5}}, None]
     session.open_image("cube.fits", append=False, **kwargs)
-    assert action.call_args.args[0] == "openFile"
+    assert not {"axes", "axisIndices"} & set(action.call_args_list[0].args[1])
 
 
 @pytest.mark.parametrize(

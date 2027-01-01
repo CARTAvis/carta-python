@@ -58,7 +58,6 @@ _BY_ACTION = {
     "setOffsetCoordinates": {"settings.isShown": "enabled", "settings.center": "x"},
     "setClip": {"settings.percentile": "rank"},
     "setMask": {"settings.hides": "hide"},
-    "openImageWithAxes": {"directory": "path", "file": "path"},
     "setTimeSeries": {"fileIds": "images"},
     "startPhotometry": {
         "settings.fileIds": "images",
@@ -88,6 +87,7 @@ _BY_ACTION = {
         "settings.backgroundStatistic": "background_statistic",
     },
     "startAnimation": {"settings.axis": "mode"},
+    "startOpenImage": {"settings.file": "path", "settings.directory": "path"},
     "getFileAxes": {"directory": "path", "file": "path"},
     "setScaleBar": {
         "settings.isVisible": "length",

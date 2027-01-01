@@ -78,7 +78,7 @@ def test_remove_what_a_script_added(session, user):
     assert added == {
         ("widget", widget.widget_id): None,
         ("region", mine.region_id): None,
-        ("region", moved.region_id): "the user has changed it",
+        ("region", moved.region_id): "the user has changed it, or it changed while a script was working",
         ("contours", image.image_id): None,
         ("catalog", image.catalogs.list()[0].catalog_id): None,
         ("image", image.image_id): "it has regions of the user",

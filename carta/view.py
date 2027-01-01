@@ -195,7 +195,7 @@ class View(ABC):
 
     def make_active(self) -> None:
         """Make this view the active view."""
-        self.session.call_action("setActiveImageById", self.VIEW_TYPE, self._stable_id)
+        self.session.call_action("scripting.makeActive", self.VIEW_TYPE, self._stable_id)
 
     # NAVIGATION
 

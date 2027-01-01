@@ -290,10 +290,10 @@ def test_navigation_setters_without_a_base_frame(color_blending, no_base_frame, 
 
 
 def test_color_blending_make_active(session, color_blending, session_call_action):
-    # make_active must be driven by color_blending_id via setActiveImageById.
+    # make_active must be driven by color_blending_id via makeActive.
     # It must not depend on view_index (which is volatile).
     color_blending.make_active()
-    session_call_action.assert_called_with("setActiveImageById", ImageType.COLOR_BLENDING, 0)
+    session_call_action.assert_called_with("scripting.makeActive", ImageType.COLOR_BLENDING, 0)
 
 
 def test_color_blending_make_active_does_not_read_view_index(

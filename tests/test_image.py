@@ -65,54 +65,23 @@ def session_method(session, mock_method):
 
 
 @pytest.mark.parametrize(
-    "args,kwargs,expected_params",
+    "args,kwargs,changed",
     [
-        # Open a plain image
-        (
-            ["subdir", "image.fits", "", False, False],
-            {},
-            ["openFile", "/my_data/subdir", "image.fits", "", False, False],
-        ),
-        # Open an expression
-        (
-            ["subdir", "2*image.fits", "", False, True],
-            {},
-            ["openFile", "/my_data/subdir", "2*image.fits", "", True, False],
-        ),
-        # Append a plain image
-        (
-            ["subdir", "image.fits", "", True, False],
-            {},
-            ["appendFile", "/my_data/subdir", "image.fits", "", False, True, False],
-        ),
-        # Append an expression
-        (
-            ["subdir", "2*image.fits", "", True, True],
-            {},
-            ["appendFile", "/my_data/subdir", "2*image.fits", "", True, True, False],
-        ),
-        # Open a plain image; update the file browser directory
-        (
-            ["subdir", "image.fits", "", False, False],
-            {"update_directory": True},
-            ["openFile", "/my_data/subdir", "image.fits", "", False, True],
-        ),
-        # Append a plain image; don't set it to active
-        (
-            ["subdir", "image.fits", "", True, False],
-            {"make_active": False},
-            ["appendFile", "/my_data/subdir", "image.fits", "", False, False, False],
-        ),
+        (["subdir", "image.fits", "", False, False], {}, {"append": False}),
+        (["subdir", "2*image.fits", "", True, True], {}, {"file": "2*image.fits", "isExpression": True}),
+        (["subdir", "image.fits", "1", True, False], {"update_directory": True}, {"hdu": "1", "updateDirectory": True}),
+        (["subdir", "image.fits", "", True, False], {"make_active": False}, {"makeActive": False}),
     ],
 )
-def test_new(session, session_call_action, session_method, args, kwargs, expected_params):
+def test_new(session, session_call_action, session_method, args, kwargs, changed):
     session_method("pwd", ["/my_data"])
-    session_call_action.side_effect = [123]
+    session_call_action.side_effect = [{"id": 7}, {"status": "done", "result": {"fileId": 123}}, None]
 
     image_object = Image.new(session, *args, **kwargs)
 
-    session_call_action.assert_called_with(*expected_params, return_path="frameInfo.fileId")
-
+    settings = {"directory": "/my_data/subdir", "file": "image.fits", "hdu": "", "isExpression": False}
+    settings |= {"makeActive": True, "updateDirectory": False, "append": True, **changed}
+    assert session_call_action.call_args_list[0].args == ("scripting.startOpenImage", settings)
     assert type(image_object) is Image
     assert image_object.session == session
     assert image_object.image_id == 123
@@ -156,7 +125,7 @@ def test_simple_properties(image, property_name, expected_path, get_value):
 
 def test_make_active(image, session_call_action):
     image.make_active()
-    session_call_action.assert_called_with("setActiveImageById", ImageType.FRAME, 0)
+    session_call_action.assert_called_with("scripting.makeActive", ImageType.FRAME, 0)
 
 
 def test_make_spatial_reference_disables_color_blending_alert(image, session_call_action):
@@ -170,10 +139,10 @@ def test_view_is_abstract(session):
 
 
 def test_view_make_active_uses_subclass_ids(session, session_call_action):
-    # Verify the shared View.make_active dispatches setActiveImageById
+    # Verify the shared View.make_active dispatches makeActive
     # with Image.VIEW_TYPE and its stable ID exactly once.
     Image(session, 42).make_active()
-    session_call_action.assert_called_once_with("setActiveImageById", ImageType.FRAME, 42)
+    session_call_action.assert_called_once_with("scripting.makeActive", ImageType.FRAME, 42)
 
 
 def test_view_class_resolves_registered_subclasses():

@@ -56,6 +56,7 @@ from .util import (
     CartaBadID,
     CartaBadIndex,
     CartaBadSession,
+    CartaJobFailed,
     CartaScriptingException,
     CartaTimeout,
     CartaValidationFailed,
@@ -951,39 +952,78 @@ class Session:
 
     # IMAGES
 
-    def _resolve_append(self, append, method_name):
-        """Choose whether a new image is appended, protecting the images of a user's session.
+    @overload
+    def _open(
+        self, settings: dict[str, Any], append: bool | None, method_name: str, wait: Literal[True] = True
+    ) -> Image: ...
+    @overload
+    def _open(
+        self, settings: dict[str, Any], append: bool | None, method_name: str, wait: Literal[False]
+    ) -> ScriptingJob: ...
+    def _open(
+        self, settings: dict[str, Any], append: bool | None, method_name: str, wait: bool = True
+    ) -> Image | ScriptingJob:
+        """Open an image in a job, so that a slow disk is no error, and return it or the job.
+
+        If *append* is ``None`` in a session which is attached to the user's browser or the desktop app, the frontend refuses it when images are open. It checks this in the step which opens the image, so that no image which the user has just opened is closed.
 
         Parameters
         ----------
-        append : boolean or ``None``
+        settings : dict
+            What to open, for the frontend.
+        append : boolean or None
             The value given by the caller.
         method_name : string
             The name of the calling method, for the error message.
-
-        Returns
-        -------
-        boolean
-            Whether to append the new image.
+        wait : boolean
+            Whether to wait for the image.
 
         Raises
         ------
         CartaValidationFailed
             If *append* was not given, the session is attached to the user's browser or the desktop app, and images are already open.
+        CartaActionFailed
+            If the image cannot be opened.
         """
-        if append is not None:
-            return append
-        if self._browser is not None:
+        if append is None and self._browser is not None:
             # carta-python started this browser, so the open images belong to the script.
-            return False
-        open_images = self.get_value("frameNames", return_path="value")
-        if open_images:
-            count = len(open_images)
-            raise CartaValidationFailed(
-                f"This session is attached to a CARTA window which already has {count} open image{'s' if count != 1 else ''}. "
-                f"Call {method_name}(..., append=True) to add the new image, or {method_name}(..., append=False) to close the open images first."
+            append = False
+        name = settings.get("file") or "the hypercube"
+        try:
+            state = self.call_action("scripting.startOpenImage", {**settings, "append": append}, response_expected=True)
+            job = ScriptingJob(
+                self,
+                _scripting_job_id(state),
+                f"opening of {name}",
+                convert_result=lambda result: _read("image", lambda result: Image(self, result["fileId"]), result),
+                delete_when_done=True,
             )
-        return False
+            if not wait:
+                return job
+            try:
+                return job.wait()
+            except KeyboardInterrupt:
+                # Nobody has the job then, so an image which comes later would be a surprise.
+                job.cancel()
+                raise
+        except (CartaActionFailed, CartaJobFailed) as e:
+            if e.reason == "images_open":
+                raise CartaValidationFailed(
+                    f"This session is attached to a CARTA window which the user can use, and {e.frontend_message}. "
+                    f"Call {method_name}(..., append=True) to add the new image, or {method_name}(..., append=False) to close the open images first.",
+                    parameter="append",
+                    reason=e.reason,
+                    frontend_message=e.frontend_message,
+                ) from e
+            if isinstance(e, CartaJobFailed):
+                raise CartaActionFailed(
+                    f"CARTA could not open {name}: {e.frontend_message or 'no reason was given'}.",
+                    path="scripting.startOpenImage",
+                    frontend_message=e.frontend_message,
+                    code=e.code,
+                    reason=e.reason,
+                ) from e
+            raise
 
     @validate(
         String(),
@@ -1036,7 +1076,6 @@ class Session:
         CartaValidationFailed
             If the file has no axis with one of the names, if an axis is used twice or has both a use and an index, if an index is outside of its axis, or if ``"polarization"`` is not the polarization axis.
         """
-        append = self._resolve_append(append, "open_image")
         directory, file_name = split_server_path(path)
         return Image.new(
             self,
@@ -1105,11 +1144,18 @@ class Session:
         :obj:`carta.image.Image`
             The opened image.
         """
-        append = self._resolve_append(append, "open_complex_image")
         directory, file_name = split_server_path(path)
         expression = f'{component}("{file_name}")'
         return Image.new(
-            self, directory, expression, "", append, True, make_active=make_active, update_directory=update_directory
+            self,
+            directory,
+            expression,
+            "",
+            append,
+            True,
+            make_active=make_active,
+            update_directory=update_directory,
+            method_name="open_complex_image",
         )
 
     @validate(String(), String(), NoneOr(Boolean()), Boolean(), Boolean())
@@ -1141,9 +1187,16 @@ class Session:
         :obj:`carta.image.Image`
             The opened image.
         """
-        append = self._resolve_append(append, "open_lel_image")
         return Image.new(
-            self, directory, expression, "", append, True, make_active=make_active, update_directory=update_directory
+            self,
+            directory,
+            expression,
+            "",
+            append,
+            True,
+            make_active=make_active,
+            update_directory=update_directory,
+            method_name="open_lel_image",
         )
 
     @deprecated("Session.open_LEL_image() is deprecated; use Session.open_lel_image() instead.")
@@ -1188,13 +1241,14 @@ class Session:
         """
         if not image_paths:
             return []
-        append = self._resolve_append(append, "open_images")
-        images = []
-        for path in image_paths[:1]:
-            images.append(self.open_image(path, append=append))
-        for path in image_paths[1:]:
-            images.append(self.open_image(path, append=True))
-        return images
+        return self._open_images(image_paths, append, "open_images")
+
+    def _open_images(self, paths: Sequence[str], append: bool | None, method_name: str) -> list[Image]:
+        """Open files one after another. Only the first one closes the open images, if *append* says so."""
+        return [
+            Image.new(self, *split_server_path(path), "", True if i else append, False, method_name=method_name)
+            for i, path in enumerate(paths)
+        ]
 
     @validate(
         Union(IterableOf(String(), min_size=2), MapOf(Constant(Polarization), String(), min_size=2)), NoneOr(Boolean())
@@ -1219,7 +1273,6 @@ class Session:
         CartaValidationFailed
             If explicit polarizations are not provided, and cannot be deduced from the image headers or names, or if the same polarization is deduced for more than one image.
         """
-        append = self._resolve_append(append, "open_hypercube")
         stokes_images = []
 
         if isinstance(image_paths, dict):
@@ -1251,11 +1304,7 @@ class Session:
                     "Duplicate polarizations deduced for provided images. Please use a dictionary to specify the polarization mapping explicitly."
                 )
 
-        output_directory = self.pwd()
-        output_hdu = ""
-        command = "appendConcatFile" if append else "openConcatFile"
-        image_id = self.call_action(command, stokes_images, output_directory, output_hdu)
-        return Image(self, image_id)
+        return self._open({"directory": self.pwd(), "stokesFiles": stokes_images}, append, "open_hypercube")
 
     @validate(IterableOf(String(), min_size=1), NoneOr(Boolean()))
     def open_as_color_blending(self, files: Sequence[str], append: bool | None = None) -> ColorBlending:
@@ -1275,7 +1324,7 @@ class Session:
         :obj:`carta.color_blending.ColorBlending`
             The new color blending object.
         """
-        images = self.open_images(files, append=self._resolve_append(append, "open_as_color_blending"))
+        images = self._open_images(files, append, "open_as_color_blending")
         return self.create_color_blending(images)
 
     # VIEWS

@@ -33,7 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import _mcp_methods as methods
 from . import _program as program
 from . import auth, local
-from ._paths import server_path
+from ._paths import server_path, split_server_path
 from .constants import (
     ClipRule,
     Colormap,
@@ -856,7 +856,9 @@ class CartaTools:
             try:
                 for path in paths:
                     call.check()
-                    opened.append(session.open_image(path, append=True))
+                    directory, name = split_server_path(path)
+                    settings = {"directory": session.resolve_file_path(directory), "file": name}
+                    opened.append(call.wait(session._open(settings, True, "open_image", wait=False)))
                     call.report(len(opened), len(paths))
                 if match != "none":
                     first = session.images()[0]

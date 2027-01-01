@@ -249,12 +249,13 @@ class Image(View, BasePathMixin):
         directory: str,
         file_name: str,
         hdu: str,
-        append: bool,
+        append: bool | None,
         image_arithmetic: bool,
         make_active: bool = True,
         update_directory: bool = False,
         axes: Mapping[str, str | None] | None = None,
         axis_indices: Mapping[str, int] | None = None,
+        method_name: str = "open_image",
     ) -> Image:
         """Open or append a new image in the session and return an image object associated with it.
 
@@ -270,8 +271,8 @@ class Image(View, BasePathMixin):
             The name of the image file, or a LEL arithmetic expression.
         hdu : string
             The HDU to open.
-        append : boolean
-            Whether the image should be appended.
+        append : boolean or None
+            Whether the image should be appended, as in :obj:`carta.session.Session.open_image`.
         image_arithmetic : boolean
             Whether the file name should be interpreted as a LEL expression.
         make_active : boolean
@@ -282,35 +283,25 @@ class Image(View, BasePathMixin):
             Which axis of the file is used for what, as in :obj:`carta.session.Session.open_image`.
         axis_indices : mapping of strings to integers
             The indices on the axes with a slider, as in :obj:`carta.session.Session.open_image`.
+        method_name : string
+            The method which the user called, for messages.
 
         Returns
         -------
         :obj:`carta.image.Image`
             A new image object.
         """
-        command = "appendFile" if append else "openFile"
-        directory = session.resolve_file_path(directory)
-
+        settings: dict[str, Any] = {
+            "directory": session.resolve_file_path(directory),
+            "file": file_name,
+            "hdu": hdu,
+            "isExpression": image_arithmetic,
+            "makeActive": make_active,
+            "updateDirectory": update_directory,
+        }
         if axes or axis_indices:
-            settings = {
-                "append": append,
-                "makeActive": make_active,
-                "updateDirectory": update_directory,
-                "axes": _axis_roles(axes or {}),
-                "axisIndices": _axis_indices(axis_indices or {}),
-            }
-            image_id = session.call_action(
-                "scripting.openImageWithAxes", directory, file_name, hdu, settings, return_path="fileId"
-            )
-            return cls(session, image_id)
-
-        params = [directory, file_name, hdu, image_arithmetic]
-        if append:
-            params.append(make_active)
-        params.append(update_directory)
-
-        image_id = session.call_action(command, *params, return_path="frameInfo.fileId")
-        return cls(session, image_id)
+            settings |= {"axes": _axis_roles(axes or {}), "axisIndices": _axis_indices(axis_indices or {})}
+        return session._open(settings, append, method_name)
 
     def __repr__(self):
         """A representation with the image ID, and the file name if it is already cached. It sends no request to the frontend."""
