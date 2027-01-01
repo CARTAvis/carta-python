@@ -413,3 +413,22 @@ def test_show_refuses_what_the_widget_cannot_show(session, session_call_action):
     with pytest.raises(CartaValidationFailed, match="other units"):
         SpectralProfile._from_frontend(dict(PROFILE, regionId=3, xUnit="GHz"), session).show(fit)
     session_call_action.assert_not_called()
+
+
+def test_show_refuses_the_fit_of_another_profile(session, session_call_action):
+    raw = dict(PROFILE, regionId=3, channels=[0, 1, 3], x=[1.0, 2.0, 4.0], y=[0.1, 0.5, 0.7])
+    first, second = (SpectralProfile._from_frontend(dict(raw, regionId=id), session) for id in (3, 4))
+    answer = dict(FIT, x=[1.0, 2.0, 4.0], model=[0.2, 0.7, 0.6], residual=[-0.1, -0.2, 0.1])
+    session_call_action.return_value = answer
+    of_first, of_values = first.fit(), session.fit_profile(list(first.x), list(first.y))
+    of_others = session.fit_profile([1.0, 2.0, 4.0], [5, 6, 7])
+    session_call_action.return_value = PLACED
+    first.show(of_first)
+    first.show(of_values)
+    session_call_action.reset_mock()
+    with pytest.raises(CartaValidationFailed, match="another profile"):
+        second.show(of_first)
+    changed = SpectralProfile._from_frontend(dict(raw, y=[5, 6, 7]), session)
+    with pytest.raises(CartaValidationFailed, match="another profile"):
+        changed.show(of_others)
+    session_call_action.assert_not_called()

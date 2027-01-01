@@ -1,11 +1,13 @@
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from carta.axes import ImageAxis
+from carta.constants import Polarization, RegionType
 from carta.fitting import ImageFit
 from carta.generation import MomentSettings
-from carta.results import RegionStatistics
+from carta.results import Mask, RegionShape, RegionStatistics
 from carta.util import CartaBadResponse, CartaValidationFailed
 from tests.helpers import with_numpy
 
@@ -304,3 +306,20 @@ def test_axis_indices_of_a_moment_and_a_fit():
     result.update(offset={"value": 0, "error": 0}, units={"amplitude": "K"}, modelImage=None, residualImage=None)
     fit = ImageFit._from_frontend({**result, "axisIndices": {"time": 2}}, lambda file_id: None)
     assert fit.axis_indices == {"time": 2} and fit.to_dict()["axis_indices"] == {"time": 2}
+
+
+def test_a_result_says_which_masks_and_which_region_were_used():
+    masks = [{"min": 1, "max": None, "hides": "outside", "polarization": 2}]
+    shape = {"regionType": 3, "controlPoints": [{"x": 1, "y": 2}, {"x": 3, "y": 4}], "rotation": 10, "fileId": 7}
+    stats = RegionStatistics._from_frontend({**STATISTICS, "regionId": 4, "masks": masks, "shape": shape})
+    assert stats.masks == (Mask(1, None, "outside", Polarization.Q),)
+    assert stats.region_shape == RegionShape(RegionType.RECTANGLE, ((1, 2), (3, 4)), 10, 7)
+    values = json.loads(json.dumps(stats.to_dict()))
+    assert values["masks"] == [{"min": 1, "max": None, "hide": "outside", "polarization": "Q"}]
+    assert values["region_shape"] == {
+        "region_type": "rectangle",
+        "control_points": [[1, 2], [3, 4]],
+        "rotation": 10,
+        "image_id": 7,
+    }
+    assert RegionStatistics._from_frontend(STATISTICS).region_shape is None

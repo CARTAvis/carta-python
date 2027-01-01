@@ -698,8 +698,6 @@ def test_region_type(image, get_value):
         ("as_polygon", [], {}, [(45.0, 10.0), (-5.0, 10.0), (-5.0, 50.0), (45.0, 50.0)], False),
         # Corners only + delete
         ("as_polygon", [], {"delete": True}, [(45.0, 10.0), (-5.0, 10.0), (-5.0, 50.0), (45.0, 50.0)], True),
-        # Corners only + alias that deletes
-        ("to_polygon", [], {}, [(45.0, 10.0), (-5.0, 10.0), (-5.0, 50.0), (45.0, 50.0)], True),
         # Oversampling; default density of 10 vertices per degree; just enough for 1 extra vertex per long side
         (
             "as_polygon",
@@ -793,8 +791,6 @@ def test_rectangle_to_polygon(
         ("as_polyline", [], {}, [(10, 10), (20, 20), (30, 30)], False),
         # Endpoints and midpoint only + delete
         ("as_polyline", [], {"delete": True}, [(10, 10), (20, 20), (30, 30)], True),
-        # Endpoints and midpoint only + alias that deletes
-        ("to_polyline", [], {}, [(10, 10), (20, 20), (30, 30)], True),
         # Oversampling; default density of 10 vertices per degree - 5 segments
         (
             "as_polyline",
@@ -878,8 +874,6 @@ def test_line_to_polyline(
         ("as_polygon", [], {"num_vertices": 8}, 8, False),
         # Specific number of vertices + delete
         ("as_polygon", [], {"num_vertices": 8, "delete": True}, 8, True),
-        # Specific number of vertices + alias that deletes
-        ("to_polygon", [], {"num_vertices": 8}, 8, True),
         # Default density of 10 vertices per degree; perimeter approx. 2 deg -> 20 vertices
         ("as_polygon", [], {}, 20, False),
         # Density of 20 vertices per degree -> 40 vertices

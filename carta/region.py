@@ -2227,7 +2227,7 @@ class LineRegion(HasEndpointsMixin, HasRotationMixin, HasSizeMixin, Region):
     def as_polyline(self, oversampling: bool = False, density: float = 10, delete: bool = False) -> PolylineRegion:
         """Create a new polyline region with the same dimensions and style as this line region or annotation.
 
-        This function does not delete the original region by default. Also see :obj:`carta.region.LineRegion.to_polyline`.
+        This function does not delete the original region by default.
 
         Parameters
         ----------
@@ -2274,28 +2274,6 @@ class LineRegion(HasEndpointsMixin, HasRotationMixin, HasSizeMixin, Region):
             self.delete()
 
         return polyline
-
-    @validate(*all_optional(Boolean(), Number(min=0, interval=Number.EXCLUDE), Boolean()))
-    def to_polyline(self, oversampling: bool = False, density: float = 10, delete: bool = True) -> PolylineRegion:
-        """Create a new polyline region with the same dimensions and style as this line region or annotation.
-
-        This function is a convenience wrapper around :obj:`carta.region.LineRegion.as_polyline` that deletes the original region by default.
-
-        Parameters
-        ----------
-        oversampling : {0}
-            Whether to add more vertices to the polyline, using the configured per-degree density. By default the polyline will only have three vertices: the endpoints and the center.
-        density : {1}
-            The approximate number of vertices to add per degree of the line length (the default is 10). Vertices will divide the line into equal segments. This parameter is ignored if oversampling is disabled.
-        delete : {2}
-            Whether to delete the original region.
-
-        Returns
-        -------
-        :obj:`carta.region.PolylineRegion` object
-            A new region object.
-        """
-        return self.as_polyline(oversampling, density, delete)
 
 
 class PolylineRegion(HasVerticesMixin, HasSizeMixin, Region):
@@ -2416,7 +2394,7 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
     def as_polygon(self, oversampling: bool = False, density: float = 10, delete: bool = False) -> PolygonRegion:
         """Create a new polygonal region with the same dimensions and style as this rectangular region or annotation.
 
-        This function does not delete the original region by default. Also see :obj:`carta.region.RectangularRegion.to_polygon`.
+        This function does not delete the original region by default.
 
         Parameters
         ----------
@@ -2487,28 +2465,6 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
             self.delete()
 
         return polygon
-
-    @validate(*all_optional(Boolean(), Number(min=0, interval=Number.EXCLUDE), Boolean()))
-    def to_polygon(self, oversampling: bool = False, density: float = 10, delete: bool = True) -> PolygonRegion:
-        """Create a new polygonal region with the same dimensions and style as this rectangular region or annotation.
-
-        This function is a convenience wrapper around :obj:`carta.region.RectangularRegion.as_polygon` that deletes the original region by default.
-
-        Parameters
-        ----------
-        oversampling : {0}
-            Whether to add vertices to the sides of the rectangle, using the configured per-degree density. By default the polygon will only have four vertices at the corners.
-        density : {1}
-            The approximate number of vertices to add per degree of the rectangle perimeter (the default is 10). Vertices will divide each face into equal segments. This parameter is ignored if oversampling is disabled.
-        delete : {2}
-            Whether to delete the original region.
-
-        Returns
-        -------
-        :obj:`carta.region.PolygonRegion` object
-            A new region object.
-        """
-        return self.as_polygon(oversampling, density, delete)
 
 
 class HasSemiAxesMixin(HasSizeMixin):
@@ -2625,7 +2581,7 @@ class EllipticalRegion(HasRotationMixin, HasSemiAxesMixin, Region):
     def as_polygon(self, num_vertices: int | None = None, density: float = 10, delete: bool = False) -> PolygonRegion:
         """Create a new polygonal region with the same dimensions and style as this elliptical region or annotation, approximating the shape of the ellipse.
 
-        This function does not delete the original region by default. Also see :obj:`carta.region.EllipticalRegion.to_polygon`.
+        This function does not delete the original region by default.
 
         By default, the number of vertices to use for the approximation is derived from the angular size of the ellipse circumference and the configured number of vertices per degree, with a minimum of 12. Vertices will be distributed more densely near the major axis and more sparsely near the minor axis.
 
@@ -2677,30 +2633,6 @@ class EllipticalRegion(HasRotationMixin, HasSemiAxesMixin, Region):
             self.delete()
 
         return polygon
-
-    @validate(*all_optional(Number(min=4), Number(min=0, interval=Number.EXCLUDE), Boolean()))
-    def to_polygon(self, num_vertices: int | None = None, density: float = 10, delete: bool = True) -> PolygonRegion:
-        """Create a new polygonal region with the same dimensions and style as this elliptical region or annotation, approximating the shape of the ellipse.
-
-        This function is a convenience wrapper around :obj:`carta.region.EllipticalRegion.as_polygon` that deletes the original region by default.
-
-        By default, the number of vertices to use for the approximation is derived from the angular size of the ellipse circumference and the configured number of vertices per degree, with a minimum of 12. Vertices will be distributed more densely near the major axis and more sparsely near the minor axis.
-
-        Parameters
-        ----------
-        num_vertices : {0}
-            The number of vertices to use. If this parameter is not provided, the number is calculated dynamically from the configured density and the region size.
-        density : {1}
-            The approximate number of vertices to add per degree of the ellipse circumference (the default is 10). This parameter is ignored if an exact number of vertices is provided.
-        delete : {2}
-            Whether to delete the original region.
-
-        Returns
-        -------
-        :obj:`carta.region.PolygonRegion` object
-            A new region object.
-        """
-        return self.as_polygon(num_vertices, density, delete)
 
 
 class AnnularRegion(HasRotationMixin, HasSemiAxesMixin, Region):

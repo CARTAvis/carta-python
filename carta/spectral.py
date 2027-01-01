@@ -214,6 +214,21 @@ def _value_frequency(axis, value):
     return rest / (1 + si / SPEED_OF_LIGHT)
 
 
+def _value_velocity(axis, value):
+    """Convert a value in the spectral coordinate and unit of *axis* to a velocity in km/s, and say which kind it is.
+
+    The kind is ``"optical"`` if the coordinate is the optical velocity, and otherwise ``"radio"``, as in :obj:`carta.image.Image.find_channel`. The velocity is ``None`` without a rest frequency, unless the coordinate is a velocity itself.
+    """
+    spectral_type = axis.spectral_type
+    kind = "optical" if spectral_type == SpectralType.VOPT else "radio"
+    if spectral_type in (SpectralType.VRAD, SpectralType.VOPT) and axis.unit in _SI_FACTORS:
+        return value * _SI_FACTORS[axis.unit] / 1e3, kind
+    frequency, rest = _value_frequency(axis, value), axis.rest_frequency
+    if rest is None or not math.isfinite(rest) or rest <= 0:
+        return None, kind
+    return SPEED_OF_LIGHT * (1 - frequency / rest) / 1e3, kind
+
+
 def _frequency_range(axis):
     """The range of frequencies in Hz which the channels of *axis* cover, including half a channel beyond the first and the last channel."""
     channels = [(i, v) for i, v in enumerate(axis.values) if v is not None and math.isfinite(v)]

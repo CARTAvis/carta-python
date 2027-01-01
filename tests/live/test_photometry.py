@@ -89,7 +89,7 @@ def test_a_point_source_in_a_time_series(session, epochs, source):
         assert abs(point.time - START - timedelta(hours=hours)) < timedelta(milliseconds=1)
     assert curve.unit == "Jy"
     np.testing.assert_allclose(curve.values, [0.010, 0.004, -0.002, 0.012], atol=5 * NOISE)
-    assert all(0 < error < 2 * NOISE for error in curve.errors)
+    assert all(0 < error < 2 * NOISE for error in curve.uncertainties)
     assert set(curve.channels) == {0}
     np.testing.assert_allclose(curve.frequencies, [1.4e9, 1.4e9, 1.4e9, 1.5e9])
     assert [p.problem for p in curve] == [None] * 4
@@ -122,7 +122,7 @@ def test_another_region_of_images_without_a_time_series(session, epochs, source)
     regions = [source, second.regions.add_ellipse(SOURCE, (12, 12))]
     expected = [region.statistics()[Statistic.MEAN] for region in regions]
     np.testing.assert_allclose(curve.values, expected, rtol=1e-6)
-    assert np.isnan(curve.errors).all()
+    assert np.isnan(curve.uncertainties).all()
     assert session.time_series == []
 
     curve = source.photometry("maximum", images=[cube])
@@ -137,8 +137,8 @@ def test_an_aperture(session, epochs, source):
     curve = source.photometry("aperture", images=[first, second])
     assert (curve.method, curve.background, curve.ring, curve.unit) == ("aperture", 0, None, "Jy")
     # An error has the noise of all pixels in the region, and not only that of one beam.
-    np.testing.assert_array_less(np.abs(curve.values - [0.010, 0.012]), 5 * curve.errors)
-    assert (curve.errors > NOISE).all()
+    np.testing.assert_array_less(np.abs(curve.values - [0.010, 0.012]), 5 * curve.uncertainties)
+    assert (curve.uncertainties > NOISE).all()
 
 
 def test_the_background_of_an_aperture(session, write):

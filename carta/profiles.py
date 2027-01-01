@@ -236,6 +236,8 @@ class ProfileFit:
     model: Any
     residual: Any
     log: str
+    # That of the profile which was fitted, if it is known
+    _identity: object = field(default=None, repr=False, compare=False)
 
     @classmethod
     def _from_frontend(cls, result: Any) -> ProfileFit:

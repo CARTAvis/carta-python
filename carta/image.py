@@ -96,6 +96,7 @@ from .fitting import SOLVERS, Gaussian, ImageFit
 from .lines import LineList, _search
 from .catalog import ImageCatalogs
 from .results import (
+    Mask,
     Histogram,
     Photometry,
     PixelValue,
@@ -155,19 +156,6 @@ class RestoringBeam(NamedTuple):
     """The full width at half maximum of the minor axis, in arcseconds."""
     position_angle: float
     """The position angle of the major axis, in degrees."""
-
-
-class Mask(NamedTuple):
-    """Which pixels of an image are masked. See :obj:`carta.image.Image.set_mask`."""
-
-    min: float | None
-    """The lower limit, in the unit of the image, or ``None`` for no limit. It belongs to the range."""
-    max: float | None
-    """The upper limit, in the unit of the image, or ``None`` for no limit. It belongs to the range."""
-    hide: Literal["outside", "inside"]
-    """Whether the pixels outside or inside the range are masked."""
-    polarization: Polarization | None
-    """The polarization which is masked, or ``None`` for an image without a polarization axis."""
 
 
 def _shape_of(width: int, height: int, depth: int, num_polarizations: int, ndim: int) -> tuple[int, ...]:
@@ -943,7 +931,7 @@ class Image(View, BasePathMixin):
 
         Returns
         -------
-        :obj:`carta.image.Mask` or None
+        :obj:`carta.results.Mask` or None
             The mask, or ``None`` if there is none.
         """
         current = self.polarization
@@ -955,7 +943,7 @@ class Image(View, BasePathMixin):
 
         Returns
         -------
-        tuple of :obj:`carta.image.Mask`
+        tuple of :obj:`carta.results.Mask`
             The masks.
         """
         masks = self.get_value("masks")
@@ -2804,6 +2792,7 @@ class Image(View, BasePathMixin):
             value=stats[Statistic.MEAN],
             unit=stats.units.get(Statistic.MEAN, ""),
             axis_indices=stats.axis_indices,
+            masks=stats.masks,
         )
 
     # LINE SEARCH

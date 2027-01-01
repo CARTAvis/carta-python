@@ -20,7 +20,8 @@ from carta.constants import Colormap, JobStatus, Polarization
 from carta.export import ExportResult
 from carta.image import Image
 from carta.jobs import Job
-from carta.region import Region
+from carta.region import RectangularRegion, Region
+from carta.results import SpectralProfile
 from carta.session import Session
 from carta.token import BackendToken, ControllerToken
 from carta.util import (
@@ -723,6 +724,61 @@ def test_the_work_of_the_user_is_not_removed_without_a_confirmation(server, one_
     delete.assert_called_once()
     call(server, "call_method", region_id=3, remove_work_of_user=True, **options)
     assert delete.call_count == 2
+
+
+def test_what_replaces_or_clears_the_work_of_the_user_needs_a_confirmation(server, one_image, mocker):
+    """Also if an argument of the method, or its default, is what removes something."""
+    mocker.patch.object(_mcp.CartaTools, "_object", lambda self, image_id, region_id: region)
+    region = RectangularRegion(one_image.regions, 2)
+    replaced = mocker.patch.object(RectangularRegion, "as_polygon", autospec=True, return_value=None)
+    mocker.patch.object(Session, "added", return_value=[added("region", 1)])
+    options = {"object": "region", "region_id": 2, "method": "as_polygon"}
+    assert not call(server, "call_method", **options)[0].is_error
+    assert "region 2" in call(server, "call_method", **options, arguments={"delete": True})[1]
+    assert replaced.call_count == 1
+    layout = mocker.patch.object(Session, "apply_layout", autospec=True, return_value=None)
+    options = {"object": "session", "method": "apply_layout", "arguments": {"name": "Default"}}
+    assert "remove_work_of_user" in call(server, "call_method", **options)[1]
+    layout.assert_not_called()
+    call(server, "call_method", **options, remove_work_of_user=True)
+    layout.assert_called_once()
+
+
+def test_a_default_which_removes_something_counts(mocker):
+    image = Image(mocker.Mock(spec=Session), 0)
+    session = mocker.Mock(added=lambda: [])
+
+    def as_polygon(self, delete=True): ...
+
+    mocker.patch.object(RectangularRegion, "as_polygon", as_polygon)
+    with pytest.raises(methods.MethodRefused):
+        methods.check_removal(session, "as_polygon", RectangularRegion(image.regions, 2), {})
+
+
+def test_contours_of_the_user_are_not_cleared(server, mocker):
+    image = Image(server.tools._session, 0)
+    mocker.patch.object(_mcp.CartaTools, "_image", return_value=image)
+    applied = mocker.patch.object(type(image.contours), "applied", new_callable=mocker.PropertyMock, return_value=True)
+    clear = mocker.patch.object(type(image.contours), "clear")
+    objects = mocker.patch.object(Session, "added", return_value=[])
+    assert "what the user has made" in call(server, "set_view", contour_levels=[])[1]
+    clear.assert_not_called()
+    objects.return_value = [added("contours", 0)]
+    call(server, "set_view", contour_levels=[])
+    clear.assert_called_once()
+    objects.return_value, applied.return_value = [], False
+    call(server, "set_view", contour_levels=[])
+    assert clear.call_count == 2
+
+
+def test_a_spectrum_has_the_velocities_of_its_own_coordinate():
+    """The image can show another unit when the spectrum is ready."""
+    raw = {"fileId": 0, "regionId": -1, "statistic": "Mean", "stokes": None, "channels": [0, 1], "x": [9e6, 9.1e6]}
+    raw |= {"xUnit": "m/s", "xType": "VOPT", "xSystem": "LSRK", "y": [1, 2], "yUnit": "K", "restFrequencyHz": 2e11}
+    profile = SpectralProfile._from_frontend(raw)
+    axis = _mcp._axis_of(profile)
+    assert [_mcp._velocity(axis, x) for x in profile.x] == [(9000, "optical"), (9100, "optical")]
+    assert _mcp._axis_of(SpectralProfile._from_frontend({**raw, "xUnit": "", "xType": "CHANNEL"})) is None
 
 
 def test_open_image_does_not_close_the_images_of_the_user(server, image, mocker):

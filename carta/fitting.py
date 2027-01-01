@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from .results import _polarization, _read
+from .results import Mask, RegionShape, _origin, _plain_masks, _plain_shape, _polarization, _read, _region_shape
 from .units import ANGLE, _is_finite, _is_number
 from .util import CartaValidationFailed
 
@@ -195,7 +195,7 @@ class FittedGaussian:
     center : pair of floats
         The center, as ``(x, y)`` pixel coordinates.
     center_world : pair of strings or None
-        The center in world coordinates, formatted as the WCS overlay shows them, or ``None`` if the image has no celestial coordinates.
+        The center in world coordinates, in the system :obj:`carta.fitting.ImageFit.world_system`, formatted as the WCS overlay shows them, or ``None`` if the image has no celestial coordinates.
     amplitude : float or None
         The amplitude, in the unit of the image (:obj:`carta.fitting.ImageFit.unit`).
     fwhm : pair of floats
@@ -298,6 +298,12 @@ class ImageFit:
         The notes of the frontend and the backend on the fit, or ``None``.
     axis_indices : dict
         The index on each axis with more than one pixel which the image does not use, such as ``{"time": 3}``, by the name of the axis. It is empty for an image without such axes.
+    masks : tuple of :obj:`carta.results.Mask`
+        The masks of the image which were used, at most one for each polarization.
+    region_shape : :obj:`carta.results.RegionShape` or None
+        The shape of the region which was used, or ``None`` for the whole image.
+    world_system : string or None
+        The coordinate system of the *center_world* of the components, such as ``"ICRS"``, or ``None`` if the image has no celestial coordinates.
     """
 
     image_id: int
@@ -315,6 +321,9 @@ class ImageFit:
     log: str
     message: str | None
     axis_indices: dict[str, int] = field(default_factory=dict)
+    masks: tuple[Mask, ...] = ()
+    region_shape: RegionShape | None = None
+    world_system: str | None = None
     _image: Image | None = field(default=None, repr=False)
 
     @classmethod
@@ -343,7 +352,9 @@ class ImageFit:
                 residual_image=None if residual is None else image_of(residual),
                 log=result["log"],
                 message=result["message"],
-                axis_indices=dict(result.get("axisIndices") or {}),
+                **_origin(result),
+                region_shape=_region_shape(result),
+                world_system=result.get("worldSystem"),
                 _image=image_of(result["fileId"]),
             )
 
@@ -433,4 +444,7 @@ class ImageFit:
             "log": self.log,
             "message": self.message,
             "axis_indices": self.axis_indices,
+            "masks": _plain_masks(self.masks),
+            "region_shape": _plain_shape(self.region_shape),
+            "world_system": self.world_system,
         }

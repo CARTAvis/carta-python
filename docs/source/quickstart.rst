@@ -892,7 +892,7 @@ The images of a time series, or a cube with a time axis, give a value for each t
     curve = source.photometry(method="point source")
 
     import matplotlib.pyplot as plt
-    plt.errorbar(curve.times, curve.values, curve.errors, fmt="o")
+    plt.errorbar(curve.times, curve.values, curve.uncertainties, fmt="o")
     plt.ylabel(f"Flux density ({curve.unit})")
 
     # images which are not the time series

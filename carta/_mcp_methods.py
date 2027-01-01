@@ -75,12 +75,12 @@ _ALLOWED_TEXT = {
         """,
     "HasFontMixin": "set_font font_size font_style font",
     "HasPointerMixin": "set_pointer_style pointer_width pointer_length",
-    "EllipticalRegion": "as_polygon to_polygon",
-    "LineRegion": "as_polyline to_polyline",
+    "EllipticalRegion": "as_polygon",
+    "LineRegion": "as_polyline",
     "HasEndpointsMixin": "set_endpoints set_length endpoints wcs_endpoints length wcs_length",
     "PointAnnotation": "set_point_style point_shape point_width point_gap line_width",
     "HasVerticesMixin": "set_vertex set_vertices set_size set_center rotate center vertices wcs_vertices",
-    "RectangularRegion": "set_corners as_polygon to_polygon corners wcs_corners",
+    "RectangularRegion": "set_corners as_polygon corners wcs_corners",
     "RegionSet": """
         owner list select get import_from export_to add_region add_point add_rectangle add_rectangle_from_corners add_ellipse
         add_annulus add_ellipse_from_size add_ellipse_from_corners add_polygon add_line add_polyline add_vector add_text
@@ -590,28 +590,54 @@ REMOVES = {
 """Methods which remove their object, with its kind in :obj:`carta.session.Session.added`."""
 REMOVES_SEVERAL = {("RegionSet", "clear"): "region", ("DerivedImages", "close_all"): "image"}
 """Methods of a part which remove all objects of a kind."""
+REMOVES_LINES = {("Contours", "clear"): "contours", ("VectorOverlay", "clear"): "vector overlay"}
+"""Methods which remove the lines of an image."""
+REMOVES_UNKNOWN = {("Session", "apply_layout"): "the layout of the widgets", ("ScaleBar", "delete"): "the scale bar"}
+"""Methods which remove something of which CARTA does not say who made it."""
 
 
-def check_removal(session: Any, key: tuple[str, str], target: Any, arguments: dict[str, Any]) -> None:
-    """Refuse to remove what the user has made or changed. What only scripts have made can be removed."""
-    added: set[tuple[str, Any]] = set()
-    if key in REMOVES or key in REMOVES_SEVERAL:
-        added = {(item.kind, item.id) for item in session.added() if item.kept_because is None}
+def _removed(session: Any, key: tuple[str, str], target: Any, arguments: dict[str, Any]) -> tuple[str, list[Any]]:
+    """What a call would remove: the kind and the IDs."""
     if key in REMOVES:
         kind = REMOVES[key]
-        ids = [getattr(target, f"{kind.replace(' ', '_')}_id")]
-    elif key == ("RegionSet", "clear"):
-        kind, ids = "region", [region.region_id for region in target.list()]
-    elif key in REMOVES_SEVERAL:
-        kind, ids = "image", [image.image_id for image in target.images()]
-    elif key[0] == "Session" and key[1].startswith("open_") and arguments.get("append") is False:
-        kind, ids = "image", [image.image_id for image in session.images()]
-        added = {(item.kind, item.id) for item in session.added() if item.kept_because is None} if ids else added
+        return kind, [getattr(target, f"{kind.replace(' ', '_')}_id")]
+    # Such as Region.as_polygon, which can replace the region
+    if isinstance(target, Region) and arguments.get("delete"):
+        return "region", [target.region_id]
+    if key == ("RegionSet", "clear"):
+        return "region", [region.region_id for region in target.list()]
+    if key in REMOVES_SEVERAL:
+        return "image", [image.image_id for image in target.images()]
+    if key in REMOVES_LINES:
+        return REMOVES_LINES[key], [target.image.image_id] if target.applied else []
+    if key[0] == "Session" and arguments.get("append") is False:
+        return "image", [image.image_id for image in session.images()]
+    return "", []
+
+
+def check_removal(session: Any, method: str, target: Any, arguments: dict[str, Any]) -> None:
+    """Refuse to remove what the user has made or changed. What only scripts have made can be removed.
+
+    The defaults of the arguments count too. Every tool which can remove something uses this check.
+    """
+    function = getattr(type(target), method)
+    arguments = {
+        **{name: p.default for name, p in inspect.signature(function).parameters.items() if p.default is not p.empty},
+        **arguments,
+    }
+    key = check_method(target, method)
+    if key in REMOVES_UNKNOWN:
+        users = REMOVES_UNKNOWN[key]
     else:
-        return
-    users = [str(id) for id in ids if (kind, id) not in added]
-    if users:
-        raise MethodRefused(
-            f"This would remove what the user has made, opened or changed: {kind} {', '.join(users)}. "
-            "Ask the user first. Then give remove_work_of_user=true."
-        )
+        kind, ids = _removed(session, key, target, arguments)
+        if not ids:
+            return
+        added = {(item.kind, item.id) for item in session.added() if item.kept_because is None}
+        ids = [str(id) for id in ids if (kind, id) not in added]
+        if not ids:
+            return
+        users = f"{kind} {', '.join(ids)}"
+    raise MethodRefused(
+        f"This would remove what the user has made, opened or changed: {users}. "
+        "Ask the user first. Then give remove_work_of_user=true."
+    )

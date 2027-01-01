@@ -3,7 +3,7 @@ import math
 import pytest
 
 from carta.constants import SpectralSystem as SS, SpectralType as ST, SpectralUnit as SU
-from carta.spectral import SPEED_OF_LIGHT as C, SpectralAxis, _coordinate_value, _nearest_channel
+from carta.spectral import SPEED_OF_LIGHT as C, SpectralAxis, _coordinate_value, _nearest_channel, _value_velocity
 from carta.util import CartaValidationFailed
 
 REST = 230.538e9
@@ -221,3 +221,25 @@ def test_nearest_channel_gives_no_hint_for_a_value_with_a_unit_or_far_away():
     with pytest.raises(CartaValidationFailed) as e:
         _nearest_channel(axis(ST.FREQ, SU.GHZ, (230.0, 230.1)), frequency=5, plain_number=True)
     assert "A plain number" not in str(e.value)
+
+
+# THE VELOCITY OF A VALUE
+
+
+@pytest.mark.parametrize(
+    "spectral_type,unit,value,expected",
+    [
+        (ST.VRAD, SU.MS, 5000, (5, "radio")),
+        (ST.VOPT, SU.KMS, 9000, (9000, "optical")),
+        (ST.FREQ, SU.HZ, REST * (1 - 1e4 / C), (10, "radio")),
+    ],
+)
+def test_the_velocity_of_a_value_is_the_one_which_find_channel_takes(spectral_type, unit, value, expected):
+    velocity, kind = _value_velocity(axis(spectral_type, unit), value)
+    assert (round(velocity, 6), kind) == expected
+    assert math.isclose(_coordinate_value(axis(spectral_type, unit), velocity, None), value, rel_tol=1e-9)
+
+
+def test_the_velocity_without_a_rest_frequency():
+    assert _value_velocity(axis(ST.VOPT, SU.KMS, rest=None), 3) == (3, "optical")
+    assert _value_velocity(axis(ST.FREQ, SU.HZ, rest=None), REST) == (None, "radio")

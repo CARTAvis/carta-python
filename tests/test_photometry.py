@@ -238,7 +238,7 @@ def test_the_points(session, curve, world):
 def test_the_arrays(curve):
     np = pytest.importorskip("numpy")
     np.testing.assert_array_equal(curve.values, [0.01, -0.002, np.nan])
-    np.testing.assert_array_equal(curve.errors, [0.001, np.nan, np.nan])
+    np.testing.assert_array_equal(curve.uncertainties, [0.001, np.nan, np.nan])
     np.testing.assert_array_equal(curve.frequencies, [1.4e9, 1.4e9, np.nan])
     np.testing.assert_array_equal(curve.mjd, [61353.5, 61354, 61353.5])
 
@@ -331,7 +331,7 @@ def test_to_dict(curve):
     assert values["position"] == ["150deg", "2deg"]
     assert (values["method"], values["polarization"], values["background"]) == ("point source", "I", 0)
     assert values["num_position_times"] == 2
-    assert set(values) >= {"mjd", "errors", "indices", "channels", "frequencies", "problems", "notes", "unit"}
+    assert set(values) >= {"mjd", "uncertainties", "indices", "channels", "frequencies", "problems", "notes", "unit"}
 
 
 def test_to_astropy(session, world, tmp_path):

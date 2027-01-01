@@ -34,11 +34,24 @@ from . import _mcp_methods as methods
 from . import _program as program
 from . import auth, local
 from ._paths import server_path
-from .constants import ClipRule, Colormap, FileType, GridMode, Moment, MomentMask, Polarization, Scaling, Statistic
+from .constants import (
+    ClipRule,
+    Colormap,
+    FileType,
+    GridMode,
+    Moment,
+    MomentMask,
+    Polarization,
+    Scaling,
+    SpectralType,
+    SpectralUnit,
+    Statistic,
+)
 from .image import Image
 from .jobs import Job, JobStatus
+from .results import SpectralProfile
 from .session import Session
-from .spectral import SPEED_OF_LIGHT, _value_frequency
+from .spectral import SpectralAxis, _value_frequency, _value_velocity
 from .token import BackendToken, _url_for_display
 from .util import (
     CartaActionFailed,
@@ -101,7 +114,11 @@ Channels = Annotated[
 ]
 VelocityRange = Annotated[
     list[float] | None,
-    Field(description="Instead of channels: the first and the last velocity in km/s.", min_length=2, max_length=2),
+    Field(
+        description="Instead of channels: the first and the last velocity in km/s, of the kind that velocity_type gives.",
+        min_length=2,
+        max_length=2,
+    ),
 ]
 Position = Annotated[
     list[float | str],
@@ -222,25 +239,42 @@ def _add_region(image: Image, spec: RegionSpec) -> Any:
     return regions.add_text(spec.center, text=spec.text, rotation=spec.rotation, name=spec.name)
 
 
-def _velocity(axis: Any, value: float | None) -> tuple[float | None, float | None]:
-    """The frequency in GHz and the radio velocity in km/s of a value of a spectral axis, or ``None`` if it has none."""
+def _velocity(axis: Any, value: float | None) -> tuple[float | None, str | None]:
+    """The velocity in km/s of a value of a spectral axis, and whether it is a radio or an optical velocity, or ``None`` if it has none."""
     if axis is None or value is None:
         return None, None
     try:
-        frequency = _value_frequency(axis, value)
+        velocity, kind = _value_velocity(axis, value)
     except CartaValidationFailed:
         return None, None
-    rest = axis.rest_frequency
-    velocity = SPEED_OF_LIGHT * (1 - frequency / rest) / 1e3 if rest else None
-    return frequency / 1e9, velocity
+    return velocity, None if velocity is None else kind
 
 
 def _place_of_channel(image: Image) -> dict[str, Any]:
     """The channel which an image shows, with its frequency and velocity."""
     axis, channel = image.spectral_axis, image.channel
     value = axis.values[channel] if axis is not None and channel < len(axis.values) else None
-    frequency, velocity = _velocity(axis, value)
-    return {"channel": channel, "frequency_ghz": frequency, "velocity_kms": velocity}
+    frequency = None
+    if value is not None:
+        with contextlib.suppress(CartaValidationFailed):
+            frequency = _value_frequency(axis, value) / 1e9
+    velocity, kind = _velocity(axis, value)
+    return {"channel": channel, "frequency_ghz": frequency, "velocity_kms": velocity, "velocity_type": kind}
+
+
+def _axis_of(spectrum: SpectralProfile) -> SpectralAxis | None:
+    """The spectral axis of a profile, from the profile itself. The image can show another unit or rest frequency by now."""
+    try:
+        return SpectralAxis(
+            values=tuple(spectrum.x),
+            spectral_type=SpectralType(spectrum.x_type),
+            unit=SpectralUnit(spectrum.x_unit),
+            system=None,
+            rest_frequency=spectrum.rest_frequency,
+        )
+    except ValueError:
+        # Such as the channels, which have no unit
+        return None
 
 
 class Cancelled(Exception):
@@ -844,6 +878,13 @@ class CartaTools:
         if not image.spatial_matching and not image.is_spatial_reference:
             image.zoom_to_fit()
 
+    def _clear_contours(self, image):
+        try:
+            methods.check_removal(self.session, "clear", image.contours, {})
+        except methods.MethodRefused as e:
+            raise CartaValidationFailed(f"{e} That is an argument of call_method: part contours, method clear.") from e
+        image.contours.clear()
+
     def _set_layout(self, layout):
         """Set the layout for this session only. The methods of the session would store it for the user."""
         settings: dict[str, Any] = {"imageMultiPanelEnabled": layout != "one image"}
@@ -990,7 +1031,7 @@ class CartaTools:
 
                 steps.append(("contour_levels", plot))
             elif contour_levels is not None:
-                steps.append(("contour_levels", image.contours.clear))
+                steps.append(("contour_levels", lambda: self._clear_contours(image)))
             if not steps:
                 raise CartaValidationFailed("Nothing to change was given.")
             done: list[str] = []
@@ -1140,7 +1181,8 @@ class CartaTools:
     ) -> Any:
         """Read the spectrum of a region or of the whole image of a cube: one value for each channel.
 
-        x is in the spectral unit that the image shows, such as GHz, and velocity_kms is the radio velocity. peak is the
+        x is in the spectral unit that the image shows, such as GHz. velocity_kms is the velocity, and
+        velocity_type says whether it is a radio or an optical one: the one that CARTA shows, and else radio. peak is the
         channel with the largest value. More than 1000 channels are cut: give channels.
         """
 
@@ -1156,10 +1198,12 @@ class CartaTools:
                 )
             )
             result = spectrum.to_dict()
-            axis = image.spectral_axis
-            velocities = [_velocity(axis, x)[1] for x in result["x"]]
-            if any(velocity is not None for velocity in velocities):
-                result["velocity_kms"] = velocities
+            axis = _axis_of(spectrum)
+            velocities = [_velocity(axis, x) for x in result["x"]]
+            kind = next((kind for _, kind in velocities if kind is not None), None)
+            velocities = [velocity for velocity, _ in velocities]
+            if kind is not None:
+                result["velocity_kms"], result["velocity_type"] = velocities, kind
             measured = [(y, i) for i, y in enumerate(result["y"]) if y is not None]
             if measured:
                 value, i = max(measured)
@@ -1619,7 +1663,7 @@ class CartaTools:
             else:
                 target = self._image(image_id)
             target = methods.part_of(target, part)
-            key = methods.check_method(target, method)
+            methods.check_method(target, method)
             if isinstance(getattr(type(target), method), property):
                 if arguments:
                     raise methods.MethodRefused(f"{method} is a value and takes no arguments.")
@@ -1629,7 +1673,7 @@ class CartaTools:
             path = f"{type(target).__module__}.{type(target).__qualname__}.{method}"
             methods.check_arguments(getattr(type(target), method), options)
             if not remove_work_of_user:
-                methods.check_removal(self.session, key, target, options)
+                methods.check_removal(self.session, method, target, options)
             local_paths: list[str] = []
             options = methods.arguments_for(getattr(type(target), method), path, options, self._object, local_paths)
             if methods.takes_wait(function):

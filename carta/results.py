@@ -11,9 +11,9 @@ import re
 from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
-from .constants import Polarization, Statistic
+from .constants import Polarization, RegionType, Statistic
 from .util import CartaActionFailed, CartaBadResponse, CartaValidationFailed
 
 if TYPE_CHECKING:
@@ -168,6 +168,69 @@ def _astropy_unit(text: str | None) -> UnitBase | None:
     return None
 
 
+class Mask(NamedTuple):
+    """Which pixels of an image are masked. See :obj:`carta.image.Image.set_mask`."""
+
+    min: float | None
+    """The lower limit, in the unit of the image, or ``None`` for no limit. It belongs to the range."""
+    max: float | None
+    """The upper limit, in the unit of the image, or ``None`` for no limit. It belongs to the range."""
+    hide: Literal["outside", "inside"]
+    """Whether the pixels outside or inside the range are masked."""
+    polarization: Polarization | None
+    """The polarization which is masked, or ``None`` for an image without a polarization axis."""
+
+
+class RegionShape(NamedTuple):
+    """The shape of a region when a result was computed. The region itself can change afterwards."""
+
+    region_type: RegionType
+    """The type of the region."""
+    control_points: tuple[tuple[float, float], ...]
+    """The control points in pixels, as :obj:`carta.region.Region.control_points` gives them."""
+    rotation: float
+    """The rotation, in degrees."""
+    image_id: int
+    """The ID of the image whose pixels these are. It is the spatial reference if the image is matched to one."""
+
+
+def _origin(result: Any) -> dict[str, Any]:
+    """What every result says of its image: the places on the other axes, and the masks, which were used."""
+    masks = tuple(
+        Mask(
+            mask["min"],
+            mask["max"],
+            mask["hides"],
+            None if mask["polarization"] is None else Polarization(mask["polarization"]),
+        )
+        for mask in result.get("masks") or ()
+    )
+    return {"axis_indices": dict(result.get("axisIndices") or {}), "masks": masks}
+
+
+def _region_shape(result: Any) -> RegionShape | None:
+    """The shape of the region which a result was computed for, or ``None`` for the whole image."""
+    shape = result.get("shape")
+    if shape is None:
+        return None
+    points = tuple((float(point["x"]), float(point["y"])) for point in shape["controlPoints"])
+    return RegionShape(RegionType(shape["regionType"]), points, float(shape["rotation"]), int(shape["fileId"]))
+
+
+def _plain_masks(masks: tuple[Mask, ...]) -> list[dict[str, Any]]:
+    return [{**m._asdict(), "polarization": None if m.polarization is None else m.polarization.name} for m in masks]
+
+
+def _plain_shape(shape: RegionShape | None) -> dict[str, Any] | None:
+    if shape is None:
+        return None
+    return {
+        **shape._asdict(),
+        "region_type": shape.region_type.name.lower(),
+        "control_points": [list(point) for point in shape.control_points],
+    }
+
+
 def _quantity_column(values: Any, unit_text: str) -> Any:
     """Return the values as a quantity with their unit, or as a column with the unit in its description if astropy does not know the unit."""
     import numpy as np
@@ -210,6 +273,10 @@ class RegionStatistics:
         The unit of each statistic, as a string, by :obj:`carta.constants.Statistic`. It is an empty string when the image has no unit.
     axis_indices : dict
         The index on each axis with more than one pixel which the image does not use, such as ``{"time": 3}``, by the name of the axis. It is empty for an image without such axes.
+    masks : tuple of :obj:`carta.results.Mask`
+        The masks of the image which were used, at most one for each polarization.
+    region_shape : :obj:`carta.results.RegionShape` or None
+        The shape of the region which was used, or ``None`` for the whole image.
     """
 
     image_id: int
@@ -219,6 +286,8 @@ class RegionStatistics:
     values: dict[Statistic | str, float | None]
     units: dict[Statistic | str, str]
     axis_indices: dict[str, int] = field(default_factory=dict, hash=False)
+    masks: tuple[Mask, ...] = ()
+    region_shape: RegionShape | None = None
 
     @classmethod
     def _from_frontend(cls, result: Any) -> RegionStatistics:
@@ -230,7 +299,8 @@ class RegionStatistics:
                 polarization=_polarization(result["stokes"]),
                 values={_statistic(name): value for name, value in result["values"].items()},
                 units={_statistic(name): unit for name, unit in result["units"].items()},
-                axis_indices=dict(result.get("axisIndices") or {}),
+                **_origin(result),
+                region_shape=_region_shape(result),
             )
 
         return _read("statistics result", read, result)
@@ -255,6 +325,8 @@ class RegionStatistics:
             "values": {str(name): value for name, value in self.values.items()},
             "units": {str(name): unit for name, unit in self.units.items()},
             "axis_indices": self.axis_indices,
+            "masks": _plain_masks(self.masks),
+            "region_shape": _plain_shape(self.region_shape),
         }
 
     def to_astropy(self) -> dict[Statistic | str, Quantity | float]:
@@ -308,6 +380,12 @@ class SpectralProfile:
         The unit of *y*, such as ``"Jy/beam"``.
     axis_indices : dict
         The index on each axis with more than one pixel which the image does not use, such as ``{"time": 3}``, by the name of the axis. It is empty for an image without such axes.
+    masks : tuple of :obj:`carta.results.Mask`
+        The masks of the image which were used, at most one for each polarization.
+    region_shape : :obj:`carta.results.RegionShape` or None
+        The shape of the region which was used, or ``None`` for the whole image.
+    rest_frequency : float or None
+        The rest frequency in Hz which *x* was converted with, or ``None`` if the image has none.
     """
 
     image_id: int
@@ -322,7 +400,12 @@ class SpectralProfile:
     y: Any
     y_unit: str
     axis_indices: dict[str, int] = field(default_factory=dict, hash=False)
+    masks: tuple[Mask, ...] = ()
+    region_shape: RegionShape | None = None
+    rest_frequency: float | None = None
     _session: Session | None = field(default=None, repr=False, compare=False)
+    # The same object in this profile, in what is smoothed from it, and in their fits
+    _identity: object = field(default_factory=object, repr=False, compare=False)
 
     @classmethod
     def _from_frontend(cls, result: Any, session: Session | None = None) -> SpectralProfile:
@@ -341,7 +424,9 @@ class SpectralProfile:
                 x_system=result.get("xSystem"),
                 y=_array(result["y"]),
                 y_unit=result["yUnit"],
-                axis_indices=dict(result.get("axisIndices") or {}),
+                **_origin(result),
+                region_shape=_region_shape(result),
+                rest_frequency=result.get("restFrequencyHz"),
                 _session=session,
             )
 
@@ -402,7 +487,7 @@ class SpectralProfile:
             The fitted components, the continuum, the model, the residual and the log, in the units of the profile.
         """
         pairs = [(x, y) for x, y in zip(_plain_values(self.x), _plain_values(self.y)) if x is not None]
-        return self._session_or_fail().fit_profile(
+        fit = self._session_or_fail().fit_profile(
             [x for x, _ in pairs],
             [y for _, y in pairs],
             components,
@@ -416,6 +501,22 @@ class SpectralProfile:
             x_unit=self.x_unit,
             y_unit=self.y_unit,
         )
+        return replace(fit, _identity=self._identity)
+
+    def _has_fit(self, fit: ProfileFit) -> bool:
+        """Whether a fit is one of this profile. One of :obj:`carta.session.Session.fit_profile` knows only the values."""
+        if fit._identity is not None:
+            return fit._identity is self._identity
+        values = {x: y for x, y in zip(_plain_values(self.x), _plain_values(self.y)) if x is not None}
+        fitted = zip(_plain_values(fit.x), _plain_values(fit.model), _plain_values(fit.residual))
+        size = max((abs(y) for y in values.values() if y is not None), default=0)
+        for x, model, residual in fitted:
+            y = values.get(x)
+            if x not in values or (None in (y, model, residual)) != (y is None):
+                return False
+            if y is not None and abs(model + residual - y) > 1e-6 * size:
+                return False
+        return True
 
     def show(self, fit: ProfileFit | None = None, *, floating: bool = False) -> Widget:
         """Show the user this profile in a new spectral profiler, and a fit of it.
@@ -462,6 +563,10 @@ class SpectralProfile:
         if fit is not None:
             if (fit.units["center"], fit.units["amplitude"]) != (self.x_unit, self.y_unit):
                 raise CartaValidationFailed("The fit has other units than the profile, so it is not a fit of it.")
+            if not self._has_fit(fit):
+                raise CartaValidationFailed(
+                    "The fit is one of another profile. Show it with that profile, or fit this one.", parameter="fit"
+                )
             settings["fit"] = fit._to_frontend()
             xs = [x for x in _plain_values(self.x) if x is not None]
             fitted = [float(x) for x in fit.x]
@@ -496,6 +601,9 @@ class SpectralProfile:
             "y": _plain_values(self.y),
             "y_unit": self.y_unit,
             "axis_indices": self.axis_indices,
+            "masks": _plain_masks(self.masks),
+            "region_shape": _plain_shape(self.region_shape),
+            "rest_frequency": self.rest_frequency,
         }
 
     def to_astropy(self) -> QTable:
@@ -548,6 +656,10 @@ class SpatialProfile:
         The width of the line, in pixels, over which the values are averaged.
     axis_indices : dict
         The index on each axis with more than one pixel which the image does not use, such as ``{"time": 3}``, by the name of the axis. It is empty for an image without such axes.
+    masks : tuple of :obj:`carta.results.Mask`
+        The masks of the image which were used, at most one for each polarization.
+    region_shape : :obj:`carta.results.RegionShape` or None
+        The shape of the region which was used, or ``None`` for the whole image.
     """
 
     image_id: int
@@ -561,6 +673,8 @@ class SpatialProfile:
     y_unit: str
     width: int
     axis_indices: dict[str, int] = field(default_factory=dict, hash=False)
+    masks: tuple[Mask, ...] = ()
+    region_shape: RegionShape | None = None
 
     @classmethod
     def _from_frontend(cls, result: Any) -> SpatialProfile:
@@ -578,7 +692,8 @@ class SpatialProfile:
                 y=_array(result["y"]),
                 y_unit=result["yUnit"],
                 width=result["width"],
-                axis_indices=dict(result.get("axisIndices") or {}),
+                **_origin(result),
+                region_shape=_region_shape(result),
             )
 
         return _read("spatial profile", read, result)
@@ -607,6 +722,8 @@ class SpatialProfile:
             "y_unit": self.y_unit,
             "width": self.width,
             "axis_indices": self.axis_indices,
+            "masks": _plain_masks(self.masks),
+            "region_shape": _plain_shape(self.region_shape),
         }
 
     def to_astropy(self) -> QTable:
@@ -657,6 +774,10 @@ class Histogram:
         The unit of the pixel values, such as ``"Jy/beam"``.
     axis_indices : dict
         The index on each axis with more than one pixel which the image does not use, such as ``{"time": 3}``, by the name of the axis. It is empty for an image without such axes.
+    masks : tuple of :obj:`carta.results.Mask`
+        The masks of the image which were used, at most one for each polarization.
+    region_shape : :obj:`carta.results.RegionShape` or None
+        The shape of the region which was used, or ``None`` for the whole image.
     """
 
     image_id: int
@@ -670,6 +791,8 @@ class Histogram:
     std_dev: float | None
     unit: str
     axis_indices: dict[str, int] = field(default_factory=dict, hash=False)
+    masks: tuple[Mask, ...] = ()
+    region_shape: RegionShape | None = None
 
     @classmethod
     def _from_frontend(cls, result: Any) -> Histogram:
@@ -685,7 +808,8 @@ class Histogram:
                 mean=result["mean"],
                 std_dev=result["stdDev"],
                 unit=result["unit"],
-                axis_indices=dict(result.get("axisIndices") or {}),
+                **_origin(result),
+                region_shape=_region_shape(result),
             )
 
         return _read("histogram", read, result)
@@ -725,6 +849,8 @@ class Histogram:
             "std_dev": self.std_dev,
             "unit": self.unit,
             "axis_indices": self.axis_indices,
+            "masks": _plain_masks(self.masks),
+            "region_shape": _plain_shape(self.region_shape),
         }
 
 
@@ -754,6 +880,8 @@ class PhotometryPoint:
         The standard deviation of the value from the noise, or ``None`` if there is none.
     problem : string or None
         Why there is no value, or ``None``.
+    masks : tuple of :obj:`carta.results.Mask`
+        The masks of the image which were used.
     """
 
     image: Image
@@ -766,6 +894,7 @@ class PhotometryPoint:
     value: float | None
     error: float | None
     problem: str | None
+    masks: tuple[Mask, ...] = ()
 
 
 @dataclass(frozen=True, eq=False)
@@ -808,6 +937,8 @@ class Photometry:
         The points.
     notes : tuple of strings
         What can make the result misleading, for example different frequencies.
+    region_shape : :obj:`carta.results.RegionShape`
+        The shape of the region which was used.
     """
 
     image_id: int
@@ -825,6 +956,7 @@ class Photometry:
     num_position_times: int | None
     points: tuple[PhotometryPoint, ...] = field(repr=False)
     notes: tuple[str, ...]
+    region_shape: RegionShape | None
     _is_position_fitted: bool = field(repr=False)
     _session: Session = field(repr=False, compare=False)
 
@@ -868,6 +1000,7 @@ class Photometry:
                         value=value,
                         error=error,
                         problem=problem,
+                        masks=_origin(p)["masks"],
                     )
                 )
             return cls(
@@ -886,6 +1019,7 @@ class Photometry:
                 num_position_times=result["numPositionTimes"],
                 points=tuple(points),
                 notes=tuple(result["notes"]),
+                region_shape=_region_shape(result),
                 _is_position_fitted=result["isPositionFitted"],
                 _session=session,
             ), result["position"] and (float(result["position"]["x"]), float(result["position"]["y"]))
@@ -928,7 +1062,7 @@ class Photometry:
         return _array(p.value for p in self.points)
 
     @property
-    def errors(self) -> Any:
+    def uncertainties(self) -> Any:
         """The standard deviation of each value from the noise, as an array. It is ``nan`` for each point of the methods ``"mean"`` and ``"maximum"``."""
         return _array(p.error for p in self.points)
 
@@ -1066,7 +1200,7 @@ class Photometry:
             "times": [None if p.time is None else p.time.isoformat() for p in self.points],
             "mjd": [p.mjd for p in self.points],
             "values": [p.value for p in self.points],
-            "errors": [p.error for p in self.points],
+            "uncertainties": [p.error for p in self.points],
             "images": [p.image.image_id for p in self.points],
             "file_names": [p.file_name for p in self.points],
             "indices": list(self.indices),
@@ -1074,6 +1208,8 @@ class Photometry:
             "frequencies": [p.frequency for p in self.points],
             "problems": [p.problem for p in self.points],
             "notes": list(self.notes),
+            "masks": [_plain_masks(p.masks) for p in self.points],
+            "region_shape": _plain_shape(self.region_shape),
         }
 
     def to_astropy(self) -> QTable:
@@ -1082,7 +1218,7 @@ class Photometry:
         Returns
         -------
         :obj:`astropy.table.QTable`
-            A table with the columns ``times``, ``values``, ``errors``, ``file_names``, ``indices``, ``channels``, ``frequencies`` and ``problems``. The times are an :obj:`astropy.time.Time`, and the values, errors and frequencies have their units. If astropy does not know the unit of the values, they are plain numbers, and the unit is in the description of the column. A missing time, index or channel is masked. The method, the position, the notes and the other settings are in the ``meta`` of the table.
+            A table with the columns ``times``, ``values``, ``uncertainties``, ``file_names``, ``indices``, ``channels``, ``frequencies`` and ``problems``. The times are an :obj:`astropy.time.Time`, and the values, uncertainties and frequencies have their units. If astropy does not know the unit of the values, they are plain numbers, and the unit is in the description of the column. A missing time, index or channel is masked. The method, the position, the notes and the other settings are in the ``meta`` of the table.
 
         Raises
         ------
@@ -1102,7 +1238,7 @@ class Photometry:
         mjd = np.ma.MaskedArray([p.mjd or 0.0 for p in self.points], mask=undated, dtype=float)
         table["times"] = Time(mjd if any(undated) else mjd.data, format="mjd", scale="utc")
         table["values"] = _quantity_column([p.value for p in self.points], self.unit)
-        table["errors"] = _quantity_column([p.error for p in self.points], self.unit)
+        table["uncertainties"] = _quantity_column([p.error for p in self.points], self.unit)
         table["file_names"] = np.array([p.file_name for p in self.points], dtype=str)
         table["indices"] = integers(self.indices)
         table["channels"] = integers(self.channels)
@@ -1147,6 +1283,8 @@ class PixelValue:
         The unit of the value, such as ``"Jy/beam"``.
     axis_indices : dict
         The index on each axis with more than one pixel which the image does not use, such as ``{"time": 3}``, by the name of the axis. It is empty for an image without such axes.
+    masks : tuple of :obj:`carta.results.Mask`
+        The masks of the image which were used, at most one for each polarization.
     """
 
     image_id: int
@@ -1157,6 +1295,7 @@ class PixelValue:
     value: float | None
     unit: str
     axis_indices: dict[str, int] = field(default_factory=dict, hash=False)
+    masks: tuple[Mask, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         """Return the pixel value as a dictionary of plain values.
@@ -1175,4 +1314,5 @@ class PixelValue:
             "value": self.value,
             "unit": self.unit,
             "axis_indices": self.axis_indices,
+            "masks": _plain_masks(self.masks),
         }
