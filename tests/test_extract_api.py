@@ -54,7 +54,7 @@ def test_manifest_contains_expected_api_entries(package):
         (api["kind"], api["path"]) for api in data["apis"]
     )
     assert all("return_paths" not in api for api in data["apis"])
-    assert any(api["path"] == "getImageDataUrl" for api in data["apis"])
+    assert any(api["path"] == "scripting.exportView" for api in data["apis"])
     assert next(api for api in data["apis"] if api["path"] == "activeImage")["return_path"] == {
         "type": "type",
         "id": "store.id",

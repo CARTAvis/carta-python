@@ -90,7 +90,7 @@ from .version import (
 )
 
 from .wcs_overlay import SessionWCSOverlay
-from .alerts import Alert
+from .alerts import Alert, _AlertHiding
 from .lines import LineList, _search
 from .catalog import CENTER, RADIUS, VizierTable, _place, _search_vizier_tables
 from .profiles import (
@@ -108,7 +108,7 @@ from .units import ANGLE, FREQUENCY
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .widgets import Layout, Widget
 from .workspace import WorkspaceInfo, WorkspaceIssue, WorkspaceLoadResult, _issues
-from .export import ExportResult, _check_output_file, pixels_from_cm, png_size, png_with_dpi
+from .export import ExportResult, _check_output_file, _write_output_file, pixels_from_cm, png_size, png_with_dpi
 from .raster import SessionRaster
 from .region import _regions_state
 from .animator import Animator, AnimatorState
@@ -140,22 +140,6 @@ class _BrowserInstance(Parameter):
         return "an instance of :obj:`carta.browser.Browser`"
 
 
-def _get_zoom(image):
-    """The zoom of an image: one number, or a pair of numbers for an image with separate zooms for the two axes, such as a PV image."""
-    if image.get_value("isAxisZoomable"):
-        zoom = image.get_value("axisZoomLevel")
-        return (zoom["x"], zoom["y"])
-    return image.get_value("zoomLevel")
-
-
-def _set_zoom(image, zoom, ratio=1):
-    """Set a zoom returned by :obj:`_get_zoom`, multiplied by *ratio*."""
-    if isinstance(zoom, tuple):
-        image.call_action("setAxisZoom", zoom[0] * ratio, zoom[1] * ratio)
-    else:
-        image.call_action("setZoom", zoom * ratio, True)
-
-
 def _warning_stacklevel():
     """The stack level, for :obj:`warnings.warn` in the caller of this function, of the first frame outside carta-python.
 
@@ -180,11 +164,6 @@ def _vector_data(format, data):
     if not decoded.startswith(b"%PDF-"):
         raise ValueError("The data is not a PDF file.")
     return decoded
-
-
-def _render_size(image):
-    """The size of the area in which an image is drawn, inside the margins for the labels and the colorbar, in browser pixels."""
-    return image.get_value("renderWidth"), image.get_value("renderHeight")
 
 
 def _ordered(values):
@@ -290,6 +269,7 @@ class Session:
         self._browser = browser
         self._backend = backend
         self._alerts_shown = True
+        self._alert_hiding = _AlertHiding(self)
 
         # Sub-objects grouping related functions
         self.wcs = SessionWCSOverlay(self)
@@ -2984,8 +2964,7 @@ class Session:
         except (KeyError, TypeError) as e:
             raise CartaBadResponse(f"The frontend returned a workspace which cannot be read: {result!r}.") from e
         if path is not None:
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(workspace, f, indent=2)
+            _write_output_file(path, json.dumps(workspace, indent=2).encode("utf-8"), overwrite)
         if issues:
             items = "; ".join(str(issue) for issue in issues)
             warnings.warn(f"The workspace leaves out some items: {items}", stacklevel=3)
@@ -3211,6 +3190,8 @@ class Session:
 
         While alerts are not shown, they are only recorded for :obj:`carta.session.Session.alerts`, and an alert which asks a question is answered at once, so that nothing waits for a click. Most questions, such as whether to delete or replace something, are answered "No". A question whose "No" would undo what a script asked for is answered "Yes": this is the question whether to keep waiting when the channel map takes long to update. Notifications are still shown. A session in a headless browser which carta-python started does not show alerts, because nobody could close them.
 
+        The dialogs come back by themselves when this program ends, when this session object is closed, or when the user stops scripts in CARTA. If the program or the connection breaks off, this takes up to a minute.
+
         Parameters
         ----------
         shown : {0}
@@ -3218,14 +3199,17 @@ class Session:
         """
         # The frontend compares the value with true, so 1 must be sent as a boolean.
         shown = bool(shown)
-        self.call_action("scripting.setAlertsShown", shown)
+        if getattr(self._browser, "headless", False):
+            self.call_action("scripting.setAlertsShown", shown)
+        else:
+            self._alert_hiding.set_shown(shown)
         self._alerts_shown = shown
 
     @contextmanager
     def alerts_hidden(self) -> Iterator[None]:
         """Turn the alert dialogs off while a block of code runs, and back to the previous state afterwards.
 
-        Use this in a session which a person also uses, so that the dialogs come back when the script ends, also if it fails. The frontend cannot tell when a script stops, so a dialog which :obj:`carta.session.Session.set_alerts_shown` turned off stays off until it is turned on again.
+        Use this in a session which a person also uses, so that the dialogs come back after the block, also if it fails.
 
         The frontend cannot report whether it shows the dialogs, so this object remembers the last state which it set. The dialogs are turned on again only if they were on before the block: not in a headless browser which carta-python started, not after ``set_alerts_shown(False)``, and not at the end of a block inside another one. A session starts with the dialogs on, unless the headless browser turned them off, so a change made by another script in the same browser is not known.
 
@@ -3252,7 +3236,8 @@ class Session:
         if not getattr(browser, "headless", False):
             return
         try:
-            self.set_alerts_shown(False)
+            self.call_action("scripting.setAlertsShown", False)
+            self._alerts_shown = False
         except CartaActionFailed as e:
             logger.debug(f"Could not turn the alert dialogs off: {e}")
 
@@ -3374,15 +3359,17 @@ class Session:
         if pending and strict:
             self._report_not_drawn(pending, True)
         if path is not None:
-            with open(path, "wb") as f:
-                f.write(data)
+            _write_output_file(path, data, overwrite)
         if pending and not strict:
             self._report_not_drawn(pending, False)
         return data
 
+    @deprecated("Session.rendered_view_url() is deprecated; use Session.export_png() without a path instead.")
     @validate(NoneOr(Color()))
     def rendered_view_url(self, background_color: str | None = None) -> str:
         """Get a data URL of the rendered active view.
+
+        This method is deprecated and will be removed in 3.0. Use :obj:`carta.session.Session.export_png` without a path, which returns the bytes.
 
         Parameters
         ----------
@@ -3395,20 +3382,14 @@ class Session:
             A data URL for the rendered image in PNG format, base64-encoded.
 
         """
-        args = ["getImageDataUrl"]
-        if background_color:
-            args.append(background_color)
-        # The overlays leave no room for the cursor information, which is not in the picture.
-        self.call_action("setIsExportingImage", True)
-        try:
-            self._wait_for_drawn()
-            return self.call_action(*args, response_expected=True)
-        finally:
-            self.call_action("setIsExportingImage", False)
+        return self._capture_view("png", {}, background_color)["data"]
 
+    @deprecated("Session.rendered_view_data() is deprecated; use Session.export_png() without a path instead.")
     @validate(NoneOr(Color()))
     def rendered_view_data(self, background_color: str | None = None) -> bytes:
         """Get the decoded data of the rendered active view.
+
+        This method is deprecated and will be removed in 3.0. Use :obj:`carta.session.Session.export_png` without a path.
 
         Parameters
         ----------
@@ -3427,7 +3408,7 @@ class Session:
         CartaBadResponse
             If the frontend returned image data which is not a PNG image.
         """
-        return _png_from_data_url(self.rendered_view_url(background_color))
+        return _png_from_data_url(self._capture_view("png", {}, background_color)["data"])
 
     @deprecated("Session.save_rendered_view() is deprecated; use Session.export_png() instead.")
     @validate(String(), NoneOr(Color()))
@@ -3444,7 +3425,7 @@ class Session:
             The background color. By default the background will be transparent.
         """
         with open(file_name, "wb") as f:
-            f.write(self.rendered_view_data(background_color))
+            f.write(_png_from_data_url(self._capture_view("png", {}, background_color)["data"]))
 
     @property
     def view_size(self) -> tuple[float, float]:
@@ -3489,18 +3470,22 @@ class Session:
         """
         return self.get_value("pixelRatio") / self.get_value("imageRatio")
 
-    @validate(
-        LocalPath(),
-        Number(min=1, max=10, step=1),
-        NoneOr(Number(min=1, step=1)),
-        NoneOr(Number(min=1, step=1)),
-        NoneOr(Number.POSITIVE),
-        NoneOr(Number.POSITIVE),
-        NoneOr(Number.POSITIVE),
-        NoneOr(Color()),
-        Boolean(),
-        Boolean(),
-    )
+    @overload
+    def export_png(
+        self,
+        path: None = None,
+        *,
+        scale: int = 1,
+        width: int | None = None,
+        height: int | None = None,
+        width_cm: float | None = None,
+        height_cm: float | None = None,
+        dpi: float | None = None,
+        background: str | None = None,
+        strict: bool = False,
+        overwrite: bool = False,
+    ) -> bytes: ...
+    @overload
     def export_png(
         self,
         path: str | os.PathLike[str],
@@ -3514,19 +3499,46 @@ class Session:
         background: str | None = None,
         strict: bool = False,
         overwrite: bool = False,
-    ) -> ExportResult:
+    ) -> ExportResult: ...
+
+    @validate(
+        NoneOr(LocalPath()),
+        Number(min=1, max=10, step=1),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(Number(min=1, step=1)),
+        NoneOr(Number.POSITIVE),
+        NoneOr(Number.POSITIVE),
+        NoneOr(Number.POSITIVE),
+        NoneOr(Color()),
+        Boolean(),
+        Boolean(),
+    )
+    def export_png(
+        self,
+        path: str | os.PathLike[str] | None = None,
+        *,
+        scale: int = 1,
+        width: int | None = None,
+        height: int | None = None,
+        width_cm: float | None = None,
+        height_cm: float | None = None,
+        dpi: float | None = None,
+        background: str | None = None,
+        strict: bool = False,
+        overwrite: bool = False,
+    ) -> ExportResult | bytes:
         """Export the active view as a PNG file.
 
         The image has the size of the image view times the device pixel ratio times *scale*. *scale* works like the resolution options of the GUI's export: the frontend draws the view again at a higher resolution, so text and lines stay sharp. Give *width* and *height* (or *width_cm* and *height_cm* with *dpi*) to set the size of the image instead; the view size is then chosen for the requested size, and the zoom is changed with it, so that the image shows the same field as the view. If the new view has a different aspect ratio, the whole field stays visible and more is shown along the other axis. The zoom is restored afterwards.
 
         Text and line widths are fixed in browser pixels, so they look smaller in a larger view. For example, 8.5 cm at 300 dpi is 1004 pixels wide. With ``scale=1`` the view is 1004 browser pixels wide and the text is small in print; with ``scale=2`` the view is 502 browser pixels wide and the text is twice as large relative to the figure. Choose *scale* for the text size you want.
 
-        The view size, the resolution scale and the export state of the frontend are restored afterwards, also when the export fails.
+        The view size, the resolution scale and the export state of the frontend are restored afterwards, also when the export fails or the user stops the script.
 
         Parameters
         ----------
         path : {0}
-            The file to write, on the computer where Python runs, as a string or a path object.
+            The file to write, on the computer where Python runs, as a string or a path object. Without it nothing is written, and the image is returned.
         scale : {1}
             The resolution scale. The default is ``1``.
         width : {2}
@@ -3548,21 +3560,24 @@ class Session:
 
         Returns
         -------
-        :obj:`carta.export.ExportResult`
-            The path, the size in pixels, the device pixel ratio, the scale which was used, and the DPI.
+        :obj:`carta.export.ExportResult` or bytes
+            The path, the size in pixels, the device pixel ratio, the scale which was used, and the DPI. Without *path*, the PNG file as bytes.
 
         Raises
         ------
         CartaValidationFailed
             If the size parameters cannot be combined, if the file exists and *overwrite* is not set, if the directory of *path* does not exist, if the view would be smaller than one browser pixel or larger than the browser can draw, if the view has no room for the image inside the margins for the labels and the colorbar, if the browser could not create the image, if *width* or *height* is given in an attached session, or if *strict* is set and the frontend lowered the scale.
+        CartaActionFailed
+            If the user changes what the view shows during the export. The ``reason`` is ``"view_changed"``.
         CartaBadResponse
             If the frontend returned image data which is not a PNG image.
         """
-        path = os.fspath(path)
-        _check_output_file(path, overwrite)
+        if path is not None:
+            path = os.fspath(path)
+            _check_output_file(path, overwrite)
         width, height = self._export_size(width, height, width_cm, height_cm, dpi)
-        with self._export_view(scale, width, height) as device_pixel_ratio:
-            return self._export_view_png(path, scale, dpi, background, strict, device_pixel_ratio)
+        settings = {"scale": scale, "width": width, "height": height}
+        return self._export_png(path, settings, dpi, background, strict, overwrite)
 
     @validate(
         LocalPath(),
@@ -3696,180 +3711,68 @@ class Session:
             )
         return width, height
 
-    @contextmanager
-    def _export_view(self, scale, width=None, height=None):
-        """Prepare the image view for one or more exports, and restore it afterwards, also when an export fails.
-
-        This sets the resolution scale and, if *width* or *height* is given, the view size and the zooms. It yields the device pixel ratio.
-        """
-        resize = width is not None or height is not None
-        original_ratio = self.get_value("imageRatio")
-        device_pixel_ratio = self.get_value("pixelRatio") / original_ratio
-        original_size = self.view_size if resize else None
-        zooms = []
-        if resize:
-            view_width, view_height = original_size
-            if width is not None:
-                new_width = width / (device_pixel_ratio * scale)
-            if height is not None:
-                new_height = height / (device_pixel_ratio * scale)
-            if width is None:
-                new_width = view_width * new_height / view_height
-            if height is None:
-                new_height = view_height * new_width / view_width
-            # The frontend draws whole browser pixels; a fractional view size leaves an undrawn strip at the edge.
-            new_width, new_height = round(new_width), round(new_height)
-            if new_width < 1 or new_height < 1:
-                raise CartaValidationFailed(
-                    f"The view would be smaller than one browser pixel ({new_width} x {new_height}). Use a larger size or a smaller scale."
-                )
-            self._check_canvas_limit(max(new_width, new_height) * device_pixel_ratio)
-            # The frontend keeps the zoom when the view is resized, which would crop or widen the field of view.
-            # The zoom of every image which is not spatially matched to another is scaled, so that the field stays the same.
-            images = self.images()
-            matched = set()
-            for image in images:
-                # The IDs of the images which are spatially matched to this one and follow its zoom.
-                matched.update(image.get_value("secondarySpatialImages", return_path="frameInfo.fileId"))
-            zooms = [(image, _get_zoom(image)) for image in images if image.image_id not in matched]
-            # The area in which images are drawn has the same size for every image.
-            render_size = _render_size(zooms[0][0]) if zooms else None
-            if render_size is not None and min(render_size) <= 1:
-                raise CartaValidationFailed(
-                    "The image view has no room for the image inside the margins for the labels and the colorbar, "
-                    "so its field cannot be kept. Make the view larger with set_view_size first."
-                )
-
-        try:
-            if resize:
-                self.call_action("setImageViewDimensions", new_width, new_height)
-                if zooms:
-                    # The image is drawn inside the margins for the labels and the colorbar. The margins can change
-                    # with the view size, so the area is read again after the resize.
-                    new_render_size = _render_size(zooms[0][0])
-                    if min(new_render_size) <= 1:
-                        raise CartaValidationFailed(
-                            f"The view of {new_width} x {new_height} browser pixels has no room for the image inside the margins "
-                            "for the labels and the colorbar. Use a larger size or a smaller scale."
-                        )
-                    ratio = min(new / old for new, old in zip(new_render_size, render_size))
-                    for image, zoom in zooms:
-                        _set_zoom(image, zoom, ratio)
-
-            self.call_action("setIsExportingImage", True)
-            self.call_action("setImageRatio", scale)
-            yield device_pixel_ratio
-        finally:
-            self._restore_export_state(original_ratio, original_size, zooms)
-
-    def _export_view_png(self, path, scale, dpi, background, strict, device_pixel_ratio):
-        """Write the active view, in a view prepared by :obj:`_export_view`, to a PNG file."""
-        self._wait_for_drawn(strict)
-        used_scale = self.get_value("imageRatio")
-        args = ["getImageDataUrl"]
+    def _capture_view(self, format, settings, background):
+        """Let the frontend export the view. It sets the size and the scale, waits for the drawing and restores the view, all in one request."""
+        settings = {key: value for key, value in settings.items() if value is not None}
+        settings.update(format=format, timeoutMs=int(self.DRAW_TIMEOUT * 1000))
         if background:
-            args.append(background)
-        data = _png_from_data_url(self.call_action(*args, response_expected=True))
-        if dpi is not None:
-            data = png_with_dpi(data, dpi)
-        image_width, image_height = png_size(data)
-        self._check_scale(scale, used_scale, image_width, image_height, strict)
+            settings["background"] = background
+        try:
+            view = self.call_action(
+                "scripting.exportView",
+                settings,
+                response_expected=True,
+                timeout=2 * self.DRAW_TIMEOUT + self._default_timeout,
+            )
+        except CartaActionFailed as e:
+            if e.reason == "image_not_open":
+                raise CartaValidationFailed(
+                    "Nothing was exported. Open an image and make it the active view first.", reason=e.reason
+                ) from e
+            raise
+        keys = {"data": str, "pixelRatio": (int, float), "scale": (int, float), "pending": list}
+        if not isinstance(view, dict) or not all(isinstance(view.get(key), kind) for key, kind in keys.items()):
+            raise CartaBadResponse("The frontend returned an exported view which cannot be read.")
+        return view
 
-        with open(path, "wb") as f:
-            f.write(data)
-
-        return ExportResult(path, image_width, image_height, device_pixel_ratio, used_scale, dpi)
-
-    @staticmethod
-    def _check_scale(scale, used_scale, image_width, image_height, strict):
-        """Warn, or raise an error if *strict* is set, when the frontend has lowered the scale of an export."""
-        if used_scale != scale:
+    def _check_export(self, view, scale, width, height, strict):
+        """Warn, or raise an error if *strict* is set, if the view was not complete or has a lower scale."""
+        if view["pending"]:
+            self._report_not_drawn(view["pending"], strict)
+        if view["scale"] != scale:
             message = (
-                f"The frontend lowered the resolution scale from {scale} to {used_scale}, because the canvas would have been too large. "
-                f"The image is {image_width} x {image_height} pixels. Use a smaller scale or size."
+                f"The frontend lowered the resolution scale from {scale} to {view['scale']}, because the canvas would have been too large. "
+                f"The image is {width} x {height} pixels. Use a smaller scale or size."
             )
             if strict:
                 raise CartaValidationFailed(message)
             warnings.warn(message, stacklevel=_warning_stacklevel())
+
+    def _export_png(self, path, settings, dpi, background, strict, overwrite):
+        """Export a view as a PNG file, or return the bytes if *path* is ``None``."""
+        view = self._capture_view("png", settings, background)
+        data = _png_from_data_url(view["data"])
+        if dpi is not None:
+            data = png_with_dpi(data, dpi)
+        width, height = png_size(data)
+        self._check_export(view, settings["scale"], width, height, strict)
+        if path is None:
+            return data
+        _write_output_file(path, data, overwrite)
+        return ExportResult(path, width, height, view["pixelRatio"], view["scale"], dpi)
 
     def _export_vector(self, format, path, scale, width, height, background, strict, overwrite):
         """Write the active view to an SVG or PDF file. See :obj:`export_svg` and :obj:`export_pdf`."""
         path = os.fspath(path)
         _check_output_file(path, overwrite)
         width, height = self._export_size(width, height, None, None, None)
-        with self._export_view(scale, width, height) as device_pixel_ratio:
-            self._wait_for_drawn(strict)
-            used_scale = self.get_value("imageRatio")
-            args = [format] if background is None else [format, background]
-            try:
-                image = self.call_action(
-                    "scripting.getVectorImage",
-                    *args,
-                    response_expected=True,
-                    timeout=max(self.default_timeout, self.DRAW_TIMEOUT),
-                )
-            except CartaActionFailed as e:
-                if e.reason == "image_not_open":
-                    raise CartaValidationFailed(
-                        "There is no active image in the image view, so nothing can be exported.", reason=e.reason
-                    ) from e
-                raise
-            data, image_width, image_height = _read(
-                "vector image",
-                lambda image: (_vector_data(format, image["data"]), image["width"], image["height"]),
-                image,
-            )
-            self._check_scale(scale, used_scale, image_width, image_height, strict)
-            with open(path, "wb") as f:
-                f.write(data)
-            return ExportResult(path, image_width, image_height, device_pixel_ratio, used_scale)
-
-    def _check_canvas_limit(self, device_pixels):
-        """Refuse an export whose image view would be larger than the browser can draw with WebGL.
-
-        The frontend lowers the resolution scale when the canvas is too large, but not below 1, so at scale 1 the raster would be drawn wrongly without a warning. The limit is only known for a browser which carta-python started.
-        """
-        driver = getattr(self._browser, "driver", None)
-        if driver is None:
-            return
-        try:
-            limit = driver.execute_script(
-                "const gl = document.createElement('canvas').getContext('webgl2');"
-                "if (!gl) { return null; }"
-                "const dims = gl.getParameter(gl.MAX_VIEWPORT_DIMS);"
-                "return Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), dims[0], dims[1]);"
-            )
-        except Exception:
-            return
-        if isinstance(limit, (int, float)) and limit > 0 and device_pixels > limit:
-            raise CartaValidationFailed(
-                f"The image view would be {device_pixels:.0f} device pixels wide or high, but this browser can draw at most {limit} with WebGL. "
-                "Use a smaller width or height, and a larger scale for more pixels."
-            )
-
-    def _restore_export_state(self, image_ratio, view_size, zooms=()):
-        """Restore the settings which an export changed. Every step is tried, even if an earlier one fails."""
-        errors = []
-        try:
-            self.call_action("setImageRatio", image_ratio)
-        except CartaScriptingException as e:
-            errors.append(e)
-        try:
-            self.call_action("setIsExportingImage", False)
-        except CartaScriptingException as e:
-            errors.append(e)
-        for image, zoom in zooms:
-            try:
-                _set_zoom(image, zoom)
-            except CartaScriptingException as e:
-                errors.append(e)
-        if view_size is not None:
-            try:
-                self.call_action("setImageViewDimensions", *view_size)
-            except CartaScriptingException as e:
-                errors.append(e)
-        if errors:
-            logger.warning(f"Could not restore all settings after the export: {errors}")
+        view = self._capture_view(format, {"scale": scale, "width": width, "height": height}, background)
+        data, width, height = _read(
+            "vector image", lambda view: (_vector_data(format, view["data"]), view["width"], view["height"]), view
+        )
+        self._check_export(view, scale, width, height, strict)
+        _write_output_file(path, data, overwrite)
+        return ExportResult(path, width, height, view["pixelRatio"], view["scale"])
 
     def close(self) -> None:
         """Close any browser sessions and backend processes controlled by this session object.
@@ -3888,6 +3791,7 @@ class Session:
         # backend again.
         browser, self._browser = self._browser, None
         backend, self._backend = self._backend, None
+        self._alert_hiding.end()
 
         # Stop the backend even if closing the browser fails, so that the
         # backend process is not left running. The browser reference is

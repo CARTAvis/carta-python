@@ -2,6 +2,7 @@
 
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -69,6 +70,24 @@ def test_stop_and_allow(session, page):
     page.click("allow-scripts-button")
     image.set_channel(9)
     assert image.channel == 9 and job.status == JobStatus.CANCELLED
+
+
+def test_a_stop_during_an_export_gives_the_view_back(session, page):
+    session.open_image("cube.fits")
+    session.export_png()
+
+    def state():
+        return page.run("return [app.isExportingImage, app.imageRatio, app.fullViewWidth, app.activeFrame.zoomLevel]")
+
+    before = state()
+    with ThreadPoolExecutor(1) as pool:
+        export = pool.submit(session.export_png, width=900, scale=2)
+        while not state()[0]:
+            time.sleep(0.02)
+        page.run("app.scripting.connection.stop()")
+        with pytest.raises(CartaStoppedByUser):
+            export.result()
+    assert state() == before
 
 
 def test_the_copied_connection(session, page):

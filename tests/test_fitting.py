@@ -1,5 +1,3 @@
-import math
-
 import pytest
 
 from carta.constants import Polarization as Pol
@@ -356,30 +354,19 @@ def test_gaussian_pa_without_unit_in_strict_mode(image, session_call_action, str
     session_call_action.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "square_pixels, angle, is_polygon", [(True, 30, False), (False, 30, True), (False, 180, False)]
-)
-def test_show_the_components(mocker, image, square_pixels, angle, is_polygon):
+def test_show_the_components_in_one_request(mocker, image, strict_mode):
     first, second = component(10.0), component(30.0)
-    first["values"] = dict(first["values"], angle=angle)
     second["values"] = dict(second["values"], angle=None)
     fit = ImageFit._from_frontend(
         dict(FIT_RESULT, components=[first, second]), lambda file_id: Image(image.session, file_id)
     )
-    mocker.patch.object(Image, "_has_square_pixels", return_value=square_pixels)
-    ellipse = mocker.patch("carta.region.RegionSet.add_ellipse")
-    polygon = mocker.patch("carta.region.RegionSet.add_polygon")
-    shown = fit.show("Source")
-    assert shown == [(polygon if is_polygon else ellipse).return_value]
-    x, y = fit[0].center
-    if is_polygon:
-        points = polygon.call_args.args[0]
-        assert polygon.call_args.kwargs == {"annotation": True, "name": "Source 1"}
-        # The first point is on the axis at 30 degrees from north to the left.
-        assert points[0] == pytest.approx((x - 2 * math.sin(math.radians(30)), y + 2 * math.cos(math.radians(30))))
-        assert points[12] == pytest.approx((x + 1.5 * math.cos(math.radians(30)), y + 1.5 * math.sin(math.radians(30))))
-    else:
-        ellipse.assert_called_once_with((x, y), (2.0, 1.5), rotation=angle, annotation=True, name="Source 1")
+    call = mocker.patch.object(image.session, "call_action", return_value=[{"regionId": 7, "regionType": 9}])
+    [shown] = fit.show("Source")
+    assert shown.region_id == 7 and shown.region_set.image == fit._image
+    # The frontend converts the pixels if the image is matched to another one.
+    (x, y), angle = fit[0].center, fit[0].angle
+    ellipse = {"center": {"x": x, "y": y}, "radii": {"x": 2.0, "y": 1.5}, "rotation": angle, "name": "Source 1"}
+    call.assert_called_once_with("scripting.addEllipses", fit.image_id, [ellipse])
 
 
 def test_show_needs_an_image():

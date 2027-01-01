@@ -164,12 +164,32 @@ class RegionSet(BasePathMixin):
         The image associated with this region set.
     session : :obj:`carta.session.Session` object
         The session object associated with this region set.
+
+    Notes
+    -----
+    Images which are matched spatially share their regions, and the spatial reference owns them. All positions, sizes and angles of regions in pixels are in the pixels of :obj:`carta.region.RegionSet.owner`, also when a matched image is used to add or read them. World coordinates and angular sizes do not depend on this.
     """
 
     def __init__(self, image: Image) -> None:
         self.image = image
         self.session = image.session
         self._base_path = f"{image._base_path}.regionSet"
+
+    @property
+    def owner(self) -> Image:
+        """The image which owns the regions. Their positions, sizes and angles in pixels are in the pixels of this image.
+
+        Returns
+        -------
+        :obj:`carta.image.Image` object
+            The image to which this image is matched spatially, or this image itself if it is not matched.
+        """
+        from .image import Image
+
+        reference = self.session.get_value(
+            f"frameMap[{self.image.image_id}]", return_path=["spatialReference.frameInfo.fileId?"]
+        )["spatialReference.frameInfo.fileId"]
+        return self.image if reference is None else Image(self.session, reference)
 
     @validate(NoneOr(Boolean()))
     def list(self, ignore_cursor: bool | None = True) -> builtins.list[Region]:
@@ -342,7 +362,7 @@ class RegionSet(BasePathMixin):
         region_type : {0}
             The type of the region.
         points : {1}
-            The control points defining the region, in image coordinates. How these values are interpreted depends on the region type.
+            The control points defining the region, in the pixels of :obj:`carta.region.RegionSet.owner`. How these values are interpreted depends on the region type.
         rotation : {2}
             The rotation of the region, in degrees. Defaults to zero.
         name : {3}
@@ -377,7 +397,7 @@ class RegionSet(BasePathMixin):
         points = list(points)
         if all(_is_number_pair(p) for p in points):
             return points
-        return self.image.from_world_coordinate_points(points)
+        return self.owner.from_world_coordinate_points(points)
 
     def _from_angular_sizes(self, points):
         """Internal utility function for coercing angular or pixel sizes to pixel sizes. This is used in various region functions to simplify accepting both angular and pixel sizes.
@@ -401,7 +421,7 @@ class RegionSet(BasePathMixin):
         points = list(points)
         if all(_is_number_pair(p) for p in points):
             return points
-        return self.image.from_angular_size_points(points)
+        return self.owner.from_angular_size_points(points)
 
     def _from_angular_semi_axes(self, points):
         """Internal utility function for coercing the semi-axes of ellipses to pixels, as :obj:`carta.region.RegionSet._from_angular_sizes` does for widths and heights.
@@ -1082,7 +1102,7 @@ class Region(BasePathMixin):
 
     @property
     def center(self) -> tuple[float, float]:
-        """The center position, in image coordinates.
+        """The center position, in the pixels of :obj:`carta.region.RegionSet.owner`.
 
         Returns
         -------
@@ -1104,7 +1124,7 @@ class Region(BasePathMixin):
         :obj:`carta.units.WorldValue`
             The Y coordinate of the center position.
         """
-        [center] = self.region_set.image.to_world_coordinate_points([self.center])
+        [center] = self.region_set.owner.to_world_coordinate_points([self.center])
         return center
 
     @property
@@ -1697,9 +1717,10 @@ class HasSizeMixin:
         CartaValidationFailed
             If the image has no valid WCS information.
         """
-        self.region_set.image._require_wcs_for_angular_sizes()
+        owner = self.region_set.owner
+        owner._require_wcs_for_angular_sizes()
         size = self.get_value("wcsSize")
-        x, y = (self.region_set.image._converted_angular_size(size[k]) for k in ("x", "y"))
+        x, y = (owner._converted_angular_size(size[k]) for k in ("x", "y"))
         return (f'{x}"', f'{y}"')
 
     @property
@@ -1885,7 +1906,7 @@ class HasVerticesMixin:
         list of tuples of two :obj:`carta.units.WorldValue` objects
             The vertices.
         """
-        return self.region_set.image.to_world_coordinate_points(self.control_points)
+        return self.region_set.owner.to_world_coordinate_points(self.control_points)
 
     # SET PROPERTIES
 
@@ -2017,7 +2038,7 @@ class HasEndpointsMixin:
         list containing two tuples of two :obj:`carta.units.WorldValue` objects
             The endpoints.
         """
-        return self.region_set.image.to_world_coordinate_points(self.control_points)
+        return self.region_set.owner.to_world_coordinate_points(self.control_points)
 
     @property
     def length(self) -> float:
@@ -2348,7 +2369,7 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
         list containing two tuples of two :obj:`carta.units.WorldValue` objects
             The bottom-left and top-right corner positions, in world coordinates.
         """
-        return self.region_set.image.to_world_coordinate_points(self.corners)
+        return self.region_set.owner.to_world_coordinate_points(self.corners)
 
     # SET PROPERTIES
 
@@ -2555,7 +2576,7 @@ class HasSemiAxesMixin(HasSizeMixin):
             The height.
         """
         # The conversion gives numbers in arcseconds; they are formatted as for the other regions.
-        [(width, height)] = self.region_set.image.to_angular_size_points([self.size])
+        [(width, height)] = self.region_set.owner.to_angular_size_points([self.size])
         return (f'{width}"', f'{height}"')
 
     # SET PROPERTIES
@@ -2722,7 +2743,7 @@ class AnnularRegion(HasRotationMixin, HasSemiAxesMixin, Region):
         CartaValidationFailed
             If the image has no valid WCS information.
         """
-        image = self.region_set.image
+        image = self.region_set.owner
         image._require_wcs_for_angular_sizes()
         size = self.get_value("wcsInnerSize")
         x, y = (image._converted_angular_size(size[k]) for k in ("x", "y"))
@@ -3072,7 +3093,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
                 raise CartaValidationFailed(
                     "Please specify a spatial axis to convert length from angular size units, or use pixels instead."
                 )
-            length = self.region_set.image.from_angular_size(length, spatial_axis)
+            length = self.region_set.owner.from_angular_size(length, spatial_axis)
         self.call_action("setLength", length)
 
     @requires_any_argument()

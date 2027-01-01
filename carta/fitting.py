@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Set
 import re
 from dataclasses import dataclass, field
@@ -134,19 +133,6 @@ class Gaussian:
             "angle": angle,
             "fixed": [p in fixed for p in PARAMETERS],
         }
-
-
-def _ellipse_points(
-    center: tuple[float, float], semi_axes: tuple[float, float], angle: float
-) -> list[tuple[float, float]]:
-    """Points on an ellipse whose first axis is at *angle* degrees, counter-clockwise from the y axis."""
-    (x, y), (along, across), angle = center, semi_axes, math.radians(angle)
-    points = []
-    for i in range(48):
-        t = 2 * math.pi * i / 48
-        u, v = along * math.cos(t), across * math.sin(t)
-        points.append((x - u * math.sin(angle) + v * math.cos(angle), y + u * math.cos(angle) + v * math.sin(angle)))
-    return points
 
 
 def _xy(value: Any) -> tuple[Any, Any]:
@@ -366,7 +352,7 @@ class ImageFit:
     def show(self, name: str = "Fit") -> list[Region]:
         """Draw the fitted components on the image, each as an ellipse with the size of its FWHM.
 
-        CARTA cannot rotate an ellipse on an image whose pixels are not square. There, a tilted ellipse is drawn as a polygon.
+        CARTA cannot rotate an ellipse on an image whose pixels are not square. There, a tilted ellipse is drawn as a polygon. If the image is matched to another one, the ellipses are converted to the pixels of that image, which owns the regions of both (see :obj:`carta.region.RegionSet.owner`).
 
         The ellipses are annotations, so the user can hide, change or delete them, and :obj:`carta.session.Session.remove_added` removes them. A component with a value which the backend could not compute is left out.
 
@@ -383,8 +369,10 @@ class ImageFit:
         Raises
         ------
         CartaValidationFailed
-            If the fit does not come from a session.
+            If the fit does not come from a session, or if the image to which the fitted image is matched has no place for an ellipse.
         """
+        from .region import Region
+
         if self._image is None:
             raise CartaValidationFailed("This fit has no image.")
         ellipses = []
@@ -393,17 +381,18 @@ class ImageFit:
             if any(value is None for value in values):
                 continue
             x, y, along, across, angle = values
-            regions = self._image.regions
-            if abs((angle + 90) % 180 - 90) < 0.01 or self._image._has_square_pixels():
-                ellipse = regions.add_ellipse(
-                    (x, y), (along / 2, across / 2), rotation=angle, annotation=True, name=f"{name} {i}"
-                )
-            else:
-                ellipse = regions.add_polygon(
-                    _ellipse_points((x, y), (along / 2, across / 2), angle), annotation=True, name=f"{name} {i}"
-                )
-            ellipses.append(ellipse)
-        return ellipses
+            ellipses.append(
+                {
+                    "center": {"x": x, "y": y},
+                    "radii": {"x": along / 2, "y": across / 2},
+                    "rotation": angle,
+                    "name": f"{name} {i}",
+                }
+            )
+        session = self._image.session
+        added = session.call_action("scripting.addEllipses", self._image.image_id, ellipses)
+        regions = self._image.regions
+        return [Region._existing(region["regionType"], regions, region["regionId"]) for region in added]
 
     def __len__(self) -> int:
         """The number of fitted components."""

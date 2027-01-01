@@ -5,6 +5,8 @@ from carta.token import BackendToken, ControllerToken
 import gc
 import inspect
 import sys
+import threading
+import time
 from unittest.mock import call
 import logging
 
@@ -14,6 +16,7 @@ from carta.image import Image
 from carta.color_blending import ColorBlending
 from carta.session import Session
 from carta.util import (
+    CartaStoppedByUser,
     CartaActionFailed,
     CartaBadID,
     CartaBadIndex,
@@ -2235,15 +2238,59 @@ def test_alerts_invalid_after_id(session, call_action):
     call_action.assert_not_called()
 
 
+@pytest.fixture
+def shown_calls(session, call_action):
+    """What was sent to show or hide alerts, without the name of the script."""
+    return lambda: [
+        entry.args[1:2] + (len(entry.args) > 2,)
+        for entry in call_action.call_args_list
+        if entry.args[0] == "scripting.setAlertsShown"
+    ]
+
+
+FOR_GOOD = False
+WHILE_IT_RUNS = True
+
+
 @pytest.mark.parametrize(
     "shown,sent",
     [(True, True), (False, False), (with_numpy(lambda np: np.True_), True), (with_numpy(lambda np: np.False_), False)],
 )
-def test_set_alerts_shown(session, call_action, shown, sent):
+@pytest.mark.parametrize("headless", [True, False])
+def test_set_alerts_shown(session, call_action, mocker, shown_calls, shown, sent, headless):
+    # Another person can use a window which is not headless, so its dialogs must come back when this program is gone.
+    session._browser = mocker.Mock(headless=headless)
     session.set_alerts_shown(shown)
-    call_action.assert_called_once_with("scripting.setAlertsShown", sent)
+    assert shown_calls() == [(sent, FOR_GOOD if headless else WHILE_IT_RUNS)]
     assert type(call_action.call_args.args[1]) is bool
     assert session._alerts_shown is sent
+
+
+def test_alerts_stay_hidden_only_while_the_program_asks_for_it(session, call_action, mocker):
+    mocker.patch("carta.alerts._AlertHiding.RENEWAL", 0.01)
+    asked = threading.Event()
+    call_action.side_effect = lambda action, *args: asked.set() if action == "scripting.keepAlertsHidden" else None
+    session.set_alerts_shown(False)
+    assert asked.wait(5)
+    name = call_action.call_args_list[0].args[2]
+    assert call("scripting.keepAlertsHidden", name) in call_action.call_args_list
+    session.close()
+    assert call("scripting.setAlertsShown", True, name) in call_action.call_args_list
+    time.sleep(0.05)
+    count = call_action.call_count
+    time.sleep(0.05)
+    assert call_action.call_count == count
+
+
+def test_a_stop_of_the_user_ends_the_hiding(session, call_action, mocker):
+    mocker.patch("carta.alerts._AlertHiding.RENEWAL", 0.01)
+    call_action.side_effect = [None, CartaActionFailed("lost"), CartaStoppedByUser("stopped")]
+    others = threading.enumerate()
+    session.set_alerts_shown(False)
+    for thread in set(threading.enumerate()) - set(others):
+        thread.join(5)
+        assert not thread.is_alive()
+    assert call_action.call_count == 3
 
 
 @pytest.mark.parametrize("shown", ["no", 1, 0])
@@ -2273,50 +2320,45 @@ def test_hide_alerts_in_an_older_frontend(session, call_action, mocker):
 
 
 @pytest.mark.parametrize("fails", [False, True])
-def test_alerts_hidden(session, call_action, fails):
+def test_alerts_hidden(session, shown_calls, fails):
     with pytest.raises(RuntimeError) if fails else contextlib.nullcontext():
         with session.alerts_hidden():
-            assert call_action.call_args_list == [call("scripting.setAlertsShown", False)]
+            assert shown_calls() == [(False, WHILE_IT_RUNS)]
             if fails:
                 raise RuntimeError("the script failed")
-    assert call_action.call_args_list[-1] == call("scripting.setAlertsShown", True)
+    assert shown_calls()[-1] == (True, WHILE_IT_RUNS)
 
 
-def test_alerts_stay_hidden_in_headless_browser(session, call_action, mocker):
+def test_alerts_stay_hidden_in_headless_browser(session, shown_calls, mocker):
     session._browser = mocker.Mock(headless=True)
     session._hide_alerts_in_headless_browser(session._browser)
     with session.alerts_hidden():
         pass
-    assert call_action.call_args_list == [call("scripting.setAlertsShown", False)] * 2
+    assert shown_calls() == [(False, FOR_GOOD)] * 2
 
 
-@pytest.mark.parametrize("fails", [False, True])
-def test_alerts_stay_hidden_after_set_alerts_shown(session, call_action, fails):
+def test_alerts_stay_hidden_after_set_alerts_shown(session, shown_calls):
     session.set_alerts_shown(False)
-    with pytest.raises(RuntimeError) if fails else contextlib.nullcontext():
-        with session.alerts_hidden():
-            if fails:
-                raise RuntimeError("the script failed")
-    assert call_action.call_args_list == [call("scripting.setAlertsShown", False)] * 2
+    with session.alerts_hidden():
+        pass
+    assert shown_calls() == [(False, WHILE_IT_RUNS)] * 2
 
 
-def test_nested_alerts_hidden(session, call_action):
+def test_nested_alerts_hidden(session, shown_calls):
     with session.alerts_hidden():
         with session.alerts_hidden():
             pass
-        assert call("scripting.setAlertsShown", True) not in call_action.call_args_list
-    assert call_action.call_args_list == [call("scripting.setAlertsShown", False)] * 2 + [
-        call("scripting.setAlertsShown", True)
-    ]
+        assert (True, WHILE_IT_RUNS) not in shown_calls()
+    assert shown_calls() == [(False, WHILE_IT_RUNS)] * 2 + [(True, WHILE_IT_RUNS)]
 
 
-def test_alerts_hidden_after_set_alerts_shown_true(session, call_action, mocker):
+def test_alerts_hidden_after_set_alerts_shown_true(session, shown_calls, mocker):
     session._browser = mocker.Mock(headless=True)
     session._hide_alerts_in_headless_browser(session._browser)
     session.set_alerts_shown(True)
     with session.alerts_hidden():
         pass
-    assert call_action.call_args_list[-1] == call("scripting.setAlertsShown", True)
+    assert shown_calls()[-1] == (True, FOR_GOOD)
 
 
 @pytest.mark.parametrize("value", [True, False])

@@ -31,8 +31,8 @@ from ._paths import split_server_path
 from .view import View, ViewBounds, _image_point
 from .export import _check_output_file
 from .util import (
+    CartaActionFailed,
     Macro,
-    logger,
     cached,
     json_value,
     none_if_null,
@@ -40,7 +40,6 @@ from .util import (
     BasePathMixin,
     CartaBadResponse,
     CartaJobTimeout,
-    CartaScriptingException,
     CartaTimeout,
     CartaValidationFailed,
     Point as Pt,
@@ -1439,7 +1438,7 @@ class Image(View, BasePathMixin):
     ) -> list[ExportResult]:
         """Export one PNG file per channel, for example for an animation or a figure with one panel per channel.
 
-        The image is made the active view, and each channel is exported as with :obj:`carta.session.Session.export_png`. The view size, the zoom and the resolution scale are set once before the first channel and restored once after the last one. The channel which was shown before is shown again at the end, and the view which was active before is made active again, also when an export fails.
+        Each channel of this image is exported as with :obj:`carta.session.Session.export_png`. The view, the channel, the zoom and the size from before come back after each one, also when an export fails or the user stops the script.
 
         Parameters
         ----------
@@ -1474,7 +1473,7 @@ class Image(View, BasePathMixin):
         Raises
         ------
         CartaValidationFailed
-            If *path_pattern* does not contain ``{{channel}}``, if a channel is outside the image, if the directory of an output file does not exist or an output path is a directory, if a file exists and *overwrite* is not set, or for the reasons given in :obj:`carta.session.Session.export_png`.
+            If *path_pattern* does not contain ``{{channel}}`` or gives two channels the same file, if a channel is outside the image, if the directory of an output file does not exist or an output path is a directory, if a file exists and *overwrite* is not set, or for the reasons given in :obj:`carta.session.Session.export_png`.
         CartaBadResponse
             If the frontend returned image data which is not a PNG image.
         """
@@ -1492,54 +1491,25 @@ class Image(View, BasePathMixin):
             raise CartaValidationFailed(
                 f"The image has {self.depth} channels; channel numbers must be smaller than that."
             )
-        for channel in channels or [0]:
-            # The pattern can put channels in different directories, so each file is checked before the first one is written.
-            _check_output_file(path_pattern.format(channel=channel), overwrite, "path_pattern")
+        # All names are made before the first file is written, so that no file replaces another one.
+        paths = [path_pattern.format(channel=channel) for channel in channels]
+        if len(set(paths)) < len(paths):
+            raise CartaValidationFailed(
+                "path_pattern gives the same file for more than one of the channels. Each channel needs its own file.",
+                parameter="path_pattern",
+            )
+        for path in paths or [path_pattern.format(channel=0)]:
+            _check_output_file(path, overwrite, "path_pattern")
 
         session = self.session
         width, height = session._export_size(width, height, width_cm, height_cm, dpi)
-
-        original_view = none_if_null(
-            lambda: session.get_value("activeImage", return_path={"type": "type", "id": "store.id"})
-        )
-        original_channel = self.get_value("requiredChannel")
-        results = []
-        try:
-            self.make_active()
-            with session._export_view(scale, width, height) as device_pixel_ratio:
-                for channel in channels:
-                    self.set_channel(channel)
-                    path = path_pattern.format(channel=channel)
-                    results.append(session._export_view_png(path, scale, dpi, background, strict, device_pixel_ratio))
-        except BaseException:
-            self._restore_after_export(original_channel, original_view, failed=True)
-            raise
-        self._restore_after_export(original_channel, original_view, failed=False)
-        return results
-
-    def _restore_after_export(self, channel, view, failed):
-        """Show the channel and make the view active again after :obj:`export_channels`.
-
-        Both steps are tried. If the export failed, an error here is only logged, so that it does not hide the error which stopped the export.
-        """
-        errors = []
-        try:
-            self.set_channel(channel)
-        except CartaScriptingException as e:
-            errors.append(e)
-        if view is not None:
-            try:
-                self.session.call_action("setActiveImageById", view["type"], view["id"])
-            except CartaScriptingException as e:
-                errors.append(e)
-        if not errors:
-            return
-        if failed:
-            logger.warning(
-                f"Could not show channel {channel} and the active view again after the export failed: {errors}"
+        size = {"scale": scale, "width": width, "height": height}
+        return [
+            session._export_png(
+                path, {**size, "fileId": self.image_id, "channel": channel}, dpi, background, strict, overwrite
             )
-        else:
-            raise errors[0]
+            for path, channel in zip(paths, channels)
+        ]
 
     # COORDINATE AND SIZE CONVERSIONS
 
@@ -1603,6 +1573,20 @@ class Image(View, BasePathMixin):
         format_x, format_y = (NumberFormat(shown["shownFormats"][axis]) for axis in ("x", "y"))
         return format_x, format_y, system
 
+    def _convert_coordinates(self, convert):
+        """Call *convert* with the settings of :obj:`carta.image.Image._world_settings`, and return the settings and its result.
+
+        The frontend refuses a conversion if the user has changed these settings since they were read. Then it is tried again.
+        """
+        for is_last in (False, False, True):
+            format_x, format_y, system = settings = self._world_settings()
+            expected = {"system": system, "x": format_x, "y": format_y}
+            try:
+                return settings, convert(settings, expected)
+            except CartaActionFailed as e:
+                if is_last or e.reason != "coordinates_changed":
+                    raise
+
     def _sky_frame(self, system):
         """The astropy frame which matches the frontend's conversions in a coordinate system.
 
@@ -1625,13 +1609,15 @@ class Image(View, BasePathMixin):
         sky = self.get_value("shownSky")
         return _astropy_frame(name, sky.get("equinox"), sky.get("epoch"))
 
-    def _world_strings(self, points):
+    def _world_strings(self, points, settings):
         """Convert world coordinate points in any accepted form to strings in the frontend's current number format.
 
         Parameters
         ----------
         points : iterable of world coordinate points
             Pairs of world coordinates, or astropy ``SkyCoord`` objects.
+        settings : tuple
+            The number formats and the coordinate system, as :obj:`carta.image.Image._world_settings` returns them.
 
         Returns
         -------
@@ -1643,7 +1629,7 @@ class Image(View, BasePathMixin):
         CartaValidationFailed
             If a value cannot be converted.
         """
-        format_x, format_y, system = self._world_settings()
+        format_x, format_y, system = settings
         converted = []
         sky_frame = None
         try:
@@ -1690,9 +1676,12 @@ class Image(View, BasePathMixin):
         points = list(points)
         if not points:
             return []
-        world_points = self._world_strings(points)
-        converted_points = self.call_action("getImagePosFromWCS", world_points)
-        if len(converted_points) != len(world_points):
+
+        def convert(settings, expected):
+            return self.call_action("getImagePosFromWCS", self._world_strings(points, settings), expected)
+
+        _, converted_points = self._convert_coordinates(convert)
+        if len(converted_points) != len(points):
             raise CartaValidationFailed(
                 "Could not convert all world coordinate points to image coordinates. Check that the image has valid WCS information and that the points are inside the coordinate range."
             )
@@ -1743,9 +1732,11 @@ class Image(View, BasePathMixin):
         """
         if not points:
             return []
-        # Check the settings first, because the frontend formats the strings with them.
-        format_x, format_y, system = self._world_settings()
-        converted_points = self.call_action("getWCSFromImagePos", [Pt(*p) for p in points])
+
+        def convert(_settings, expected):
+            return self.call_action("getWCSFromImagePos", [Pt(*p) for p in points], expected)
+
+        (format_x, format_y, system), converted_points = self._convert_coordinates(convert)
         if len(converted_points) != len(points):
             raise CartaValidationFailed(
                 "Could not convert all image coordinate points to world coordinates. Check that the image has valid WCS information."
@@ -2911,10 +2902,6 @@ class Image(View, BasePathMixin):
         return _search(self.session, low, high, intensity_limit, max_rows, wait, timeout)
 
     # FITTING
-
-    def _has_square_pixels(self) -> bool:
-        """Whether the pixels are square. CARTA can rotate shapes only on such an image."""
-        return bool(self.get_value("hasSquarePixels"))
 
     @overload
     def fit_gaussians(

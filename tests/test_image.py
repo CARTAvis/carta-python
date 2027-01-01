@@ -366,7 +366,7 @@ def test_set_center_valid_wcs(
     call_action.side_effect = converted_center
 
     image.set_center(x, y)
-    (action, [point]), _ = call_action.call_args_list[0]
+    (action, [point], _), _ = call_action.call_args_list[0]
     assert (action, point.x, point.y) == ("getImagePosFromWCS", x_norm, y_norm)
     call_action.assert_called_with("setCenter", 5, 6)
 
@@ -384,7 +384,7 @@ def test_set_center_skycoord(image, property_, world_settings, call_action, syst
     image.set_center(coord)
 
     expected = coord.transform_to(frame).spherical
-    (action, [point]), _ = call_action.call_args_list[0]
+    (action, [point], _), _ = call_action.call_args_list[0]
     assert action == "getImagePosFromWCS"
     assert float(point.x) == pytest.approx(expected.lon.deg, abs=1e-9)
     assert float(point.y) == pytest.approx(expected.lat.deg, abs=1e-9)
@@ -508,6 +508,7 @@ def test_from_world_coordinate_points(image, call_action, world_settings):
     call_action.assert_called_with(
         "getImagePosFromWCS",
         [Pt("12:30:00", "-30:30:00"), Pt("12:30:00", "-30:30:00"), Pt("12:30:00", "-30:30:00")],
+        {"system": "ICRS", "x": NF.HMS, "y": NF.DMS},
     )
     assert points == [(1, 2), (3, 4), (5, 6)]
 
@@ -530,7 +531,8 @@ def test_to_world_coordinate_points(image, call_action, world_settings):
     world_settings(NF.HMS, NF.DMS, "ICRS")
     call_action.return_value = [{"x": "12:30:00", "y": "-30:30:00"}, {"x": "0:00:00.5", "y": "1:00:00"}]
     points = image.to_world_coordinate_points([(1, 2), (3, 4)])
-    call_action.assert_called_with("getWCSFromImagePos", [Pt(1, 2), Pt(3, 4)])
+    expected = {"system": "ICRS", "x": NF.HMS, "y": NF.DMS}
+    call_action.assert_called_with("getWCSFromImagePos", [Pt(1, 2), Pt(3, 4)], expected)
     assert points == [
         (WorldValue(187.5, SA.X, CS.ICRS), WorldValue(-30.5, SA.Y, CS.ICRS)),
         (WorldValue(0.5 * 15 / 3600, SA.X, CS.ICRS), WorldValue(1, SA.Y, CS.ICRS)),
@@ -544,7 +546,21 @@ def test_to_world_coordinate_points_round_trip(image, call_action, world_setting
 
     call_action.return_value = [{"x": 1, "y": 2}]
     assert image.from_world_coordinate_points([(x, y)]) == [(1, 2)]
-    call_action.assert_called_with("getImagePosFromWCS", [Pt("187.5", "-30.5")])
+    expected = {"system": "ICRS", "x": NF.DEGREES, "y": NF.DEGREES}
+    call_action.assert_called_with("getImagePosFromWCS", [Pt("187.5", "-30.5")], expected)
+
+
+def test_world_coordinates_are_converted_again_when_the_user_changes_the_format(image, call_action, mocker):
+    hours, degrees = (NF.HMS, NF.DMS, CS.ICRS), (NF.DEGREES, NF.DEGREES, CS.ICRS)
+    mocker.patch.object(image, "_world_settings", side_effect=[hours, degrees])
+    changed = CartaActionFailed("scripting", "changed", reason="coordinates_changed")
+    call_action.side_effect = [changed, [{"x": "15", "y": "2"}]]
+    assert image.to_world_coordinate_points([(1, 2)]) == [(WorldValue(15, SA.X, CS.ICRS), WorldValue(2, SA.Y, CS.ICRS))]
+
+    mocker.patch.object(image, "_world_settings", return_value=hours)
+    call_action.side_effect = changed
+    with pytest.raises(CartaActionFailed):
+        image.from_world_coordinate_points([("15deg", "2deg")])
 
 
 def test_to_world_coordinate_points_strings(image, call_action, world_settings):
@@ -991,7 +1007,7 @@ def test_world_coordinates_use_the_equinox_of_the_file_or_the_standard_one(
     call_action.reset_mock()
     call_action.side_effect = converted_center
     image.from_world_coordinate_points([coord])
-    (action, [point]), _ = call_action.call_args_list[0]
+    (action, [point], _), _ = call_action.call_args_list[0]
     assert float(point.x) == pytest.approx(187.5, abs=1e-9)
     assert float(point.y) == pytest.approx(-30.5, abs=1e-9)
 
@@ -1004,7 +1020,7 @@ def test_header_equinox_moves_a_skycoord(image, call_action, world_settings):
     call_action.side_effect = converted_center
     coord = SkyCoord(187.5 * u.deg, -30.5 * u.deg, frame="fk5", equinox="J2000")
     image.from_world_coordinate_points([coord])
-    (action, [point]), _ = call_action.call_args_list[0]
+    (action, [point], _), _ = call_action.call_args_list[0]
     expected = coord.transform_to(FK5(equinox="J1975")).spherical
     assert float(point.x) == pytest.approx(expected.lon.deg, abs=1e-9)
     assert float(point.y) == pytest.approx(expected.lat.deg, abs=1e-9)

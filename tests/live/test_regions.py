@@ -112,3 +112,44 @@ def test_spectrum_and_moment_of_an_annulus(session):
     assert ring.histogram().counts.sum() == ring.statistics()[Statistic.NUM_PIXELS]
     [moment] = cube.moments.generate([Moment.INTEGRATED], region=ring).values()
     moment.close()
+
+
+@pytest.fixture
+def matched_images(session):
+    """Two images of the same sky. The second one has pixels of twice the size, is turned by 90 degrees, and follows the first one."""
+    first = session.open_image("image.fits")
+    second = session.open_image("rotated.fits", append=True)
+    first.make_spatial_reference()
+    second.set_spatial_matching(True)
+    yield first, second
+    second.set_spatial_matching(False)
+
+
+def test_a_region_of_a_matched_image_has_the_place_and_size_on_the_sky_which_were_given(matched_images):
+    first, second = matched_images
+    pixel = (40, 15)
+    [world] = first.to_world_coordinate_points([pixel])
+    # The same place has other pixels on the second image.
+    assert second.from_world_coordinate_points([world])[0] != pytest.approx(pixel, abs=5)
+
+    region = second.regions.add_rectangle(world, ("2arcsec", "1arcsec"))
+    assert second.regions.owner == first
+    assert region.center == pytest.approx(pixel, abs=1e-3)
+    assert region.size == pytest.approx((20, 10), rel=1e-3)
+    assert [value.degrees for value in region.wcs_center] == pytest.approx([value.degrees for value in world], abs=1e-7)
+    assert [AngularSize.from_string(value).arcsec for value in region.wcs_size] == pytest.approx((2, 1), rel=1e-3)
+
+    region.set_center(world)
+    region.set_size(("1arcsec", "2arcsec"))
+    assert region.center == pytest.approx(pixel, abs=1e-3) and region.size == pytest.approx((10, 20), rel=1e-3)
+
+
+def test_the_ellipse_of_a_fit_is_on_the_source_of_a_matched_image(matched_images, session):
+    first, second = matched_images
+    fit = second.fit_gaussians()
+    [ellipse] = fit.show()
+    [expected] = first.fit_gaussians().show()
+    assert ellipse.center == pytest.approx(expected.center, abs=0.05)
+    assert sorted(ellipse.semi_axes) == pytest.approx(sorted(expected.semi_axes), rel=0.02)
+    # The pixels of the fit are those of the second image.
+    assert fit[0].center != pytest.approx(ellipse.center, abs=2)

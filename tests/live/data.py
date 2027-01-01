@@ -53,6 +53,7 @@ FILES = (
     "matching-cube.fits",
     "no-wcs.fits",
     "galactic.fits",
+    "rotated.fits",
     "fk5-1975.fits",
     "fk4-1975.fits",
     "catalog.vot",
@@ -143,6 +144,20 @@ def write_image(path):
     fits.PrimaryHDU(data, _header(fits)).writeto(path, overwrite=True)
 
 
+def write_rotated_image(path):
+    """Write an image of the same sky and source as ``image.fits``, with pixels of twice the size and turned by 90 degrees."""
+    from astropy.io import fits
+
+    header = _header(fits, HEIGHT // 2, WIDTH // 2)
+    header["CDELT1"] *= 2
+    header["CDELT2"] *= 2
+    header["PC1_1"], header["PC1_2"], header["PC2_1"], header["PC2_2"] = 0.0, 1.0, -1.0, 0.0
+    # The middle of the image has the same position, and a step to the right here is a step up or down there.
+    data = _source(WIDTH, HEIGHT, 1)[0, 0]
+    small = (data[::2, ::2] + data[1::2, ::2] + data[::2, 1::2] + data[1::2, 1::2]) / 4
+    fits.PrimaryHDU(small.T[:, ::-1], header).writeto(path, overwrite=True)
+
+
 def write_galactic_image(path):
     """Write a 2D image with the galactic coordinates (30, 5) in its middle."""
     from astropy.io import fits
@@ -228,6 +243,7 @@ def write_all(folder):
     write_swapped(folder / "swapped.fits")
     write_cube(folder / "matching-cube.fits", shift=MATCHING_SHIFT)
     write_image_without_wcs(folder / "no-wcs.fits")
+    write_rotated_image(folder / "rotated.fits")
     write_galactic_image(folder / "galactic.fits")
     write_image_of_1975(folder / "fk5-1975.fits", "FK5")
     write_image_of_1975(folder / "fk4-1975.fits", "FK4")

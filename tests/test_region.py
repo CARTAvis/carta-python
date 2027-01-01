@@ -40,6 +40,22 @@ def image_method(image, mock_method):
     return mock_method(image)
 
 
+@pytest.fixture(autouse=True)
+def owner(request, image, mocker):
+    """The image which owns the regions: the image itself, as if it is not matched to another one."""
+    if "matched_image" not in request.fixturenames:
+        mocker.patch("carta.region.RegionSet.owner", new_callable=mocker.PropertyMock, return_value=image)
+
+
+@pytest.fixture
+def matched_image(session, mocker):
+    """An image which is matched to the image 7."""
+    key = "spatialReference.frameInfo.fileId"
+    values = {"frameMap[3]": {key: 7}, "frameMap[7]": {key: None}}
+    mocker.patch.object(session, "get_value", side_effect=lambda path, return_path=None: values[path])
+    return Image(session, 3)
+
+
 def _number(value):
     """The number in a mocked coordinate or size, without its unit."""
     if isinstance(value, str):
@@ -1802,6 +1818,32 @@ def test_from_world_coordinates_raises_conversion_errors(mocker, image, points, 
     mocker.patch.object(image, "_world_settings", return_value=(NF.DEGREES, NF.DEGREES, CS.GALACTIC))
     with pytest.raises(CartaValidationFailed, match=error):
         image.regions._from_world_coordinates(points)
+
+
+def test_regions_of_a_matched_image_are_in_the_pixels_of_its_reference(matched_image, session, mocker):
+    converted = []
+
+    def convert(result):
+        def func(self, points, *args):
+            converted.append(self.image_id)
+            return result
+
+        return func
+
+    mocker.patch.object(Image, "from_world_coordinate_points", convert([(5, 6)]))
+    mocker.patch.object(Image, "from_angular_size_points", convert([(2, 3)]))
+    mocker.patch.object(Image, "to_world_coordinate_points", convert(["center"]))
+    mocker.patch.object(Image, "to_angular_size_points", convert([(1, 1)]))
+    regions = matched_image.regions
+    assert regions.owner.image_id == 7 and Image(session, 7).regions.owner.image_id == 7
+    assert regions._from_world_coordinates([("1deg", "2deg")]) == [(5, 6)]
+    assert regions._from_angular_sizes([("1arcsec", "2arcsec")]) == [(2, 3)]
+    ellipse = Region.region_class(RT.ELLIPSE)(regions, 1)
+    mocker.patch.object(type(ellipse), "center", new_callable=mocker.PropertyMock, return_value=(5, 6))
+    mocker.patch.object(type(ellipse), "size", new_callable=mocker.PropertyMock, return_value=(5, 6))
+    assert ellipse.wcs_center == "center"
+    assert ellipse.wcs_size == ('1"', '1"')
+    assert converted == [7, 7, 7, 7]
 
 
 def test_from_world_coordinates_returns_pixels_unchanged(image, mocker):

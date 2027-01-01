@@ -82,7 +82,7 @@ _ALLOWED_TEXT = {
     "HasVerticesMixin": "set_vertex set_vertices set_size set_center rotate center vertices wcs_vertices",
     "RectangularRegion": "set_corners as_polygon to_polygon corners wcs_corners",
     "RegionSet": """
-        list select get import_from export_to add_region add_point add_rectangle add_rectangle_from_corners add_ellipse
+        owner list select get import_from export_to add_region add_point add_rectangle add_rectangle_from_corners add_ellipse
         add_annulus add_ellipse_from_size add_ellipse_from_corners add_polygon add_line add_polyline add_vector add_text
         add_compass add_ruler clear selected
         """,
@@ -173,7 +173,7 @@ _REFUSED_TEXT = {
     },
     "It would give others access to the work of the user.": {"Session": "share_workspace"},
     "Use the tool take_screenshot or export_figure.": {
-        "Session": "screenshot export_png export_svg export_pdf rendered_view_url rendered_view_data",
+        "Session": "screenshot export_png export_svg export_pdf",
     },
     "Use the tools save_workspace and open_workspace.": {
         "Session": "save_workspace load_workspace export_workspace import_workspace"

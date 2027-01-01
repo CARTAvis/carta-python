@@ -6,10 +6,16 @@
 from __future__ import annotations
 
 import datetime
+import threading
+import uuid
+import weakref
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from .util import CartaBadResponse
+from .util import CartaBadResponse, CartaScriptingException, CartaStoppedByUser
+
+if TYPE_CHECKING:
+    from .session import Session
 
 
 @dataclass(frozen=True)
@@ -52,3 +58,59 @@ class Alert:
             )
         except (KeyError, TypeError, ValueError, OverflowError, OSError) as e:
             raise CartaBadResponse(f"The frontend returned an alert which cannot be read: {notice!r}.") from e
+
+
+class _AlertHiding:
+    """Hides the alert dialogs of a session while this program runs.
+
+    The frontend hides them for a minute, and this asks for another one every :obj:`RENEWAL` seconds. So they come back when the program is gone.
+    """
+
+    RENEWAL = 20
+
+    def __init__(self, session: Session) -> None:
+        # Without a reference, so that the thread does not keep the session alive.
+        self._session = weakref.ref(session)
+        self._name = uuid.uuid4().hex
+        self._ended: threading.Event | None = None
+
+    def set_shown(self, shown: bool) -> None:
+        """Show the dialogs again, or hide them from now on."""
+        session = self._session()
+        if session is None:
+            return
+        if shown:
+            self._stop_renewal()
+        session.call_action("scripting.setAlertsShown", shown, self._name)
+        if not shown:
+            self._stop_renewal()
+            self._ended = threading.Event()
+            thread = threading.Thread(target=self._renew, args=(self._ended,), name="carta-alerts", daemon=True)
+            thread.start()
+
+    def end(self) -> None:
+        """Show the dialogs again if this hides them. An error is ignored, because CARTA shows them soon anyway."""
+        if self._ended is not None and not self._ended.is_set():
+            try:
+                self.set_shown(True)
+            except CartaScriptingException:
+                pass
+
+    def _stop_renewal(self) -> None:
+        if self._ended is not None:
+            self._ended.set()
+
+    def _renew(self, ended: threading.Event) -> None:
+        while not ended.wait(self.RENEWAL):
+            session = self._session()
+            if session is None:
+                return
+            try:
+                session.call_action("scripting.keepAlertsHidden", self._name)
+            except CartaStoppedByUser:
+                # The stop has shown the dialogs again.
+                return
+            except CartaScriptingException:
+                # Such as a short loss of the connection
+                pass
+            del session

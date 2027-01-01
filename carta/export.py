@@ -210,11 +210,24 @@ def _check_output_file(path, overwrite, parameter="path"):
     """Raise :obj:`carta.util.CartaValidationFailed` if an output file cannot be written, or if it exists and *overwrite* is not set."""
     _check_output_directory(path)
     if not overwrite and os.path.lexists(path):
-        raise CartaValidationFailed(
-            f"The file {path!r} already exists. Use overwrite=True to replace it.",
-            parameter=parameter,
-            reason="file_exists",
-        )
+        raise _file_exists(path, parameter)
+
+
+def _write_output_file(path, data, overwrite, parameter="path"):
+    """Write bytes to a file. Without *overwrite*, a file which was made since :obj:`_check_output_file` is kept too, and this raises the same error."""
+    try:
+        with open(path, "wb" if overwrite else "xb") as f:
+            f.write(data)
+    except FileExistsError as e:
+        raise _file_exists(path, parameter) from e
+
+
+def _file_exists(path, parameter):
+    return CartaValidationFailed(
+        f"The file {path!r} already exists. Use overwrite=True to replace it.",
+        parameter=parameter,
+        reason="file_exists",
+    )
 
 
 def _check_output_directory(path):
