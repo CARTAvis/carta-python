@@ -608,7 +608,7 @@ class Catalog:
 
         The user selects rows with a click in the table, on the markers or in a plot, and a script with :obj:`carta.catalog.Catalog.select`. :obj:`carta.session.Session.changes` can wait for a selection, which is the change ``"catalogSelectionChanged"``.
 
-        These are the rows which match the filters. Of a file, CARTA has read only the first ones, and only the columns which its table shows, until :obj:`carta.catalog.Catalog.plot` reads all up to its *max_rows*.
+        These are the rows which match the filters. Of a file, CARTA has read only the first ones, and only the columns which its table shows, until :obj:`carta.catalog.Catalog.plot` reads all up to its *max_rows*. Selected rows are all given: CARTA first reads those which its table has not read, such as rows which the user selected in a plot. This is fast for some thousand rows, but a million rows with many columns can take longer than ten seconds. Giving only the *columns* which are needed makes it faster.
 
         Parameters
         ----------
@@ -631,14 +631,25 @@ class Catalog:
         CartaValidationFailed
             For a column which the catalog does not have, or which CARTA has not read.
         CartaActionFailed
-            If the catalog is reading rows, or was removed.
+            If the catalog is reading rows, or was removed, or if the filters or the order change while the selected rows are read.
         """
         options: dict[str, Any] = {"isSelectedOnly": bool(selected), "start": int(start)}
         if columns is not None:
             options["columns"] = list(columns)
         if max_rows is not None:
             options["maxRows"] = int(max_rows)
-        raw = self.session.call_action("scripting.getCatalogRows", self.catalog_id, options, response_expected=True)
+        return self._read_rows(options)
+
+    def _read_rows(self, options: dict[str, Any]) -> CatalogRows:
+        # The browser first gets the selected rows which the table does not have from the server, which can be millions.
+        extra_time = self.session.DRAW_TIMEOUT if options["isSelectedOnly"] else 0
+        raw = self.session.call_action(
+            "scripting.getCatalogRows",
+            self.catalog_id,
+            options,
+            response_expected=True,
+            timeout=extra_time + self.session._default_timeout,
+        )
         return _read(
             "rows of a catalog",
             lambda raw: CatalogRows(
@@ -652,12 +663,12 @@ class Catalog:
     def to_astropy(self, selected: bool = False) -> Table:
         """The rows of the catalog as an astropy table, with the units and the descriptions of the columns.
 
-        These are the rows and columns of :obj:`carta.catalog.Catalog.read_rows`: those which match the filters, and of a file only those which CARTA has read.
+        These are the rows and columns of :obj:`carta.catalog.Catalog.read_rows`: those which match the filters, and of a file only those which CARTA has read. Selected rows are all given, also those which the table of CARTA has not read.
 
         Parameters
         ----------
         selected : bool
-            Whether to give only the selected rows.
+            Whether to give only the selected rows. CARTA may have to read them first, as for :obj:`carta.catalog.Catalog.read_rows`.
 
         Returns
         -------
@@ -732,7 +743,8 @@ class Catalog:
     @property
     def selected_rows(self) -> list[int]:
         """The numbers of the selected rows. :obj:`carta.catalog.Catalog.read_rows` gives their values."""
-        return self.read_rows(selected=True).rows
+        # Without columns, CARTA does not have to read the rows.
+        return self._read_rows({"isSelectedOnly": True, "columns": []}).rows
 
     @validate(IterableOf(Number(min=0, step=1)), Boolean())
     def select(self, rows: Sequence[int], *, center: bool = False) -> None:
