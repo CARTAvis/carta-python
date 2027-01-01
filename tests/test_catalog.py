@@ -478,7 +478,21 @@ def test_read_rows(catalog, session_call_action):
         2,
         {"isSelectedOnly": True, "columns": ["ID", "Name"], "start": 1, "maxRows": 2},
         response_expected=True,
+        timeout=catalog.session.DRAW_TIMEOUT + catalog.session._default_timeout,
     )
+    # CARTA has the other rows already.
+    session_call_action.side_effect = [raw]
+    catalog.read_rows()
+    session_call_action.assert_called_with(
+        "scripting.getCatalogRows",
+        2,
+        {"isSelectedOnly": False, "start": 0},
+        response_expected=True,
+        timeout=catalog.session._default_timeout,
+    )
+    session_call_action.side_effect = [{"rows": [7, 2], "numRows": 2, "columns": []}]
+    assert catalog.selected_rows == [7, 2]
+    assert session_call_action.call_args.args[2] == {"isSelectedOnly": True, "columns": []}
     session_call_action.side_effect = [{"rows": []}]
     with pytest.raises(CartaBadResponse):
         catalog.selected_rows
@@ -553,6 +567,7 @@ def test_catalog_to_astropy(catalog, session_call_action):
     session_call_action.side_effect = [{**DESCRIPTION, "columns": headers}, rows]
     table = catalog.to_astropy(selected=True)
     assert session_call_action.call_args.args[2] == {"isSelectedOnly": True, "start": 0}
+    assert session_call_action.call_args.kwargs["timeout"] >= catalog.session.DRAW_TIMEOUT
     assert table.colnames == ["ID", "Big", "Flux", "Odd", "Name"] and table.meta == {"name": "catalog.vot"}
     assert table["ID"].tolist() == [2**60 + 1, None] and table["ID"].dtype == np.int64
     assert table["Big"].tolist() == [2**64 - 1, 1] and table["Big"].dtype == np.uint64

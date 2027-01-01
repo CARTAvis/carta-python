@@ -78,6 +78,64 @@ def test_catalog_style(catalog):
         catalog.set_style(size_column="Name")
 
 
+def test_rows_which_the_user_selects_in_a_plot(session, live_data):
+    """The table of CARTA reads the first 50 rows of a file. The rows which are selected here come after them."""
+    import numpy as np
+    from astropy.io.votable import from_table, writeto
+    from astropy.table import Table
+    from selenium.webdriver import ActionChains
+    from selenium.webdriver.common.by import By
+    from selenium.webdriver.support.ui import WebDriverWait
+
+    row = np.arange(200)
+    source = Table(
+        {
+            "ID": BIG_ID + row,
+            "RA": 270.0 + np.cos(row) / 3600,
+            "DEC": -22.0 + np.sin(row) / 3600,
+            "Flux": np.where(row < 50, 1 + row / 50, 5 + row / 50),
+            "Name": [f"star {i}" for i in row],
+        }
+    )
+    source["Flux"][[20, 120]] = np.nan
+    writeto(from_table(source), str(live_data / "two-halves.vot"))
+    image = session.open_image("image.fits")
+    catalog = image.catalogs.load("two-halves.vot")
+    catalog.show_scatter_plot("Flux", "DEC", floating=True)
+
+    driver = session._browser.driver
+    # The question about usage data would cover the plot. Nothing is sent.
+    driver.execute_async_script("""
+        const done = arguments[0];
+        app.preferenceStore.setPreference("telemetryMode", "none")
+            .then(() => app.preferenceStore.setPreference("telemetryConsentShown", true))
+            .then(done);
+    """)
+    wait = WebDriverWait(driver, 10)
+    text = '[data-testid="catalog-plot-rows"]'
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, text).text == "200 rows")
+    area = driver.find_element(By.CSS_SELECTOR, '[data-testid="catalog-scatter-plot"] .annotation-stage canvas')
+    width, height = area.size["width"], area.size["height"]
+    # The right part of the plot, where the flux is above 5. The offsets are from the center.
+    drag = ActionChains(driver).move_to_element_with_offset(area, int(0.1 * width), int(-0.35 * height))
+    drag.click_and_hold().move_by_offset(int(0.2 * width), int(0.3 * height))
+    drag.move_by_offset(int(0.15 * width), int(0.3 * height)).release().perform()
+    wait.until(lambda d: catalog.selected_rows)
+
+    numbers = catalog.selected_rows
+    assert len(numbers) > 20 and min(numbers) >= 50
+    expected = Table.read(live_data / "two-halves.vot")[numbers]
+    rows = catalog.read_rows(selected=True)
+    assert rows.rows == numbers and rows.num_rows == len(numbers)
+    assert rows.columns["ID"] == expected["ID"].tolist() and rows.columns["Name"] == expected["Name"].tolist()
+    table = catalog.to_astropy(selected=True)
+    for name in ("RA", "DEC", "Flux"):
+        np.testing.assert_array_equal(np.ma.filled(table[name], np.nan), np.ma.filled(expected[name], np.nan))
+    # The table of CARTA did not have to read them.
+    assert len(catalog.read_rows(columns=["ID"]).rows) == 50
+    catalog.close()
+
+
 def test_remove_a_catalog(session, catalog):
     image = session.images()[0]
     catalog.close()
