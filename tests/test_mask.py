@@ -45,7 +45,10 @@ def test_clear_mask(image, call_action):
 
 def test_masks(image, mocker):
     values = {
-        "masks": [{"stokes": 0, "min": 0.5, "isInsideHidden": False}, {"stokes": 14, "max": 3, "isInsideHidden": True}],
+        "chosen.pixels.masks": [
+            {"stokes": 0, "min": 0.5, "isInsideHidden": False},
+            {"stokes": 14, "max": 3, "isInsideHidden": True},
+        ],
         "polarizations": [1, 2, 14],
         "stokesNumbers": [0, 1, 14],
     }
@@ -60,8 +63,10 @@ def test_masks(image, mocker):
     assert image.mask is None
 
     # An image without a polarization axis
-    values.update(masks=[{"stokes": 0, "min": 0.5, "max": 1, "isInsideHidden": False}], polarizations=[])
+    values.update(
+        {"chosen.pixels.masks": [{"stokes": 0, "min": 0.5, "max": 1, "isInsideHidden": False}], "polarizations": []}
+    )
     shown.return_value = None
     assert image.mask == Mask(0.5, 1, "outside", None)
-    values["masks"] = []
+    values["chosen.pixels.masks"] = []
     assert (image.mask, image.masks) == (None, ())

@@ -2025,7 +2025,7 @@ class Session:
                     "requiredPolarization",
                     "polarizations",
                     "stokesNumbers",
-                    "masks",
+                    "chosen.pixels.masks",
                     "spectralSystem",
                     "spectralType",
                     "spectralUnit",

@@ -556,7 +556,7 @@ class Image(View, BasePathMixin):
             ),
             "valid_wcs": frame["isValidWcs"],
             "is_pv": frame["isPVImage"],
-            "masks": _masks_of(frame["masks"], frame["stokesNumbers"], frame["polarizations"]),
+            "masks": _masks_of(frame["chosen.pixels.masks"], frame["stokesNumbers"], frame["polarizations"]),
             "center": (frame["center"]["x"], frame["center"]["y"]),
             "zoom_level": frame["zoomLevel"] if reference_zoom is None else reference_zoom,
             "view_bounds": ViewBounds(bounds["xMin"], bounds["xMax"], bounds["yMin"], bounds["yMax"]),
@@ -943,7 +943,7 @@ class Image(View, BasePathMixin):
         tuple of :obj:`carta.results.Mask`
             The masks.
         """
-        masks = self.get_value("masks")
+        masks = self.get_value("chosen.pixels.masks")
         if not masks:
             return ()
         return _masks_of(masks, self.get_value("stokesNumbers"), self.get_value("polarizations"))
