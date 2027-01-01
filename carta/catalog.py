@@ -608,7 +608,7 @@ class Catalog:
 
         The user selects rows with a click in the table, on the markers or in a plot, and a script with :obj:`carta.catalog.Catalog.select`. :obj:`carta.session.Session.changes` can wait for a selection, which is the change ``"catalogSelectionChanged"``.
 
-        These are the rows which match the filters. Of a file, CARTA has read only the first ones, and only the columns which its table shows, until :obj:`carta.catalog.Catalog.plot` reads all up to its *max_rows*. Selected rows are all given: CARTA first reads those which its table has not read, such as rows which the user selected in a plot. This is usually fast, but it can take half a minute for many rows far apart in a large file, over a slow connection. Giving only the *columns* which are needed makes it faster.
+        These are the rows which match the filters. Of a file, CARTA has read only the first ones, and only the columns which its table shows, until :obj:`carta.catalog.Catalog.plot` reads all up to its *max_rows*. Selected rows are all given: CARTA first reads those which its table has not read, such as rows which the user selected in a plot. This is fast for some thousand rows, but a million rows with many columns can take longer than ten seconds. Giving only the *columns* which are needed makes it faster.
 
         Parameters
         ----------
@@ -641,7 +641,7 @@ class Catalog:
         return self._read_rows(options)
 
     def _read_rows(self, options: dict[str, Any]) -> CatalogRows:
-        # The server sends the selected rows which the table does not have, in the worst case with hundreds of requests.
+        # The browser first gets the selected rows which the table does not have from the server, which can be millions.
         extra_time = self.session.DRAW_TIMEOUT if options["isSelectedOnly"] else 0
         raw = self.session.call_action(
             "scripting.getCatalogRows",
