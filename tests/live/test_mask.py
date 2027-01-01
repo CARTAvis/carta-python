@@ -1,9 +1,10 @@
 """Live tests of masks by value."""
 
-import numpy as np
 import pytest
 
 from carta.constants import Polarization, Statistic, VectorOverlaySource
+
+np = pytest.importorskip("numpy")
 
 pytestmark = pytest.mark.live
 

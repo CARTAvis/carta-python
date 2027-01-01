@@ -6,12 +6,12 @@ Each pixel says where it is: its value has one digit for each axis (see :obj:`ST
 import json
 from datetime import datetime, timedelta, timezone
 
-import numpy as np
 import pytest
 
 from carta.constants import Moment, PanelMode, Polarization, SpectralType
 from carta.util import CartaActionFailed, CartaValidationFailed
 
+np = pytest.importorskip("numpy")
 fits = pytest.importorskip("astropy.io.fits")
 
 pytestmark = pytest.mark.live

@@ -3,12 +3,12 @@
 import math
 from datetime import datetime, timedelta, timezone
 
-import numpy as np
 import pytest
 
 from carta.constants import Polarization as Pol, Statistic
 from carta.util import CartaActionFailed, CartaJobFailed, CartaValidationFailed
 
+np = pytest.importorskip("numpy")
 fits = pytest.importorskip("astropy.io.fits")
 
 pytestmark = pytest.mark.live

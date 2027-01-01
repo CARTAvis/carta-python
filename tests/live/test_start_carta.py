@@ -51,7 +51,7 @@ def assert_ended(pids):
 
 
 @pytest.fixture
-def carta(tmp_path):
+def carta(tmp_path, live_data):
     """The settings folder, the file with the address for the browser of the user, and a program for ``--carta``."""
     address = tmp_path / "address"
     commands = tmp_path / "commands"

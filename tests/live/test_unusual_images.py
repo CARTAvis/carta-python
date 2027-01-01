@@ -1,10 +1,10 @@
 """Live tests of images whose pixels are not square, or that have a time axis."""
 
-import numpy as np
 import pytest
 
 from carta.constants import RegionType as RT, SpectralType
 
+np = pytest.importorskip("numpy")
 fits = pytest.importorskip("astropy.io.fits")
 
 pytestmark = pytest.mark.live

@@ -1,12 +1,13 @@
 """Live tests of the raster settings."""
 
-import numpy as np
 import pytest
 
 from carta.constants import ClipRule, Colormap, Scaling
 from carta.util import CartaActionFailed, CartaValidationFailed
 
 from tests.live.test_channel_map import wait_for
+
+np = pytest.importorskip("numpy")
 
 pytestmark = pytest.mark.live
 
