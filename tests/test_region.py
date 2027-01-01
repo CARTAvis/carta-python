@@ -1,3 +1,5 @@
+import json
+
 import pytest
 import math
 
@@ -1871,3 +1873,86 @@ def test_add_ellipse_from_corners_accepts_sexagesimal_top_right(image, mocker):
     image.regions.add_ellipse_from_corners((0, 0), ("12h30m00s", "-30d00m00s"))
     from_world.assert_called_with([("12h30m00s", "-30d00m00s")])
     add_ellipse.assert_called_with((10, 5), (20, 10), 0, False, "")
+
+
+class FakeMatching:
+    """A session in which the image 3 is matched to the image 7, and to the image 8 after a number of conversions."""
+
+    def __init__(self, mocker, session, changes):
+        self.owner, self.changes, self.sent = 7, list(changes), []
+        key = "spatialReference.frameInfo.fileId"
+
+        def get_value(path, return_path=None):
+            return {key: self.owner if path == "frameMap[3]" else None}
+
+        mocker.patch.object(session, "get_value", side_effect=get_value)
+        mocker.patch.object(session, "call_action", side_effect=self.call)
+        fake = self
+
+        def convert(image, points, *args):
+            owner = image.image_id
+            if fake.changes:
+                fake.owner = fake.changes.pop(0)
+            return [(owner * 10, owner * 10) for _ in points]
+
+        mocker.patch.object(Image, "from_world_coordinate_points", convert)
+        mocker.patch.object(Image, "from_angular_size_points", convert)
+        mocker.patch.object(Image, "to_world_coordinate_points", convert)
+
+    def call(self, path, *args, **kwargs):
+        expected = args[4] if path == "scripting.setAnnulusAxes" else args[1]
+        self.sent.append((path, *args))
+        if args[-1] in (7, 8):
+            args = args[:-1]
+        points = args[-1] if isinstance(args[-1], list) else args[-2:]
+        self.numbers = json.dumps(points, default=lambda point: [point.x, point.y])
+        if expected != self.owner:
+            raise CartaActionFailed("matched", reason="region_owner_changed")
+        return 12
+
+
+def test_a_region_is_converted_again_when_the_image_was_matched_to_another(matched_image, session, mocker):
+    fake = FakeMatching(mocker, session, [8])
+    region = matched_image.regions.add_point(("1deg", "2deg"))
+    assert region.region_id == 12
+    assert [(path, owner) for path, _, owner, *_ in fake.sent] == [
+        ("scripting.addRegion", 7),
+        ("scripting.addRegion", 8),
+    ]
+    assert fake.sent[1][4] == [Pt(80, 80)]
+
+
+@pytest.mark.parametrize(
+    "region_type,change",
+    [
+        (RT.RECTANGLE, lambda region: region.set_center(("1deg", "2deg"))),
+        (RT.RECTANGLE, lambda region: region.set_size(("1arcsec", "2arcsec"))),
+        (RT.ELLIPSE, lambda region: region.set_semi_axes(("1arcsec", "2arcsec"))),
+        (RT.LINE, lambda region: region.set_endpoints(end=("1deg", "2deg"))),
+        (RT.POLYGON, lambda region: region.set_vertex(1, ("1deg", "2deg"))),
+        (RT.POLYGON, lambda region: region.set_vertices([("1deg", "2deg")] * 3)),
+        (RT.ANNCOMPASS, lambda region: region.set_size(("1arcsec", "2arcsec"))),
+        (RT.ANNULUS, lambda region: region.set_axes(("2arcsec", "2arcsec"), ("1arcsec", "1arcsec"))),
+    ],
+)
+def test_a_change_is_converted_again_when_the_image_was_matched_to_another(
+    matched_image, session, mocker, region_type, change
+):
+    fake = FakeMatching(mocker, session, [8, 8])
+    region = Region.region_class(region_type)(matched_image.regions, 1)
+    change(region)
+    assert len(fake.sent) == 2 and "80" in fake.numbers and "70" not in fake.numbers
+
+
+def test_a_change_is_not_tried_for_ever(matched_image, session, mocker):
+    fake = FakeMatching(mocker, session, [8, 7])
+    with pytest.raises(CartaActionFailed):
+        matched_image.regions.add_point(("1deg", "2deg"))
+    assert len(fake.sent) == 2
+
+
+def test_a_place_is_read_again_when_the_image_was_matched_to_another(matched_image, session, mocker):
+    FakeMatching(mocker, session, [8])
+    region = Region.region_class(RT.RECTANGLE)(matched_image.regions, 1)
+    mocker.patch.object(type(region), "center", new_callable=mocker.PropertyMock, return_value=(5, 6))
+    assert region.wcs_center == (80, 80)

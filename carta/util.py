@@ -576,6 +576,10 @@ class BasePathMixin:
         object or None
             The unmodified return value of the session method.
         """
+        return self._call(path, *args, **kwargs)
+
+    def _call(self, path: str, *args: Any, **kwargs: Any) -> Any:
+        """Send an action. A class can send some of its actions in another way."""
         return self.session.call_action(f"{self._base_path}.{path}", *args, **kwargs)
 
     def get_value(self, path: str, return_path: str | list[str] | dict[str, str] | None = None) -> Any:

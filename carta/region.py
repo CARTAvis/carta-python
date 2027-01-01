@@ -6,9 +6,11 @@ Region and annotation objects should not be instantiated directly, and should on
 from __future__ import annotations
 
 import builtins
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, Literal, TYPE_CHECKING, overload
 
+import contextvars
+import functools
 import math
 
 from ._paths import split_server_path
@@ -150,6 +152,49 @@ def _regions_state(image):
     return state
 
 
+_PIXEL_ACTIONS = frozenset(["setCenter", "setControlPoint", "setControlPoints", "setLength", "setSize"])
+"""The actions of a region whose numbers are in pixels."""
+
+
+class _Conversion:
+    """The image whose pixels a method works in, from its first conversion on."""
+
+    def __init__(self, region_set: RegionSet) -> None:
+        self.region_set = region_set
+        self.owner: Image | None = None
+        self.has_changed = False
+        """Whether the method has already changed something, so that it cannot start again."""
+
+
+_conversion: contextvars.ContextVar[_Conversion | None] = contextvars.ContextVar("_conversion", default=None)
+
+
+def _in_one_image(method):
+    """Do the conversions and the changes of a method for the same owner of the regions.
+
+    The user can match the image to another one between a conversion to pixels and the request which uses them. The frontend refuses the request then, and the method starts again once.
+    """
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        region_set = getattr(self, "region_set", self)
+        outer = _conversion.get()
+        if outer is not None and outer.region_set is region_set:
+            return method(self, *args, **kwargs)
+        for is_last in (False, True):
+            conversion = _Conversion(region_set)
+            token = _conversion.set(conversion)
+            try:
+                return method(self, *args, **kwargs)
+            except CartaActionFailed as e:
+                if is_last or conversion.has_changed or e.reason != "region_owner_changed":
+                    raise
+            finally:
+                _conversion.reset(token)
+
+    return wrapper
+
+
 class RegionSet(BasePathMixin):
     """Utility object for collecting region-related image functions.
 
@@ -190,6 +235,39 @@ class RegionSet(BasePathMixin):
             f"frameMap[{self.image.image_id}]", return_path=["spatialReference.frameInfo.fileId?"]
         )["spatialReference.frameInfo.fileId"]
         return self.image if reference is None else Image(self.session, reference)
+
+    def _conversion_owner(self) -> Image:
+        """The image to convert to pixels with. The next change of this method is refused if the regions belong to another image by then."""
+        conversion = _conversion.get()
+        if conversion is None or conversion.region_set is not self:
+            return self.owner
+        if conversion.owner is None:
+            conversion.owner = self.owner
+        return conversion.owner
+
+    def _converted_for(self) -> int | None:
+        """The ID of the image whose pixels this method has converted to, for the request which uses the numbers."""
+        conversion = _conversion.get()
+        if conversion is None or conversion.region_set is not self or conversion.owner is None:
+            return None
+        return conversion.owner.image_id
+
+    def _has_changed(self) -> None:
+        """Say that a request of this method has changed something."""
+        if (conversion := _conversion.get()) is not None:
+            conversion.has_changed = True
+
+    def _in_owner(self, read: Callable[[Image], Any]) -> Any:
+        """Read something in the pixels of the owner and convert it with the owner. This reads again if the owner is another one afterwards."""
+        owner = self.owner
+        for _ in range(3):
+            value = read(owner)
+            previous, owner = owner, self.owner
+            if owner.image_id == previous.image_id:
+                return value
+        raise CartaActionFailed(
+            "The image was matched to other images at the same time.", reason="region_owner_changed"
+        )
 
     @validate(NoneOr(Boolean()))
     def list(self, ignore_cursor: bool | None = True) -> builtins.list[Region]:
@@ -397,7 +475,7 @@ class RegionSet(BasePathMixin):
         points = list(points)
         if all(_is_number_pair(p) for p in points):
             return points
-        return self.owner.from_world_coordinate_points(points)
+        return self._conversion_owner().from_world_coordinate_points(points)
 
     def _from_angular_sizes(self, points):
         """Internal utility function for coercing angular or pixel sizes to pixel sizes. This is used in various region functions to simplify accepting both angular and pixel sizes.
@@ -421,7 +499,7 @@ class RegionSet(BasePathMixin):
         points = list(points)
         if all(_is_number_pair(p) for p in points):
             return points
-        return self.owner.from_angular_size_points(points)
+        return self._conversion_owner().from_angular_size_points(points)
 
     def _from_angular_semi_axes(self, points):
         """Internal utility function for coercing the semi-axes of ellipses to pixels, as :obj:`carta.region.RegionSet._from_angular_sizes` does for widths and heights.
@@ -438,6 +516,7 @@ class RegionSet(BasePathMixin):
     @overload
     def add_point(self, center: CoordinatePointValue, annotation: bool = False, name: str = "") -> Region: ...
 
+    @_in_one_image
     @validate(Point.CoordinatePoint(), Boolean(), String())
     def add_point(self, center: CoordinatePointValue, annotation: bool = False, name: str = "") -> Region:
         """Add a new point region or point annotation to this image.
@@ -460,6 +539,7 @@ class RegionSet(BasePathMixin):
         region_type = RegionType.ANNPOINT if annotation else RegionType.POINT
         return self.add_region(region_type, [center], name=name)
 
+    @_in_one_image
     @validate(Point.CoordinatePoint(), Point.SizePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
     def add_rectangle(
         self,
@@ -494,6 +574,7 @@ class RegionSet(BasePathMixin):
         region_type = RegionType.ANNRECTANGLE if annotation else RegionType.RECTANGLE
         return self.add_region(region_type, [center, size], rotation, name)
 
+    @_in_one_image
     @validate(Point.CoordinatePoint(), Point.CoordinatePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
     def add_rectangle_from_corners(
         self,
@@ -528,6 +609,7 @@ class RegionSet(BasePathMixin):
         center, size = RectangularRegion._center_size_from_corners(bottom_left, top_right)
         return self.add_rectangle(center, size, rotation, annotation, name)
 
+    @_in_one_image
     @validate(Point.CoordinatePoint(), Point.SizePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
     def add_ellipse(
         self,
@@ -563,6 +645,7 @@ class RegionSet(BasePathMixin):
         region_type = RegionType.ANNELLIPSE if annotation else RegionType.ELLIPSE
         return self.add_region(region_type, [center, semi_axes], rotation, name)
 
+    @_in_one_image
     @validate(
         Point.CoordinatePoint(),
         Point.SizePoint(),
@@ -616,6 +699,7 @@ class RegionSet(BasePathMixin):
         region_type = RegionType.ANNANNULUS if annotation else RegionType.ANNULUS
         return self.add_region(region_type, [center, semi_axes, inner_semi_axes], rotation, name)
 
+    @_in_one_image
     @validate(Point.CoordinatePoint(), Point.SizePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
     def add_ellipse_from_size(
         self,
@@ -652,6 +736,7 @@ class RegionSet(BasePathMixin):
         semi_axes = height / 2, width / 2
         return self.add_ellipse(center, semi_axes, rotation, annotation, name)
 
+    @_in_one_image
     @validate(Point.CoordinatePoint(), Point.CoordinatePoint(), PhysicalQuantity(ANGLE), Boolean(), String())
     def add_ellipse_from_corners(
         self,
@@ -686,6 +771,7 @@ class RegionSet(BasePathMixin):
         center, size = RectangularRegion._center_size_from_corners(bottom_left, top_right)
         return self.add_ellipse_from_size(center, size, rotation, annotation, name)
 
+    @_in_one_image
     @validate(
         Union(IterableOf(Point.NumericPoint(), 3), IterableOf(Point.WorldCoordinatePoint(), 3)), Boolean(), String()
     )
@@ -715,6 +801,7 @@ class RegionSet(BasePathMixin):
         region_type = RegionType.ANNPOLYGON if annotation else RegionType.POLYGON
         return self.add_region(region_type, points, name=name)
 
+    @_in_one_image
     @validate(Point.CoordinatePoint(), Point.CoordinatePoint(), Boolean(), String())
     def add_line(
         self, start: CoordinatePointValue, end: CoordinatePointValue, annotation: bool = False, name: str = ""
@@ -742,6 +829,7 @@ class RegionSet(BasePathMixin):
         region_type = RegionType.ANNLINE if annotation else RegionType.LINE
         return self.add_region(region_type, [start, end], name=name)
 
+    @_in_one_image
     @validate(
         Union(IterableOf(Point.NumericPoint(), 3), IterableOf(Point.WorldCoordinatePoint(), 3)), Boolean(), String()
     )
@@ -771,6 +859,7 @@ class RegionSet(BasePathMixin):
         region_type = RegionType.ANNPOLYLINE if annotation else RegionType.POLYLINE
         return self.add_region(region_type, points, name=name)
 
+    @_in_one_image
     @validate(Point.CoordinatePoint(), Point.CoordinatePoint(), String())
     def add_vector(self, start: CoordinatePointValue, end: CoordinatePointValue, name: str = "") -> VectorAnnotation:
         """Add a new vector annotation to this image.
@@ -833,6 +922,7 @@ class RegionSet(BasePathMixin):
             region._warn_if_cut_off()
         return region
 
+    @_in_one_image
     def _add_text(self, center, size, text, rotation=0, name=""):
         """Add a text annotation without a check of its size."""
         [center] = self._from_world_coordinates([center])
@@ -841,6 +931,7 @@ class RegionSet(BasePathMixin):
         region.set_text(text)
         return region
 
+    @_in_one_image
     @validate(Point.CoordinatePoint(), Number(), String())
     def add_compass(self, center: CoordinatePointValue, length: float, name: str = "") -> CompassAnnotation:
         """Add a new compass annotation to this image.
@@ -862,6 +953,7 @@ class RegionSet(BasePathMixin):
         [center] = self._from_world_coordinates([center])
         return self.add_region(RegionType.ANNCOMPASS, [center, (length, length)], name=name)
 
+    @_in_one_image
     @validate(Point.CoordinatePoint(), Point.CoordinatePoint(), String())
     def add_ruler(self, start: CoordinatePointValue, end: CoordinatePointValue, name: str = "") -> RulerAnnotation:
         """Add a new ruler annotation to this image.
@@ -1060,9 +1152,23 @@ class Region(BasePathMixin):
         """
         region_type = RegionType(region_type)
         points = [Pt(*point) for point in points]
-        region_id = region_set.call_action(
-            "addRegionAsync", region_type, points, rotation, name, return_path="regionId"
-        )
+        owner_id = region_set._converted_for()
+        if owner_id is None:
+            region_id = region_set.call_action(
+                "addRegionAsync", region_type, points, rotation, name, return_path="regionId"
+            )
+        else:
+            region_id = region_set.session.call_action(
+                "scripting.addRegion",
+                region_set.image.image_id,
+                owner_id,
+                region_type,
+                points,
+                rotation,
+                name,
+                response_expected=True,
+            )
+            region_set._has_changed()
         return cls._existing(region_type, region_set, region_id)
 
     @classmethod
@@ -1124,7 +1230,7 @@ class Region(BasePathMixin):
         :obj:`carta.units.WorldValue`
             The Y coordinate of the center position.
         """
-        [center] = self.region_set.owner.to_world_coordinate_points([self.center])
+        [center] = self.region_set._in_owner(lambda owner: owner.to_world_coordinate_points([self.center]))
         return center
 
     @property
@@ -1162,6 +1268,17 @@ class Region(BasePathMixin):
 
     # SET PROPERTIES
 
+    def _call(self, path: str, *args: Any, **kwargs: Any) -> Any:
+        # After a conversion to pixels, CARTA refuses the change if the regions belong to another image by then.
+        owner_id = self.region_set._converted_for()
+        if owner_id is None or path not in _PIXEL_ACTIONS:
+            return super()._call(path, *args, **kwargs)
+        self.session.call_action(
+            "scripting.changeRegion", self.region_set.image.image_id, owner_id, self.region_id, path, list(args)
+        )
+        self.region_set._has_changed()
+
+    @_in_one_image
     @validate(Point.CoordinatePoint())
     def set_center(self, center: CoordinatePointValue) -> None:
         """Set the center position.
@@ -1176,6 +1293,7 @@ class Region(BasePathMixin):
         [center] = self.region_set._from_world_coordinates([center])
         self.call_action("setCenter", Pt(*center))
 
+    @_in_one_image
     @validate(Point.SizePoint())
     def translate(self, delta: SizePointValue) -> None:
         """Translate the region by the measurement provided.
@@ -1187,8 +1305,9 @@ class Region(BasePathMixin):
         delta : {0}
             The translation distance.
         """
-        [(cx, cy)] = self.region_set._from_world_coordinates([self.center])
+        # The conversion comes first, so that the center is read in the same pixels.
         [(dx, dy)] = self.region_set._from_angular_sizes([delta])
+        cx, cy = self.center
         self.set_center((cx + dx, cy + dy))
 
     @validate(Number(), Point.NumericPoint())
@@ -1747,6 +1866,7 @@ class HasSizeMixin:
 
     # SET PROPERTIES
 
+    @_in_one_image
     @validate(Point.SizePoint())
     def set_size(self, size: SizePointValue) -> None:
         """Set the size.
@@ -1906,10 +2026,11 @@ class HasVerticesMixin:
         list of tuples of two :obj:`carta.units.WorldValue` objects
             The vertices.
         """
-        return self.region_set.owner.to_world_coordinate_points(self.control_points)
+        return self.region_set._in_owner(lambda owner: owner.to_world_coordinate_points(self.control_points))
 
     # SET PROPERTIES
 
+    @_in_one_image
     @validate(Number(), Point.CoordinatePoint())
     def set_vertex(self, index: int, point: CoordinatePointValue) -> None:
         """Update the value of a single vertex.
@@ -1924,6 +2045,7 @@ class HasVerticesMixin:
         [point] = self.region_set._from_world_coordinates([point])
         self.set_control_point(index, point)
 
+    @_in_one_image
     @validate(Union(IterableOf(Point.NumericPoint(), 3), IterableOf(Point.WorldCoordinatePoint(), 3)))
     def set_vertices(self, points: Collection[tuple[float, float]] | Collection[WorldPointValue]) -> None:
         """Update all the vertices.
@@ -1938,6 +2060,7 @@ class HasVerticesMixin:
         points = self.region_set._from_world_coordinates(points)
         self.set_control_points(points)
 
+    @_in_one_image
     @validate(Point.SizePoint())
     def set_size(self, size: SizePointValue) -> None:
         """Set the size.
@@ -1966,6 +2089,7 @@ class HasVerticesMixin:
             new_vertices = [((vx - cx) * fx + cx, (vy - cy) * fy + cy) for (vx, vy) in self.vertices]
             self.set_vertices(new_vertices)
 
+    @_in_one_image
     @validate(Point.CoordinatePoint())
     def set_center(self, center: CoordinatePointValue) -> None:
         """Set the geometric center.
@@ -2038,7 +2162,7 @@ class HasEndpointsMixin:
         list containing two tuples of two :obj:`carta.units.WorldValue` objects
             The endpoints.
         """
-        return self.region_set.owner.to_world_coordinate_points(self.control_points)
+        return self.region_set._in_owner(lambda owner: owner.to_world_coordinate_points(self.control_points))
 
     @property
     def length(self) -> float:
@@ -2065,6 +2189,7 @@ class HasEndpointsMixin:
 
     # SET PROPERTIES
 
+    @_in_one_image
     @requires_any_argument()
     @validate(*all_optional(Point.CoordinatePoint(), Point.CoordinatePoint()))
     def set_endpoints(self, start: CoordinatePointValue | None = None, end: CoordinatePointValue | None = None) -> None:
@@ -2081,13 +2206,12 @@ class HasEndpointsMixin:
         end : {1}
             The new end position, in image or world coordinates.
         """
-        if start is not None:
-            [start] = self.region_set._from_world_coordinates([start])
-            self.set_control_point(0, start)
-        if end is not None:
-            [end] = self.region_set._from_world_coordinates([end])
-            self.set_control_point(1, end)
+        points = [(i, point) for i, point in enumerate((start, end)) if point is not None]
+        points = [(i, *self.region_set._from_world_coordinates([point])) for i, point in points]
+        for i, point in points:
+            self.set_control_point(i, point)
 
+    @_in_one_image
     @validate(Size())
     def set_length(self, length: PixelOrAngleValue) -> None:
         """Update the length.
@@ -2098,6 +2222,7 @@ class HasEndpointsMixin:
             The new length, in pixels or angular size units.
         """
         if not _is_number(length):
+            self.region_set._conversion_owner()
             length = self.length * angular_size_arcsec(length) / AngularSize.from_string(self.wcs_length).arcsec
 
         rad = math.radians(self.rotation)
@@ -2347,10 +2472,11 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
         list containing two tuples of two :obj:`carta.units.WorldValue` objects
             The bottom-left and top-right corner positions, in world coordinates.
         """
-        return self.region_set.owner.to_world_coordinate_points(self.corners)
+        return self.region_set._in_owner(lambda owner: owner.to_world_coordinate_points(self.corners))
 
     # SET PROPERTIES
 
+    @_in_one_image
     @requires_any_argument()
     @validate(*all_optional(Point.CoordinatePoint(), Point.CoordinatePoint()))
     def set_corners(
@@ -2372,18 +2498,15 @@ class RectangularRegion(HasRotationMixin, HasSizeMixin, Region):
             The new top-right corner position, in image or world coordinates.
         """
 
-        if bottom_left is None or top_right is None:
-            current_bottom_left, current_top_right = self.corners
-
         if bottom_left is not None:
             [bottom_left] = self.region_set._from_world_coordinates([bottom_left])
-        else:
-            bottom_left = current_bottom_left
-
         if top_right is not None:
             [top_right] = self.region_set._from_world_coordinates([top_right])
-        else:
-            top_right = current_top_right
+        # The present corners are read after the conversion, so that they are in the same pixels.
+        if bottom_left is None:
+            bottom_left = self.corners[0]
+        elif top_right is None:
+            top_right = self.corners[1]
 
         center, size = self._center_size_from_corners(bottom_left, top_right)
         self.set_control_points([center, size])
@@ -2532,11 +2655,12 @@ class HasSemiAxesMixin(HasSizeMixin):
             The height.
         """
         # The conversion gives numbers in arcseconds; they are formatted as for the other regions.
-        [(width, height)] = self.region_set.owner.to_angular_size_points([self.size])
+        [(width, height)] = self.region_set._in_owner(lambda owner: owner.to_angular_size_points([self.size]))
         return (f'{width}"', f'{height}"')
 
     # SET PROPERTIES
 
+    @_in_one_image
     @validate(Point.SizePoint())
     def set_semi_axes(self, semi_axes: SizePointValue) -> None:
         """Set the semi-axes.
@@ -2551,6 +2675,7 @@ class HasSemiAxesMixin(HasSizeMixin):
         [semi_axes] = self.region_set._from_angular_semi_axes([semi_axes])
         super().set_size(semi_axes)
 
+    @_in_one_image
     @validate(Point.SizePoint())
     def set_size(self, size: SizePointValue) -> None:
         """Set the size.
@@ -2701,6 +2826,7 @@ class AnnularRegion(HasRotationMixin, HasSemiAxesMixin, Region):
         """
         self.set_axes(self.semi_axes, inner_semi_axes)
 
+    @_in_one_image
     @validate(Point.SizePoint(), Point.SizePoint())
     def set_axes(self, semi_axes: SizePointValue, inner_semi_axes: SizePointValue) -> None:
         """Set the semi-axes of both ellipses.
@@ -2720,7 +2846,15 @@ class AnnularRegion(HasRotationMixin, HasSemiAxesMixin, Region):
         [outer] = self.region_set._from_angular_semi_axes([semi_axes])
         [inner] = self.region_set._from_angular_semi_axes([inner_semi_axes])
         image_id = self.region_set.image.image_id
-        self.session.call_action("scripting.setAnnulusAxes", image_id, self.region_id, Pt(*outer), Pt(*inner))
+        owner_id = self.region_set._converted_for()
+        self.session.call_action(
+            "scripting.setAnnulusAxes",
+            image_id,
+            self.region_id,
+            Pt(*outer),
+            Pt(*inner),
+            *([] if owner_id is None else [owner_id]),
+        )
 
 
 class PointAnnotation(Region):
@@ -2968,6 +3102,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
 
     # SET PROPERTIES
 
+    @_in_one_image
     @validate(Point.SizePoint())
     def set_size(self, size: SizePointValue) -> None:
         """Set the size.
@@ -3002,6 +3137,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
         """
         self._set_style(northLabel=north_label, eastLabel=east_label)
 
+    @_in_one_image
     @validate(Size(), NoneOr(Constant(SpatialAxis)))
     def set_point_length(self, length: PixelOrAngleValue, spatial_axis: SpatialAxis | None = None) -> None:
         """Set the length of the compass points.
@@ -3025,7 +3161,7 @@ class CompassAnnotation(HasFontMixin, HasPointerMixin, HasSizeMixin, Region):
                 raise CartaValidationFailed(
                     "Please specify a spatial axis to convert length from angular size units, or use pixels instead."
                 )
-            length = self.region_set.owner.from_angular_size(length, spatial_axis)
+            length = self.region_set._conversion_owner().from_angular_size(length, spatial_axis)
         self.call_action("setLength", length)
 
     @requires_any_argument()

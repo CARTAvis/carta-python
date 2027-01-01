@@ -64,6 +64,7 @@ WRAPPERS = ("call_action", "get_value")
 # caller instead of naming a frontend API.
 PLUMBING = {
     ("util.py", "BasePathMixin", "call_action"),
+    ("util.py", "BasePathMixin", "_call"),
     ("util.py", "BasePathMixin", "get_value"),
     ("session.py", "Session", "get_value"),
     ("wcs_overlay.py", "ColorbarComponent", "call_action"),
@@ -84,6 +85,7 @@ RECEIVERS = {
     "self.color_blending": "ColorBlending",
     "self.colorbar": "Colorbar",
     "region_set": "RegionSet",
+    "region_set.session": "Session",
     "self.region_set": "RegionSet",
 }
 
