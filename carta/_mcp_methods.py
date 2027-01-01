@@ -32,6 +32,7 @@ MAX_ITEMS = 50
 # By the class which defines them. Mixins are classes too.
 _ALLOWED_TEXT = {
     "Session": """
+        set_viewer_mode set_viewer_grid
         resolve_file_path pwd ls cd open_image file_axes open_complex_image open_lel_image open_images open_hypercube
         open_as_color_blending views images color_blendings view_by_id set_time_series create_color_blending
         clear_spatial_reference clear_spectral_reference clear_raster_scaling_reference previous_page
@@ -162,9 +163,6 @@ _REFUSED_TEXT = {
         "ColorbarComponent": "call_action get_value",
     },
     "Use the tool change_preferences.": {"Session": "set_theme", "Preferences": "set reset"},
-    "It would be stored as a preference of the user. Use set_view with layout.": {
-        "Session": "set_viewer_mode set_viewer_grid",
-    },
     "It would be stored as a preference of the user. Use change_preferences with pixelGridVisible or pixelGridColor.": {
         "SessionRaster": "set_pixel_grid_visible show_pixel_grid hide_pixel_grid set_pixel_grid_color set_pixel_grid",
     },

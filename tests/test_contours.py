@@ -164,10 +164,9 @@ def test_apply_without_waiting(contours, session_call_action):
     session_call_action.assert_called_once()
 
 
-def test_plot_gives_the_wait_parameters_to_apply(mocker, contours, call_action):
-    apply = mocker.patch.object(contours, "apply")
-    assert contours.plot(color="red", wait=False, timeout=5) is apply.return_value
-    apply.assert_called_once_with(wait=False, timeout=5)
+def test_plot_waits_as_apply_does(contours, session_call_action):
+    assert contours.plot(color="red") == {1.5: 20}
+    assert contours.plot(color="red", wait=False).job_id == 3
 
 
 def test_clear(contours, image_call_action):
@@ -176,49 +175,34 @@ def test_clear(contours, image_call_action):
 
 
 @pytest.mark.parametrize(
-    "args,kwargs,expected_calls",
+    "args,kwargs,expected_settings",
     [
         (
             [[1, 2, 3], SM.GAUSSIAN_BLUR, 4, CDM.DASHED, 2, "blue", CM.VIRIDIS, 0.5, 1.5],
             {},
-            [
-                ("configure", [1, 2, 3], SM.GAUSSIAN_BLUR, 4),
-                ("set_dash_mode", CDM.DASHED),
-                ("set_thickness", 2),
-                ("set_color", "blue"),
-                ("set_colormap", CM.VIRIDIS),
-                ("set_bias_and_contrast", 0.5, 1.5),
-                ("apply", APPLIED),
-            ],
+            {
+                "levels": [1, 2, 3],
+                "smoothingMode": SM.GAUSSIAN_BLUR,
+                "smoothingFactor": 4,
+                "dashMode": CDM.DASHED,
+                "thickness": 2,
+                "color": "blue",
+                "colormap": CM.VIRIDIS,
+                "colormapBias": 0.5,
+                "colormapContrast": 1.5,
+            },
         ),
-        ([], {"smoothing_mode": SM.GAUSSIAN_BLUR}, [("configure", None, SM.GAUSSIAN_BLUR, None), ("apply", APPLIED)]),
-        ([], {"dash_mode": CDM.DASHED}, [("set_dash_mode", CDM.DASHED), ("apply", APPLIED)]),
-        ([], {"thickness": 2}, [("set_thickness", 2), ("apply", APPLIED)]),
-        ([], {"color": "blue"}, [("set_color", "blue"), ("apply", APPLIED)]),
-        ([], {"colormap": CM.VIRIDIS}, [("set_colormap", CM.VIRIDIS), ("apply", APPLIED)]),
-        ([], {"bias": 0.5}, [("set_bias_and_contrast", 0.5, None), ("apply", APPLIED)]),
+        ([{3, 1}], {}, {"levels": [1, 3]}),
+        ([], {"bias": 0}, {"colormapBias": 0}),
     ],
 )
-def test_plot(contours, method, args, kwargs, expected_calls):
-    mocks = {}
-    for method_name in (
-        "configure",
-        "set_dash_mode",
-        "set_thickness",
-        "set_color",
-        "set_colormap",
-        "set_bias_and_contrast",
-        "apply",
-    ):
-        mocks[method_name] = method(method_name, None)
-
-    contours.plot(*args, **kwargs)
-
-    for method_name, *expected_args in expected_calls:
-        if expected_args == [APPLIED]:
-            mocks[method_name].assert_called_with(**APPLIED)
-        else:
-            mocks[method_name].assert_called_with(*expected_args)
+def test_plot_is_one_request(contours, session_call_action, call_action, args, kwargs, expected_settings):
+    """Two requests would let another script change the levels in between."""
+    contours.plot(*args, **kwargs, wait=False)
+    session_call_action.assert_called_once_with(
+        "scripting.startContours", contours.image.image_id, expected_settings, response_expected=True
+    )
+    call_action.assert_not_called()
 
 
 @pytest.mark.parametrize("state", [True, False])

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 from .units import ANGLE
 from .jobs import ScriptingJob, _scripting_job_id, finish
@@ -48,6 +48,26 @@ class VectorOverlay(BasePathMixin):
         self.image = image
         self.session = image.session
         self._base_path = f"{image._base_path}.vectorOverlayConfig"
+
+    @staticmethod
+    def _deduced(
+        threshold_enabled: bool | None,
+        threshold: float | None,
+        debiasing: bool | None,
+        q_error: float | None,
+        u_error: float | None,
+    ) -> tuple[bool | None, bool | None]:
+        """Whether the threshold and the debiasing are on, which the values can say too."""
+        # Boolean() also accepts numpy booleans, so send Python booleans to the frontend.
+        threshold_enabled = (
+            (None if threshold is None else True) if threshold_enabled is None else bool(threshold_enabled)
+        )
+        if (q_error is None) != (u_error is None):
+            logger.warning("The Stokes Q error and Stokes U error must both be set to enable debiasing.")
+            return threshold_enabled, False
+        if debiasing is None:
+            return threshold_enabled, None if q_error is None else True
+        return threshold_enabled, bool(debiasing)
 
     @requires_any_argument()
     @validate(
@@ -124,18 +144,8 @@ class VectorOverlay(BasePathMixin):
             u_error,
         )
         if any(a is not None for a in args):
-            # Boolean() also accepts numpy booleans, so send Python booleans to the frontend.
-            fractional_intensity, threshold_enabled, debiasing = (
-                None if value is None else bool(value) for value in (fractional_intensity, threshold_enabled, debiasing)
-            )
-            if threshold is not None and threshold_enabled is None:
-                threshold_enabled = True
-            if q_error is not None and u_error is not None and debiasing is None:
-                debiasing = True
-
-            if (q_error is not None and u_error is None) or (q_error is None and u_error is not None):
-                debiasing = False
-                logger.warning("The Stokes Q error and Stokes U error must both be set to enable debiasing.")
+            fractional_intensity = None if fractional_intensity is None else bool(fractional_intensity)
+            threshold_enabled, debiasing = self._deduced(threshold_enabled, threshold, debiasing, q_error, u_error)
 
             args = []
 
@@ -497,6 +507,20 @@ class VectorOverlay(BasePathMixin):
         if contrast is not None:
             self.call_action("setColormapContrast", contrast)
 
+    def _start(self, settings: dict[str, Any], wait: bool, timeout: float | None) -> None | ScriptingJob:
+        """Set the *settings* and draw in one request, so that no other script can change them in between."""
+        state = self.session.call_action(
+            "scripting.startVectorOverlay", self.image.image_id, settings, response_expected=True
+        )
+        job = ScriptingJob(
+            self.session,
+            _scripting_job_id(state),
+            "vector overlay",
+            convert_result=lambda result: None,
+            delete_when_done=True,
+        )
+        return finish(job, wait, timeout)
+
     @overload
     def apply(self, *, wait: Literal[True] = True, timeout: float | None = None) -> None: ...
 
@@ -533,17 +557,7 @@ class VectorOverlay(BasePathMixin):
         CartaJobTimeout
             If the lines are not drawn after *timeout* seconds.
         """
-        state = self.session.call_action(
-            "scripting.startVectorOverlay", self.image.image_id, {}, response_expected=True
-        )
-        job = ScriptingJob(
-            self.session,
-            _scripting_job_id(state),
-            "vector overlay",
-            convert_result=lambda result: None,
-            delete_when_done=True,
-        )
-        return finish(job, wait, timeout)
+        return self._start({}, wait, timeout)
 
     @overload
     def plot(
@@ -739,34 +753,36 @@ class VectorOverlay(BasePathMixin):
         CartaJobTimeout
             If the lines are not drawn after *timeout* seconds.
         """
-        configuration = {
-            "angular_source": angular_source,
-            "intensity_source": intensity_source,
-            "pixel_averaging": pixel_averaging,
-            "fractional_intensity": fractional_intensity,
-            "threshold_enabled": threshold_enabled,
+        threshold_enabled, debiasing = self._deduced(threshold_enabled, threshold, debiasing, q_error, u_error)
+        if length_min is not None and length_max is not None and length_min > length_max:
+            raise CartaValidationFailed(
+                f"The minimum length {length_min} is greater than the maximum length {length_max}."
+            )
+        settings = {
+            "angularSource": angular_source,
+            "intensitySource": intensity_source,
+            "pixelAveraging": pixel_averaging,
+            "fractionalIntensity": None if fractional_intensity is None else bool(fractional_intensity),
+            "isThresholdEnabled": threshold_enabled,
             "threshold": threshold,
-            "threshold_option": threshold_option,
-            "debiasing": debiasing,
-            "q_error": q_error,
-            "u_error": u_error,
+            "thresholdOption": threshold_option,
+            "isDebiasing": debiasing,
+            "qError": q_error,
+            "uError": u_error,
+            "thickness": thickness,
+            "lengthMin": length_min,
+            "lengthMax": length_max,
+            "rotationOffset": None if rotation_offset is None else ANGLE.value_in_unit(rotation_offset),
+            "color": color,
+            "colormap": colormap,
+            "colormapBias": bias,
+            "colormapContrast": contrast,
         }
-        if any(v is not None for v in configuration.values()):
-            self.configure(**configuration)
-
-        for method, args in [
-            (self.set_thickness, (thickness,)),
-            (self.set_intensity_range, (intensity_min, intensity_max)),
-            (self.set_length_range, (length_min, length_max)),
-            (self.set_rotation_offset, (rotation_offset,)),
-            (self.set_color, (color,)),
-            (self.set_colormap, (colormap,)),
-            (self.set_bias_and_contrast, (bias, contrast)),
-        ]:
-            if any(a is not None for a in args):
-                method(*args)
-
-        return self.apply(wait=wait, timeout=timeout)
+        given: dict[str, Any] = {name: value for name, value in settings.items() if value is not None}
+        for name, value in (("intensityMin", intensity_min), ("intensityMax", intensity_max)):
+            if value is not None:
+                given[name] = None if value is Auto.AUTO else value
+        return self._start(given, wait, timeout)
 
     def clear(self) -> None:
         """Clear the vector overlay configuration."""

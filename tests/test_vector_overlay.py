@@ -32,7 +32,7 @@ def image_call_action(image, mock_call_action):
 @pytest.fixture(params=["configure", "plot"])
 def configure_or_plot(request, vector_overlay, mocker):
     """Run each configuration test through both configure and plot, which draws nothing here."""
-    mocker.patch.object(vector_overlay, "apply")
+    mocker.patch.object(vector_overlay, "_start")
     return getattr(vector_overlay, request.param)
 
 
@@ -120,11 +120,11 @@ def test_configure(vector_overlay, call_action, method, kwargs, expected):
 
 @pytest.mark.parametrize("value", [True, False, with_numpy(lambda np: np.True_), None])
 def test_fractional_intensity_accepts_boolean_or_preserves_current(
-    value, configure_or_plot, call_action, image_call_action, method
+    value, vector_overlay, call_action, image_call_action, method
 ):
     method("macro", lambda _, attribute: f"M({attribute})")
 
-    configure_or_plot(pixel_averaging=4, fractional_intensity=value)
+    vector_overlay.configure(pixel_averaging=4, fractional_intensity=value)
 
     expected = {"pixelAveraging": 4}
     if value is not None:
@@ -136,10 +136,10 @@ def test_fractional_intensity_accepts_boolean_or_preserves_current(
 
 @pytest.mark.parametrize("parameter, index", [("threshold_enabled", 5), ("debiasing", 7)])
 @pytest.mark.parametrize("value", [False, with_numpy(lambda np: np.True_)])
-def test_flags_are_sent_as_booleans(parameter, index, value, configure_or_plot, call_action, image_call_action, method):
+def test_flags_are_sent_as_booleans(parameter, index, value, vector_overlay, call_action, image_call_action, method):
     method("macro", lambda _, attribute: f"M({attribute})")
 
-    configure_or_plot(**{parameter: value})
+    vector_overlay.configure(**{parameter: value})
 
     assert call_action.call_args.args[index] is bool(value)
 
@@ -186,10 +186,10 @@ def test_pixel_averaging_enabled_is_removed(configure_or_plot, call_action, imag
     image_call_action.assert_not_called()
 
 
-def test_threshold_option_is_forwarded_by_keyword(configure_or_plot, call_action, image_call_action, method):
+def test_threshold_option_is_forwarded_by_keyword(vector_overlay, call_action, image_call_action, method):
     method("macro", lambda _, value: f"M({value})")
 
-    configure_or_plot(threshold_option=Pol.PLINEAR)
+    vector_overlay.configure(threshold_option=Pol.PLINEAR)
 
     call_action.assert_called_once_with(
         "setVectorOverlayConfiguration", *expected_configuration(thresholdOption=Pol.PLINEAR)
@@ -333,36 +333,15 @@ def test_apply_without_waiting(vector_overlay, session_call_action):
     session_call_action.assert_called_once()
 
 
-def test_plot_gives_the_wait_parameters_to_apply(mocker, vector_overlay, call_action):
-    apply = mocker.patch.object(vector_overlay, "apply")
-    assert vector_overlay.plot(color="red", wait=False, timeout=5) is apply.return_value
-    apply.assert_called_once_with(wait=False, timeout=5)
-
-
 def test_clear(vector_overlay, image_call_action):
     vector_overlay.clear()
     image_call_action.assert_called_with("clearVectorOverlay", True)
 
 
-CONFIGURATION_NONE = {
-    "angular_source": None,
-    "intensity_source": None,
-    "pixel_averaging": None,
-    "fractional_intensity": None,
-    "threshold_enabled": None,
-    "threshold": None,
-    "threshold_option": None,
-    "debiasing": None,
-    "q_error": None,
-    "u_error": None,
-}
-
-
 @pytest.mark.parametrize(
-    "args,kwargs,expected_calls",
+    "kwargs,expected_settings",
     [
         (
-            [],
             {
                 "angular_source": VOS.CURRENT,
                 "intensity_source": VOS.CURRENT,
@@ -376,85 +355,62 @@ CONFIGURATION_NONE = {
                 "u_error": 5,
                 "thickness": 1,
                 "intensity_min": 2,
-                "intensity_max": 3,
+                "intensity_max": Auto.AUTO,
                 "length_min": 4,
                 "length_max": 5,
-                "rotation_offset": 6,
+                "rotation_offset": "6 deg",
                 "color": "blue",
                 "colormap": CM.VIRIDIS,
                 "bias": 0.5,
                 "contrast": 1.5,
             },
-            [
-                (
-                    "configure",
-                    {
-                        "angular_source": VOS.CURRENT,
-                        "intensity_source": VOS.CURRENT,
-                        "pixel_averaging": 1,
-                        "fractional_intensity": True,
-                        "threshold_enabled": True,
-                        "threshold": 3,
-                        "threshold_option": Pol.I,
-                        "debiasing": True,
-                        "q_error": 4,
-                        "u_error": 5,
-                    },
-                ),
-                ("set_thickness", 1),
-                ("set_intensity_range", 2, 3),
-                ("set_length_range", 4, 5),
-                ("set_rotation_offset", 6),
-                ("set_color", "blue"),
-                ("set_colormap", CM.VIRIDIS),
-                ("set_bias_and_contrast", 0.5, 1.5),
-                ("apply", APPLIED),
-            ],
+            {
+                "angularSource": VOS.CURRENT,
+                "intensitySource": VOS.CURRENT,
+                "pixelAveraging": 1,
+                "fractionalIntensity": True,
+                "isThresholdEnabled": True,
+                "threshold": 3,
+                "thresholdOption": Pol.I,
+                "isDebiasing": True,
+                "qError": 4,
+                "uError": 5,
+                "thickness": 1,
+                "intensityMin": 2,
+                "intensityMax": None,
+                "lengthMin": 4,
+                "lengthMax": 5,
+                "rotationOffset": 6,
+                "color": "blue",
+                "colormap": CM.VIRIDIS,
+                "colormapBias": 0.5,
+                "colormapContrast": 1.5,
+            },
         ),
-        (
-            [],
-            {"pixel_averaging": 1, "thickness": 2, "color": "blue", "bias": 0.5},
-            [
-                ("configure", {**CONFIGURATION_NONE, "pixel_averaging": 1}),
-                ("set_thickness", 2),
-                ("set_color", "blue"),
-                ("set_bias_and_contrast", 0.5, None),
-                ("apply", APPLIED),
-            ],
-        ),
-        (
-            [],
-            {"angular_source": VOS.COMPUTED},
-            [("configure", {**CONFIGURATION_NONE, "angular_source": VOS.COMPUTED}), ("apply", APPLIED)],
-        ),
-        ([], {"thickness": 2}, [("set_thickness", 2), ("apply", APPLIED)]),
+        ({"threshold": 2}, {"isThresholdEnabled": True, "threshold": 2}),
+        ({"threshold": 2, "threshold_enabled": False}, {"isThresholdEnabled": False, "threshold": 2}),
+        ({"q_error": 1, "u_error": 2}, {"isDebiasing": True, "qError": 1, "uError": 2}),
+        ({"q_error": 1}, {"isDebiasing": False, "qError": 1}),
+        ({"thickness": 2}, {"thickness": 2}),
     ],
 )
-def test_plot(vector_overlay, method, args, kwargs, expected_calls):
-    mocks = {}
-    for method_name in (
-        "configure",
-        "set_thickness",
-        "set_intensity_range",
-        "set_length_range",
-        "set_rotation_offset",
-        "set_color",
-        "set_colormap",
-        "set_bias_and_contrast",
-        "apply",
-    ):
-        mocks[method_name] = method(method_name, None)
+def test_plot_is_one_request(vector_overlay, mocker, call_action, kwargs, expected_settings):
+    """Two requests would let another script change the configuration in between."""
+    session_call_action = mocker.patch.object(
+        vector_overlay.session, "call_action", return_value={"id": 3, "status": "running"}
+    )
+    vector_overlay.plot(**kwargs, wait=False)
+    session_call_action.assert_called_once_with(
+        "scripting.startVectorOverlay", vector_overlay.image.image_id, expected_settings, response_expected=True
+    )
+    call_action.assert_not_called()
 
-    vector_overlay.plot(*args, **kwargs)
 
-    for method_name, *expected_args in expected_calls:
-        if method_name in ("configure", "apply"):
-            (expected_keywords,) = expected_args
-            mocks[method_name].assert_called_with(**expected_keywords)
-        else:
-            mocks[method_name].assert_called_with(*expected_args)
-    if not any(name == "configure" for name, *_ in expected_calls):
-        mocks["configure"].assert_not_called()
+def test_plot_refuses_lengths_in_the_wrong_order(vector_overlay, mocker):
+    session_call_action = mocker.patch.object(vector_overlay.session, "call_action")
+    with pytest.raises(CartaValidationFailed, match="greater than the maximum"):
+        vector_overlay.plot(length_min=5, length_max=4)
+    session_call_action.assert_not_called()
 
 
 @pytest.mark.parametrize("state", [True, False])

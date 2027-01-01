@@ -933,7 +933,7 @@ class Session:
     def cd(self, path: str) -> None:
         """Change the current directory.
 
-        This function changes the frontend file browser's starting directory.
+        This function changes the frontend file browser's starting directory, for this session only. The folder that CARTA keeps for the next start stays.
 
         Parameters
         ----------
@@ -946,9 +946,9 @@ class Session:
             If the directory does not exist or cannot be read. The current directory is then not changed.
         """
         path = self.resolve_file_path(path)
-        # The frontend saves every path, and with a wrong one no relative path works any more.
+        # With a wrong path, no relative path works any more.
         self.call_action("backendService.getFileList", path, 2, return_path="directory")
-        self.call_action("fileBrowserStore.saveStartingDirectory", path)
+        self.call_action("fileBrowserStore.setStartingDirectory", path)
 
     # IMAGES
 
@@ -1848,7 +1848,7 @@ class Session:
     def viewer_grid(self) -> tuple[int, int, GridMode]:
         """The grid of the image viewer in multiple-panel mode.
 
-        The grid and the panel mode belong to the session, and a workspace saves them. A setting that the session has not set follows the user's preference. :obj:`carta.session.Session.set_viewer_grid` and :obj:`carta.session.Session.set_viewer_mode` set the session, and also keep the values as the user's preferences.
+        The grid and the panel mode belong to the session, and a workspace saves them. A setting that the session has not set follows the user's preference. :obj:`carta.session.Session.set_viewer_grid` and :obj:`carta.session.Session.set_viewer_mode` set the session only.
 
         Returns
         -------
@@ -1864,18 +1864,16 @@ class Session:
     @validate(Constant(PanelMode))
     def set_viewer_mode(self, panel_mode: PanelMode) -> None:
         """
-        Switch between single-panel mode and multiple-panel mode.
+        Switch between single-panel mode and multiple-panel mode, for this session only.
+
+        The stored preferences of the user stay. The setting ends when the last image is closed or replaced, or when a workspace is opened, so use this after opening the images.
 
         Parameters
         ----------
         panel_mode : {0}
             The panel mode to adopt.
         """
-        if panel_mode == PanelMode.SINGLE:
-            multiple = False
-        elif panel_mode == PanelMode.MULTIPLE:
-            multiple = True
-        self.call_action("imageViewConfigStore.setMultiPanelEnabled", multiple)
+        self.call_action("imageViewConfigStore.setSessionPanels", {"isEnabled": panel_mode == PanelMode.MULTIPLE})
 
     def previous_page(self) -> None:
         """Go to previous page in viewer."""
@@ -1887,7 +1885,9 @@ class Session:
 
     @validate(Number(1, 10, step=1), Number(1, 10, step=1), Constant(GridMode, exclude=(GridMode.NONE,)))
     def set_viewer_grid(self, rows: int, columns: int, grid_mode: GridMode = GridMode.FIXED) -> None:
-        """Set the number of rows and columns in the viewer grid.
+        """Set the number of rows and columns in the viewer grid, for this session only.
+
+        The stored preferences of the user stay. The setting ends when the last image is closed or replaced, or when a workspace is opened, so use this after opening the images.
 
         ``set_viewer_grid(rows=1, columns=2)`` shows two images side by side.
 
@@ -1900,10 +1900,10 @@ class Session:
         grid_mode : {2}
             The grid mode to adopt. The default is :obj:`carta.constants.GridMode.FIXED`.
         """
-        self.call_action("imageViewConfigStore.setMultiPanelEnabled", True)
-        self.call_action("imageViewConfigStore.setPanelRows", rows)
-        self.call_action("imageViewConfigStore.setPanelColumns", columns)
-        self.call_action("imageViewConfigStore.setMultiPanelMode", grid_mode)
+        self.call_action(
+            "imageViewConfigStore.setSessionPanels",
+            {"isEnabled": True, "mode": grid_mode, "columns": columns, "rows": rows},
+        )
 
     # STATE
 

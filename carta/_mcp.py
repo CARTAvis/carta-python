@@ -38,7 +38,7 @@ from .constants import (
     ClipRule,
     Colormap,
     FileType,
-    GridMode,
+    PanelMode,
     Moment,
     MomentMask,
     Polarization,
@@ -888,15 +888,12 @@ class CartaTools:
         image.contours.clear()
 
     def _set_layout(self, layout):
-        """Set the layout for this session only. The methods of the session would store it for the user."""
-        settings: dict[str, Any] = {"imageMultiPanelEnabled": layout != "one image"}
-        if layout != "one image":
-            count = len(self.session.views())
-            columns = min(math.ceil(math.sqrt(count)) if count > 3 else max(count, 1), 10)
-            rows = min(math.ceil(count / columns), 10) or 1
-            settings |= {"imagePanelMode": GridMode.FIXED, "imagePanelColumns": columns, "imagePanelRows": rows}
-        for name, value in settings.items():
-            self.session.preferences.set(name, value, session_only=True)
+        if layout == "one image":
+            self.session.set_viewer_mode(PanelMode.SINGLE)
+            return
+        count = len(self.session.views())
+        columns = min(math.ceil(math.sqrt(count)) if count > 3 else max(count, 1), 10)
+        self.session.set_viewer_grid(min(math.ceil(count / columns), 10) or 1, columns)
 
     def _set_nan_color(self, color):
         """Set the color for this session only. The preference that is stored for the user must stay."""

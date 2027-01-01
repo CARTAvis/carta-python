@@ -692,7 +692,7 @@ def test_cd(session, method, call_action):
     session.cd("original/path")
     assert [c.args[:2] for c in call_action.call_args_list] == [
         ("backendService.getFileList", "/resolved/file/path"),
-        ("fileBrowserStore.saveStartingDirectory", "/resolved/file/path"),
+        ("fileBrowserStore.setStartingDirectory", "/resolved/file/path"),
     ]
 
 
@@ -1855,18 +1855,14 @@ def test_start_and_interact_accepts_path_executable(mocker, tmp_path):
 @pytest.mark.parametrize("mode,enabled", [(PanelMode.SINGLE, False), (PanelMode.MULTIPLE, True)])
 def test_set_viewer_mode(session, call_action, mode, enabled):
     session.set_viewer_mode(mode)
-    call_action.assert_called_with("imageViewConfigStore.setMultiPanelEnabled", enabled)
+    call_action.assert_called_once_with("imageViewConfigStore.setSessionPanels", {"isEnabled": enabled})
 
 
 def test_set_viewer_grid(session, call_action):
     session.set_viewer_grid(2, 3, GridMode.DYNAMIC)
-    call_action.assert_has_calls(
-        [
-            call("imageViewConfigStore.setMultiPanelEnabled", True),
-            call("imageViewConfigStore.setPanelRows", 2),
-            call("imageViewConfigStore.setPanelColumns", 3),
-            call("imageViewConfigStore.setMultiPanelMode", GridMode.DYNAMIC),
-        ]
+    call_action.assert_called_once_with(
+        "imageViewConfigStore.setSessionPanels",
+        {"isEnabled": True, "mode": GridMode.DYNAMIC, "columns": 3, "rows": 2},
     )
 
 

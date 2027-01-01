@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from typing import TYPE_CHECKING, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .util import BasePathMixin, rgba_hex
@@ -289,6 +289,20 @@ class Contours(BasePathMixin):
         if contrast is not None:
             self.call_action("setColormapContrast", contrast)
 
+    def _start(self, settings: dict[str, Any], wait: bool, timeout: float | None) -> dict[float, int] | ScriptingJob:
+        """Set the *settings* and draw in one request, so that no other script can change them in between."""
+        state = self.session.call_action(
+            "scripting.startContours", self.image.image_id, settings, response_expected=True
+        )
+        job = ScriptingJob(
+            self.session,
+            _scripting_job_id(state),
+            "contours",
+            convert_result=lambda result: {level["level"]: level["vertices"] for level in result["levels"]},
+            delete_when_done=True,
+        )
+        return finish(job, wait, timeout)
+
     @overload
     def apply(self, *, wait: Literal[True] = True, timeout: float | None = None) -> dict[float, int]: ...
 
@@ -325,15 +339,7 @@ class Contours(BasePathMixin):
         CartaJobTimeout
             If the lines are not drawn after *timeout* seconds.
         """
-        state = self.session.call_action("scripting.startContours", self.image.image_id, {}, response_expected=True)
-        job = ScriptingJob(
-            self.session,
-            _scripting_job_id(state),
-            "contours",
-            convert_result=lambda result: {level["level"]: level["vertices"] for level in result["levels"]},
-            delete_when_done=True,
-        )
-        return finish(job, wait, timeout)
+        return self._start({}, wait, timeout)
 
     @overload
     def plot(
@@ -452,18 +458,18 @@ class Contours(BasePathMixin):
         CartaJobTimeout
             If the lines are not drawn after *timeout* seconds.
         """
-        for method, args in [
-            (self.configure, (levels, smoothing_mode, smoothing_factor)),
-            (self.set_dash_mode, (dash_mode,)),
-            (self.set_thickness, (thickness,)),
-            (self.set_color, (color,)),
-            (self.set_colormap, (colormap,)),
-            (self.set_bias_and_contrast, (bias, contrast)),
-        ]:
-            if any(a is not None for a in args):
-                method(*args)
-
-        return self.apply(wait=wait, timeout=timeout)
+        settings = {
+            "levels": sorted(levels) if isinstance(levels, set | frozenset) else levels,
+            "smoothingMode": smoothing_mode,
+            "smoothingFactor": smoothing_factor,
+            "dashMode": dash_mode,
+            "thickness": thickness,
+            "color": color,
+            "colormap": colormap,
+            "colormapBias": bias,
+            "colormapContrast": contrast,
+        }
+        return self._start({name: value for name, value in settings.items() if value is not None}, wait, timeout)
 
     def clear(self) -> None:
         """Clear the contours."""

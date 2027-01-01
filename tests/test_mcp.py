@@ -16,7 +16,7 @@ from carta import _mcp_methods as methods
 from carta import _program as program
 from carta import local
 from carta.changes import AddedObject
-from carta.constants import Colormap, JobStatus, Polarization
+from carta.constants import Colormap, JobStatus, PanelMode, Polarization
 from carta.export import ExportResult
 from carta.image import Image
 from carta.jobs import Job
@@ -381,24 +381,18 @@ def test_the_color_of_pixels_without_a_value_is_not_stored(server, one_image, pr
     assert (result["changed"], result["nan_color"]) == (["nan_color"], "#808080")
 
 
-@pytest.mark.parametrize("count, grid", [(1, (1, 1)), (3, (3, 1)), (5, (3, 2))])
-def test_the_layout_is_not_stored(server, one_image, preferences, count, grid):
-    _mcp.CartaTools.session.views.return_value = [one_image] * count
+@pytest.mark.parametrize("count, grid", [(1, (1, 1)), (3, (1, 3)), (5, (2, 3))])
+def test_the_layout_fits_the_images(server, one_image, preferences, count, grid):
+    session = _mcp.CartaTools.session
+    session.views.return_value = [one_image] * count
     call(server, "set_view", layout="side by side")
-    assert all(c.kwargs == {"session_only": True} for c in preferences.set.call_args_list)
-    assert dict(c.args for c in preferences.set.call_args_list) == {
-        "imageMultiPanelEnabled": True, "imagePanelMode": "fixed", "imagePanelColumns": grid[0], "imagePanelRows": grid[1],
-    }  # fmt: skip
-    preferences.set.reset_mock()
+    session.set_viewer_grid.assert_called_once_with(*grid)
     call(server, "set_view", layout="one image")
-    preferences.set.assert_called_once_with("imageMultiPanelEnabled", False, session_only=True)
+    session.set_viewer_mode.assert_called_once_with(PanelMode.SINGLE)
 
 
-@pytest.mark.parametrize(
-    "part, method", [(None, "set_viewer_mode"), (None, "set_viewer_grid"), ("raster", "show_pixel_grid")]
-)
-def test_methods_which_store_a_preference_are_refused(server, part, method):
-    result, text = call(server, "call_method", object="session", part=part, method=method)
+def test_methods_which_store_a_preference_are_refused(server):
+    result, text = call(server, "call_method", object="session", part="raster", method="show_pixel_grid")
     assert result.is_error and "stored as a preference" in text
 
 
