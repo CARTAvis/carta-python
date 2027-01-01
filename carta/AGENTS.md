@@ -229,12 +229,16 @@ preference of one script, use `session.preferences.set(name, value, session_only
 - `CartaJobTimeout`: a job did not finish within `timeout`. The job keeps running; it is the `job` attribute.
 - `CartaUnsupportedVersion`: the CARTA version is older than carta-python needs. Pass
   `version_mismatch_action="warn"` to connect anyway.
+- `CartaRequestFailed` with `code` `ERROR_CANCELLED`: the CARTA page has gone without an answer, and may have done what
+  the script asked for. Look at the state before you try again.
 - `CartaRequestFailed` with status 401 or 403: the token is wrong or the controller login expired.
 
 ## MCP server
 
-An MCP server, so that agents can call CARTA as tools without writing scripts, is planned (carta-python #243). It is
-not available yet.
+`carta-python mcp` starts an MCP server, so that an agent can use the open CARTA window with tools, without writing
+scripts. The tool `connect` finds the window, and `call_method` reaches most of the methods which this guide
+describes. A call which would remove work of the user, run code or change stored settings is refused, or needs the OK of the
+user first. The page "MCP server" of the documentation says how to add the server to a program.
 
 ## Cookbook
 

@@ -1,6 +1,8 @@
 """This module provides one model for work which runs in the frontend and can take a long time, such as making moment images, computing the statistics of a large cube or saving a file.
 
 A method which starts such work returns a :obj:`carta.jobs.Job`, or waits for it and returns its result. The job is created by the method; it should not be instantiated directly in scripts.
+
+CARTA keeps the result of a job until the page is closed or loaded again, but at most those of the latest 1000 jobs which nobody has read, and of the latest 100 which were read. After that, a request for the job raises :obj:`carta.util.CartaActionFailed` with the ``reason`` ``"job_expired"``. A job object which has seen the end of its job keeps the result itself.
 """
 
 from __future__ import annotations

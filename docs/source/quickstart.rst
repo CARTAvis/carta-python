@@ -1089,15 +1089,15 @@ A generated image is saved as a CASA image unless *file_type* is given. An exist
 Saving or displaying an image
 -----------------------------
 
-You can retrieve the encoded image data URI, or the raw decoded data, or save the data to a png file.
+``Session.export_png`` exports the image view, and ``Session.screenshot`` takes a picture of the CARTA window.
 
-The image data can be displayed in a Jupyter notebook:
+Without a path, :obj:`carta.session.Session.export_png` returns the data of the PNG file, which can be displayed in a Jupyter notebook:
 
 .. code-block:: python
 
     from IPython.display import Image
 
-    picture = Image(data=session.rendered_view_data("white"))
+    picture = Image(data=session.export_png(background="white"))
     display(picture)
 
 Or an image can be saved to a PNG with :obj:`carta.session.Session.export_png`. It can set the resolution scale, the size in pixels or centimetres, and the DPI written into the file:

@@ -385,6 +385,10 @@ These changes can stop a script for 1.x, or change its result.
   frontend, so it shows only the values which are already known.
 * ``Session.cd`` raises :obj:`carta.util.CartaActionFailed` if the directory does
   not exist. In 1.x it changed to every path without an error.
+* ``Session.set_viewer_mode``, ``Session.set_viewer_grid`` and ``Session.cd`` change
+  this session only. In 1.x they also changed the stored preferences of the user.
+  The panels go back to the preferences when the last image is closed or replaced, so set them
+  after opening the images.
 * ``Session.pwd`` returns ``"/"`` in the top-level folder. It returned an empty
   string.
 * On macOS, ``Session.start_and_interact`` and ``Session.start_and_create`` start the
@@ -572,6 +576,11 @@ be removed in 3.0.
      - ``session.open_lel_image(...)``, with the same parameters
    * - ``session.save_rendered_view(file_name, background_color)``
      - ``session.export_png(file_name, background=background_color)``
+   * - ``session.rendered_view_data(background_color)``
+     - ``session.export_png(background=background_color)``, which returns the
+       data without a path
+   * - ``session.rendered_view_url(background_color)``
+     - ``session.export_png(background=background_color)``
    * - ``session.wcs.set_view_area(width, height)``
      - ``session.set_view_size(width, height)``
    * - ``Protocol.request_refresh_token(url, username, path)``
@@ -1027,6 +1036,36 @@ Other changes
 * New ``Image`` methods to convert coordinates and sizes, for example
   :obj:`carta.image.Image.from_world_coordinate_points` and
   :obj:`carta.image.Image.to_angular_size_points`.
+
+From a development version of 2.0
+---------------------------------
+
+These names were only in development versions, and have no deprecated alias:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Development version
+     - 2.0
+   * - ``region.focus()``
+     - ``region.center_view()``
+   * - ``text.set_text_position(...)``
+     - ``text.set_position(...)``
+   * - ``compass.set_label(...)``
+     - ``compass.set_labels(...)``
+   * - ``compass.set_label_offset(...)``
+     - ``compass.set_label_offsets(...)``
+   * - ``compass.set_arrowhead_visible(...)``
+     - ``compass.set_arrowheads_visible(...)``
+   * - ``region.to_polygon()``, ``line.to_polyline()``
+     - ``region.as_polygon()``, ``line.as_polyline()``, which keep the region
+       unless you give ``delete=True``
+   * - ``image.scale_bars()``
+     - ``image.scale_bar``, a property: an image has one scale bar or none, and
+       ``image.add_scale_bar`` changes the one which is there
+   * - ``Region.existing``, ``Region.from_list``, ``Layer.from_list``
+     - ``image.regions.list()`` or ``image.regions.get(region_id)``, and
+       ``color_blending.layers``
 
 Known CARTA issues
 ------------------
