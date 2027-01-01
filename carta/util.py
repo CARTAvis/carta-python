@@ -156,12 +156,25 @@ class CartaRequestFailed(CartaScriptingException):
         The HTTP status code returned by the CARTA backend.
     backend_message : str, optional
         A human-readable description of the backend failure.
+    code : str, optional
+        The error code of the backend, if it gave one. ``"ERROR_NOT_FOUND"`` means that there is no such session. ``"ERROR_CANCELLED"`` means that the page has gone without an answer, and may have done what the script asked for.
+    reason : str, optional
+        The reason, where several failures have the same code, such as ``"too_many_requests"``.
     """
 
-    def __init__(self, *args: object, status_code: int | None = None, backend_message: str | None = None) -> None:
+    def __init__(
+        self,
+        *args: object,
+        status_code: int | None = None,
+        backend_message: str | None = None,
+        code: str | None = None,
+        reason: str | None = None,
+    ) -> None:
         super().__init__(*args)
         self.status_code = status_code
         self.backend_message = backend_message
+        self.code = code
+        self.reason = reason
 
 
 class _CartaScriptingRefused(CartaRequestFailed):

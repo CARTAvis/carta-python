@@ -689,3 +689,19 @@ def test_a_controller_request_is_not_sent_to_another_host(requests_session, toke
     protocol = Protocol(FRONTEND_URL, token)
     protocol.request_scripting_action(1, "path.action")
     assert requests_session.post.call_args.kwargs["allow_redirects"] is follows
+
+
+@pytest.mark.parametrize(
+    "status_code, code, reason, message",
+    [
+        (404, "ERROR_CANCELLED", None, "The frontend of session 1 has gone without an answer."),
+        (503, "ERROR_INTERNAL", "too_many_requests", "The request is refused."),
+    ],
+)
+def test_the_reason_of_the_backend_is_kept(requests_session, status_code, code, reason, message):
+    answer = {"success": False, "message": message, "code": code, **({"reason": reason} if reason else {})}
+    requests_session.post.return_value = json_response(answer, status_code=status_code)
+    with pytest.raises(CartaRequestFailed) as e:
+        Protocol(FRONTEND_URL, BackendToken("token")).request_scripting_action(1, "doSomething")
+    assert (e.value.status_code, e.value.code, e.value.reason) == (status_code, code, reason)
+    assert message in str(e.value) and "No session with ID" not in str(e.value) and "Verify" not in str(e.value)

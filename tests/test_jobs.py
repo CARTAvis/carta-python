@@ -2,7 +2,15 @@ import pytest
 
 from carta.constants import JobStatus
 from carta.jobs import Job, finish
-from carta.util import CartaBadResponse, CartaJobCancelled, CartaJobFailed, CartaTimeout, CartaValidationFailed
+from carta.util import (
+    CartaBadResponse,
+    CartaConnectionError,
+    CartaJobCancelled,
+    CartaJobFailed,
+    CartaRequestFailed,
+    CartaTimeout,
+    CartaValidationFailed,
+)
 
 
 class FakeFrontend:
@@ -276,6 +284,33 @@ def test_a_request_timeout_is_not_a_job_timeout(sleeps):
     with pytest.raises(CartaTimeout) as e:
         job.wait()
     assert not isinstance(e.value, CartaJobTimeout)
+    assert e.value.job is job
+    assert sum(sleeps) >= 20
+
+
+@pytest.mark.parametrize(
+    "error",
+    [CartaConnectionError("No connection"), CartaTimeout("No answer"), CartaRequestFailed("Gone", status_code=404)],
+)
+def test_a_short_loss_of_the_connection_does_not_end_the_wait(sleeps, error):
+    answers = [running(), error, error, running(0.5), error, done("value")]
+
+    def fetch():
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    assert Job(7, fetch, lambda: None).wait() == "value"
+
+
+def test_a_refused_request_ends_the_wait_at_once(sleeps):
+    def fetch():
+        raise CartaRequestFailed("No access", status_code=403)
+
+    with pytest.raises(CartaRequestFailed):
+        Job(7, fetch, lambda: None).wait()
+    assert sleeps == []
 
 
 def test_on_progress_reports_completion_after_the_conversion(sleeps):

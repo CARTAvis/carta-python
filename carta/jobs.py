@@ -14,10 +14,13 @@ from ._refusals import python_parameter
 from .constants import JobStatus
 from .util import (
     CartaBadResponse,
+    CartaConnectionError,
     CartaJobCancelled,
     CartaJobFailed,
     CartaJobTimeout,
+    CartaRequestFailed,
     CartaScriptingException,
+    CartaTimeout,
     CartaValidationFailed,
     logger,
 )
@@ -62,6 +65,8 @@ class Job:
     """The first interval between two status requests while waiting, in seconds."""
     POLL_MAX = 2.0
     """The longest interval between two status requests while waiting, in seconds."""
+    MAX_GAP = 20.0
+    """How long a wait goes on without an answer, for example while the connection of the browser is lost, in seconds."""
 
     def __init__(
         self,
@@ -78,6 +83,7 @@ class Job:
         self._convert_result = convert_result
         # The state is kept once the job has ended, because it cannot change any more.
         self._final_state = None
+        self._gap_start: float | None = None
         self._converted = _NOT_CONVERTED
         self._completion_reported = False
         self._notes_logged = False
@@ -118,6 +124,28 @@ class Job:
                 state["progress"] = 1
             self._final_state = state
         return dict(state)
+
+    def _state_or_gap(self) -> dict[str, Any]:
+        """The state for a wait, which goes on for a short time without an answer, because the job does too.
+
+        An error after that time, or of another kind, has the job as ``job``, so that the script can wait again.
+        """
+        try:
+            state = self.state()
+        except (CartaConnectionError, CartaTimeout, CartaRequestFailed) as e:
+            # A session is unknown while its connection is lost.
+            is_short = not isinstance(e, CartaRequestFailed) or e.status_code in (404, 502, 503, 504)
+            now = time.monotonic()
+            if self._gap_start is None:
+                self._gap_start = now
+            if is_short and now - self._gap_start < self.MAX_GAP:
+                logger.debug(f"No answer about the {self._name}: {e}")
+                return {"status": JobStatus.RUNNING, "progress": None}
+            self._gap_start = None
+            e.job = self  # type: ignore[union-attr]
+            raise
+        self._gap_start = None
+        return state
 
     @property
     def status(self) -> JobStatus:
@@ -217,8 +245,8 @@ class Job:
         ------
         CartaJobTimeout
             If the job is still running after *timeout* seconds. The exception has the job as ``job``. The job is not cancelled; call :obj:`carta.jobs.Job.wait` again, or :obj:`carta.jobs.Job.cancel`.
-        CartaTimeout
-            If a single request for the state of the job does not finish in time. *timeout* is checked between requests, so a wait can take up to one request timeout longer than *timeout*.
+        CartaTimeout, CartaConnectionError or CartaRequestFailed
+            If CARTA gives no answer about the job for 20 seconds, for example because the page was closed. A shorter loss of the connection does not end the wait. The exception has the job as ``job``, so that you can wait again. *timeout* is checked between requests, so a wait can take up to one request timeout longer than *timeout*.
         CartaJobCancelled
             If the job was cancelled.
         CartaJobFailed
@@ -231,7 +259,7 @@ class Job:
         end = None if timeout is None else time.monotonic() + timeout
         interval = poll_interval or self.POLL_START
         last_progress = None
-        state = self.state()
+        state = self._state_or_gap()
         while state["status"] == JobStatus.RUNNING:
             progress = state.get("progress")
             if on_progress is not None and progress is not None and progress != last_progress:
@@ -251,7 +279,7 @@ class Job:
             time.sleep(delay)
             if poll_interval is None:
                 interval = min(interval * 2, self.POLL_MAX)
-            state = self.state()
+            state = self._state_or_gap()
         if state["status"] == JobStatus.CANCELLED:
             raise CartaJobCancelled(
                 f"The {self._name} was cancelled.",

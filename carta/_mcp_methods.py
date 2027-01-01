@@ -28,6 +28,10 @@ MAX_NUMBERS = 1000
 """The largest number of numbers in a list of a result."""
 MAX_ITEMS = 50
 """The largest number of other items in a list of a result."""
+MAX_CHARACTERS = 100_000
+"""The largest size of a whole result, in characters. An assistant cannot use more."""
+MAX_TEXT = 20_000
+"""The largest size of one text in a result, in characters."""
 
 # By the class which defines them. Mixins are classes too.
 _ALLOWED_TEXT = {
@@ -357,10 +361,28 @@ class Plain:
         self.max_numbers = max_numbers
         self.max_items = max_items
         self.cut: list[str] = []
+        self._left = MAX_CHARACTERS
+
+    def _text(self, text: str, path: str) -> str:
+        most = min(MAX_TEXT, max(self._left, 0))
+        self._left -= min(len(text), most)
+        if len(text) > most:
+            self.cut.append(f"{path} has {len(text)} characters; only the first {most} are here")
+        return text[:most]
+
+    def _is_full(self, done: int, total: int, path: str) -> bool:
+        """Whether there is no room for the items of a list after the first *done*."""
+        if self._left > 0:
+            return False
+        self.cut.append(f"The result is too long: {path} has only {done} of its {total} items here")
+        return True
 
     def __call__(self, value: Any, path: str = "result") -> Any:
         """Return a value as a JSON value. *path* is its place in the result, for the notes about cut lists."""
-        if value is None or isinstance(value, (bool, str)) and not isinstance(value, enum.Enum):
+        if isinstance(value, str) and not isinstance(value, enum.Enum):
+            return self._text(value, path)
+        self._left -= 8  # about the size of a number
+        if value is None or isinstance(value, bool):
             return value
         if isinstance(value, enum.Enum):
             return value.name
@@ -385,9 +407,14 @@ class Plain:
             if len(items) > 4 * self.max_items:
                 self.cut.append(f"{path} has {len(items)} entries; only the first {4 * self.max_items} are here")
                 items = items[: 4 * self.max_items]
-            return {
-                str(key.name if isinstance(key, enum.Enum) else key): self(item, f"{path}.{key}") for key, item in items
-            }
+            entries: dict[str, Any] = {}
+            for key, item in items:
+                if self._is_full(len(entries), len(items), path):
+                    break
+                name = str(key.name if isinstance(key, enum.Enum) else key)
+                self._left -= len(name)
+                entries[name] = self(item, f"{path}.{key}")
+            return entries
         if isinstance(value, (list, tuple, set, frozenset, range)):
             values = list(value)
             are_numbers = all(item is None or isinstance(item, (int, float)) for item in values)
@@ -395,7 +422,12 @@ class Plain:
             if len(values) > limit:
                 self.cut.append(f"{path} has {len(values)} items; only the first {limit} are here")
                 values = values[:limit]
-            return [self(item, f"{path}[]") for item in values]
+            converted: list[Any] = []
+            for item in values:
+                if self._is_full(len(converted), len(values), path):
+                    break
+                converted.append(self(item, f"{path}[]"))
+            return converted
         if hasattr(value, "to_dict"):
             return self(value.to_dict(), path)
         if dataclasses.is_dataclass(value) and not isinstance(value, type):

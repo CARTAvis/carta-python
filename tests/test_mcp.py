@@ -995,3 +995,37 @@ def test_a_result_says_on_which_computer_a_file_is(server, controller, mocker, t
     call(server, "connect", url=CONTROLLER, session_id=9)
     answer = json.loads(call(server, "export_figure", path=path)[1])
     assert answer["file_is_on"].startswith("the computer of the user")
+
+
+def test_changes_come_in_parts(server, mocker):
+    """Nobody may miss the changes which one result has no room for."""
+    from carta.changes import Change, SessionChanges
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    every = [Change(i, now, "regionCreated", "user", 0, i, None, {}) for i in range(1, 52)]
+
+    def changes(since=0, **_):
+        return SessionChanges(tuple(c for c in every if c.id > since), 60, False)
+
+    mocker.patch.object(Session, "changes", side_effect=changes)
+    first = json.loads(call(server, "get_changes", since=0)[1])
+    assert (len(first["changes"]), first["latest"], first["has_more"]) == (50, 50, True)
+    rest = json.loads(call(server, "get_changes", since=first["latest"])[1])
+    assert ([c["id"] for c in rest["changes"]], rest["latest"], rest["has_more"]) == ([51], 60, False)
+
+
+def test_add_regions_gives_the_id_of_each(server, one_image, mocker):
+    mocker.patch.object(_mcp, "_check_region")
+    mocker.patch.object(_mcp, "_add_region", side_effect=[mocker.Mock(region_id=i) for i in range(1, 121)])
+    regions = [{"shape": "point", "center": [1, 1]}] * 120
+    result = json.loads(call(server, "add_regions", regions=regions)[1])
+    assert [region["region_id"] for region in result["regions"]] == list(range(1, 121))
+
+
+def test_a_result_has_a_largest_size():
+    plain = methods.Plain()
+    assert len(plain("x" * 5_000_000)) == methods.MAX_TEXT
+    assert "5000000 characters" in plain.cut[0]
+    plain = methods.Plain()
+    assert len(json.dumps(plain({str(i): ["y" * 1000] * 50 for i in range(150)}))) < 1.2 * methods.MAX_CHARACTERS
+    assert "too long" in plain.cut[-1]

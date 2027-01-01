@@ -424,6 +424,12 @@ class Protocol:
         if response.status_code != 200:
             backend_message = known_errors.get(response.status_code, "Unknown error.")
             suggestion = status_suggestion(response.status_code, self.controller_auth)
+            failure = auth._response_data(response)
+            # A newer backend says itself what is wrong, and tells a session that has gone from one that is unknown.
+            if error_code is not None and isinstance(failure.get("message"), str):
+                backend_message = failure["message"]
+                if error_code == "ERROR_CANCELLED":
+                    suggestion = None
             message = f"{carta_action_description} failed with status {response.status_code}. {backend_message}"
             if suggestion:
                 message += f" {suggestion}"
@@ -431,6 +437,8 @@ class Protocol:
                 message,
                 status_code=response.status_code,
                 backend_message=backend_message,
+                code=error_code,
+                reason=failure.get("reason") or None,
             )
 
         try:

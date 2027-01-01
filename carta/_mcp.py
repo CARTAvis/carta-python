@@ -305,7 +305,7 @@ class Call:
             return job
         interval, last = 0.1, None
         while True:
-            state = job.state()
+            state = job._state_or_gap()
             if state["status"] != JobStatus.RUNNING:
                 return job.wait()
             if state["progress"] is not None and state["progress"] != last:
@@ -326,6 +326,10 @@ class _Warnings(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         self.texts.append(record.getMessage())
+
+
+MAX_REGIONS = 200
+"""The largest number of regions in one call of add_regions."""
 
 
 class CartaTools:
@@ -350,7 +354,13 @@ class CartaTools:
 
     # How a call runs
 
-    async def _run(self, context: Context, work: Callable[[Call], Any], from_files: bool = False) -> Any:
+    async def _run(
+        self,
+        context: Context,
+        work: Callable[[Call], Any],
+        from_files: bool = False,
+        max_items: int = methods.MAX_ITEMS,
+    ) -> Any:
         """Run *work* in a thread, and return its result as JSON text, or a picture as it is."""
         async with self._lock:
             call = Call(context)
@@ -360,7 +370,7 @@ class CartaTools:
             def in_thread():
                 nonlocal result, error
                 try:
-                    result = self._finish(call, work, from_files)
+                    result = self._finish(call, work, from_files, max_items)
                 except Exception as e:
                     error = e
 
@@ -381,7 +391,7 @@ class CartaTools:
                 raise error
             return result
 
-    def _finish(self, call, work, from_files):
+    def _finish(self, call, work, from_files, max_items):
         warnings = _Warnings()
         logger.addHandler(warnings)
         try:
@@ -402,7 +412,7 @@ class CartaTools:
             return value
         if isinstance(value, tuple) and value and isinstance(value[-1], Picture):
             value, *pictures = value
-        plain = methods.Plain()
+        plain = methods.Plain(max_items=max_items)
         converted = plain(value)
         result = converted if isinstance(converted, dict) else {"result": converted}
         if self._controller is not None:
@@ -803,7 +813,7 @@ class CartaTools:
         """Find out what the user has changed in CARTA, such as a region that the user has just drawn or selected.
 
         First call this without since, and keep the number latest. Then ask the user to do something, and call it with
-        that number.
+        that number. If has_more is true, call it again with the new latest for the rest.
         """
 
         def work(call):
@@ -815,7 +825,15 @@ class CartaTools:
                 left = end - time.monotonic()
                 changes = self.session.changes(since, source="user", timeout=min(left, 3) if left > 0 else None)
                 if changes.changes or left <= 0:
-                    return changes
+                    shown = changes.changes[: methods.MAX_ITEMS]
+                    has_more = len(shown) < len(changes.changes)
+                    return {
+                        "changes": shown,
+                        # The next call starts after what this one has shown.
+                        "latest": shown[-1].id if has_more else changes.latest,
+                        "has_more": has_more,
+                        "incomplete": changes.incomplete,
+                    }
                 call.report(wait_seconds - left, wait_seconds, "Waiting for the user")
 
         return await self._run(context, work, from_files=True)
@@ -1057,7 +1075,7 @@ class CartaTools:
     async def add_regions(
         self,
         context: Context,
-        regions: Annotated[list[RegionSpec], Field(min_length=1, max_length=200)],
+        regions: Annotated[list[RegionSpec], Field(min_length=1, max_length=MAX_REGIONS)],
         image_id: ImageID = None,
     ) -> Any:
         """Draw regions, annotations or texts on an image. Images that are matched on the sky have the same regions.
@@ -1085,7 +1103,7 @@ class CartaTools:
                     raise CartaValidationFailed(f"{e} These regions are already drawn: {ids}.") from e
             return {"image_id": image.image_id, "regions": added}
 
-        return await self._run(context, work)
+        return await self._run(context, work, max_items=MAX_REGIONS)
 
     async def open_catalog(
         self,
