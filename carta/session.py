@@ -2021,7 +2021,7 @@ class Session:
                     "beamProperties.minorAxis?",
                     "beamProperties.angle?",
                     "restFreqStore.restFreqInHz?",
-                    "requiredChannel",
+                    "chosen.channel",
                     "requiredPolarization",
                     "polarizations",
                     "stokesNumbers",

@@ -546,7 +546,7 @@ class Image(View, BasePathMixin):
             else RestoringBeam(beam, frame["beamProperties.minorAxis"], frame["beamProperties.angle"]),
             "rest_frequency": frame["restFreqStore.restFreqInHz"],
             "is_active": active == (ImageType.FRAME, image_id),
-            "channel": frame["requiredChannel"],
+            "channel": frame["chosen.channel"],
             "polarization": _numbered_polarization(polarization),
             "spectral_system": SpectralSystem(spectral_system) if spectral_system else None,
             "spectral_coordinate": (
@@ -1076,7 +1076,7 @@ class Image(View, BasePathMixin):
         integer
             The channel.
         """
-        return self.get_value("requiredChannel")
+        return self.get_value("chosen.channel")
 
     @property
     def polarization(self) -> Polarization | None:

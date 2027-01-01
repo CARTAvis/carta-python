@@ -1046,7 +1046,7 @@ def values(mapping):
 
 
 def test_channel_and_polarization(image, get_value):
-    get_value.side_effect = values({"requiredChannel": 7, "requiredPolarization": 2})
+    get_value.side_effect = values({"chosen.channel": 7, "requiredPolarization": 2})
     assert image.channel == 7
     assert image.polarization is Pol.Q
 

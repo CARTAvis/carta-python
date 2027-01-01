@@ -108,7 +108,7 @@ def frame(image_id, **values):
         "requiredUnit": "Jy/beam",
         "beamProperties": {"majorAxis": 0.5, "minorAxis": 0.25, "angle": -30.0, "x": 5, "y": 2.5},
         "restFreqStore": {"restFreqInHz": 230.538e9},
-        "requiredChannel": 2,
+        "chosen": {"channel": 2},
         "requiredPolarization": 1,
         "polarizations": [1],
         "stokesNumbers": [0],

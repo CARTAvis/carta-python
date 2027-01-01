@@ -396,6 +396,19 @@ These changes can stop a script for 1.x, or change its result.
 * On macOS, ``Session.start_and_interact`` and ``Session.start_and_create`` start the
   CARTA desktop app if it is installed, and not the ``carta`` on ``PATH``, unless you
   give ``executable_path``.
+* CARTA 7 has other names for some attributes which a script can only read with
+  ``get_value`` or use in a :obj:`carta.util.Macro`. The old names are gone. The methods
+  of ``Image`` use the new ones:
+
+  .. list-table::
+     :header-rows: 1
+
+     * - CARTA 6
+       - CARTA 7
+     * - ``requiredChannel``
+       - ``chosen.channel``
+     * - ``requiredStokes``
+       - ``chosen.stokes``
 
 The sections below explain how to update a 1.x script.
 

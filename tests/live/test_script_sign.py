@@ -57,12 +57,12 @@ def test_stop_and_allow(session, page):
     page.click("script-connection-button")
     page.click("stop-scripts-button")
     assert not page.run("return app.animatorStore.isAnimationActive")
-    channel = page.run("return app.activeFrame.requiredChannel")
+    channel = page.run("return app.activeFrame.chosen.channel")
     before = page.text("script-connection-actions")
     for request in (lambda: image.set_channel(9), lambda: session.images(), lambda: job.wait(timeout=2)):
         with pytest.raises(CartaStoppedByUser):
             request()
-    assert page.run("return app.activeFrame.requiredChannel") == channel
+    assert page.run("return app.activeFrame.chosen.channel") == channel
     assert page.text("script-connection-button").strip() == "Scripts stopped"
     assert page.text("script-connection-actions") == before
     log = page.run("return app.logStore.logEntries.map(entry => entry.message)")
