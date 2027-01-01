@@ -838,10 +838,8 @@ Other changes to the accepted values:
 * an astropy ``SkyCoord`` is converted to the system of the image with the
   equinox which CARTA uses. With ``CoordinateSystem.AUTO``, that is the
   equinox (and, for FK4, the epoch) of the file. If a system is set for the
-  session, it is the equinox of the image with WCS information which was
-  loaded last when that image has the same system, and otherwise J2000 for
-  FK5 and B1950 for FK4. ``SkyCoord`` objects returned with ``output="skycoord"`` use the same
-  frame;
+  session, it is J2000 for FK5 and B1950 for FK4. ``SkyCoord`` objects
+  returned with ``output="skycoord"`` use the same frame;
 * the strings returned with ``output="strings"`` have no unit when the number
   format is degrees, so pass the default ``WorldValue`` objects to other
   methods instead.

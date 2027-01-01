@@ -53,6 +53,8 @@ FILES = (
     "matching-cube.fits",
     "no-wcs.fits",
     "galactic.fits",
+    "fk5-1975.fits",
+    "fk4-1975.fits",
     "catalog.vot",
 )
 """The files which :obj:`write_all` writes."""
@@ -152,6 +154,17 @@ def write_galactic_image(path):
     fits.PrimaryHDU(_source(WIDTH, HEIGHT, 1)[0, 0], header).writeto(path, overwrite=True)
 
 
+def write_image_of_1975(path, system):
+    """Write a 2D image with the coordinates (270, -22) in its middle, in FK5 or FK4 with the equinox 1975."""
+    from astropy.io import fits
+
+    header = _header(fits)
+    header["RADESYS"] = system
+    header["EQUINOX"] = 1975.0
+    header["MJD-OBS"] = 42413.0
+    fits.PrimaryHDU(_source(WIDTH, HEIGHT, 1)[0, 0], header).writeto(path, overwrite=True)
+
+
 def write_image_without_wcs(path):
     """Write a 2D image with a Gaussian source and no world coordinates."""
     from astropy.io import fits
@@ -216,4 +229,6 @@ def write_all(folder):
     write_cube(folder / "matching-cube.fits", shift=MATCHING_SHIFT)
     write_image_without_wcs(folder / "no-wcs.fits")
     write_galactic_image(folder / "galactic.fits")
+    write_image_of_1975(folder / "fk5-1975.fits", "FK5")
+    write_image_of_1975(folder / "fk4-1975.fits", "FK4")
     write_catalog(folder / "catalog.vot")

@@ -314,8 +314,10 @@ def converted_center(action, *args, **kwargs):
 
 @pytest.fixture
 def world_settings(image, mocker):
-    def func(x_fmt=NF.DEGREES, y_fmt=NF.DEGREES, system="ICRS", header=(None, None, None)):
-        mocker.patch("carta.image.Image._header_sky_system", return_value=header)
+    def func(x_fmt=NF.DEGREES, y_fmt=NF.DEGREES, system="ICRS", epochs=None):
+        get_value = image.get_value
+        sky = {"system": system, **(epochs or {})}
+        mocker.patch.object(image, "get_value", side_effect=lambda path: sky if path == "shownSky" else get_value(path))
         return mocker.patch.object(image, "_world_settings", return_value=(x_fmt, y_fmt, system))
 
     return func
@@ -587,18 +589,6 @@ def test_world_settings_are_those_of_the_image(image, mocker):
     get_value = shown(mocker, image, "FK5", ("hms", "dms"))
     assert image._world_settings() == (NF.HMS, NF.DMS, CS.FK5)
     get_value.assert_called_once_with("frameMap[0]", return_path=["shownSky.system", "shownFormats"])
-
-
-def test_header_sky_system_is_that_of_the_image(image, mocker):
-    sky = {
-        "system": "FK4",
-        "defaultSystem": "FK5",
-        "defaultEquinox": "1975.0007435379207",
-        "defaultEpoch": "1975.0",
-    }
-    get_value = mocker.patch.object(image, "get_value", return_value=sky)
-    assert image._header_sky_system() == ("FK5", "1975.0007435379207", "1975.0")
-    get_value.assert_called_once_with("shownSky")
 
 
 def test_world_settings_without_wcs(image, mocker):
@@ -964,28 +954,32 @@ def test_to_world_coordinate_points_checks_the_settings_for_every_output(image, 
 
 
 @pytest.mark.parametrize(
-    "system,header,expected_frame",
+    "system,epochs,expected_frame",
     [
         # AST reports the equinox J1975 of an FK5 header as a Besselian epoch.
-        ("FK5", ("FK5", "1975.0007435379207", "1975.0007435379207"), {"frame": "fk5", "equinox": "J1975.0"}),
-        ("FK5", ("FK5", "2010.0", "2010.0"), {"frame": "fk5", "equinox": "J2010.0"}),
-        ("FK5", ("FK5", "J1975", None), {"frame": "fk5", "equinox": "J1975.0"}),
-        ("FK5", ("ICRS", "1975.0007435379207", None), {"frame": "fk5", "equinox": "J2000.0"}),
-        ("FK5", ("FK5", None, None), {"frame": "fk5", "equinox": "J2000.0"}),
+        (
+            "FK5",
+            {"equinox": "1975.0007435379207", "epoch": "1975.0007435379207"},
+            {"frame": "fk5", "equinox": "J1975.0"},
+        ),
+        ("FK5", {"equinox": "2010.0", "epoch": "2010.0"}, {"frame": "fk5", "equinox": "J2010.0"}),
+        ("FK5", {"equinox": "J1975"}, {"frame": "fk5", "equinox": "J1975.0"}),
+        # A system which was set for the session has no equinox of a file.
+        ("FK5", {}, {"frame": "fk5", "equinox": "J2000.0"}),
         (
             "FK4",
-            ("FK4", "1950.0", "1959.9990552476081"),
+            {"equinox": "1950.0", "epoch": "1959.9990552476081"},
             {"frame": "fk4", "equinox": "B1950.0", "obstime": "B1959.9990552476081"},
         ),
-        ("FK4", ("FK4", "B1900", "J2000"), {"frame": "fk4", "equinox": "B1900.0", "obstime": "J2000.0"}),
-        ("FK4", ("FK5", "1975.0", "1975.0"), {"frame": "fk4", "equinox": "B1950.0", "obstime": "B1950.0"}),
+        ("FK4", {"equinox": "B1900", "epoch": "J2000"}, {"frame": "fk4", "equinox": "B1900.0", "obstime": "J2000.0"}),
+        ("FK4", {}, {"frame": "fk4", "equinox": "B1950.0", "obstime": "B1950.0"}),
     ],
 )
-def test_world_coordinates_use_the_header_equinox_for_the_header_system(
-    image, call_action, world_settings, system, header, expected_frame
+def test_world_coordinates_use_the_equinox_of_the_file_or_the_standard_one(
+    image, call_action, world_settings, system, epochs, expected_frame
 ):
     Time = pytest.importorskip("astropy.time").Time
-    world_settings(NF.DEGREES, NF.DEGREES, system, header=header)
+    world_settings(NF.DEGREES, NF.DEGREES, system, epochs=epochs)
     call_action.return_value = [{"x": "187.5", "y": "-30.5"}]
     [coord] = image.to_world_coordinate_points([(1, 2)], output="skycoord")
     assert coord.frame.name == expected_frame["frame"]
@@ -1006,7 +1000,7 @@ def test_header_equinox_moves_a_skycoord(image, call_action, world_settings):
     u = pytest.importorskip("astropy.units")
     from astropy.coordinates import FK5, SkyCoord
 
-    world_settings(NF.DEGREES, NF.DEGREES, "FK5", header=("FK5", "1975.0007435379207", "1975.0007435379207"))
+    world_settings(NF.DEGREES, NF.DEGREES, "FK5", epochs={"equinox": "1975.0007435379207"})
     call_action.side_effect = converted_center
     coord = SkyCoord(187.5 * u.deg, -30.5 * u.deg, frame="fk5", equinox="J2000")
     image.from_world_coordinate_points([coord])

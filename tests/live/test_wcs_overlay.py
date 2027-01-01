@@ -133,3 +133,33 @@ def test_each_image_has_the_coordinate_system_of_its_file(session, files):
         assert session.wcs.global_.effective_coordinate_system is systems[file]
         expected = NumberFormat.DEGREES if file == "galactic.fits" else NumberFormat.HMS
         assert session.wcs.numbers.format[0] is expected
+
+
+@pytest.mark.parametrize("is_last", [True, False])
+@pytest.mark.parametrize("system", [CoordinateSystem.FK5, CoordinateSystem.FK4])
+def test_a_chosen_system_has_its_standard_equinox(session, system, is_last):
+    from astropy.coordinates import FK4, FK5, SkyCoord
+    from astropy.time import Time
+
+    files = [f"{system.value.lower()}-1975.fits", "image.fits"]
+    opened = {file: session.open_image(file, append=i > 0) for i, file in enumerate(files[::-1] if is_last else files)}
+    image = opened[files[0]]
+    if system is CoordinateSystem.FK5:
+        own, standard = FK5(equinox="J1975"), FK5(equinox="J2000")
+    else:
+        own, standard = FK4(equinox="B1975", obstime=Time(42413, format="mjd")), FK4(equinox="B1950", obstime="B1950")
+    middle = ((data.WIDTH - 1) / 2, (data.HEIGHT - 1) / 2)
+    expected = SkyCoord(270, -22, unit="deg", frame=own)
+    try:
+        for chosen, frame in ((CoordinateSystem.AUTO, own), (system, standard)):
+            session.wcs.global_.set_coordinate_system(chosen)
+            [(x, y)] = image.to_world_coordinate_points([middle])
+            position = expected.transform_to(frame).spherical
+            # CARTA and astropy convert between the systems with small differences, up to about 0.02 arcsec.
+            assert (x.degrees, y.degrees) == pytest.approx((position.lon.deg, position.lat.deg), abs=1e-5)
+            [sky] = image.to_world_coordinate_points([middle], output="skycoord")
+            assert abs((sky.equinox - frame.equinox).jd) < 0.01
+            assert sky.separation(expected).arcsec < 0.05
+            assert image.from_world_coordinate_points([expected]) == [pytest.approx(middle, abs=0.5)]
+    finally:
+        session.wcs.global_.set_coordinate_system(CoordinateSystem.AUTO)

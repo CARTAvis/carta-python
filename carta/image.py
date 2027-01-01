@@ -1603,27 +1603,10 @@ class Image(View, BasePathMixin):
         format_x, format_y = (NumberFormat(shown["shownFormats"][axis]) for axis in ("x", "y"))
         return format_x, format_y, system
 
-    def _header_sky_system(self):
-        """The sky coordinate system, equinox and epoch of the header which counts for this image.
-
-        The frontend uses this equinox and epoch for conversions in the header's own system.
-
-        Returns
-        -------
-        string
-            The coordinate system, such as ``"FK5"``.
-        string
-            The equinox, as AST reports it.
-        string
-            The epoch, as AST reports it.
-        """
-        sky = self.get_value("shownSky")
-        return sky["defaultSystem"], sky["defaultEquinox"], sky["defaultEpoch"]
-
     def _sky_frame(self, system):
         """The astropy frame which matches the frontend's conversions in a coordinate system.
 
-        In AUTO, the frontend uses the system, equinox and epoch from the header of the image, or of the image to which it is matched spatially. For a system which was set for the session, it compares with the header of the image with WCS information which was loaded last. When the system is that header system, it uses the header's equinox, and for FK4 also its epoch; otherwise J2000 for FK5 and B1950 for FK4.
+        In AUTO, the frontend uses the system and equinox, and for FK4 also the epoch, from the header of the image, or of the image to which it is matched spatially. A system which was set for the session has its standard equinox: J2000 for FK5 and B1950 for FK4.
 
         Parameters
         ----------
@@ -1638,10 +1621,9 @@ class Image(View, BasePathMixin):
         name = _ASTROPY_FRAMES.get(_system_name(system))
         if name not in ("fk5", "fk4"):
             return None if name is None else _astropy_frame(name)
-        header_system, equinox, epoch = self._header_sky_system()
-        if _system_name(header_system) != _system_name(system):
-            return _astropy_frame(name)
-        return _astropy_frame(name, equinox, epoch)
+        # The equinox and the epoch are left out for a system which was set for the session.
+        sky = self.get_value("shownSky")
+        return _astropy_frame(name, sky.get("equinox"), sky.get("epoch"))
 
     def _world_strings(self, points):
         """Convert world coordinate points in any accepted form to strings in the frontend's current number format.

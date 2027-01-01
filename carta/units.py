@@ -958,7 +958,7 @@ def _ast_epoch(value):
 def _astropy_frame(name, equinox=None, epoch=None):
     """An astropy frame object for a frame name, with the equinox and epoch which CARTA uses.
 
-    A frame given only by name keeps the equinox and obstime of the SkyCoord being transformed, so an FK5 SkyCoord with ``equinox="J1975"`` would not be precessed. By default CARTA uses J2000 for FK5 and B1950 for FK4. For the image's own system it uses the equinox and epoch from the image header, which are passed as *equinox* and *epoch* in the form AST reports them.
+    A frame given only by name keeps the equinox and obstime of the SkyCoord being transformed, so an FK5 SkyCoord with ``equinox="J1975"`` would not be precessed. CARTA uses J2000 for FK5 and B1950 for FK4 when one of them is set for the session. In AUTO it uses the equinox and epoch from the image header, which are passed as *equinox* and *epoch* in the form AST reports them.
 
     Parameters
     ----------
