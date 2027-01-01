@@ -207,6 +207,8 @@ def _carta_classes():
 
 
 def test_every_type_which_names_a_carta_class_is_listed(entries):
+    # carta._mcp cannot be imported without the extra.
+    pytest.importorskip("mcp")
     classes = _carta_classes()
     listed = {entry["object"] for entry in entries if entry["kind"] == "class"}
     for entry in entries:
