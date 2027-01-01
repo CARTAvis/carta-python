@@ -302,8 +302,12 @@ def test_axis_indices_of_a_result():
 def test_axis_indices_of_a_moment_and_a_fit():
     request = {"regionId": -1, "moments": [0], "channelRange": {"min": 0, "max": 3}, "mask": 0, "keep": True}
     settings = MomentSettings._from_frontend({**request, "stokes": None, "restFreq": None, "axisIndices": {"time": 1}})
-    assert settings.axis_indices == {"time": 1}
+    assert settings.axis_indices == {"time": 1} and settings.masks == ()
     hash(settings)
+    mask = {"min": 1, "max": None, "hides": "outside", "polarization": None}
+    assert MomentSettings._from_frontend({**request, "stokes": None, "restFreq": None, "masks": [mask]}).masks == (
+        Mask(1, None, "outside", None),
+    )
     result = {**STATISTICS, "components": [], "initialValues": [], "integratedFlux": [], "log": "", "message": None}
     result.update(offset={"value": 0, "error": 0}, units={"amplitude": "K"}, modelImage=None, residualImage=None)
     fit = ImageFit._from_frontend({**result, "axisIndices": {"time": 2}}, lambda file_id: None)

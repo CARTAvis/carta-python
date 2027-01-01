@@ -23,7 +23,7 @@ from .constants import (
 )
 from .jobs import ScriptingJob, _scripting_job_id, finish
 from .region import Region
-from .results import _polarization, _polarization_name
+from .results import Mask, _origin, _polarization, _polarization_name
 from .util import CartaActionFailed, CartaBadResponse, CartaTimeout, CartaValidationFailed
 from .validation import validate, Number, Constant, Boolean, IterableOf, NoneOr, InstanceOf, Union
 from .view import View
@@ -171,6 +171,8 @@ class MomentSettings:
         The rest frequency of the velocities, in Hz, or ``None`` if the image has none.
     axis_indices : dict
         The index on each axis with more than one pixel which the image does not use, such as ``{"time": 3}``, by the name of the axis. It is empty for an image without such axes.
+    masks : tuple of :obj:`carta.results.Mask`
+        The masks of the image which were used, at most one for each polarization.
     """
 
     region_id: int | None
@@ -182,6 +184,7 @@ class MomentSettings:
     polarization: Polarization | None = None
     rest_frequency: float | None = None
     axis_indices: dict[str, int] = field(default_factory=dict, hash=False)
+    masks: tuple[Mask, ...] = ()
 
     @classmethod
     def _from_frontend(cls, request: dict[str, Any]) -> MomentSettings:
@@ -195,7 +198,7 @@ class MomentSettings:
             keep=bool(request["keep"]),
             polarization=_polarization(request["stokes"]),
             rest_frequency=request["restFreq"],
-            axis_indices=dict(request.get("axisIndices") or {}),
+            **_origin(request),
         )
 
 
@@ -221,6 +224,8 @@ class PvSettings:
         The polarization, or ``None`` if the image has no polarization axis.
     axis_indices : dict
         The index on each axis with more than one pixel which the image does not use, such as ``{"time": 3}``, by the name of the axis. It is empty for an image without such axes.
+    masks : tuple of :obj:`carta.results.Mask`
+        The masks of the image which were used, at most one for each polarization.
     """
 
     region_id: int
@@ -230,6 +235,7 @@ class PvSettings:
     keep: bool
     polarization: Polarization | None = None
     axis_indices: dict[str, int] = field(default_factory=dict, hash=False)
+    masks: tuple[Mask, ...] = ()
 
     @classmethod
     def _from_frontend(cls, request: dict[str, Any]) -> PvSettings:
@@ -241,7 +247,7 @@ class PvSettings:
             reverse=bool(request["reverse"]),
             keep=bool(request["keep"]),
             polarization=_polarization(request["stokes"]),
-            axis_indices=dict(request.get("axisIndices") or {}),
+            **_origin(request),
         )
 
 
