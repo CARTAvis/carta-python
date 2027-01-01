@@ -105,6 +105,7 @@ from .results import (
     SpectralProfile,
     _PHOTOMETRY_METHODS,
     _aperture_settings,
+    _numbered_polarization,
     _polarization_name,
 )
 from .generation import CHANNEL_RANGE, MomentImages, PvImages, _channel_range
@@ -173,7 +174,7 @@ def _masks_of(masks: list[dict[str, Any]], numbers: list[int], polarizations: li
             mask.get("min"),
             mask.get("max"),
             "inside" if mask["isInsideHidden"] else "outside",
-            Polarization(names[mask["stokes"]]) if mask["stokes"] in names else None,
+            _numbered_polarization(names.get(mask["stokes"])),
         )
         for mask in masks
     )
@@ -429,7 +430,7 @@ class Image(View, BasePathMixin):
 
     @property
     @cached
-    def polarizations(self) -> tuple[Polarization, ...]:
+    def polarizations(self) -> tuple[Polarization | None, ...]:
         """The available polarizations of the image.
 
         This includes Stokes parameters, correlations, and computed components.
@@ -437,9 +438,14 @@ class Image(View, BasePathMixin):
         Returns
         -------
         tuple of members of :obj:`carta.constants.Polarization`
-            The available polarizations.
+            The available polarizations. The ones of the file come first, in its order. One whose name the file does not give is ``None``.
         """
-        return tuple(Polarization(p) for p in self.get_value("polarizations"))
+        return tuple(_numbered_polarization(p) for p in self.get_value("polarizations"))
+
+    @property
+    def _named_polarizations(self) -> tuple[Polarization, ...]:
+        """The polarizations which can be chosen by their name."""
+        return tuple(p for p in self.polarizations if p is not None)
 
     @property
     def unit(self) -> str | None:
@@ -541,7 +547,7 @@ class Image(View, BasePathMixin):
             "rest_frequency": frame["restFreqStore.restFreqInHz"],
             "is_active": active == (ImageType.FRAME, image_id),
             "channel": frame["requiredChannel"],
-            "polarization": None if polarization is None else Polarization(polarization),
+            "polarization": _numbered_polarization(polarization),
             "spectral_system": SpectralSystem(spectral_system) if spectral_system else None,
             "spectral_coordinate": (
                 (SpectralType(spectral_type), SpectralUnit(spectral_unit) if spectral_unit else None)
@@ -1082,7 +1088,7 @@ class Image(View, BasePathMixin):
             The polarization, or ``None`` if the image has no polarization axis.
         """
         polarization = self.get_value("requiredPolarization")
-        return None if polarization is None else Polarization(polarization)
+        return _numbered_polarization(polarization)
 
     @validate(
         NoneOr(Evaluate(Number, 0, Attr("depth"), Number.INCLUDE_MIN, step=1)),
@@ -1107,7 +1113,7 @@ class Image(View, BasePathMixin):
         channel : {0}
             The desired channel.
         recursive : {1}
-            Whether to perform the same change on all spectrally matched images. Defaults to True.
+            Whether the spectrally matched images move to the matching channel too. Defaults to True.
         velocity : {2}
             A velocity, instead of *channel*.
         frequency : {3}
@@ -1179,7 +1185,7 @@ class Image(View, BasePathMixin):
         frequency = None if frequency is None else FREQUENCY.value_in_unit(frequency)
         return _nearest_channel(axis, velocity, frequency, plain_number)
 
-    @validate(Evaluate(OneOf, Attrs("polarizations")), Boolean())
+    @validate(Evaluate(OneOf, Attrs("_named_polarizations")), Boolean())
     def set_polarization(self, polarization: Polarization, recursive: bool = True) -> None:
         """Set the polarization.
 
@@ -1188,7 +1194,7 @@ class Image(View, BasePathMixin):
         polarization : {0}
             The desired polarization.
         recursive : {1}
-            Whether to perform the same change on all spectrally matched images. Defaults to True.
+            Whether the spectrally matched images move to the channel which matches the one of this image. Their polarizations do not change; set them for each image. Defaults to True.
         """
         self.call_action("setStokes", polarization, recursive)
 

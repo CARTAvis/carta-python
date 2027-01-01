@@ -168,6 +168,11 @@ def _astropy_unit(text: str | None) -> UnitBase | None:
     return None
 
 
+def _numbered_polarization(number: int | None) -> Polarization | None:
+    """The polarization with a number of the frontend, or ``None`` without one. The number of a polarization without a known name is 0."""
+    return Polarization(number) if number else None
+
+
 class Mask(NamedTuple):
     """Which pixels of an image are masked. See :obj:`carta.image.Image.set_mask`."""
 
@@ -201,7 +206,7 @@ def _origin(result: Any) -> dict[str, Any]:
             mask["min"],
             mask["max"],
             mask["hides"],
-            None if mask["polarization"] is None else Polarization(mask["polarization"]),
+            _numbered_polarization(mask["polarization"]),
         )
         for mask in result.get("masks") or ()
     )

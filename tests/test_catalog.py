@@ -2,6 +2,7 @@ import pytest
 
 from carta.constants import Colormap
 from carta.catalog import Catalog, CatalogColumn, ImageCatalogs, VizierTable
+from carta._tables import table_columns
 from carta.jobs import ScriptingJob
 from carta.util import CartaBadResponse, CartaValidationFailed
 from tests.helpers import with_numpy
@@ -558,3 +559,16 @@ def test_catalog_to_astropy(catalog, session_call_action):
     assert table["Flux"].tolist() == [1.5, None] and str(table["Flux"].unit) == "mJy / beam"
     assert table["Odd"].unit is None and table["Odd"].description == "time [H:M:S]"
     assert table["Odd"].dtype == np.float32 and table["Name"].tolist() == ["a", None]
+
+
+def test_missing_values_round_no_integer_and_are_no_text():
+    table = {"ID": [2**60 + 1, float("nan"), 3], "Name": ["a", None, ""], "Other": ["a", float("nan"), "b"]}
+    columns = {column["name"]: (column["type"], column["values"]) for column in table_columns(table)}
+    assert columns == {
+        "ID": ("integer", ["1152921504606846977", None, 3]),
+        "Name": ("string", ["a", None, ""]),
+        "Other": ("string", ["a", None, "b"]),
+    }
+    with pytest.raises(CartaValidationFailed, match="would round it"):
+        table_columns({"x": [2**60 + 1, 1.5]})
+    assert table_columns({"x": [2**60, 1.5]})[0]["type"] == "number"

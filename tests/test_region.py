@@ -183,7 +183,7 @@ def test_regionset_get_refuses_values_which_are_not_ids(image, regionset_get_val
     regionset_get_value.assert_not_called()
 
 
-@pytest.mark.parametrize("region_ids", ["2", {2: 3}])
+@pytest.mark.parametrize("region_ids", ["2", {2: 3}, [1.9], [-1]])
 def test_regionset_export_to_refuses_region_ids_which_are_not_a_collection(
     image, session_method, session_call_action, region_ids
 ):

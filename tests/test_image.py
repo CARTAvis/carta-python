@@ -235,6 +235,17 @@ def test_set_polarization(image, call_action, property_, polarization, recursive
     call_action.assert_called_with("setStokes", polarization, recursive)
 
 
+def test_a_polarization_without_a_name_keeps_its_place(image, call_action, get_value):
+    """The frontend gives 0 for it."""
+    get_value.side_effect = values({"polarizations": [1, 0, 2, 3], "requiredPolarization": 0})
+    assert image.polarizations == (Pol.I, None, Pol.Q, Pol.U)
+    assert image.polarization is None
+    image.set_polarization(Pol.Q)
+    call_action.assert_called_with("setStokes", Pol.Q, True)
+    with pytest.raises(CartaValidationFailed):
+        image.set_polarization(Pol.V)
+
+
 def test_set_polarization_invalid(image, call_action, property_):
     property_("polarizations", [Pol.I])
 

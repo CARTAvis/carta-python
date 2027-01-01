@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import sys
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -51,6 +52,8 @@ def _items_of(name: str, column: Any) -> list[Any]:
 
 def _values_of(name: str, items: list[Any]) -> tuple[str, list[Any]]:
     """The type of a column and its values in the form of the frontend."""
+    # NaN is a missing value. It must not make the integers beside it floats, which would round them.
+    items = [None if isinstance(item, float) and not math.isfinite(item) else item for item in items]
     present = [item for item in items if item is not None]
     if present and all(isinstance(item, bool) for item in present):
         return "boolean", items
@@ -63,7 +66,12 @@ def _values_of(name: str, items: list[Any]) -> tuple[str, list[Any]]:
         )
     if present and all(isinstance(item, int) for item in present):
         return "integer", [str(item) if item is not None and abs(item) > _MAX_JSON_INTEGER else item for item in items]
-    return "number", [None if item is None or not math.isfinite(item) else float(item) for item in items]
+    for item in present:
+        if isinstance(item, int) and (abs(item) > sys.float_info.max or int(float(item)) != item):
+            raise CartaValidationFailed(
+                f"The column {name!r} has the integer {item} beside numbers with decimals, which would round it. Give the integers in a column of their own, or as text."
+            )
+    return "number", [None if item is None else float(item) for item in items]
 
 
 def table_columns(table: Any, units: Mapping[str, str] | None = None) -> list[dict[str, Any]]:

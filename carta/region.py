@@ -293,7 +293,7 @@ class RegionSet(BasePathMixin):
         String(),
         Constant(CoordinateType),
         OneOf(FileType.CRTF, FileType.DS9_REG),
-        NoneOr(IterableOf(Number(), unordered=True)),
+        NoneOr(IterableOf(Number.ID, unordered=True)),
         Boolean(),
     )
     def export_to(
