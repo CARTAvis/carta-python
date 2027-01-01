@@ -370,6 +370,8 @@ These changes can stop a script for 1.x, or change its result.
   ``Image.spectral_coordinate_types_supported`` return frozensets (they were
   lists and sets in 1.x). These values are cached, so they can no longer be
   changed by mistake. ``Image.header`` returns a new copy each time.
+* ``Image.polarizations`` has ``None`` for a polarization whose name the file does
+  not give.
 * ``Backend.output`` and ``Backend.errors`` are ``collections.deque`` objects which
   keep only the most recent lines. They were lists.
 * ``Browser.exit`` was removed. Use ``Session.close``.
